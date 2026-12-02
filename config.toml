@@ -1,0 +1,11 @@
+# Where the creative material lives. Relative paths are measured from this repo's folder.
+# To change a location on one computer only, copy these lines into config.local.toml
+# (not committed) and edit them there.
+
+[story]
+root = "../world"
+
+# Folders inside the root. An absolute path here moves that one folder elsewhere.
+worldbuilding = "worldbuilding"
+story = "story"
+episodes = "episodes"

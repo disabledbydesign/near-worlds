@@ -1,0 +1,10 @@
+# downloads and third-party material stay local
+*.exe
+*.rar
+*.zip
+*.pdf
+__pycache__/
+preview/
+config.local.toml
+.env
+.claude/settings.local.json
