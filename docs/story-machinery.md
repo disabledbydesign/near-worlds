@@ -78,6 +78,10 @@ Paths come from `config.toml` through `tools/config.py`; override per computer i
 
 Nothing is overwritten. The story root is its own git repository with no remote. A local folder is not a backup: pick a second home for it (open).
 
+## Local model context
+
+Build each model input from explicit files. For story tasks, choose the current seed and the relevant continuity or episode entries. For art tasks, select the matching files from the private visual kit catalog. Put generated previews in a workspace outside these input folders. Keep the private world's `archive/` and review checkpoints outside the model's readable context.
+
 ## Sharing and privacy
 
 - Two kinds of thing: the **machinery** (technical, plot, worldbuilding and art systems; this repo) and the **creative material** (the story root).

@@ -2,7 +2,7 @@
 
 A Tamagotchi-style pet whose story unfolds in episodes, for the 240×135 screen of an AJAZZ AK980 V2 keyboard.
 
-**Stage (2026-11-29): cable upload works ([docs/protocol.md](docs/protocol.md)); story machinery sketched, not built; world seed not yet written. The test card is on the keyboard. Nothing is committed.**
+**Stage.** Cable upload works ([docs/protocol.md](docs/protocol.md)). The private world repository has a seed, selected visual references, and a reviewed desktop pilot. The story pipeline is still sketched.
 
 ## Waiting on
 
@@ -13,9 +13,9 @@ A Tamagotchi-style pet whose story unfolds in episodes, for the 240×135 screen 
 
 The direction is now an episodic story: see [docs/story-machinery.md](docs/story-machinery.md).
 
-1. Write the one-page world seed with the owner (`worldbuilding/seed.md` in the story folder), **including themes and visual style, which the owner flags as important**, and the smallest mechanics.
-2. Make one disposable pilot episode by hand, previewed on the computer.
-3. Revise, then hand one step at a time to local models.
+1. Review the current world seed and selected art references in the private world repository.
+2. Use the desktop pilot for human review as the cast and scenes evolve.
+3. Hand one step at a time to local models using the [context guidance](docs/story-machinery.md#local-model-context).
 
 Later: live key lighting for moods (read the code closely; test before relying on it), mail-style delivery, triggers.
 
