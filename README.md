@@ -23,8 +23,8 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 
 ## Code and folders
 
-- `tools/upload_gif.py`: cable upload, rehearsal by default.
-- `tools/make_test_card.py`, `tools/make_axolotl.py`: test pictures.
+- `tools/upload_gif.py`: cable upload, rehearsal by default (optional `--profile ak980` non-linear red calibration).
+- `tools/make_test_card.py`, `tools/make_red_calibration_card.py`, `tools/make_axolotl.py`: test and calibration pictures.
 - `config.toml` and `tools/config.py`: where the private story folders are (default `../world`, a separate private repository beside this one).
 
 ## Documents

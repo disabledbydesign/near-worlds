@@ -129,7 +129,57 @@ def find_interfaces():
     return command[0], data[0]
 
 
-def build_stream(gif_path):
+def encode_pixel_rgb565(r: int, g: int, b: int, profile: str = "raw") -> int:
+    """Convert 8-bit RGB to RGB565.
+
+    Profiles:
+      raw   - direct RGB565 truncation (original baseline; best shadow separation)
+      ak980 - non-linear compensation tuned from AK980 1.14" calibration card feedback:
+              preserves dark indigo shadows (no low-end crush), applies a smooth soft-knee
+              midtone red/magenta richness boost (pulling green down in red-dominant hues
+              without clipping bright reds or crushing deep pinks together), and uses
+              rounded 5-6-5 quantization.
+    """
+    if profile == "raw":
+        return (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
+
+    if profile != "ak980":
+        raise ValueError(f"unknown color profile: {profile!r}")
+
+    rf, gf, bf = r / 255.0, g / 255.0, b / 255.0
+    luma = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf
+
+    # Only compensate mid-to-upper tones; keep darks (luma <= 0.18) untouched so dark
+    # indigos stay distinct even at viewing angles.
+    mid_weight = max(0.0, min(1.0, (luma - 0.14) / 0.22))
+    # Bell curve that peaks in midtones and rolls smoothly back down near 1.0 so bright
+    # reds (#FF0000 vs #E00020) and deep pinks do not clip together.
+    bell = 4.0 * rf * (1.0 - rf)
+
+    red_excess = max(0.0, rf - max(gf, bf * 0.75))
+    if rf > gf and rf > 0.18:
+        # Gentle midtone red deepening + soft-knee purity boost (no hard clip)
+        rf = rf * (1.0 + 0.10 * bell * mid_weight)
+        # Pull green strongly down in red/magenta hues to remove TFT chalky washout,
+        # scaling smoothly with how red-dominant the pixel is.
+        g_pull = 0.34 * mid_weight * min(1.0, (rf - gf) * 1.8)
+        b_pull = 0.14 * mid_weight * min(1.0, red_excess * 1.6)
+        gf = gf * (1.0 - g_pull)
+        bf = bf * (1.0 - b_pull)
+    elif luma > 0.22:
+        # Very mild midtone contrast deepen for non-red midtones without touching shadows
+        gamma_eff = 1.0 + 0.12 * mid_weight * (1.0 - luma)
+        rf = rf ** gamma_eff
+        gf = gf ** gamma_eff
+        bf = bf ** gamma_eff
+
+    r5 = min(31, max(0, int(round(min(1.0, rf) * 31))))
+    g6 = min(63, max(0, int(round(min(1.0, gf) * 63))))
+    b5 = min(31, max(0, int(round(min(1.0, bf) * 31))))
+    return (r5 << 11) | (g6 << 5) | b5
+
+
+def build_stream(gif_path, profile: str = "raw"):
     """256-byte frame table, then RGB565 little-endian frames, padded with 0xFF to 4 KiB."""
     frames, delays = [], []
     with Image.open(gif_path) as gif:
@@ -140,7 +190,7 @@ def build_stream(gif_path):
             pixels = bytearray()
             rgb = frame.convert("RGB").tobytes()
             for r, g, b in zip(rgb[0::3], rgb[1::3], rgb[2::3]):
-                value = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+                value = encode_pixel_rgb565(r, g, b, profile=profile)
                 pixels += value.to_bytes(2, "little")
             frames.append(bytes(pixels))
     if not 1 <= len(frames) <= MAX_FRAMES:
@@ -198,12 +248,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("gif", type=Path)
     parser.add_argument("--send", action="store_true", help="actually write to the keyboard")
+    parser.add_argument(
+        "--profile",
+        choices=("raw", "ak980"),
+        default="raw",
+        help="RGB565 color profile: 'raw' (direct) or 'ak980' (non-linear red richness preserving darks)",
+    )
     args = parser.parse_args()
 
-    stream, frame_count = build_stream(args.gif)
+    stream, frame_count = build_stream(args.gif, profile=args.profile)
     blocks = len(stream) // BLOCK
     command_path, data_path = find_interfaces()
-    print(f"{args.gif.name}: {frame_count} frames, {blocks} blocks, about {blocks * 0.14 + 2:.0f} s")
+    print(f"{args.gif.name}: {frame_count} frames, {blocks} blocks, profile={args.profile}, about {blocks * 0.14 + 2:.0f} s")
     print("keyboard found on the cable; both interfaces match")
     if driver_is_running():
         sys.exit("Close the official keyboard driver first.")

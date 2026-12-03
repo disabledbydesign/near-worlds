@@ -38,6 +38,11 @@ Most of this comes from reading documentation and parts of the source. What we h
 - `tools/upload_gif.py` is our own uploader. It rehearses by default, sends only the `04 18` and `04 72` commands, and never retries. Rehearsals pass.
 - **Observed (first upload, 2026-11-28):** 12-frame test card, 190 blocks, 40.6 s. Replies `04 18 00 01` and `04 72 02 01`; all blocks written without a Windows error. 
 - **Observed (owner):** the card displayed and animated. Colours work but look flatter than on the monitor, especially reds. Banding in blends is visible up close and fine at normal distance. At 200 ms a frame the motion visibly steps, which is acceptable. Everything else on the keyboard still works.
+- **Observed (red calibration card, 2026-12-02):** 1-frame swatch comparison (`preview/red-calibration-card.gif`, 16 blocks, 4.9 s) tested `0:RAW` vs linear gamma (`1:G1.25`) vs linear red-saturation pushes (`2:R-SAT`, `3:DEEP`):
+  - `0:RAW` keeps the clearest shade separation and preserves near-black dark indigos when viewed straight-on (at an angle, very dark indigos blur toward black), while light pinks stay crisp (close to white) and mid-reds feel washed out.
+  - `1:G1.25` keeps good shade separation and deepens dark reds.
+  - `2:R-SAT` and `3:DEEP` produce the purest, least washed-out reds (`3:DEEP` most pure), but linear red multiplication clips adjacent bright reds (`#FF0000` / `#E00020`) and deepest pinks together, and global gamma crushes dark indigos.
+  - **Inferred calibration rule:** Display compensation must be **non-linear** — keep low-luminance darks untouched (`0:RAW` behavior so dark indigos stay distinct), and apply a smooth soft-knee midtone red/magenta purity boost (pulling green down in red-dominant midtones without clipping peak reds). Implemented as optional `--profile ak980` in `tools/upload_gif.py` (`--profile raw` remains the default).
 - **Observed:** the card stayed on screen while the cable was unplugged and after plugging it back in. This differs from the ajazz-control report below.
 - **Observed:** the card was still there after switching between USB and 2.4G.
 - **Not yet tested:** a full power loss (the keyboard has a battery, so unplugging may not cut power; the owner found no off switch), Bluetooth, and whether typing works during an upload.
