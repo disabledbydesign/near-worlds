@@ -1,0 +1,331 @@
+# Executable context map for all model prompts.
+#
+# Single source of truth: tools/venus_context.py executes this file directly so documentation
+# and running code cannot drift. Every block declares its exact source and allowed visibility;
+# attempting to assemble a restricted block into an unauthorized context raises VisibilityError.
+
+schema_version = 1
+
+# ============================================================================
+# BLOCKS (sources of truth + visibility rules)
+# ============================================================================
+
+[blocks.world_opening]
+kind = "file"
+source = "shared/world-opening.md"
+heading = "## What this is"
+visibility = ["all_roles"]
+description = "Shared world premise and open-mystery framing (reused across diviner and residents)"
+
+[blocks.roles_overview]
+kind = "file"
+source = "explain/story-world.md"
+heading = "## How the night works"
+visibility = ["all_roles"]
+description = "Unified explanation of the four roles (diviner, residents, narrator, chronicler) and hidden information"
+
+[blocks.diviner_opening]
+kind = "file"
+source = "roles/diviner-opening.md"
+heading = "## Your part: the diviner"
+visibility = ["diviner"]
+description = "Diviner role intro and Venus-as-PC correspondence (diviner only)"
+
+[blocks.diviner_job]
+kind = "file"
+source = "roles/diviner-job.md"
+visibility = ["diviner"]
+description = "Diviner instructions, hooks-not-plots guardrails, and JSON output specification"
+
+[blocks.seed_full_diviner]
+kind = "generator"
+source = "seed_full_diviner"
+visibility = ["diviner", "chronicler"]
+description = "Full world seed sections 1-7 verbatim from world/worldbuilding/seed.md"
+
+[blocks.places_reach_diviner]
+kind = "generator"
+source = "places_reach_diviner"
+heading = "## Places: openness and neighbours"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "What each place is open to and which places neighbour which (from world/worldbuilding/places.toml)"
+
+[blocks.diviner_story_so_far]
+kind = "generator"
+source = "diviner_story_so_far"
+heading = "## Where the story stands"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "World-level standing state from the chronicler (or agreed starting state)"
+
+# ---- Resident-safe slices pulled verbatim from world/worldbuilding/seed.md ----
+
+[blocks.seed_vibe_and_themes]
+kind = "seed_section"
+source = "## 2. Soul, Tone & Themes of the Narrative"
+heading = "## The world you live in"
+visibility = ["all_roles"]
+description = "Vibe, tone, vicarious existence, and open-ended themes verbatim from seed.md §2"
+
+[blocks.seed_wants_and_pacing]
+kind = "seed_section"
+source = "### Emergent Wants, Blind Spots & Pacing"
+visibility = ["all_roles"]
+description = "Emergent wants, blind spots, hyperfixations, and light touch verbatim from seed.md §3"
+
+[blocks.seed_observable_cosmology]
+kind = "seed_section"
+source = "### Night Sky, Lake, Weather & Instruments"
+visibility = ["all_roles"]
+description = "Observable Venus, sky states, lake light split, weather, curios, and instruments verbatim from seed.md §4"
+
+[blocks.seed_seedling]
+kind = "seed_section"
+source = "### The Seedling on the Windowsill"
+visibility = ["diviner", "study_resident", "narrator", "chronicler"]
+description = "Potted seedling on the Study windowsill verbatim from seed.md §1 (Study-familiar residents only)"
+
+[blocks.seed_sky_deep_conversation]
+kind = "seed_section"
+source = "### Sky & Deep Conversation (Diviner & Deep)"
+visibility = ["diviner", "anglerfish", "narrator", "chronicler"]
+description = "Sky <-> Deep conversation framing verbatim from seed.md §3 (restricted to diviner, Anglerfish, narrator, chronicler)"
+
+[blocks.seed_tone_guardrails]
+kind = "seed_section"
+source = "### Tone & Quiet-Night Guardrails"
+visibility = ["all_roles"]
+description = "Non-events belong and things that never happen here verbatim from seed.md §7"
+
+# ---- Resident role, identity, sheet, state, and explainers ----
+
+[blocks.resident_part]
+kind = "file"
+source = "roles/resident-part.md"
+heading = "## Your part: you play {name}"
+visibility = ["resident"]
+description = "Player framing, vicarious existence, player-vs-character boundary, and body/communication discipline"
+
+[blocks.places_for_resident]
+kind = "generator"
+source = "places_for_resident"
+heading = "### Places and how they connect"
+visibility = ["resident"]
+description = "All places from seed.md §5 merged with places.toml neighbours/openness, highlighting this resident's home zones"
+
+[blocks.character_self]
+kind = "generator"
+source = "character_self"
+heading = "## Who you are"
+visibility = ["resident", "narrator"]
+description = "This resident's full cast entry verbatim from seed.md §6 (body, zones, habits, communication, reactive states)"
+
+[blocks.character_sheet]
+kind = "generator"
+source = "character_sheet"
+heading = "## Your character sheet"
+visibility = ["resident"]
+description = "Stats (good_at/poor_at), known others (observable base from seed.md + holder's regard/ways, no closeness), and tonight's mood/conditions"
+
+[blocks.resident_story_so_far]
+kind = "generator"
+source = "resident_story_so_far"
+heading = "## Your story so far"
+visibility = ["resident"]
+description = "Chronicler's standing state for this resident (world/story/state/<char>.md or Night-1 baseline)"
+
+[blocks.explain_character_sheets]
+kind = "file"
+source = "explain/character-sheets.md"
+heading = "## How to read a character sheet"
+visibility = ["resident", "narrator", "chronicler"]
+description = "Shared explanation of stats, good_at/poor_at overrides, relationships, moods, and conditions"
+
+[blocks.explain_dice]
+kind = "file"
+source = "explain/dice.md"
+heading = "## How the dice work"
+visibility = ["resident", "narrator"]
+description = "Shared explanation of Catching, Holding, Attempting, Wits, Rapport, and Contests"
+
+[blocks.resident_how_night_goes]
+kind = "file"
+source = "roles/resident-how-night-goes.md"
+heading = "## How your night goes"
+visibility = ["resident"]
+description = "Four-step night flow (Evening -> Rounds -> Exchanges -> Journal) and rules of play"
+
+# ---- Turn-level dynamic blocks & instructions ----
+
+[blocks.evening_situation]
+kind = "generator"
+source = "evening_situation"
+heading = "## Tonight, as anyone can see it"
+visibility = ["resident"]
+description = "Diviner's venus_message & sky_and_weather, prior leavers in tonight's random order, eligible places, active conditions"
+
+[blocks.anglerfish_deep_sight]
+kind = "generator"
+source = "anglerfish_deep_sight"
+heading = "## What reaches the deep tonight"
+visibility = ["anglerfish"]
+optional = true
+description = "Anglerfish-only diviner cosmology strand and full sense of deep happenings"
+
+[blocks.recalled_memories]
+kind = "generator"
+source = "recalled_memories"
+heading = "## What comes to mind"
+visibility = ["resident"]
+optional = true
+description = "Visibility-gated hybrid RAG snippets from this resident's own past journals and witnessed records"
+
+[blocks.turn_evening_instructions]
+kind = "file"
+source = "roles/resident-evening.md"
+heading = "## Your evening"
+visibility = ["resident"]
+description = "Evening turn prompt and JSON schema instructions"
+
+[blocks.round_situation]
+kind = "generator"
+source = "round_situation"
+heading = "## This round"
+visibility = ["resident"]
+description = "Current place, neighbours, visible others, outcome of last action / Holding reaction, active conditions, and caught sensory items"
+
+[blocks.turn_round_instructions]
+kind = "file"
+source = "roles/resident-round.md"
+heading = "## What you make of it and what you do"
+visibility = ["resident"]
+description = "Round turn prompt and JSON schema instructions"
+
+[blocks.exchange_situation]
+kind = "generator"
+source = "exchange_situation"
+heading = "## Right now"
+visibility = ["resident"]
+description = "Who turned to you, what they visibly did as you caught it, how their gesture landed, and any Holding reaction"
+
+[blocks.turn_exchange_instructions]
+kind = "file"
+source = "roles/resident-exchange.md"
+heading = "## Your response"
+visibility = ["resident"]
+description = "Exchange turn prompt and JSON schema instructions"
+
+[blocks.journal_situation]
+kind = "generator"
+source = "journal_situation"
+heading = "## The night has settled"
+visibility = ["resident"]
+description = "Closing cue with tonight's ending place and active conditions"
+
+[blocks.turn_journal_instructions]
+kind = "file"
+source = "roles/resident-journal.md"
+heading = "## Your journal"
+visibility = ["resident"]
+description = "Private journal prompt and JSON schema instructions"
+
+# ============================================================================
+# CONTEXTS (ordered assembly specs executed by tools/venus_context.py)
+# ============================================================================
+
+[contexts."diviner.system"]
+role = "diviner"
+description = "System prompt for Step 3 (Diviner): sets happenings in motion from Venus's day reading"
+blocks = [
+  { id = "world_opening" },
+  { id = "diviner_opening" },
+  { id = "roles_overview" },
+  { id = "seed_full_diviner" },
+  { id = "places_reach_diviner" },
+  { id = "diviner_story_so_far" },
+  { id = "diviner_job" },
+]
+
+[contexts."resident.system"]
+role = "resident"
+description = "System prompt for any resident player (parameterized by resident id; enforces strict visibility)"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "resident_part" },
+  { id = "seed_vibe_and_themes" },
+  { id = "seed_wants_and_pacing" },
+  { id = "seed_observable_cosmology" },
+  { id = "seed_seedling", when = "study_resident" },
+  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "places_for_resident" },
+  { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_sheet" },
+  { id = "resident_story_so_far" },
+  { id = "explain_character_sheets" },
+  { id = "explain_dice" },
+  { id = "resident_how_night_goes" },
+]
+
+[contexts."resident.evening"]
+role = "resident"
+description = "Turn 1 user message: resident chooses where to spend tonight before knowing what is stirring"
+blocks = [
+  { id = "evening_situation" },
+  { id = "anglerfish_deep_sight", when = "anglerfish" },
+  { id = "recalled_memories" },
+  { id = "turn_evening_instructions" },
+]
+
+[contexts."resident.round"]
+role = "resident"
+description = "Turn 2 user message: resident receives caught sensory items, visible others, and prior outcome, and states intention"
+blocks = [
+  { id = "round_situation" },
+  { id = "recalled_memories" },
+  { id = "turn_round_instructions" },
+]
+
+[contexts."resident.exchange"]
+role = "resident"
+description = "Turn 3 user message: turn-taking interaction with another resident in the same place"
+blocks = [
+  { id = "exchange_situation" },
+  { id = "recalled_memories" },
+  { id = "turn_exchange_instructions" },
+]
+
+[contexts."resident.journal"]
+role = "resident"
+description = "Turn 4 user message: end-of-night private journal written in the resident's own voice"
+blocks = [
+  { id = "journal_situation" },
+  { id = "turn_journal_instructions" },
+]
+
+# Planned future contexts (documented here so full multi-role visibility stays in one place):
+[contexts."narrator.round"]
+role = "narrator"
+planned = true
+description = "Planned: Narrator sees world_opening, roles_overview, in-world seed + Sky<->Deep, places_reach_diviner, diviner_story_so_far, explain_character_sheets, explain_dice, divination.json (never Venus PC reading), and residents' actions"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "places_reach_diviner" },
+  { id = "diviner_story_so_far" },
+  { id = "explain_character_sheets" },
+  { id = "explain_dice" },
+]
+
+[contexts."chronicler.update"]
+role = "chronicler"
+planned = true
+description = "Planned: Chronicler reads the full night and all resident journals to update world/story/state/, character files, places.toml, and memory records"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "seed_full_diviner" },
+  { id = "places_reach_diviner" },
+  { id = "diviner_story_so_far" },
+  { id = "explain_character_sheets" },
+]

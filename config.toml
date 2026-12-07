@@ -9,3 +9,27 @@ root = "../world"
 worldbuilding = "worldbuilding"
 story = "story"
 episodes = "episodes"
+
+# Step 1 of the episode pipeline: what tools/venus_activity.py reads.
+# Put personal paths in config.local.toml, never here. Its output folder is git-ignored.
+[venus]
+output = "private/venus-activity"
+claude_projects = "~/.claude/projects"
+codex_home = "~/.codex"
+antigravity_summaries = "~/.gemini/antigravity/conversation_summaries.db"
+controlled_drift = ""   # a Controlled Drift checkout; empty = not read
+git_roots = []          # folders searched for git repositories
+exclude_paths = []      # path fragments to skip in every source
+max_message_chars = 2000
+handle = "the person at the keyboard"   # what models call the user; set your own in config.local.toml
+
+# Contextual memory recall (RAG) for residents: visibility-gated hybrid retrieval.
+# num_gpu = 0 keeps the tiny embedder on CPU RAM so the main chat model stays resident in GPU VRAM.
+[embeddings]
+model = "nomic-embed-text"
+url = "http://localhost:11434/api/embed"
+num_gpu = 0
+min_score = 0.35
+max_items = 3
+max_chars = 1500
+cache_dir = "private/memory-cache"

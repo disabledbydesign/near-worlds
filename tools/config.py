@@ -11,19 +11,41 @@ REPO = Path(__file__).resolve().parent.parent
 FOLDERS = ("worldbuilding", "story", "episodes")
 
 
-def story_paths():
-    """Return {"root": Path, "worldbuilding": Path, "story": Path, "episodes": Path}."""
+def _merged_section(section: str) -> dict:
+    """Read a table from config.toml, overlaid with config.local.toml if present."""
     settings = {}
     for name in ("config.toml", "config.local.toml"):
         path = REPO / name
         if path.exists():
             with path.open("rb") as file:
-                settings.update(tomllib.load(file).get("story", {}))
+                settings.update(tomllib.load(file).get(section, {}))
+    return settings
+
+
+def story_paths():
+    """Return {"root": Path, "worldbuilding": Path, "story": Path, "episodes": Path}."""
+    settings = _merged_section("story")
     root = (REPO / Path(settings["root"]).expanduser()).resolve()
     paths = {"root": root}
     for folder in FOLDERS:
         paths[folder] = (root / Path(settings[folder]).expanduser()).resolve()
     return paths
+
+
+def embedding_settings() -> dict:
+    """Return merged [embeddings] config with resolved cache_dir Path."""
+    defaults = {
+        "model": "nomic-embed-text",
+        "url": "http://localhost:11434/api/embed",
+        "num_gpu": 0,
+        "min_score": 0.35,
+        "max_items": 3,
+        "max_chars": 1500,
+        "cache_dir": "private/memory-cache",
+    }
+    settings = {**defaults, **_merged_section("embeddings")}
+    settings["cache_dir"] = (REPO / Path(settings["cache_dir"])).resolve()
+    return settings
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Story machinery
 
-How episodes get made, triggered, delivered and shared. The pet's actual story material is kept out of this repo (see "Folders"). Research behind this: [research-episodes.md](research-episodes.md). Last updated 2026-11-29.
+The agreed design for creating, saving, and delivering episodes. The runner remains to build. The private world repository contains the story seed and the selected visual kit. [Research notes](research-episodes.md)
 
 ## Direction the owner has agreed
 
@@ -11,16 +11,23 @@ How episodes get made, triggered, delivered and shared. The pet's actual story m
 - The pet is tired if the owner was up late on the computer, as a signal to them.
 - Every GIF and all text made along the way is kept.
 - The story is private to start; publishing some of it later is possible.
+- The story starts in the Study with the Cat, Octopus, and Inkblob. More of the cast and settings can enter the story gradually.
+- The written episode presents the narrator’s scene and the attributed character journals together. A quiet moment can be a complete episode.
 
-## Roles (proposed)
+## Episode workflow
 
-| Role | Does | Does not |
-|---|---|---|
-| Narrator (model) | Decides what the world offers: weather, visitors, finds | Roll dice or change state itself |
-| Character (model) | Decides what the pet wants and does; keeps its diary | Rewrite the world |
-| Artist (model) | Turns a storyboard into drawing instructions | Redesign the pet |
-| Code | Rolls dice, keeps stats and map, checks rules, renders, archives | Invent |
-| Owner | Helps write the seed; may revise or retire things afterwards | Approve each episode |
+1. **Prepare the inputs.** Code loads the approved world rules and the state after the last completed episode. A new story starts from its agreed starting state. Retrieve relevant original records that the receiving role is allowed to see.
+2. **Design the opening.** The narrator sets up what happens in the world, where it happens, who is present, and what each character can notice. This is the first model call that writes the episode.
+3. **Let characters respond.** Separate calls give each character their observations, their own memories, and their own point of view. Each decides what to do and why.
+4. **Resolve the outcome.** Code applies the scene rules and rolls for meaningful uncertainty or eligible rare events. Ordinary actions go ahead without a roll. Record what happened and who saw or heard it.
+5. **Write the episode.** Character calls write their private journals and propose changes to beliefs, wants, routines, or relationships from evidence they can access. The narrator writes the scene and its visible beats from the resolved events. Assemble the reading view from the original scene and attributed journals.
+6. **Storyboard and render.** Choose the visible moment and stage it in stills. Use a timed rough cut to check the action and rhythm. Build the animation with selected art, compatible poses, and renderer-controlled contact, motion, and effects. Check the finished GIF at 240×135 with the chosen display profile.
+7. **Save and queue.** Save the completed text, GIF, and next story state together. Keep failed drafts and diagnostics for review. A held run leaves the story at its last completed state.
+
+## Generation and delivery
+
+- Generate one episode a day when the computer is available. Skip missed runs. Keep the story moving while earlier episodes wait in the mailbox.
+- Open waiting episodes in story order. Use USB for screen delivery and get the owner’s approval for each write. Timed uploads and automatic retries require an owner-approved hard daily cap. [Protocol](protocol.md) · [Screen wear](memory-wear.md)
 
 ## Mechanics (proposed, to design)
 
@@ -30,19 +37,6 @@ How episodes get made, triggered, delivered and shared. The pet's actual story m
 - **The moth:** being up late raises the odds, a roll decides, a rest period stops repeats, and it appears in a later episode.
 - **Signals and surprises differ:** tiredness should be dependable and timely to work as a signal; the moth should be neither. Mail delivery can delay a signal, so the desktop or key lights may need to carry it sooner (open).
 
-## Episode steps (proposed first version)
-
-1. **State in:** map, stats, open threads, flags.
-2. **Offer:** code picks the events allowed now; the narrator chooses or elaborates; dice decide outcomes.
-3. **Response:** the character says what the pet does and why, as text.
-4. **Premise and beats:** one sentence, then three to five beats.
-5. **Storyboard:** one still per beat, readable without sound at 240x135. Cut what cannot be shown.
-6. **Rough cut:** the stills held in sequence, to check pacing before any detail.
-7. **Animate:** key poses first, in-between frames only where needed.
-8. **Look and revise:** render, have a model that can see images (if one works locally) check it, fix, limited rounds.
-9. **Checks:** size, frame count, character sheet, nothing private on screen.
-10. The episode is archived and waits as mail. No per-episode approval.
-
 ## Running without per-episode approval (owner, 2026-11-29)
 
 The owner will not approve each episode, so canon is not top-down: we build the seed, local models build the world out as they tell the story, and we see what happens.
@@ -51,13 +45,64 @@ What then has to hold it together (inferred, to design):
 
 - Code checks every episode: map and rules, character sheet, size and frame count.
 - **Model output is data that our code renders.** Do not run model-written programs unattended.
-- Nothing from the owner's work or files reaches the models; triggers are yes/no flags.
+- Local models may read the owner's work in full (agreed 2026-12-05). What they read stays on this computer, in git-ignored files, and is never published. Story files hold no activity dates or times.
 - Everything is archived, so an unwanted turn can be retired later.
-- Still to agree: a daily upload cap, and whether each delivery asks before writing. Until then, ask before every write.
+
+## Pipeline from activity on this computer (agreed 2026-12-05)
+
+Built one step at a time; each step is run on real data and its inputs and outputs are reviewed before the next is built. **What the owner reviews is exactly what passes between steps:** each model's input verbatim and its output verbatim, and nothing written for review in between. Checks and raw data go to `private/diagnostics/`, and their findings are reported when a step runs.
+
+1. **Collect** (`tools/venus_activity.py`, built). Code, no model. A brief account of each piece of work: for each AI work session (Claude Code, Codex, Antigravity), its title, the owner's opening request and the assistant's final reply, capped, and whether an automated helper ran it; Claude memory files that changed; git commit messages; Controlled Drift tasks done, created or changed, plus goals, strategies and projects as standing context. Full transcripts and saved files are left out: a first version read them and gave about 2.4 million characters a week, mostly AI replies and copied drafts. The brief version gives about 90,000. Each item keeps a reference to its source. Writes a private record and a day-by-day report to `private/venus-activity/` (git-ignored). Status is `activity`, `quiet` (everything checked, nothing happened: a valid input) or `incomplete` (a source failed). Skips anything whose path contains "excluded_folder"; redacts common secret patterns. This project's own sessions are excluded so design talk is not read as story.
+2. **Venus's currents** (`tools/venus_currents.py`, `prompts/venus-currents.md`, first version built). One local model call per day (05:00 to 05:00, so work after midnight belongs to the day before). Input: the day's step-1 items with short IDs, a late-night flag computed by code, and background from Controlled Drift (goals, unfinished projects with their goals and notes, strategies, focus period). Output, as JSON constrained by a schema: a plain account of each piece of work written for a reader who was not there (the life around the work, told first from Controlled Drift's goals, projects and focus period; then for each piece its project and goal, why it matters, who was involved, what happened, turning points, how it went, what it felt like, evidence), and three to five of Venus's currents: the day's patterns as forces and weathers, with no names or times. The prompt asks for paragraphs and explanation rather than "details", which drew isolated trivia. Code checks that cited items, projects and goals exist, that every item is accounted for, flags names from the record in the currents, and flags work put under "none that fits" when it shares a folder with work that has a project. Writes `model-input.txt` and `day-on-venus.json` to `private/venus-currents/`. The handoff is the model's reply minus its item IDs and its list of unused items, which are only for checking; the verbatim reply stays in diagnostics. First model: `gemma4:26b` (about three minutes a day). Still to try: other models, thinking on, and the currents alone without the plain account.
+3. **The diviner** (`tools/venus_diviner.py`, `prompts/diviner.md`, first version built). Its job is to set things in motion, not to resolve them (agreed 2026-12-05). Input: `day-on-venus.json` (all of it, so context shapes the translation), the seed's sections 1–7 pasted verbatim as its toolbox of metaphors (section 8, the visual spec, is left out), and where the story stands (for now its agreed start). Output, as JSON: first tonight's weave (how the currents meet one another and the world, written before anything else), then Venus's message tonight as images, the sky and weather, and three to six happenings that begin. Each names the currents it carries, then, before the scene, four strands on how it is woven into the currents, the world's soul, its cosmology, and its places and residents (a strand can be faint; it is not forced), so the day and the world shape the happening rather than sitting as one line among many; then what begins, where, what reaches each of the seed's places, in full and at the edge (the places come from seed section 5, so residents can be told only what reaches them; not who notices; a happening's `where` may name a new place, which joins the map through the chronicler once the story goes there) and what it leaves open. A happening may carry one current or several where they meet, and allegory is one approach among others (inversion, displacement, an echo across a threshold, an absence). The prompt casts it as a dungeon master preparing a session and explains, just before the output, what happens to its output (the dice, residents who each choose what they do, the narrator, the chronicler), so it writes hooks rather than plots and keeps residents out of the happenings. Happenings grow out of tonight's weave. It does not say what anything means, who notices it, or how it ends; the seed's open mysteries (the Sky ↔ Deep conversation, the seedling) stay open. Code checks for names, times and numbers from the day, and that carried currents exist. Writes `model-input.txt` and `divination.json` to `private/diviner/`. A day with nothing on Venus runs with `--quiet`.
+
+After the diviner (agreed with the owner 2026-12-05, after a first draft built too fast). Principles: the dice decide only what is uncertain (what a resident perceives, whether an attempt works, how a happening turns); the characters decide what they want, where they go and what they do; misreading belongs to the characters, not to the happening. A mechanic has to do something for the story.
+
+**The code is behind this design.** `tools/venus_residents.py` and `prompts/resident*.md` still hold the first draft (an arrival gate, a blind choice of place, no moods or keen-ons). They will be rebuilt to the design below, one tested piece at a time, each shown to the owner before the next is built (the narrator's input, each character sheet one at a time, and so on). What carries over: the edge text, the perception roll, the verbatim character material, and saving every roll with its dice seed.
+
+4. **Everything the diviner starts happens tonight.** No arrival gate. A happening belongs to its night: by morning it has stopped, changed, or left a trace. It is not a queue that builds up. What carries forward is what it left (a trace nobody has found, a thread that matters, what someone saw or did), recorded by the chronicler; a later diviner develops it only if it chooses to. A happening nobody noticed still happened, and its traces can be found later and misread. The diviner is not told where the residents are, so the world moves on its own and nobody is placed in front of a happening (no obligatory screen time).
+5. **The residents' night.**
+   - **Who.** For now every episode has the three core residents (the Cat, the Octopus, the Inkblob); to refine later. They are not strangers: they share a home and are warm with one another; the rest of how they know one another can emerge in their journals.
+   - **Supporting cast (agreed 2026-12-06).** The Axolotl, the Anglerfish and the Jellyfish live in their places and are players with their own models, like the trio; the narrator does not play them. Opacity (the Anglerfish's reasons) is written into their own sheets, and perception already keeps each resident's inner life from the others. Rare happenings (the moth, the Venusian Alien) come by their own conditions and are not players. New characters join when the story brings them, through the chronicler. **Strangers by chance, acquaintances by choice, and not every night:** until a relationship has grown (closeness +1 or more, set by the chronicler, so not at a first meeting), code rolls each night where in its range a supporting resident is, or away (first-draft weights in its character file), and a happening whose places-and-residents strand calls to it doubles its odds at that happening's place. A resident who goes there may notice it like anything else, and it may notice them or keep hidden. Once a relationship has grown, a further roll each night decides whether it is drawn toward the one it knows (more likely the closer they are); only then does it get its own evening call and choose where to go, and even then its mood may keep it away. Otherwise it is placed by its range as before. **The Anglerfish** knows more of the deep's half of the conversation with Venus than anyone, and does not share it plainly: it is shown more of the diviner's output than the others (the cosmology strand and the full sense of every happening that reaches the deep), and what it makes of the conversation accumulates in its own journal and story, kept from the others. **Newcomers** (agreed): a new creature first appears as something glimpsed in a happening (the seed's open slots are candidates). If residents keep engaging with it, the chronicler gives it a sheet (seed slot, what has been seen, stats, moods) and it joins the supporting cast as a stranger with a range. No fixed rate.
+   - **Relationships (agreed 2026-12-06).** One record per direction (the Cat's view of the Axolotl is not the Axolotl's view of the Cat), each shown only to its holder: `regard` in words (how one sees the other, what has passed between them), `ways` in words (what one likes doing with the other and how they tend to be together, including what has gone badly) and `closeness` from −2 to +3, a modifier on rapport rolls toward that one. The trio start with a short regard ("You share a home with … and are warm with one another") at closeness +2; a first meeting starts at 0 with a first impression. The chronicler rewrites them from the journals. Relational dynamics are not explained to the narrator: they come from the characters' natures, their rolls (a failed nerve roll is a reaction they did not choose) and these records, so a resident that frightened another a few times can learn not to. 
+   - **Evening.** Each night code rolls each resident's mood from one shared board of moods (calm, content, curious, playful, joyful, contemplative, hyperfixated, shy, wary, bored, agitated, longing, withdrawn, sleepy), weighted per character (agreed 2026-12-06: the Inkblob leans shy, the Octopus hyperfixated and contemplative, all a bit curious). When the owner was up late, sleepy weighs far more and playful, joyful and curious less. Reactive states (startled, inking, asleep) are not starting moods; they come in play. The resident is told its mood and plays from it; the character guide says how it shows, which also gives the GIF a pose (a mood with no pose yet uses the nearest and flags one to make). The chronicler changes the weights as characters develop. The residents then choose, one at a time in a random order each night, where to go and what they are doing, from that mood, the visible night (Venus's message, the sky and weather), their habits and their own story. Each knows where the ones before it went, as you would notice someone leave the room, so it can follow, avoid or ignore them.
+   - **Noticing.** For each thing that reaches a resident's place (the diviner writes a full sense and an edge for each place), a short narrator call judges whether it touches what that resident is keen on (yes, somewhat, no); the judgement is a bonus on its perception roll, which decides whether it catches the thing fully, only at its edge, or not at all. It is never told what it missed. What each resident is keen on is written in plain words in its character sheet, starting from the seed and the character guide. No sense tags for now. A night where nothing reaches a resident is a complete evening. Beyond the places the diviner lists, a resident keyed in to something (its perception good-at) may roll for it from a neighbouring place at −4, and can catch at most the edge. **Reach (agreed 2026-12-06):** `places.toml` in the world's worldbuilding folder says what each place is open to (the sky, the lake, the deep) and which places neighbour which. The diviner is shown it; a check flags a sky happening that misses a place open to the sky; neighbours give the edge roll. New places join it through the chronicler.
+   - **Choosing.** Each resident reads what it caught in its own way (it may be right, wrong or confused) and chooses what to do: pursue it, ignore it, go and find someone, go elsewhere.
+**Stats (agreed 2026-12-05).** Numbers only where an outcome is uncertain; personality, wants and curiosity live in words. Five stats, each a d20 modifier from about −2 to +3: perception (catching what reaches you), nimbleness (the body doing what it tries), wits (deliberately working something out), rapport (affecting others: drawing along, comforting, reading a mood, being believed) and nerve (keeping on toward something uncertain). Under each, what the resident is good at and poor at, in words; when the narrator calls for a roll it names the stat and whether one of these applies. A poor-at is an exception, not a small dent (agreed 2026-12-06): the Cat has high nerve except when startled, and then its nerve is low. So poor at gives the stat −2, or two below its value if that is lower, and good at gives +2, or two above its value if that is higher; very poor and very good at do the same with 4 (the Anglerfish's nerve near the surface). The Cat's nerve is +2, and −2 when startled. Perception's good-at is also what the resident is keen to notice. Reading what reaches you is free and partial, so misunderstanding comes mostly from partial information; deliberately working something out is a wits roll, and success gives a true detail, never the meaning. Rapport never overrides another resident's choice: success makes the pull or the comfort land clearly, and the other still decides. 
+
+**Character files (agreed 2026-12-06).** One file per character in the world's `worldbuilding/characters/` folder (`cat.toml`, `octopus.toml`, ...) holds what the dice and the night need: its stats, its mood weights, its side of each relationship and, for the supporting cast, its whereabouts. `_shared.toml` beside them holds what all characters share (the stats in order, the mood board, how tiredness tilts moods), with comments for people. Who a character is in words stays in the seed's cast and is read from there, never copied; the character guide is for artists and is not given to the residents. The chronicler changes the files as the characters develop. A resident's character sheet is built from these sources each night. What it should hold is being replanned (see "Resident context: to plan next" below): the current draft holds only values, which the owner found too minimal to explain the character.
+
+**Explanations are separate from sheets (agreed 2026-12-06).** Anything a model needs explained (what the story world is and who plays which part, how to read a character sheet, how the dice work) is written once, in `prompts/explain/`, and every role that needs it gets the same text. Each role's own prompt says only what that role is and does. The resident's frame asks of every part: what does the model need to know, and to do, to play this character? It is written as instructions to a player, not as our notes.
+
+**How residents communicate.** Each resident communicates as its seed entry says. The Cat communicates through cat habits only, with no words (recorded in the seed). The others are still to be settled.
+
+**How a happening turns (agreed 2026-12-05).** During the night the narrator rolls a turn for each happening someone is engaged with, and once at the end for those nobody engaged with (to see what trace they leave). Turns: deepens, shifts, fades, hides, reveals, misleads, answers (the other side of the sky ↔ deep conversation replies), echoes, turns toward whoever approached, lingers past dawn. A turn is what the happening does; the resident's roll decides how much of it the resident experiences, and the narrator reads the two together into one of a range of experiences rather than a binary. For "hides": a good roll sees it slip away, a middling one finds only the absence and a trace, a poor one finds nothing and cannot be sure there was anything. The turn is a prompt the narrator interprets, not a script; whether a current's strength tilts the odds is open.
+
+6. **Narrator and rounds.** The narrator is its own role with its own context, separate from the diviner (agreed 2026-12-06): it reads the diviner's output but never the owner's day, so the day has one less place to leak into the story. The night plays out in rounds. Each round, code rolls a turn for each happening someone is engaged with; every resident is told, privately, what reaches it, who else is there and what they are visibly doing, and all answer at once with what they do; the narrator resolves it, rolling only where something is uncertain, and tells each what it now sees, including what the others did. Residents in different places are separate threads that meet if one goes to another; they can also reach one another in the seed's ways (a sign, a sound, a sent bubble), which arrives a round later and is caught through perception. **Exchanges:** when residents in one place turn to one another, the narrator opens an exchange: they act in turn, each told what the other did as its own perception catches it, for as many calls as it takes to settle, then the rounds resume. The number of calls is open; there is only a safety cap on runtime. One model plays everyone for now, in separate conversations; a model per character can be tried later if voices blur. Rounds continue until the narrator judges the night has settled. The GIF shows what fits on the 240×135 screen; the text can hold more.
+
+**Rolls (agreed 2026-12-06).** Three kinds, each d20 + stat, adjusted by whichever good-at or poor-at applies (and ± closeness for rapport toward someone, and any condition):
+
+- **Catching** (perception): what reaches you, as above.
+- **Holding** (nerve): rolled when something happens *to* a resident that could unsettle it; not chosen. On a failure a reaction takes over for a moment, from its body's reactive states in the character guide (the Cat's arch and hiss, the Octopus's blanch or ink, the Inkblob's boil or bead). The resident is told both sides of it: what its body did, and which part of its own sheet the moment touched (for the Inkblob, how others see it), which becomes the frame it reads the moment through. Then it chooses what to do from there.
+- **Attempting** (nimbleness, wits, rapport, or nerve to press on): when a resident tries something uncertain. The narrator rates the difficulty on a named ladder, and code turns the name into a target (draft: very easy 5, easy 8, fairly easy 10, ordinary 12, fairly hard 14, hard 16, very hard 18, all but impossible 20). Named steps keep a model's judgements more consistent than a raw number would. Beat it by 5 or more: it works, with something extra. Meet it: it works. Miss by up to 5: partway, or at a price (wet, slow, seen). Miss by more: it goes differently, and something else happens in its place; never harm. A natural 20 is a moment of grace; a natural 1 a harmless comic mishap.
+
+Rapport decides how a gesture comes across (play reads as play, or as a sudden rush), never how the other answers; if the gesture could unsettle the other, the other rolls to hold. When two bodies contest (one hides, one seeks), both roll and the higher wins; close is partway.
+
+**Conditions (agreed 2026-12-06):** tired, soaked, shaken, emboldened, uneasy about a place. Each is a frame and a modifier: the resident's model is told its character is tired (or soaked, or shaken), which shapes what it decides; and the condition works as a temporary good-at or poor-at in words ("tired: poor at staying alert"), applied only where it plainly bears. It may also tilt the mood weights (tired raises sleepy). Set by code (tired, from the late-night flag), by the narrator during the night (soaked, shaken) or by the chronicler across nights (emboldened, uneasy), each with how long it lasts.
+7. **Journals.** One entry per resident at the end of the night, including any supporting resident who played: the night as it lived it, misreadings included, and its thoughts about the others. The journals are what the chronicler reads to update relationships, ways and conditions, so a resident's own reading of a moment (the Inkblob's sense that it was rejected) is what carries forward for it.
+8. **Chronicler.** After each episode, records what happened and what was suggested, never settling meanings. It updates the characters as well as the world: their dispositions, what they are keen on, their stats and how they regard one another change with what happened (the Octopus may grow wary of the deep after something there), so the characters grow. It records: residents and places (new ones join when a story brings them), kinds of rare happening (the moth is the first; new kinds can join), things in motion, and open mysteries with what has been glimpsed and how residents have read it. It keeps the full archive apart from a current-state record that the diviner reads, rewritten rather than appended to so it stays a steady size. Recent episodes alone would let the story drift, so the state record carries long-lived threads, wants and mysteries, not only the last few episodes.
+
+Threads can take time (agreed 2026-12-05): a happening may span several episodes through the chronicler's record, or play out within one episode through several exchanges between the residents and the diviner, or both.
+
+Possible later: a model that plays the deep or the seedling, whose reasons stay hidden from the rest of the world.
+
+Episodes must still come on days with no activity, and when this computer was off (the Pi can wake it).
 
 **Writing should attend to (proposed):** one clear want, one small change, feeling shown through pose and place. The text may hold more than the GIF shows.
 
 **Drawing (proposed):** the pet and places are drawn once as reusable parts. Models arrange them and add props or visitors, instead of redrawing the pet each time.
+
+Use solo or shared shots as the story calls for them. Models can specify distinct paths, poses, contact points, and motion timing. The renderer handles the motion and layer rules. New props or poses follow the selected art rules. Reuse checked episode art by its saved version. If a repair fails, finish with an alternate shot that preserves the story beat, or hold the episode if the art is essential. Flag either failure for review.
 
 ## Folders
 
@@ -71,16 +116,33 @@ Paths come from `config.toml` through `tools/config.py`; override per computer i
     0001-name/
       episode.gif
       script.md
+      journals/      attributed character entries
       storyboard.md
-      scene.json     what is in the scene
-      notes.json     story reasons and model used; no dates or times
+      scene.json     staging and animation data
+      notes.json     story reasons, source references, and models used
 ```
 
 Nothing is overwritten. The story root is its own git repository with no remote. A local folder is not a backup: pick a second home for it (open).
 
+## Resident context & single-source assembly (built 2026-12-06, first character: The Cat)
+
+Built to the agreed single-source and visibility principles:
+
+- **Executable context map (`prompts/context-map.toml`) and assembler (`tools/venus_context.py`):** Every context (`diviner.system`, `resident.system`, `resident.evening`, `resident.round`, `resident.exchange`, `resident.journal`, plus documented entries for `narrator.round` and `chronicler.update`) is assembled directly from one map. Each block declares its source (prompt file, exact `seed.md` heading slice, or Python generator) and allowed visibility tags (`all_roles`, `diviner`, `resident`, `study_resident`, `anglerfish`, `narrator`, `chronicler`). Attempting to include a restricted block in an unauthorized context raises `VisibilityError`.
+- **Clean `seed.md` slicing:** `world/worldbuilding/seed.md` separates in-world subsections from meta/PC/delivery subsections so the diviner pulls sections 1–7 while ordinary residents receive only in-world lore (no Venus-as-PC, no Sky ↔ Deep "conversation" framing, no GIF/keyboard/showrunner rules, no Late-Night Moth or Venusian Alien rules, no unknown cast). Each character entry in section 6 begins with an observable summary reused for `The others you know` (paired with the holder's own `regard` and `ways` from `<char>.toml`, never `closeness`), followed by full habits and involuntary reactive states used for `Who you are`.
+- **Shared prose reused with the diviner:** `prompts/shared/world-opening.md` and `prompts/explain/story-world.md` are shared verbatim between `diviner.system` and `resident.system` (`tools/venus_diviner.py` refactored onto `venus_context.py`, with `places.toml` reach included and a before/after diff command via `tools/venus_night.py inspect diviner-diff`).
+- **Growing memory (`tools/venus_memory.py`):** Combines chronicler-maintained per-character standing state (`world/story/state/<char>.md`, with a Night-1 default) with visibility-gated hybrid RAG (`visible_to` filter first, then structured tags + BM25 + CPU-pinned local Ollama embeddings via `num_gpu = 0` with SHA-256 disk caching in `private/memory-cache/`).
+- **Inspectable outputs (`tools/venus_night.py inspect`):** Saves side-by-side `verbatim-*.txt`, `annotated-*.txt` (provenance table, line numbers, inline block banners, and explicit withheld-items audit), `schemas.json`, and `manifest.json` for both Night 1 (`inspect cat`) and a synthetic Night-5 fixture (`inspect cat --fixture night-n`). Ready for owner review of The Cat before live model trials and expanding to the Octopus and Inkblob.
+
 ## Local model context
 
-Build each model input from explicit files. For story tasks, choose the current seed and the relevant continuity or episode entries. For art tasks, select the matching files from the private visual kit catalog. Put generated previews in a workspace outside these input folders. Keep the private world's `archive/` and review checkpoints outside the model's readable context.
+Build each model input from explicitly selected files. Include the approved world documents whole or copy exact passages. Add the current structured state and retrieve original context by character, place, object, or thread after checking visibility. Give each character its own observations and journals. The narrator may receive selected excerpts clearly attributed to the character who wrote them.
+
+For visual work, use the current private catalog and the matching stage, character guides, study references, and pose metadata. Record the selected files and their versions. The archive and review material stay outside model context.
+
+## First writing test
+
+Show one complete narrator assignment with the source material it will receive. Ask it to set up the opening of a Study episode and give the characters something to respond to. Review the actual opening it produces for clarity, tone, and room for character choices. Check exact copying and memory access in code. Test each subsequent step on its own and pause for the owner’s review before building the next.
 
 ## Sharing and privacy
 
@@ -92,18 +154,8 @@ Build each model input from explicit files. For story tasks, choose the current 
 
 ## Open questions
 
-- Should the model *be* the character, or write it? Try both.
-- Which model for which role? Installed candidates include `gemma4:26b` and `qwen3.6:35b-a3b` (and a coding preset). Gemma for writing and Qwen for code is the owner's hunch; drawing is unknown. Untested.
-- Can these models load and swap fast enough, and can one of them judge a rendered image?
-- Mail: one episode per connection, or a mailbox the owner opens?
-- How often is a new episode made?
-- Who is the resident? (Liked so far: axolotl, octopus, jellyfish, cat, inkblob.)
-
-## Order of work (proposed)
-
-1. **Thin world:** one page of seed (place, tone, resident, what never happens) and the smallest mechanics (a few places, two stats, one die, the moth).
-2. **One pilot episode by hand**, treated as disposable, to find what the world and steps are missing.
-3. Revise the world and mechanics.
-4. Give one step at a time to local models, comparing them on the same input.
-
-**Who builds the world:** the owner and Claude write the seed and the mechanics; local models grow it from there.
+- Which scene rules and roll thresholds work for the opening story?
+- How many levels should a current's `intensity` have, and how do they become modifiers? The owner wants more than the present three (faint, steady, strong), decided once the dice are designed.
+- Diviner output to watch: near-literal echoes of the day (an intermediate diffraction step may be needed, depending on how episodes read) and the same image recurring across runs (things sorting themselves into geometric order). Is that the day's real pattern or a generic pull in the model? More varied images from step 2 might help.
+- Which installed models give the strongest writing, compliant scene data, and useful visual review on the same test inputs?
+- Which display settings work best at native size on the keyboard?

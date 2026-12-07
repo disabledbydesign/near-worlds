@@ -1,0 +1,256 @@
+"""Step 3 of the episode pipeline: the diviner.
+
+Reads one day's reading from step 2 (`day-on-venus.json`) and the world seed, and sets
+things in motion in the world: Venus's message as images, the sky and weather, and a few
+happenings that begin. It resolves nothing. One local model call.
+
+    python tools/venus_diviner.py --day 2026-11-29             # uses the latest step-2 run for that day
+    python tools/venus_diviner.py --currents <step-2 run name>
+    python tools/venus_diviner.py --quiet                       # a day with nothing on Venus
+    python tools/venus_diviner.py --day 2026-11-29 --dry-run    # build the input only
+
+The seed's sections 1 to 7 go into the prompt verbatim (section 8 is the visual spec).
+Writes to private/diviner/<run>/ (git-ignored):
+  model-input.txt     exactly what the model received
+  divination.json     the model's reply, verbatim: what step 4 receives
+Checks and raw data go to private/diagnostics/diviner/<run>/.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
+import venus_activity as va  # noqa: E402
+import venus_context as vctx  # noqa: E402
+import venus_currents as vc  # noqa: E402
+
+REPO = va.REPO
+PROMPT = REPO / "prompts" / "diviner.md"  # legacy flat prompt kept for before/after diffing
+OUTPUT = REPO / "private" / "diviner"
+DIAGNOSTICS = REPO / "private" / "diagnostics" / "diviner"
+INPUT_FILE, ANNOTATED_FILE, HANDOFF_FILE = "model-input.txt", "annotated-input.md", "divination.json"
+SEED_STOP = "## 8."  # the visual spec starts here; the diviner gets everything before it
+
+# Until a chronicler keeps the story's state, the story stands at its agreed start
+# (docs/story-machinery.md, "Direction the owner has agreed").
+STORY_START = ("There are no episodes yet. The story starts in the Study with the Cat, Octopus, and Inkblob. "
+               "More of the cast and settings can enter the story gradually.")
+QUIET_DAY = {"note": "Nothing happened on Venus today: the PC was not used, or nothing was recorded. "
+                     "Venus sensed no currents.", "venus_currents": []}
+
+WOVEN = ("woven_into_the_currents", "woven_into_the_soul", "woven_into_the_cosmology", "woven_into_places_and_residents")
+HAPPENING_FIELDS = ("name", "carries") + WOVEN + ("what_begins", "where", "how_it_can_be_sensed", "what_it_leaves_open")
+
+
+def build_schema(places: list) -> dict:
+    """The reply's shape. Each happening says what can be sensed of it from which of the seed's
+    places, so code can tell each resident only what reaches it where it is."""
+    field = lambda f: ({"type": "array", "items": {"type": "string"}} if f == "carries" else
+                       {"type": "array", "items": {"type": "object", "properties": {
+                           "from": {"type": "string", "enum": places}, "what": {"type": "string"},
+                           "edge": {"type": "string"}},
+                           "required": ["from", "what", "edge"]}} if f == "how_it_can_be_sensed" else {"type": "string"})
+    return {
+        "type": "object",
+        "properties": {
+            "tonights_weave": {"type": "string"},
+            "venus_message": {"type": "string"},
+            "sky_and_weather": {"type": "string"},
+            "happenings": {"type": "array", "items": {"type": "object", "properties": {
+                f: field(f) for f in HAPPENING_FIELDS}, "required": list(HAPPENING_FIELDS)}},
+        },
+        "required": ["tonights_weave", "venus_message", "sky_and_weather", "happenings"],
+    }
+
+
+TEXT_FIELDS = tuple(f for f in HAPPENING_FIELDS if f != "carries")
+
+
+# ---------- input ----------
+
+def seed_text(path: Path | None = None) -> str:
+    """The seed's sections 1 to 7, verbatim."""
+    text = (path or config.story_paths()["worldbuilding"] / "seed.md").read_text(encoding="utf-8")
+    cut = text.find(SEED_STOP)
+    if cut < 0:
+        raise SystemExit(f"The seed has no '{SEED_STOP}' heading; check where the visual spec starts.")
+    return text[:cut].rstrip().removesuffix("---").rstrip()
+
+
+def seed_places(seed: str) -> list:
+    """The places of the map, as the seed's section 5 names them (e.g. "Indoors (The Study)")."""
+    section = seed[seed.index("## 5."):seed.index("## 6.")]
+    return re.findall(r"^\d+\.\s+\*\*(.+?):\*\*", section, re.M)
+
+
+def assemble_diviner_system(
+    story_so_far: str = STORY_START,
+    *,
+    seed_override: str | None = None,
+    handle: str | None = None,
+) -> vctx.AssembledPrompt:
+    """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth)."""
+    resolved_handle = handle if handle is not None else va.load_settings()["handle"]
+    return vctx.assemble_context(
+        "diviner.system",
+        handle=resolved_handle,
+        story_so_far=story_so_far,
+        seed_override=seed_override,
+    )
+
+
+def build_messages(reading: dict, seed: str | None = None, story_so_far: str = STORY_START) -> list:
+    assembled = assemble_diviner_system(story_so_far=story_so_far, seed_override=seed)
+    return [{"role": "system", "content": assembled.verbatim.strip()},
+            {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+
+
+# ---------- checks ----------
+
+def reading_terms(reading: dict, step2_packet: dict | None, seed: str, handle: str) -> set:
+    """Names from the day that must not enter the world: capitalised words and acronyms from
+    the step-1 items and the plain account, minus words the seed itself uses."""
+    terms = vc.record_terms(step2_packet) if step2_packet else set()
+    plain = [reading.get("the_life_around_the_work") or "", reading.get("day_summary") or ""]
+    for piece in reading.get("work", []):
+        plain += [str(v) for v in piece.values()]
+    for text in plain:
+        for word in re.findall(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b", text):
+            if word.lower() not in vc.COMMON:
+                terms.add(word)
+    if handle and not handle.lower().startswith("the "):
+        terms.add(handle)
+    seed_words = {w.lower() for w in re.findall(r"[A-Za-z'’\-]+", seed)}
+    return {t for t in terms if t.lower() not in seed_words}
+
+
+def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set) -> dict:
+    currents = {c.get("name") for c in reading.get("venus_currents", [])}
+    happenings = output.get("happenings", [])
+    texts = {k: output.get(k, "") for k in ("tonights_weave", "venus_message", "sky_and_weather")}
+    for h in happenings:
+        sensed = [s.get(k, "") for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) for k in ("what", "edge")]
+        texts[f"happening: {h.get('name')}"] = " ".join([str(h.get(k, "")) for k in TEXT_FIELDS
+                                                         if k != "how_it_can_be_sensed"] + sensed)
+    leaks, numbers = [], []
+    for where, text in texts.items():
+        found = sorted({t for t in terms if re.search(rf"\b{re.escape(t)}\b", text)})
+        if found:
+            leaks.append({"in": where, "terms": found})
+        if re.search(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(am|pm)\b|\b20\d\d\b|\b\d+\s+hours?\b", text, re.I):
+            numbers.append(where)
+    prompt_tokens = response.get("prompt_eval_count") or 0
+    results = {
+        "happening_count": len(happenings),
+        "unknown_currents_carried": sorted({c for h in happenings for c in h.get("carries", [])} - currents),
+        "currents_not_carried": sorted(currents - {c for h in happenings for c in h.get("carries", [])}),
+        "possible_leaks": leaks,
+        "times_or_numbers": numbers,
+        "lengths": {where: len(text.split()) for where, text in texts.items()},
+        "prompt_tokens": prompt_tokens,
+        "output_tokens": response.get("eval_count"),
+        "context_size": num_ctx,
+        "finished_normally": response.get("done_reason") == "stop",
+        "seconds": round((response.get("total_duration") or 0) / 1e9, 1),
+    }
+    problems = [k for k in ("unknown_currents_carried", "possible_leaks", "times_or_numbers") if results[k]]
+    results["sensed_from_nowhere"] = [h.get("name") for h in happenings if not h.get("how_it_can_be_sensed")]
+    if results["sensed_from_nowhere"]:
+        problems.append("sensed_from_nowhere")
+    if not 3 <= len(happenings) <= 6:
+        problems.append("happening_count")
+    if prompt_tokens >= num_ctx * 0.9:
+        problems.append("prompt_near_context_limit")
+    if not results["finished_normally"]:
+        problems.append("did_not_finish_normally")
+    results["problems"] = problems
+    return results
+
+
+def print_checks(checks: dict):
+    print(f"checks: {'all passed' if not checks['problems'] else ', '.join(checks['problems'])} "
+          f"({checks['seconds']} s, prompt {checks['prompt_tokens']} of {checks['context_size']} tokens)")
+    for key in checks["problems"]:
+        if checks.get(key) not in (None, [], 0):
+            print(f"  {key}: {checks[key]}")
+    if checks.get("currents_not_carried"):
+        print(f"  (note) currents no happening carries: {checks['currents_not_carried']}")
+
+
+# ---------- run ----------
+
+def latest_currents(day: str) -> Path:
+    runs = sorted(p for p in vc.OUTPUT.glob(f"{day}_*") if "dry-run" not in p.name and (p / vc.HANDOFF_FILE).exists())
+    if not runs:
+        raise SystemExit(f"No step-2 run for {day}. Run tools/venus_currents.py --day {day}, or pass --quiet.")
+    return max(runs, key=lambda p: p.stat().st_mtime)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--day", help="YYYY-MM-DD: use the latest step-2 run for this day")
+    source.add_argument("--currents", help="a step-2 run folder name")
+    source.add_argument("--quiet", action="store_true", help="a day with nothing on Venus")
+    parser.add_argument("--model", default="gemma4:26b")
+    parser.add_argument("--num-ctx", type=int, default=32768)
+    parser.add_argument("--temperature", type=float, default=0.8)
+    parser.add_argument("--think", action="store_true")
+    parser.add_argument("--dry-run", action="store_true", help="build and save the input, call no model")
+    args = parser.parse_args(argv)
+
+    step2_packet = None
+    if args.quiet:
+        reading, source_name, label = QUIET_DAY, "quiet day", "quiet"
+    else:
+        run = vc.OUTPUT / args.currents if args.currents else latest_currents(args.day)
+        reading = json.loads((run / vc.HANDOFF_FILE).read_text(encoding="utf-8"))
+        packet_file = vc.DIAGNOSTICS / run.name / "input.json"
+        step2_packet = json.loads(packet_file.read_text(encoding="utf-8")) if packet_file.exists() else None
+        source_name, label = str(run.relative_to(REPO)), run.name.split("_")[0]
+
+    seed = seed_text()
+    assembled = assemble_diviner_system()
+    messages = [{"role": "system", "content": assembled.verbatim.strip()},
+                {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
+    name = f"{label}_{tag}_{time.strftime('%H%M%S')}"
+    run_dir, data = OUTPUT / name, DIAGNOSTICS / name
+    run_dir.mkdir(parents=True)
+    data.mkdir(parents=True)
+    (run_dir / INPUT_FILE).write_text(vc.model_input_text(messages), encoding="utf-8")
+    (run_dir / ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (data / "manifest.json").write_text(json.dumps(assembled.manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (data / "run.json").write_text(json.dumps({"currents": source_name, "model": args.model, "num_ctx": args.num_ctx,
+                                               "temperature": args.temperature, "think": args.think, "messages": messages},
+                                              ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"reading: {source_name}; {len(reading.get('venus_currents', []))} currents -> {run_dir}")
+    if args.dry_run:
+        return 0
+
+    response = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think,
+                              schema=build_schema(seed_places(seed)))
+    (data / "raw-response.json").write_text(json.dumps(response, ensure_ascii=False, indent=1), encoding="utf-8")
+    content = response.get("message", {}).get("content", "")
+    try:
+        output = json.loads(content)
+    except ValueError:
+        print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
+        return 1
+    terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
+    checks = check(reading, output, response, args.num_ctx, terms)
+    (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
+    # the reply as it came, laid out with line breaks for reading (same data, as in step 2)
+    (run_dir / HANDOFF_FILE).write_text(json.dumps(output, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print_checks(checks)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
