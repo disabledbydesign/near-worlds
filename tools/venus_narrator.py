@@ -608,16 +608,19 @@ def run_episode(
             round_replies[res_id] = reply
 
             # Record enriched perceived memories now that we have the resident's own reading
-            reply_notices_by_num = {rn.get("number"): rn for rn in (reply.get("notices") or []) if isinstance(rn, dict)}
+            reply_notices_by_num = {
+                (rn.get("notice") if rn.get("notice") is not None else rn.get("number")): rn
+                for rn in (reply.get("notices") or []) if isinstance(rn, dict)
+            }
             for n in round_notices[res_id]:
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
                 why = (rn.get("why") or "").strip()
-                mem_parts = [f"At {place}, I noticed ({n['caught']}): {n['text'].strip()}"]
+                mem_parts = [f"At {place}, I noticed: {n['text'].strip()}"]
                 if reading:
-                    mem_parts.append(f"I read it as: {reading}")
+                    mem_parts.append(f"How I made sense of it: {reading}")
                 if why:
-                    mem_parts.append(f"({why})")
+                    mem_parts.append(f"How it felt: {why}")
                 candidate_memories.append({
                     "id": f"ep{episode_num:03d}-r{round_num}-{vctx.slug(n['happening'])}-{res_id}",
                     "episode": episode_num,
@@ -828,7 +831,7 @@ def run_episode(
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 else med["what_they_did"],
-                    "landed": med["how_it_landed"],
+                    "i_read": l_reply.get("how_i_read_it", ""),
                     "i_did": l_reply["what_i_do"],
                 })
                 for obs in also_present_ids:
@@ -1121,6 +1124,7 @@ _OUTCOME_MEANING = {
     "goes differently": "doesn't go as meant",
     "critical failure": "natural 1 — harmless comic mishap",
     "holds": "keeps composure",
+    "held": "keeps composure",
     "reaction": "body reacts before choosing",
     "continues": "happening stays steady",
     "deepens": "grows stronger or more intricate",
@@ -1216,7 +1220,11 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             return "Withheld silently; resident did not perceive it."
         rl = _round_obj(rnum)
         notices = (rl.get("notices") or {}).get(who) or []
-        rep_notices = {n.get("number"): n for n in ((rl.get("resident_replies") or {}).get(who) or {}).get("notices") or []}
+        rep_notices = {
+            (n.get("notice") if n.get("notice") is not None else n.get("number")): n
+            for n in ((rl.get("resident_replies") or {}).get(who) or {}).get("notices") or []
+            if isinstance(n, dict)
+        }
         base_h = what_h.split(" (from ")[0]
         for n in notices:
             if n.get("happening") == base_h:

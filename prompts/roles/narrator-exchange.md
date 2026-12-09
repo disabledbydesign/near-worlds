@@ -8,6 +8,6 @@ Remember:
 Return JSON with:
 
 - `what_they_did`: 1–2 sentences describing strictly what the listener visibly saw, heard, or felt from the speaker.
-- `how_it_landed`: 1 short phrase or sentence on how clear, warm, strange, or ambiguous the gesture felt to the listener (reflecting the roll outcome, without dictating how the listener responds).
+- `how_it_landed`: 1 brief sensory-clarity phrase (roughly 3–10 words) reflecting the communication roll's clarity or awkwardness (e.g., `"steady and clear"`, `"faint and ambiguous"`, `"sudden, sharp, easy to misread"`). Never tell the listener what it means or how they emotionally feel about it—interpretation and feeling belong strictly to the listener.
 - `triggers_holding`: `true` only if the gesture was sudden or startling enough to call for a Holding (Nerve) roll on the listener, otherwise `false`.
 - `holding_touched`: short phrase naming what on the listener's sheet was touched if `triggers_holding` is `true`, otherwise `null`.

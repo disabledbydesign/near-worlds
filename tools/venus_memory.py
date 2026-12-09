@@ -492,9 +492,11 @@ def exchange_record(
             parts.append(f"I began: {str(beat['i_began']).strip()}")
         if beat.get("other_did"):
             part = str(beat["other_did"]).strip()
-            if beat.get("landed"):
+            if beat.get("landed") and not beat.get("i_read"):
                 part += f" ({str(beat['landed']).strip()})"
             parts.append(part)
+        if beat.get("i_read"):
+            parts.append(f"How I took it: {str(beat['i_read']).strip()}")
         if beat.get("i_did"):
             parts.append(f"I responded: {str(beat['i_did']).strip()}")
         if parts:

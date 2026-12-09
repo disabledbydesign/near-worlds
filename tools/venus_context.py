@@ -1024,13 +1024,18 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     elif jd and jd.get("ending_place"):
         parts.append(f"Ending place: {jd['ending_place']}")
 
+    voice = ((ctx["characters"][ctx["resident_id"]].get("personality") or {}).get("voice") or "").strip()
     lines = [
         _t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts)),
+    ]
+    if voice:
+        lines.append(_t(ctx, "turn_recap.voice_line", voice=voice))
+    lines += [
         "",
         _t(ctx, "turn_recap.checklist_heading"),
         _t(ctx, "turn_recap.checklist", name=name),
     ]
-    return "\n".join(lines), "turn status recap + synthesis checklist", {"status_parts": parts}
+    return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {"status_parts": parts}
 
 
 def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:

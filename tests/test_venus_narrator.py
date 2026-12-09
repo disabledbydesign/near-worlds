@@ -50,7 +50,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             return {"parsed": {"where_i_go": chosen, "my_opening": f"I settle quietly in {chosen}."}, "raw": {}, "seconds": 0.1}
         if ".round" in label:
             min_n = schema["properties"]["notices"].get("minItems", 0)
-            notices = [{"number": i + 1, "how_i_read_it": "Something faint stirred near the glass.", "why": "My ears pricked."} for i in range(min_n)]
+            notices = [{"notice": i + 1, "how_i_read_it": "Something faint stirred near the glass.", "why": "My ears pricked."} for i in range(min_n)]
             return {
                 "parsed": {
                     "notices": notices,
@@ -204,9 +204,13 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         vm.validate_record(r)
         assert r["visible_to"] == [r["perspective"]]
         if r["kind"] == "exchange":
-            # Ensure no duplicate "I responded:" repetition bug
+            # Ensure no duplicate "I responded:" repetition bug, and listener's own reading is stored
             assert r["text"].count("I responded: I answer from") <= 1
             assert set(r["characters"]) == {"cat", "octopus", "inkblob"}
+            assert "How I took it:" in r["text"]
         if r["kind"] == "perceived":
-            # Enriched perceived memories include the resident's own reading
-            assert "I read it as:" in r["text"]
+            # In-character perceived memories never leak "(edge)"/"(full)" and include reading + emotional reaction
+            assert "(edge)" not in r["text"]
+            assert "(full)" not in r["text"]
+            assert "How I made sense of it:" in r["text"]
+            assert "How it felt:" in r["text"]

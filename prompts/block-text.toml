@@ -132,7 +132,8 @@ others_heading = "**Who else is visibly here as things quiet down:**"
 other = "- **{who}:** {doing}"
 
 [turn_recap]
-# Placed right before the JSON schema on every turn so mood, conditions, and habits stay at peak attention.
+# Placed right before the JSON schema on every turn so mood, conditions, voice, and habits stay at peak attention.
 status_line = "**Right now as {name}:** {parts}"
+voice_line = "**Your voice & sentence style:** {voice}"
 checklist_heading = "**Before you answer:**"
-checklist = "- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."
+checklist = "- Write in {name}'s own sentence rhythm and imagery above rather than echoing the weather's phrasing.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."

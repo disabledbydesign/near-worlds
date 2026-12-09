@@ -2,7 +2,7 @@
 
 Draft, 2026-12-07, for the owner to go through one piece at a time. The agreed design is in [story-machinery.md](story-machinery.md); this page lists what that design still needs before it can run a night, what is open in each piece, and the order to take them in.
 
-**What exists.** Prompt assembly for all six residents (system prompt plus evening, round, exchange and journal turns), the four reply shapes, the dice mechanism with agreed starting thresholds (piece 1, `rules/dice.toml`), the single-resident Evening + Catching + Round 1 live test (piece 2, `tools/venus_night.py try`), and the memory mechanism (piece 6). No full night has run yet: narrator, chronicler, and runner remain to build.
+**What exists (as of 2026-12-09).** Pieces 1, 2, 3, 4, 6, and 7 are built and live-tested on `gemma4:26b`: single-source prompt assembly for all six residents + Diviner + Narrator (`prompts/context-map.toml`, `tools/venus_context.py`), full dice & critical roll rules (`rules/dice.toml`, `tools/venus_dice.py`), CPU-pinned hybrid RAG (`tools/venus_memory.py`), and the full episode engine (`tools/venus_narrator.py`) running Openings, Catching rolls, Sealed Rounds, Narrator Judge/Resolve (`room_events`, happening updates), multi-party Exchanges (including group environmental inquiry), Supporting Cast whereabouts (`70–75%` away weights, no hard cap), Sealed Journals (with final-round context & Anglerfish `deep_signal`), enriched memory records, and grouped Roll Summary Audit Tables in `EPISODE-TRANSCRIPT.md`. **Remaining to build:** Piece 5 (the Chronicler) and Piece 8 (the daily automated runner).
 
 **Model:** `gemma4:26b` through Ollama for every role, as for the currents and the diviner.
 
@@ -40,64 +40,46 @@ Each piece below gives: what it does for the story, what is already agreed, what
 
 ### 3. The narrator
 
-**For the story.** It runs the night: it tells each resident what reaches it and who is there, calls for rolls, reads a roll and a happening's turn together into what each resident experiences, and judges when the night has settled.
+**For the story.** It runs the episode: it tells each resident what reaches it and who is there, calls for rolls, reads a roll and a happening's turn together into what each resident experiences, emits real-time `room_events` for dramatic visible shifts, and judges when the episode has settled.
 
-**Agreed.** Its own role, never sees the owner's day; rounds where everyone answers at once; the happening turns (deepens, shifts, fades, hides …); relational dynamics come from mechanics, not narrator instructions.
-
-**Open.** This is the largest design piece. It needs the same treatment the resident context had:
-- what the narrator receives and in what order;
-- what it returns each round (rolls requested, what each resident perceives);
-- how it reads a roll and a turn together;
-- the keen-on judgement call;
-- when the night ends;
-- a cap on runtime.
-
-**Build.** Large. Design one question at a time first.
+**Built & live-tested** (`tools/venus_narrator.py`, `prompts/roles/narrator-{job,judge,resolve}.md`, `tests/test_venus_narrator.py`). Split cleanly into Narrator Step A (`narrator.judge`: action roll judgments, holding checks, multi-party exchanges, contests, `keen_on`) → deterministic Python rolls (`tools/venus_dice.py`) → Exchanges sub-loop → Narrator Step C (`narrator.resolve`: 2nd-person outcomes, `room_events`, `visible_activity`, condition changes, happening updates, `episode_settled`). Outputs a full verbatim author-labelled `EPISODE-TRANSCRIPT.md` with grouped Roll Summary Audit Tables at the top.
 
 ### 4. Exchanges
 
-**For the story.** When residents turn to each other, they act in turn and each reads the other through its own perception. This is where relationships happen.
+**For the story.** When two or more residents in the same place turn to one another—or gather around a shared happening/object—they act in turn and each reads the others strictly through their own visible perception. This is where relationships happen.
 
-**Open.** How the narrator opens and closes one, and how many calls it can take.
+**Built & live-tested** (`tools/venus_narrator.py` Step 2e, `prompts/roles/narrator-exchange.md`, `prompts/roles/resident-exchange.md`). Supports 2+ `participants` and a shared `focus`. Core housemates read everyday cues without a roll; strangers/acquaintances roll Rapport (+ closeness). Narrator mediates strictly visible cues (no speaker intent or metanarration), optional Holding rolls fire on startling gestures, pulling away logs a visible retreat in `room_events`, and per-resident `exchange` memories are saved cleanly for RAG.
 
-**Build.** Medium, once the narrator exists. The resident side (prompt and reply shape) is built.
+### 5. Journals and the chronicler (NEXT UP)
 
-### 5. Journals and the chronicler
+**For the story.** Sealed private journals (`5-journal`, already built and wired with final-round `last_outcome`, `holding_reaction`, `room_events`, `others_here`, and Anglerfish `deep_signal`) capture each resident's own version of the episode, misreadings included. The **Chronicler** carries the story forward between episodes without ever settling open mysteries.
 
-**For the story.** Journals are each resident's own version of the night, misreadings included. The chronicler carries the story forward: standing state, relationships, conditions, mood weights, places, new characters, open mysteries. It records and never settles meanings.
+**Agreed Chronicler responsibilities to wire in Piece 5:**
+- **Append memory records** from the completed episode into `world/story/memories/episode-NNN.jsonl` (and embed via CPU-pinned `nomic-embed-text`).
+- **Rewrite standing state files** (steady size, not append-only): `world/story/state/world.md` (for Diviner: lingering traces, open threads, `emerging_themes` proposed only after ≥3 episodes, and any Anglerfish `deep_signal` for Episode N+1) and per-resident `world/story/state/<char>.md` (recent arc + short-lived *lingering pulls* lasting 1–3 episodes + `pending_deep_reply` for Anglerfish if away).
+- **Update `<char>.toml` with code-checked guardrails:**
+  - Two-stage personality growth: promote recurring *lingering pulls* or turning points into `[personality].emergent_traits` (cap ~6), and make small targeted arc-level edits to `[personality].voice` when personality shifts (logging voice changes in archive).
+  - Update pairwise `[relationships.<other>]` (`regard`, learned `ways`, `closeness` in `[-2, +3]`), `[world].knowledge` (cap ~6–8), `[world].known_places` (when learned from others), Inkblob `[body].form_vocabulary` (cap ~10), and gradual `[moods]` / `good_at` / `poor_at` nudges over ~5-episode arcs.
+  - Manage cross-episode conditions (`emboldened`, `uneasy`) and rare new map thresholds in `places.toml` (soft cap ~10–12 exterior/threshold zones, never indoor nooks) or newcomer sheets when residents keep engaging with a glimpsed creature.
 
-**Open.**
-- What the chronicler reads.
-- What it may change on its own, and what is checked by code.
-- How it rewrites rather than appends.
-- The diviner-facing state record versus each resident's state file.
+**Open to design first in Piece 5:**
+- Exact Chronicler input assembly (`chronicler.update` context in `context-map.toml`) and structured JSON output schema.
+- Which TOML updates apply automatically with strict Python validation vs. flag for review.
+- Archive format for historical episode snapshots and voice/trait evolution logs.
 
 **Build.** Large. Design first.
 
 ### 6. Memory
 
-**For the story.** Past nights come back to a resident when something tonight echoes them, and only what that resident lived or saw.
+**For the story.** Past episodes come back to a resident when something now echoes them, and only what that resident lived or saw.
 
-**Built** (`tools/venus_memory.py`, tests in `tests/test_venus_memory.py`).
-- **An append-only store**: `world/story/memories/episode-NNN.jsonl`. A record is never rewritten; a batch with a repeated id writes nothing.
-- **Two kinds of record, each one resident's own.** Its journal, kept verbatim. And what it caught of something: one record per resident, holding the full or edge text its catching roll gave it, visible to it alone. Who may recall a moment comes straight from that night's rolls, with no separate tagging.
-- **A turn's search** is built from the turn itself: the text that reached the resident, its place and who is there. The inspect tool now uses this instead of hand-picked keywords.
-- **Three recall modes**, set in `config.toml` `[memory]`: `search`, `recent` (its own last few journals, no search) or `both`. The privacy gate applies in every mode.
-- New records are embedded as they are written, when the embedder is running.
-
-**Still to decide (owner).** Which recall mode, and how many recent journals (now `search` and 3, as before). What the chronicler adds to the store beyond journals and caught moments, if anything.
-
-**Not wired yet.** Nothing calls the writers until a night runs (piece 8).
+**Built & wired into `venus_narrator.py`** (`tools/venus_memory.py`, `tests/test_venus_memory.py`). Produces three visibility-gated per-resident record kinds (`journal`, enriched `perceived` combining sensory cue + resident's `how_i_read_it`/`why` + co-present `characters`, and multi-party `exchange`). Verified locally with `nomic-embed-text` (`768` dims, `num_gpu = 0`). Writing episode batches into `world/story/memories/` will be triggered by Piece 5 (the Chronicler).
 
 ### 7. The supporting cast
 
 **For the story.** The Axolotl, Anglerfish and Jellyfish live in their places, met by chance until a relationship grows.
 
-**Agreed.** Whereabouts rolls by range, doubled odds where a happening calls to them, a draw-in roll once a relationship has grown, the Anglerfish's extra sight of the deep.
-
-**Open.** Their whereabouts weights are a first draft.
-
-**Build.** Small (rolls) once pieces 1–3 exist. The Anglerfish's prompt pieces are built.
+**Built & live-tested** (`tools/venus_narrator.py` `roll_supporting_cast`, `world/worldbuilding/characters/{axolotl,anglerfish,jellyfish}.toml`). High `away` weights (`70–75%`) with no hard cap, `2×` weight on places reached by happenings, `draw-in` rolls once `closeness >= +1`, per-character spatial horizons (`known_places`), and Anglerfish deep sight + `deep_signal`. Production Episode 1 uses `--residents cat,octopus,inkblob` to start with the core trio only.
 
 ### 8. The runner
 
