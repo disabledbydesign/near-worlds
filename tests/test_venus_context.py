@@ -155,7 +155,8 @@ def test_cat_system_block_order_matches_revisions():
     assert "where you start, not where you must stay" in tonight.lower()
     map_block = next(b.text for b in prompt.blocks if b.block_id == "places_for_resident")
     assert "Connects to:" not in map_block  # natural prose layout, not spreadsheet bullets
-    assert "The Study opens directly onto The Porch" in map_block
+    assert "The Study connects to The Porch" in map_block
+    assert "The Deep" not in map_block  # dry-footed Cat does not start knowing underwater places
 
 
 def test_visibility_enforcer_blocks_restricted_blocks_in_resident_context():
@@ -180,8 +181,14 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
     sys_prompt = vctx.assemble_context("resident.system", resident_id="anglerfish", mood="contemplative")
     block_ids = [b.block_id for b in sys_prompt.blocks]
     assert "seed_sky_deep_conversation" in block_ids
-    wk = next(b.text for b in sys_prompt.blocks if b.block_id == "character_world_knowledge")
-    assert "seedling" not in wk.lower()  # Anglerfish does not live in the Study
+    assert "places_for_anglerfish" in block_ids
+    assert "places_for_resident" not in block_ids
+    assert "seed_lakeside_environment" not in block_ids
+    # Anglerfish's in-world map, environment, and knowledge contain NOTHING about topside places/objects
+    in_world_text = "\n".join(b.text for b in sys_prompt.blocks if b.block_id != "seed_tone_guardrails")
+    for topside in ("The Study", "The Porch", "The Forest", "The Dock", "seedling", "telescope", "monitor"):
+        assert topside.lower() not in in_world_text.lower(), f"Topside term {topside!r} leaked to Anglerfish"
+    assert "shimmering ceiling" in sys_prompt.verbatim.lower()
 
     eve_prompt = vctx.assemble_context(
         "resident.opening",
@@ -193,10 +200,21 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
     eve_ids = [b.block_id for b in eve_prompt.blocks]
     assert "anglerfish_deep_sight" in eve_ids
     assert "turn_recap" in eve_ids
+    # Topside sky_and_weather withheld from Anglerfish opening turn
+    assert "The sky and the weather:" not in eve_prompt.verbatim
     deep = vctx.load_context_map()["blocks"]["anglerfish_deep_sight"]["place"]
     expected = [sensed["what"] for h in vn.sample_divination()["happenings"]
                 for sensed in h["how_it_can_be_sensed"] if sensed["from"] == deep]
     assert expected and all(w in eve_prompt.verbatim for w in expected)
+
+    jrn_prompt = vctx.assemble_context(
+        "resident.journal",
+        resident_id="anglerfish",
+        mood="contemplative",
+        journal_data={"ending_place": "The Deep"},
+    )
+    assert "anglerfish_journal_signal" in [b.block_id for b in jrn_prompt.blocks]
+    assert "deep_signal" in jrn_prompt.verbatim
 
 
 def test_annotated_contains_every_verbatim_block_and_clickable_links(tmp_path):
@@ -276,6 +294,7 @@ def test_all_six_characters_follow_audience_and_relationship_contracts():
         vocab = next(b.text for b in sys_p.blocks if b.block_id == "character_body_vocab")
 
         assert "character_world_knowledge" in ids
+        assert "character_personality" in ids
         assert "character_body_vocab" in ids
         if res_id == "inkblob":
             assert "Your form vocabulary" in vocab
@@ -294,11 +313,26 @@ def test_all_six_characters_follow_audience_and_relationship_contracts():
         else:
             assert "seedling" not in wk.lower()
             assert "### Your housemates" not in others
-            assert "move through this lakeside world on your own" in story
             assert "You do not know anyone here yet." in others
             for other in (trio | strangers) - {res_id}:
                 assert CAST[other]["name"] not in sys_p.verbatim
             if res_id == "anglerfish":
                 assert "seed_sky_deep_conversation" in ids
+                assert "dark reaches of the water" in story
             else:
                 assert "seed_sky_deep_conversation" not in ids
+                assert "move through this lakeside world on your own" in story
+            # Non-house strangers never get The Study / Lakeside house overview
+            assert "seed_lakeside_environment" not in ids
+            if res_id == "jellyfish":
+                in_world = "\n".join(b.text for b in sys_p.blocks if b.block_id != "seed_tone_guardrails")
+                for topside in ("The Study", "The Porch", "The Forest", "The Dock", "seedling", "telescope", "monitor"):
+                    assert topside.lower() not in in_world.lower(), f"Topside {topside!r} leaked to Jellyfish"
+            if res_id == "axolotl":
+                map_text = next(b.text for b in sys_p.blocks if b.block_id == "places_for_resident")
+                for inland in ("The Study", "The Porch", "The Forest"):
+                    assert inland not in map_text
+        if res_id == "cat":
+            in_world = "\n".join(b.text for b in sys_p.blocks if b.block_id != "seed_tone_guardrails")
+            assert "The Deep" not in in_world
+            assert "reeds sway peacefully" not in in_world

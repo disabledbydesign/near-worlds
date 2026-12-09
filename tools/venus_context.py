@@ -427,26 +427,109 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     return _t(ctx, "story_start.diviner"), "default starting state", {}
 
 
+def _subset_layout_prose(known: list[str], places_toml: dict[str, dict]) -> str:
+    """Build concise natural-language layout prose strictly among the resident's known places."""
+    known_set = set(known)
+    seen_edges: set[tuple[str, str]] = set()
+    clauses: list[str] = []
+    for place in known:
+        nbrs = [n for n in places_toml.get(place, {}).get("neighbours", []) if n in known_set]
+        fresh = [n for n in nbrs if tuple(sorted((place, n))) not in seen_edges]
+        for n in fresh:
+            seen_edges.add(tuple(sorted((place, n))))
+        if len(fresh) == 1:
+            clauses.append(f"{place} connects to {fresh[0]}")
+        elif len(fresh) == 2:
+            clauses.append(f"{place} connects to {fresh[0]} and {fresh[1]}")
+        elif len(fresh) > 2:
+            clauses.append(f"{place} connects to {', '.join(fresh[:-1])}, and {fresh[-1]}")
+    if not clauses:
+        return ""
+    return "; ".join(clauses) + "."
+
+
 def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     entries = seed_place_entries(ctx["seed_text"])
     places_toml = ctx["places_toml"]
-    layout = places_toml.get("_meta", {}).get("layout_prose", "").strip()
+    resident_id = ctx["resident_id"]
+    character = ctx["characters"][resident_id]
+    known_raw = character.get("world", {}).get("known_places")
+    known_set = set(known_raw) if known_raw else set(entries)
+    visible_places = [p for p in entries if p in known_set]
+    omitted_places = [p for p in entries if p not in known_set]
+
+    if not omitted_places:
+        layout = places_toml.get("_meta", {}).get("layout_prose", "").strip()
+    else:
+        layout = _subset_layout_prose(visible_places, places_toml)
+        ctx["withheld"].append(f"Unknown places omitted (not in known_places): {', '.join(omitted_places)}")
+
     map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
     lines = [_t(ctx, "places_for_resident.intro", layout=layout), ""] if layout else []
-    for place, (_, desc) in entries.items():
+    for place in visible_places:
+        _, desc = entries[place]
         lines.append(_t(ctx, "places_for_resident.place", place=place, description=desc))
+    char_dir = ctx["worldbuilding"] / "characters"
     return (
         "\n".join(lines),
-        "world/worldbuilding/seed.md (§5) + world/worldbuilding/places.toml (layout)",
+        f"world/worldbuilding/seed.md (§5) + places.toml + {resident_id}.toml [world.known_places]",
         {
-            "places": list(entries),
-            "seed_lines": [[n, n] for n, _ in entries.values()],
+            "places": visible_places,
+            "omitted_places": omitted_places,
+            "seed_lines": [[entries[p][0], entries[p][0]] for p in visible_places],
             "links": [
                 _link_spec(f"seed.md § {map_heading}", ctx["worldbuilding"] / "seed.md", map_heading),
                 _link_spec("places.toml", ctx["worldbuilding"] / "places.toml"),
+                _link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml"),
             ],
         },
     )
+
+
+def _gen_places_for_anglerfish(ctx: dict) -> tuple[str, str, dict]:
+    entries = seed_place_entries(ctx["seed_text"])
+    map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
+    deep_line, deep_desc = entries["The Deep"]
+    lines = [
+        _t(ctx, "places_for_anglerfish.intro"),
+        "",
+        _t(ctx, "places_for_anglerfish.deep", description=deep_desc),
+        _t(ctx, "places_for_anglerfish.surface"),
+    ]
+    ctx["withheld"].append("Topside environment and map places withheld (The Study, The Porch, The Forest, The Dock)")
+    return (
+        "\n".join(lines),
+        "world/worldbuilding/seed.md (§5 The Deep only)",
+        {
+            "places": ["The Deep", "The Water's Surface"],
+            "seed_lines": [[deep_line, deep_line]],
+            "links": [_link_spec(f"seed.md § {map_heading}", ctx["worldbuilding"] / "seed.md", map_heading)],
+        },
+    )
+
+
+def _gen_character_personality(ctx: dict) -> tuple[str, str, dict]:
+    resident_id = ctx["resident_id"]
+    character = ctx["characters"][resident_id]
+    pers = character.get("personality") or {}
+    temperament = pers.get("temperament") or []
+    emergent = pers.get("emergent_traits") or []
+    if not temperament and not emergent:
+        return "", f"world/worldbuilding/characters/{resident_id}.toml (empty [personality])", {}
+    lines = [_t(ctx, "personality.heading"), "", _t(ctx, "personality.intro"), ""]
+    for text in temperament:
+        lines.append(_t(ctx, "personality.item", text=text))
+    if emergent:
+        lines.append("")
+        lines.append(_t(ctx, "personality.emergent_heading"))
+        for text in emergent:
+            lines.append(_t(ctx, "personality.item", text=text))
+    char_dir = ctx["worldbuilding"] / "characters"
+    return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [personality]", {
+        "temperament_count": len(temperament),
+        "emergent_count": len(emergent),
+        "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
+    }
 
 
 def _gen_character_world_knowledge(ctx: dict) -> tuple[str, str, dict]:
@@ -665,9 +748,12 @@ def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         return state_file.read_text(encoding="utf-8").strip(), f"world/story/state/{ctx['resident_id']}.md", {
             "links": [_link_spec(f"state/{ctx['resident_id']}.md", state_file)],
         }
-    rels = ctx["characters"][ctx["resident_id"]].get("relationships") or {}
-    key = "story_start.resident" if rels else "story_start.resident_solo"
-    return _t(ctx, key), "default Night-1 baseline (no chronicler state file yet)", {}
+    if ctx["resident_id"] == "anglerfish":
+        key = "story_start.resident_deep"
+    else:
+        rels = ctx["characters"][ctx["resident_id"]].get("relationships") or {}
+        key = "story_start.resident" if rels else "story_start.resident_solo"
+    return _t(ctx, key), "default Episode-1 baseline (no chronicler state file yet)", {}
 
 
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
@@ -676,12 +762,18 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     eligible = ctx.get("eligible_places") or ctx["home_places"]
     conditions = ctx.get("conditions") or []
 
-    lines = [
-        _t(ctx, "evening.venus", venus_message=divination.get("venus_message", "").strip()),
-        "",
-        _t(ctx, "evening.sky", sky_and_weather=divination.get("sky_and_weather", "").strip()),
-        "",
-    ]
+    if ctx["resident_id"] == "anglerfish":
+        lines = [
+            _t(ctx, "evening.venus_deep", venus_message=divination.get("venus_message", "").strip()),
+        ]
+        ctx["withheld"].append("Topside sky_and_weather withheld from deep-only Anglerfish")
+    else:
+        lines = [
+            _t(ctx, "evening.venus", venus_message=divination.get("venus_message", "").strip()),
+            "",
+            _t(ctx, "evening.sky", sky_and_weather=divination.get("sky_and_weather", "").strip()),
+            "",
+        ]
     if prior_leavers:
         lines.append(_t(ctx, "evening.leavers_heading"))
         for who, where in prior_leavers:
@@ -912,8 +1004,10 @@ GENERATORS = {
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
     "places_for_resident": _gen_places_for_resident,
+    "places_for_anglerfish": _gen_places_for_anglerfish,
     "character_world_knowledge": _gen_character_world_knowledge,
     "character_self": _gen_character_self,
+    "character_personality": _gen_character_personality,
     "character_body_vocab": _gen_character_body_vocab,
     "character_stats": _gen_character_stats,
     "character_known_others": _gen_character_known_others,

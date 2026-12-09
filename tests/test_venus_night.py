@@ -58,6 +58,8 @@ def test_four_turn_schemas_match_design():
 
     jrn = vn.journal_schema()
     assert set(jrn["required"]) == {"entry", "thoughts_on_others", "what_lingers"}
+    jrn_ang = vn.journal_schema("anglerfish")
+    assert set(jrn_ang["required"]) == {"entry", "thoughts_on_others", "what_lingers", "deep_signal"}
 
 
 def test_night_n_fixture_assembles_evolved_state_holding_and_visibility_gated_rag():

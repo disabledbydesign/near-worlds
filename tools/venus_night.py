@@ -122,25 +122,30 @@ def exchange_schema() -> dict:
     }
 
 
-def journal_schema() -> dict:
+def journal_schema(resident_id: str | None = None) -> dict:
+    props: dict[str, Any] = {
+        "entry": {"type": "string"},
+        "thoughts_on_others": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "who": {"type": "string"},
+                    "impression": {"type": "string"},
+                },
+                "required": ["who", "impression"],
+            },
+        },
+        "what_lingers": {"type": "string"},
+    }
+    required = ["entry", "thoughts_on_others", "what_lingers"]
+    if resident_id == "anglerfish":
+        props["deep_signal"] = {"type": ["string", "null"]}
+        required.append("deep_signal")
     return {
         "type": "object",
-        "properties": {
-            "entry": {"type": "string"},
-            "thoughts_on_others": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "who": {"type": "string"},
-                        "impression": {"type": "string"},
-                    },
-                    "required": ["who", "impression"],
-                },
-            },
-            "what_lingers": {"type": "string"},
-        },
-        "required": ["entry", "thoughts_on_others", "what_lingers"],
+        "properties": props,
+        "required": required,
     }
 
 
@@ -306,10 +311,15 @@ def _inspect_one_resident(
     else:
         rolled = roll_mood(characters[resident_id]["moods"], shared["tired_moods"] if tired else None, random.Random(dice_seed))
 
-    # Supporting cast with [whereabouts] use their whereabouts places (excluding "away") as eligible places;
-    # house/threshold residents without explicit zones can choose any place on the map.
+    # Eligible places stay inside the resident's known_places (and whereabouts for supporting cast).
+    known_places = characters[resident_id].get("world", {}).get("known_places")
     wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
-    home_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+    if wb_places and known_places:
+        home_places = [p for p in wb_places if p in known_places] or list(known_places)
+    elif known_places:
+        home_places = list(known_places)
+    else:
+        home_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
     conditions = [TIRED] if args.tired else []
     characters_override = None
     resident_story_override = None
@@ -394,7 +404,7 @@ def _inspect_one_resident(
         "opening": evening_schema(home_places),
         "round": round_schema(len(round_data["notices"]), neighbours),
         "exchange": exchange_schema(),
-        "journal": journal_schema(),
+        "journal": journal_schema(resident_id),
     }
 
     _prepare_dir(run_dir)
@@ -684,8 +694,14 @@ def cmd_try(args) -> int:
         rolled = dice.mood(resident_id, characters[resident_id]["moods"], shared["tired_moods"] if tired else None)
 
     conditions = [TIRED] if tired else []
+    known_places = characters[resident_id].get("world", {}).get("known_places")
     wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
-    eligible_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+    if wb_places and known_places:
+        eligible_places = [p for p in wb_places if p in known_places] or list(known_places)
+    elif known_places:
+        eligible_places = list(known_places)
+    else:
+        eligible_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
 
     records = vm.load_memory_store(story_dir)
     embedder, embed_status = _try_embedder(args.no_embed or not records)

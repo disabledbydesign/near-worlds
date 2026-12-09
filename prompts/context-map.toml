@@ -15,6 +15,9 @@ schema_version = 1
 [audiences.study_resident]
 residents = ["cat", "octopus", "inkblob"]
 
+[audiences.surface_world]
+residents = ["cat", "octopus", "inkblob", "axolotl", "jellyfish"]
+
 [audiences.anglerfish]
 resident = "anglerfish"
 
@@ -88,8 +91,8 @@ description = "Starting narrative themes verbatim from seed.md §2 (diviner and 
 [blocks.seed_lakeside_environment]
 kind = "seed_section"
 source = "### The Lakeside Environment"
-visibility = ["all_roles"]
-description = "Plain in-world description of the lakeside house, woods, Venus, lake glow, and quiet fixtures verbatim from seed.md §4"
+visibility = ["diviner", "study_resident", "narrator", "chronicler"]
+description = "Plain in-world description of the lakeside house, Study fixtures, woods, Venus, and lake verbatim from seed.md §4 (Study housemates only; aquatic/shore strangers use their own horizon)"
 
 [blocks.seed_seedling]
 kind = "seed_section"
@@ -122,8 +125,15 @@ description = "Player framing, vicarious existence, player-vs-character boundary
 kind = "generator"
 source = "places_for_resident"
 heading = "### The Map"
-visibility = ["resident"]
-description = "Natural-language spatial layout from places.toml + place descriptions from seed.md §5"
+visibility = ["surface_world"]
+description = "Natural-language spatial layout from places.toml + place descriptions from seed.md §5 (withheld from the deep-only Anglerfish)"
+
+[blocks.places_for_anglerfish]
+kind = "generator"
+source = "places_for_anglerfish"
+heading = "### The Waters You Know"
+visibility = ["anglerfish"]
+description = "Deep-only spatial horizon for the Anglerfish: The Deep plus a minimal alien view of The Water's Surface (no topside house, woods, porch, dock, or study)"
 
 [blocks.character_world_knowledge]
 kind = "generator"
@@ -138,6 +148,13 @@ source = "character_self"
 heading = "## Who you are"
 visibility = ["resident", "narrator"]
 description = "This resident's full cast entry verbatim from seed.md §6 (body, habits, communication, reactive states)"
+
+[blocks.character_personality]
+kind = "generator"
+source = "character_personality"
+visibility = ["resident", "narrator"]
+optional = true
+description = "Starting temperament and Chronicler-grown emergent personality traits from <char>.toml [personality]"
 
 [blocks.character_body_vocab]
 kind = "generator"
@@ -281,6 +298,13 @@ heading = "## Your journal"
 visibility = ["resident"]
 description = "Private journal prompt and JSON schema instructions"
 
+[blocks.anglerfish_journal_signal]
+kind = "file"
+source = "roles/anglerfish-journal-signal.md"
+heading = "### Sending a signal into the deep"
+visibility = ["anglerfish"]
+description = "Optional Anglerfish-only deep_signal field: one unspoken light-question or pulse per episode that feeds back to the diviner in a later episode"
+
 # ============================================================================
 # CONTEXTS (ordered assembly specs executed by tools/venus_context.py)
 # ============================================================================
@@ -306,12 +330,14 @@ blocks = [
   { id = "roles_overview" },
   { id = "resident_part" },
   { id = "seed_vibe_tone" },
-  { id = "seed_lakeside_environment" },
-  { id = "places_for_resident" },
+  { id = "seed_lakeside_environment", when = "study_resident" },
+  { id = "places_for_resident", when = "surface_world" },
+  { id = "places_for_anglerfish", when = "anglerfish" },
   { id = "character_world_knowledge" },
   { id = "seed_sky_deep_conversation", when = "anglerfish" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
+  { id = "character_personality" },
   { id = "character_body_vocab" },
   { id = "explain_character_sheets" },
   { id = "character_stats" },
@@ -360,6 +386,7 @@ blocks = [
   { id = "journal_situation" },
   { id = "turn_recap" },
   { id = "turn_journal_instructions" },
+  { id = "anglerfish_journal_signal", when = "anglerfish" },
 ]
 
 # Planned future contexts (documented here so full multi-role visibility stays in one place):
