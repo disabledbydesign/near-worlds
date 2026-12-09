@@ -1,0 +1,76 @@
+# The numbers the dice use. tools/venus_dice.py rolls; this file says what a total means.
+#
+# Agreed values come from docs/story-machinery.md ("Stats", "Rolls", "How a happening turns").
+# A value left empty ("" or []) stops the roll that needs it with DiceRuleMissing rather than
+# guessing. All starting thresholds below were agreed with the owner on 2026-12-08.
+
+# ---- Attempting (agreed 2026-12-06; ladder numbers are a draft) ----
+# The narrator names a step; code turns it into the target the total must meet.
+[attempt.ladder]
+"very easy" = 5
+"easy" = 8
+"fairly easy" = 10
+"ordinary" = 12
+"fairly hard" = 14
+"hard" = 16
+"very hard" = 18
+"all but impossible" = 20
+
+# Outcome bands by margin (total minus target), agreed: beat by 5 or more, meet it,
+# miss by up to 5, miss by more.
+[attempt.bands]
+extra_at = 5          # margin >= this: it works, with something extra
+partway_down_to = -5  # margin from -1 down to this: partway, or at a price; below it: it goes differently
+
+# ---- Catching (perception; agreed 2026-12-08) ----
+# What a total catches of something reaching the resident's place: all of it, only its edge, or nothing.
+[catching]
+full_at = 14              # total >= 14 catches the full sense (`what`)
+edge_at = 8               # total 8..13 catches only the edge; below 8 misses
+neighbour_modifier = -4   # agreed: a keyed-in resident rolling from a neighbouring place; catches at most the edge
+
+# The narrator's judgement of whether a thing touches what the resident is keen on.
+[catching.keen_on]
+yes = 2
+somewhat = 1
+no = 0
+
+# ---- Holding (nerve; agreed 2026-12-08) ----
+# Rolled when something happens to a resident that could unsettle them. A total below the target
+# means a reactive state takes over for a moment.
+[holding]
+target = 10
+
+# ---- Contests (agreed 2026-12-06 / 2026-12-08: both roll, higher wins, close is partway) ----
+[contest]
+close_within = 2
+
+# ---- How a happening turns (agreed list, 2026-12-05; equal weights to start) ----
+# Rolled each round for a happening someone is engaged with, and once at the end for the rest.
+[turns]
+deepens = 1
+shifts = 1
+fades = 1
+hides = 1
+reveals = 1
+misleads = 1
+answers = 1
+echoes = 1
+"turns toward whoever approached" = 1
+"lingers past dawn" = 1
+
+# ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
+[whereabouts]
+calling_multiplier = 2    # a happening whose places-and-residents strand calls to it doubles its odds at that place
+
+# Once a relationship has grown (closeness +1 or more), a roll each night decides whether the
+# supporting resident is drawn toward the one they know, more likely the closer they are.
+[draw_in.chance_by_closeness]
+"1" = 0.25
+"2" = 0.50
+"3" = 0.75
+
+# ---- When more than one good-at / poor-at applies to one roll (agreed 2026-12-08) ----
+# "strongest" picks the exception that moves the stat furthest from its base value (avoids death spirals).
+[exceptions]
+when_several_apply = "strongest"

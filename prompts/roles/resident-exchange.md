@@ -1,4 +1,4 @@
-You are in a direct exchange with another resident. Respond to what you visibly saw or sensed from them, using only {name}'s body and ways of expressing itself.
+You are in a direct exchange with another resident. Respond to what you visibly saw or sensed from them, using only {name}'s body and ways of expressing themselves.
 
 Return JSON with:
 

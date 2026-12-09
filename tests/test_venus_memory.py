@@ -1,5 +1,7 @@
 """Automated tests for tools/venus_memory.py (visibility-gated hybrid RAG)."""
 import sys
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -141,6 +143,77 @@ def test_lexical_fallback_works_offline_and_respects_budget():
     assert result.mode == "lexical_tags_only"
     assert [m.record["id"] for m in result.memories] == ["ep002-cat-porch"]
     assert result.blocked_by_visibility == ["ep002-octopus-secret"]
-    formatted = vm.format_recalled_memories(result)
-    assert "Night 2, your journal" in formatted
-    assert "SECRET" not in formatted
+    assert all("SECRET" not in m.record["text"] for m in result.memories)
+
+
+def test_best_match_is_kept_whole_even_if_over_budget():
+    long_journal = dict(RECORDS[0], id="ep003-cat-long", episode=3, text="Porch lantern dust. " * 120)
+    assert len(long_journal["text"]) > 1500
+    kwargs = dict(resident_id="cat", query_text="porch lantern dust", query_tags=["porch", "lantern", "dust"],
+                  embedder=None, min_score=0.25, max_items=3, max_chars=1500)
+
+    alone = vm.retrieve([long_journal], **kwargs)
+    assert [m.record["id"] for m in alone.memories] == ["ep003-cat-long"]
+    assert alone.memories[0].record["text"] == long_journal["text"]  # whole, not cut
+
+    both = vm.retrieve([long_journal, RECORDS[0]], **kwargs)
+    ids = [m.record["id"] for m in both.memories]
+    # The first-ranked is always kept; anything left out for space is counted, never silently lost.
+    assert len(ids) >= 1
+    assert set(ids) | set(both.over_budget) == {"ep003-cat-long", "ep002-cat-porch"}
+
+
+# ---- The store, its records, and recall modes ----
+
+JOURNAL_REPLY = {"entry": "I sat on the porch rail and watched the mist.", "what_lingers": "the mist", "thoughts_on_others": []}
+
+
+def test_store_is_append_only_and_checks_the_whole_batch_first(tmp_path):
+    rec = vm.journal_record(3, "cat", JOURNAL_REPLY, place="The Porch")
+    assert vm.append_records(tmp_path, [rec]) == ["ep003-cat-journal"]
+    assert vm.episode_file(tmp_path, 3).name == "episode-003.jsonl"
+    bad = dict(vm.journal_record(4, "cat", JOURNAL_REPLY, place="The Porch"))
+    with pytest.raises(ValueError, match="already stored"):
+        vm.append_records(tmp_path, [bad, rec])
+    assert not vm.episode_file(tmp_path, 4).exists()  # nothing from the failed batch was written
+    assert [r["id"] for r in vm.load_memory_store(tmp_path)] == ["ep003-cat-journal"]
+
+
+def test_perceived_records_follow_the_catching_rolls(tmp_path):
+    recs = vm.perceived_records(
+        5, source_id="h2", place="The Porch",
+        texts={"full": "A moth's dry wingbeats by the lantern.", "edge": "A faint papery sound."},
+        caught={"cat": "full", "inkblob": "edge", "octopus": "nothing"},
+    )
+    by = {r["perspective"]: r for r in recs}
+    assert set(by) == {"cat", "inkblob"}
+    assert by["cat"]["visible_to"] == ["cat"] and "wingbeats" in by["cat"]["text"]
+    assert by["inkblob"]["text"] == "A faint papery sound."
+    vm.append_records(tmp_path, recs)
+    stored = vm.load_memory_store(tmp_path)
+    octo = vm.recall(stored, resident_id="octopus", mode="search", query_text="moth wingbeats lantern", min_score=0.0)
+    assert octo.memories == [] and len(octo.blocked_by_visibility) == 2
+    with pytest.raises(ValueError, match="no 'edge' text"):
+        vm.perceived_records(5, source_id="h3", place="The Porch", texts={"full": "x"}, caught={"cat": "edge"})
+
+
+def test_turn_query_uses_the_turns_own_place_people_and_text():
+    text, tags = vm.turn_query(place="The Porch", others_here=["inkblob"], texts=["dry wingbeats", "", "mist"])
+    assert text == "dry wingbeats mist" and tags == ["the porch", "inkblob"]
+    assert vm.turn_query(place=None, texts=["sky"]) == ("sky", [])
+
+
+def test_recall_modes():
+    recs = [vm.journal_record(n, "cat", dict(JOURNAL_REPLY, entry=f"Night {n}: the mist on the porch."), place="The Porch")
+            for n in range(1, 6)]
+    recs.append(vm.journal_record(2, "octopus", dict(JOURNAL_REPLY, entry="My secret stone by the dock."), place="The Dock"))
+    recent = vm.recall(recs, resident_id="cat", mode="recent", recent_count=2)
+    assert [m.record["episode"] for m in recent.memories] == [5, 4]
+    assert all(m.why == "recent journal" for m in recent.memories)
+    both = vm.recall(recs, resident_id="cat", mode="both", recent_count=2, query_text="mist porch",
+                     query_tags=["the porch"], min_score=0.0, max_items=1)
+    assert [m.why for m in both.memories] == ["recent journal", "recent journal", "search"]
+    assert both.memories[2].record["episode"] not in (5, 4)
+    assert "ep002-octopus-journal" in both.blocked_by_visibility
+    with pytest.raises(ValueError, match="config.toml"):
+        vm.recall(recs, resident_id="cat", mode="dreams")

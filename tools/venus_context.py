@@ -30,14 +30,8 @@ PROMPTS = REPO / "prompts"
 CONTEXT_MAP_PATH = PROMPTS / "context-map.toml"
 SEED_STOP = "## 8."
 
-DEFAULT_DIVINER_STORY_START = (
-    "There are no episodes yet. The story starts in the Study with the Cat, Octopus, and Inkblob. "
-    "More of the cast and settings can enter the story gradually."
-)
-DEFAULT_RESIDENT_STORY_START = (
-    "Tonight is the first night recorded in your story. You live your ordinary life across your usual "
-    "places, sharing the lakeside home with those you know."
-)
+BLOCK_TEXT_FILE = "block-text.toml"      # wording code places around generated content
+CONDITIONS_FILE = "conditions.toml"      # conditions a resident can carry through a night
 
 
 class VisibilityError(PermissionError):
@@ -71,6 +65,16 @@ def load_context_map(path: Path | None = None) -> dict:
     if data.get("schema_version") != 1:
         raise ValueError(f"Unsupported context-map schema_version in {p}")
     return data
+
+
+def load_block_text(prompts_dir: Path | None = None) -> dict:
+    return tomllib.loads(((prompts_dir or PROMPTS) / BLOCK_TEXT_FILE).read_text(encoding="utf-8"))
+
+
+def load_conditions(prompts_dir: Path | None = None) -> dict[str, dict]:
+    """Conditions by name, each with its frame and any good_at / poor_at (prompts/conditions.toml)."""
+    data = tomllib.loads(((prompts_dir or PROMPTS) / CONDITIONS_FILE).read_text(encoding="utf-8"))
+    return {name: {"name": name, **spec} for name, spec in data.items()}
 
 
 def load_places(worldbuilding: Path) -> dict[str, dict]:
@@ -133,43 +137,74 @@ def seed_sections_one_to_seven(seed_text: str) -> tuple[int, int, str]:
     return 1, end, "\n".join(lines[:end]).rstrip()
 
 
+def _find_numbered_heading(seed_text: str, prefix: str) -> str:
+    """Find the single level-2 heading beginning with `prefix` (e.g. '## 5.')."""
+    matches = [line.strip() for line in seed_text.splitlines() if line.strip().startswith(prefix)]
+    if len(matches) != 1:
+        raise ValueError(f"Seed heading starting with {prefix!r} expected 1 match, found {len(matches)}")
+    return matches[0]
+
+
 def seed_places_list(seed_text: str) -> list[str]:
-    _, _, sec = extract_seed_section(seed_text, "## 5. Places & Thresholds")
+    heading = _find_numbered_heading(seed_text, "## 5.")
+    _, _, sec = extract_seed_section(seed_text, heading)
     return re.findall(r"^\d+\.\s+\*\*(.+?):\*\*", sec, re.M)
 
 
-def seed_place_descriptions(seed_text: str) -> dict[str, str]:
-    _, _, sec = extract_seed_section(seed_text, "## 5. Places & Thresholds")
-    out: dict[str, str] = {}
-    for m in re.finditer(r"^\d+\.\s+\*\*(.+?):\*\*\s*(.+)$", sec, re.M):
-        out[m.group(1).strip()] = m.group(2).strip()
+def seed_place_entries(seed_text: str) -> dict[str, tuple[int, str]]:
+    """Each place in seed section 5 with its 1-based line number and its description."""
+    heading = _find_numbered_heading(seed_text, "## 5.")
+    start, end, _ = extract_seed_section(seed_text, heading)
+    lines = seed_text.splitlines()
+    out: dict[str, tuple[int, str]] = {}
+    for idx in range(start - 1, end):
+        m = re.match(r"^\d+\.\s+\*\*(.+?):\*\*\s*(.+)$", lines[idx])
+        if m:
+            out[m.group(1).strip()] = (idx + 1, m.group(2).strip())
     return out
+
+
+def seed_place_descriptions(seed_text: str) -> dict[str, str]:
+    return {place: desc for place, (_, desc) in seed_place_entries(seed_text).items()}
 
 
 def extract_cast_entries(seed_text: str) -> dict[str, dict[str, Any]]:
     """Parse section 6 of seed.md into per-character entries with full and observable-only slices.
 
-    Observable slice = header bullet + first sub-bullet (what anyone living alongside them sees).
+    Observable slice = first sub-bullet (brief observable identity for acquaintances).
     Full slice = header bullet + all sub-bullets (used for `Who you are` and Diviner/Narrator).
+
+    Subsections whose heading says "(Meta)" (the rare visitors and open slots) are not residents
+    and are skipped: their entries speak about the project, not the world.
     """
     lines = seed_text.splitlines()
-    start_line, end_line, _ = extract_seed_section(seed_text, "## 6. Cast, Roles & Character-Specific Behaviour")
+    heading = _find_numbered_heading(seed_text, "## 6.")
+    start_line, end_line, _ = extract_seed_section(seed_text, heading)
     cast: dict[str, dict[str, Any]] = {}
     current_slug: str | None = None
+    in_meta = False
     for idx in range(start_line - 1, end_line):
         line = lines[idx]
-        m = re.match(r"^\* \*\*(The [^*]+)\*\*\s*\*\((.+?)\)\*(?:\s*—\s*(.+))?$", line)
+        if line.startswith("#"):
+            in_meta = "(Meta)" in line
+            current_slug = None
+            continue
+        if in_meta:
+            continue
+        m = re.match(r"^\* \*\*(The [^*]+)\*\*(?:\s*\*\((.+?)\)\*)?(?:\s*—\s*(.+))?$", line)
         if m:
             full_name = m.group(1).strip()
             s = slug(full_name)
             current_slug = s
+            zones_raw = m.group(2)
             cast[s] = {
                 "slug": s,
                 "name": full_name,
-                "zones": [z.strip() for z in m.group(2).split(",")],
+                "zones": [z.strip() for z in zones_raw.split(",")] if zones_raw else [],
                 "inline_desc": (m.group(3) or "").strip(),
                 "lines": [line],
                 "sub_bullets": [],
+                "sub_bullet_lines": [],
                 "start_line": idx + 1,
                 "end_line": idx + 1,
             }
@@ -181,29 +216,82 @@ def extract_cast_entries(seed_text: str) -> dict[str, dict[str, Any]]:
             entry["end_line"] = idx + 1
             if re.match(r"^\s{2,}\*\s+", line):
                 entry["sub_bullets"].append(line.strip().lstrip("* ").strip())
+                entry["sub_bullet_lines"].append(idx + 1)
 
     for entry in cast.values():
         entry["full_text"] = "\n".join(entry["lines"]).rstrip()
         if entry["sub_bullets"]:
             entry["observable_text"] = entry["sub_bullets"][0]
+            entry["observable_line"] = entry["sub_bullet_lines"][0]
         elif entry["inline_desc"]:
             entry["observable_text"] = entry["inline_desc"]
+            entry["observable_line"] = entry["start_line"]
         else:
             entry["observable_text"] = entry["full_text"]
+            entry["observable_line"] = entry["start_line"]
     return cast
 
 
+ZONE_FILLER = {"the", "and", "damp", "edge", "of"}
+
+
 def resolve_home_places(zones: list[str], all_places: list[str]) -> list[str]:
-    """Map a character's zone phrases from seed.md §6 onto exact place names from §5."""
+    """Map a character's zone phrases from seed.md §6 onto exact place names from §5.
+
+    When a character lists no explicit zone restrictions, all places on the map are available and
+    the resident model develops its own spatial habits from its character description.
+    """
+    if not zones:
+        return list(all_places)
     found: list[str] = []
     for zone in zones:
-        words = [w for w in re.findall(r"[a-z]+", zone.lower()) if w not in ("the", "and", "damp", "edge")]
-        if words and words[0] == "all":
-            return list(all_places)
-        for place in all_places:
-            if words and words[0].rstrip("s") in place.lower() and place not in found:
-                found.append(place)
+        for part in zone.split("/"):
+            words = [w for w in re.findall(r"[a-z]+", part.lower()) if w not in ZONE_FILLER]
+            if not words:
+                continue
+            if words[0] == "all":
+                return list(all_places)
+            key = words[0].rstrip("s")
+            matches = [p for p in all_places if key in p.lower()]
+            if not matches:
+                raise ValueError(f"Zone {part.strip()!r} matches no place in seed section 5 ({', '.join(all_places)})")
+            for place in matches:
+                if place not in found:
+                    found.append(place)
     return found
+
+
+def seed_coverage(seed_text: str, used: list[list[int]]) -> list[dict[str, str]]:
+    """For each seed subsection, whether a prompt included all, part or none of its text.
+
+    `used` holds 1-based inclusive line ranges that the prompt's blocks took from seed.md.
+    Subsections are the ### headings, the ## headings without any, and any text before the
+    first ## heading. Only lines with words count (not blank lines, rules or headings).
+    """
+    lines = seed_text.splitlines()
+    used_lines = {n for a, b in used for n in range(a, b + 1)}
+    headings = [(i + 1, len(l) - len(l.lstrip("#")), l.lstrip("#").strip())
+                for i, l in enumerate(lines) if re.match(r"^#{1,3}\s", l)]
+    out = []
+    bounds = headings + [(len(lines) + 1, 0, "")]
+    first_h2 = next((n for n, lvl, _ in headings if lvl == 2), len(lines) + 1)
+    sections = [("(seed preamble)", 1, first_h2 - 1)]
+    for k, (n, lvl, title) in enumerate(headings):
+        nxt = bounds[k + 1][0]
+        if lvl == 3:
+            sections.append((title, n + 1, nxt - 1))
+        elif lvl == 2:
+            # text between a ## heading and its first ### (or the next ##) is its own subsection
+            sections.append((title, n + 1, nxt - 1))
+    for title, a, b in sections:
+        content = [n for n in range(a, b + 1)
+                   if lines[n - 1].strip() and lines[n - 1].strip() != "---" and not lines[n - 1].startswith("#")]
+        if not content:
+            continue
+        hit = sum(1 for n in content if n in used_lines)
+        status = "included" if hit == len(content) else "withheld" if hit == 0 else "partly included"
+        out.append({"section": title, "status": status, "lines": f"L{content[0]}-L{content[-1]}"})
+    return out
 
 
 # ============================================================================
@@ -286,6 +374,25 @@ def _format_source_links(block: RenderedBlock, base_dir: Path | None) -> str:
 # ============================================================================
 # Dynamic Block Generators
 # ============================================================================
+#
+# Every word a generator adds around its data comes from prompts/block-text.toml (via _t), so the
+# wording can be edited there without touching code. Each generator also reports which seed lines
+# it used (meta["seed_lines"]) so the withheld audit can be computed rather than asserted.
+
+def _t(ctx: dict, key: str, **values: Any) -> str:
+    """Fill one template from prompts/block-text.toml. Fails loudly on a missing or unfilled key."""
+    section, name = key.split(".", 1)
+    try:
+        template = ctx["block_text"][section][name]
+    except KeyError as exc:
+        raise KeyError(f"prompts/block-text.toml has no [{section}] {name}") from exc
+    ctx["block_text_used"].add(section)
+    needed = set(re.findall(r"\{(\w+)\}", template))
+    missing = needed - set(values)
+    if missing:
+        raise ValueError(f"block-text.toml [{section}] {name} needs {sorted(missing)}, which code does not supply")
+    return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()})
+
 
 def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
     if ctx.get("seed_override") is not None:
@@ -293,17 +400,21 @@ def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
     start, end, text = seed_sections_one_to_seven(ctx["seed_text"])
     return text, f"world/worldbuilding/seed.md (L{start}-L{end})", {
         "lines": [start, end],
+        "seed_lines": [[start, end]],
         "links": [_link_spec(f"seed.md (L{start}-L{end})", ctx["worldbuilding"] / "seed.md")],
     }
 
 
 def _gen_places_reach_diviner(ctx: dict) -> tuple[str, str, dict]:
     places_toml = ctx["places_toml"]
-    lines = ["Use this map when deciding which places a happening reaches:"]
+    lines = [_t(ctx, "places_reach.intro")]
     for place, info in places_toml.items():
-        open_to = ", ".join(info.get("open_to", []))
-        neighbours = ", ".join(info.get("neighbours", []))
-        lines.append(f"- **{place}** — Open to: {open_to}. Neighbours: {neighbours}.")
+        lines.append(_t(
+            ctx, "places_reach.place",
+            place=place,
+            open_to=", ".join(info.get("open_to", [])),
+            neighbours=", ".join(info.get("neighbours", [])),
+        ))
     return "\n".join(lines), "world/worldbuilding/places.toml", {
         "places": list(places_toml),
         "links": [_link_spec("places.toml", ctx["worldbuilding"] / "places.toml")],
@@ -311,34 +422,34 @@ def _gen_places_reach_diviner(ctx: dict) -> tuple[str, str, dict]:
 
 
 def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
-    text = ctx.get("story_so_far") or DEFAULT_DIVINER_STORY_START
-    src = ctx.get("story_so_far_source") or "default starting state"
-    return text.strip(), src, {}
+    if ctx.get("story_so_far"):
+        return ctx["story_so_far"].strip(), ctx.get("story_so_far_source") or "given story state", {}
+    return _t(ctx, "story_start.diviner"), "default starting state", {}
 
 
 def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
-    descs = seed_place_descriptions(ctx["seed_text"])
+    entries = seed_place_entries(ctx["seed_text"])
     places_toml = ctx["places_toml"]
-    homes = set(ctx["home_places"])
-    lines = []
-    for place, desc in descs.items():
+    map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
+    lines = [_t(ctx, "places_for_resident.intro"), ""]
+    for place, (line_no, desc) in entries.items():
         info = places_toml.get(place, {})
         neighbours = info.get("neighbours", [])
         open_to = info.get("open_to", [])
-        marker = " *(one of your usual places)*" if place in homes else ""
-        parts = [f"- **{place}**{marker}: {desc}"]
+        parts = [_t(ctx, "places_for_resident.place", place=place, description=desc)]
         if neighbours:
-            parts.append(f"  - Connects to: {', '.join(neighbours)}.")
+            parts.append(_t(ctx, "places_for_resident.connects", neighbours=", ".join(neighbours)))
         if open_to:
-            parts.append(f"  - Open to: {', '.join(open_to)}.")
+            parts.append(_t(ctx, "places_for_resident.open_to", open_to=", ".join(open_to)))
         lines.append("\n".join(parts))
     return (
         "\n".join(lines),
         "world/worldbuilding/seed.md (§5) + world/worldbuilding/places.toml",
         {
-            "home_places": sorted(homes),
+            "places": list(entries),
+            "seed_lines": [[n, n] for n, _ in entries.values()],
             "links": [
-                _link_spec("seed.md § Places & Thresholds", ctx["worldbuilding"] / "seed.md", "5. Places & Thresholds"),
+                _link_spec(f"seed.md § {map_heading}", ctx["worldbuilding"] / "seed.md", map_heading),
                 _link_spec("places.toml", ctx["worldbuilding"] / "places.toml"),
             ],
         },
@@ -347,106 +458,144 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_character_self(ctx: dict) -> tuple[str, str, dict]:
     entry = ctx["cast"][ctx["resident_id"]]
+    cast_heading = _find_numbered_heading(ctx["seed_text"], "## 6.").lstrip("#").strip()
     return (
         entry["full_text"],
         f"world/worldbuilding/seed.md (L{entry['start_line']}-L{entry['end_line']})",
         {
             "lines": [entry["start_line"], entry["end_line"]],
+            "seed_lines": [[entry["start_line"], entry["end_line"]]],
             "links": [
                 _link_spec(
-                    f"seed.md § Cast (L{entry['start_line']}-L{entry['end_line']})",
+                    f"seed.md § {cast_heading} (L{entry['start_line']}-L{entry['end_line']})",
                     ctx["worldbuilding"] / "seed.md",
-                    "6. Cast, Roles & Character-Specific Behaviour",
+                    cast_heading,
                 )
             ],
         },
     )
 
 
-def _stats_lines(stats: dict, order: list[str]) -> str:
+def _stats_lines(ctx: dict, stats: dict, order: list[str]) -> str:
     lines = []
     for stat in order:
         s = stats.get(stat, {})
-        line = f"- **{stat.capitalize()} {s.get('value', 0):+d}.**"
-        for key, label in (
-            ("very_good_at", "Very good at"),
-            ("good_at", "Good at"),
-            ("poor_at", "Poor at"),
-            ("very_poor_at", "Very poor at"),
-        ):
+        line = _t(ctx, "character_sheet.stat", stat=stat.capitalize(), value=f"{s.get('value', 0):+d}")
+        for key in ("very_good_at", "good_at", "poor_at", "very_poor_at"):
             if s.get(key):
-                line += f" {label}: {'; '.join(s[key])}."
+                line += _t(ctx, f"character_sheet.{key}", items="; ".join(s[key]))
         lines.append(line)
     return "\n".join(lines)
 
 
-def _gen_character_sheet(ctx: dict) -> tuple[str, str, dict]:
+def _gen_character_stats(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     character = ctx["characters"][resident_id]
     shared = ctx["shared_rules"]
-    cast = ctx["cast"]
-    rels = character.get("relationships", {})
-
-    # 1. Stats
-    stats_md = "### Stats\n\n" + _stats_lines(character.get("stats", {}), shared["stats"])
-
-    # 2. Known others (Layer 1: observable base from seed.md + Layer 2: holder's regard & ways from <char>.toml)
-    known_parts: list[str] = []
-    known_slugs = list(rels.keys())
-    for other_slug, rel in rels.items():
-        other_entry = cast.get(other_slug)
-        other_name = other_entry["name"] if other_entry else other_slug.capitalize()
-        base_obs = other_entry["observable_text"] if other_entry else ""
-        block_lines = [f"- **{other_name}.**"]
-        if base_obs:
-            block_lines.append(f"  - *What you observe of them:* {base_obs}")
-        regard = rel.get("regard", "").strip()
-        if regard:
-            block_lines.append(f"  - *How you see them:* {regard}")
-        ways = rel.get("ways") or []
-        if ways:
-            block_lines.append(f"  - *Ways you tend to be together:* {'; '.join(ways)}.")
-        known_parts.append("\n".join(block_lines))
-    others_body = "\n".join(known_parts) if known_parts else "You do not know anyone here yet."
-    others_md = "### The others you know\n\n" + others_body
-
-    # Record withheld unknown characters & private fields explicitly
-    omitted_cast = [
-        entry["name"] for s, entry in cast.items()
-        if s != resident_id and s not in rels
-    ]
-    if omitted_cast:
-        ctx["withheld"].append(f"Unknown characters omitted (not in relationships): {', '.join(omitted_cast)}")
-    ctx["withheld"].append("Closeness scores, mood probability weights, and other characters' private interiority/stats/sides of relationships withheld")
-
-    # 3. Tonight (starting mood + active conditions)
-    mood = ctx["mood"]
-    conditions = ctx.get("conditions") or []
-    tonight_lines = [f"- **Starting mood:** {mood}."]
-    for cond in conditions:
-        line = f"- **Condition — {cond['name']}:** {cond.get('frame', 'Carry this through the night.')}"
-        extras = []
-        for key, label in (("good_at", "Good at"), ("poor_at", "Poor at")):
-            if cond.get(key):
-                extras.append(f"{label}: {cond[key]}")
-        if extras:
-            line += " (" + "; ".join(extras) + ".)"
-        tonight_lines.append(line)
-    tonight_md = "### Tonight\n\n" + "\n".join(tonight_lines)
-
-    text = "\n\n".join([stats_md, others_md, tonight_md])
-    src = f"world/worldbuilding/characters/{resident_id}.toml + _shared.toml + seed.md (§6 observable)"
+    stats_md = _t(ctx, "character_sheet.stats_heading") + "\n\n" + _stats_lines(ctx, character.get("stats", {}), shared["stats"])
     char_dir = ctx["worldbuilding"] / "characters"
-    return text, src, {
-        "known_others": known_slugs,
-        "omitted_cast": omitted_cast,
-        "mood": mood,
-        "conditions": conditions,
+    return stats_md, f"world/worldbuilding/characters/{resident_id}.toml + _shared.toml", {
         "links": [
             _link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml"),
             _link_spec("_shared.toml", char_dir / "_shared.toml"),
-            _link_spec("seed.md § Cast", ctx["worldbuilding"] / "seed.md", "6. Cast, Roles & Character-Specific Behaviour"),
         ],
+    }
+
+
+def _gen_character_known_others(ctx: dict) -> tuple[str, str, dict]:
+    resident_id = ctx["resident_id"]
+    character = ctx["characters"][resident_id]
+    cast = ctx["cast"]
+    rels = character.get("relationships", {})
+    cast_heading = _find_numbered_heading(ctx["seed_text"], "## 6.").lstrip("#").strip()
+
+    known_parts: list[str] = []
+    known_slugs = list(rels.keys())
+    seed_lines: list[list[int]] = []
+    for other_slug, rel in rels.items():
+        other_entry = cast.get(other_slug)
+        if other_entry is None:
+            raise ValueError(
+                f"{resident_id}.toml has a relationship with {other_slug!r}, who has no entry in the "
+                f"resident subsections of seed.md section 6"
+            )
+        block_lines = [_t(ctx, "character_sheet.other", name=other_entry["name"])]
+        if other_entry["observable_text"]:
+            block_lines.append(_t(ctx, "character_sheet.observe", text=other_entry["observable_text"]))
+            seed_lines.append([other_entry["observable_line"], other_entry["observable_line"]])
+        regard = rel.get("regard", "").strip()
+        if regard:
+            block_lines.append(_t(ctx, "character_sheet.regard", text=regard))
+        ways = rel.get("ways") or []
+        if ways:
+            block_lines.append(_t(ctx, "character_sheet.ways", items="; ".join(ways)))
+        known_parts.append("\n".join(block_lines))
+    others_body = "\n".join(known_parts) if known_parts else _t(ctx, "character_sheet.nobody_known")
+    others_md = _t(ctx, "character_sheet.others_heading") + "\n\n" + others_body
+
+    omitted_cast = [entry["name"] for s, entry in cast.items() if s != resident_id and s not in rels]
+    if omitted_cast:
+        ctx["withheld"].append(f"Unknown characters omitted (not in relationships): {', '.join(omitted_cast)}")
+    ctx["withheld"].append("Closeness scores and other characters' private interiority/stats/sides of relationships withheld")
+
+    char_dir = ctx["worldbuilding"] / "characters"
+    return others_md, f"world/worldbuilding/characters/{resident_id}.toml + seed.md (§6 observable)", {
+        "known_others": known_slugs,
+        "omitted_cast": omitted_cast,
+        "seed_lines": seed_lines,
+        "links": [
+            _link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml"),
+            _link_spec(f"seed.md § {cast_heading}", ctx["worldbuilding"] / "seed.md", cast_heading),
+        ],
+    }
+
+
+def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
+    resident_id = ctx["resident_id"]
+    mood = ctx["mood"]
+    conditions = ctx.get("conditions") or []
+    tonight_lines = [
+        _t(ctx, "character_sheet.tonight_intro"),
+        "",
+        _t(ctx, "character_sheet.mood", mood=mood),
+    ]
+    for cond in conditions:
+        frame = cond.get("frame") or _t(ctx, "character_sheet.condition_default_frame")
+        line = _t(ctx, "character_sheet.condition", name=cond["name"], frame=frame)
+        mods = [
+            _t(ctx, f"character_sheet.condition_{key}", what=cond[key])
+            for key in ("good_at", "poor_at") if cond.get(key)
+        ]
+        if mods:
+            line += _t(ctx, "character_sheet.condition_mods", mods="; ".join(mods))
+        tonight_lines.append(line)
+    tonight_md = _t(ctx, "character_sheet.tonight_heading") + "\n\n" + "\n".join(tonight_lines)
+
+    ctx["withheld"].append("Mood probability weights withheld")
+    char_dir = ctx["worldbuilding"] / "characters"
+    links = [
+        _link_spec(f"{resident_id}.toml [moods]", char_dir / f"{resident_id}.toml"),
+        _link_spec("conditions.toml", ctx["prompts_dir"] / CONDITIONS_FILE),
+    ]
+    return tonight_md, f"rolled mood from {resident_id}.toml [moods] + prompts/conditions.toml", {
+        "mood": mood,
+        "conditions": conditions,
+        "links": links,
+    }
+
+
+def _gen_character_sheet(ctx: dict) -> tuple[str, str, dict]:
+    s_text, _, s_meta = _gen_character_stats(ctx)
+    o_text, _, o_meta = _gen_character_known_others(ctx)
+    t_text, _, t_meta = _gen_character_tonight(ctx)
+    text = "\n\n".join([s_text, o_text, t_text])
+    return text, f"world/worldbuilding/characters/{ctx['resident_id']}.toml + _shared.toml + seed.md (§6)", {
+        "known_others": o_meta["known_others"],
+        "omitted_cast": o_meta["omitted_cast"],
+        "mood": t_meta["mood"],
+        "conditions": t_meta["conditions"],
+        "seed_lines": o_meta["seed_lines"],
+        "links": s_meta["links"] + [l for l in o_meta["links"] + t_meta["links"] if l not in s_meta["links"]],
     }
 
 
@@ -462,7 +611,9 @@ def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         return state_file.read_text(encoding="utf-8").strip(), f"world/story/state/{ctx['resident_id']}.md", {
             "links": [_link_spec(f"state/{ctx['resident_id']}.md", state_file)],
         }
-    return DEFAULT_RESIDENT_STORY_START, "default Night-1 baseline (no chronicler state file yet)", {}
+    rels = ctx["characters"][ctx["resident_id"]].get("relationships") or {}
+    key = "story_start.resident" if rels else "story_start.resident_solo"
+    return _t(ctx, key), "default Night-1 baseline (no chronicler state file yet)", {}
 
 
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
@@ -472,31 +623,35 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     conditions = ctx.get("conditions") or []
 
     lines = [
-        f"**The evening star (Venus):** {divination.get('venus_message', '').strip()}",
+        _t(ctx, "evening.venus", venus_message=divination.get("venus_message", "").strip()),
         "",
-        f"**The sky and the weather:** {divination.get('sky_and_weather', '').strip()}",
+        _t(ctx, "evening.sky", sky_and_weather=divination.get("sky_and_weather", "").strip()),
+        "",
     ]
     if prior_leavers:
-        lines.append("")
-        lines.append("**Before you chose, you noticed:**")
+        lines.append(_t(ctx, "evening.leavers_heading"))
         for who, where in prior_leavers:
-            lines.append(f"- {who} headed toward {where}.")
-    else:
-        lines.append("")
-        lines.append("**Before you chose:** No one else has left yet.")
+            lines.append(_t(ctx, "evening.leaver", who=who, where=where))
+    elif ctx["characters"][ctx["resident_id"]].get("relationships"):
+        lines.append(_t(ctx, "evening.no_leavers"))
 
     if conditions:
-        cond_names = ", ".join(c["name"] for c in conditions)
         lines.append("")
-        lines.append(f"**How you feel tonight:** You are carrying these conditions: {cond_names}.")
+        lines.append(_t(ctx, "evening.conditions", names=", ".join(c["name"] for c in conditions)))
 
     lines.append("")
-    lines.append("**Your eligible places tonight:** " + "; ".join(eligible) + ".")
+    lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
 
-    ctx["withheld"].append(
-        "Diviner hidden fields withheld: tonights_weave, all happenings (name, carries, woven_into_*, "
-        "what_begins, where, how_it_can_be_sensed, what_it_leaves_open)"
-    )
+    if ctx["resident_id"] == "anglerfish":
+        ctx["withheld"].append(
+            "Diviner hidden fields withheld: tonights_weave, non-deep happenings, and for deep happenings: "
+            "name, carries, woven_into_the_currents/soul/places_and_residents, what_begins, where, what_it_leaves_open"
+        )
+    else:
+        ctx["withheld"].append(
+            "Diviner hidden fields withheld: tonights_weave, all happenings (name, carries, woven_into_*, "
+            "what_begins, where, how_it_can_be_sensed, what_it_leaves_open)"
+        )
     return "\n".join(lines), "divination.json (venus_message, sky_and_weather only) + tonight's evening order", {
         "eligible_places": eligible,
         "prior_leavers": prior_leavers,
@@ -505,21 +660,23 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_anglerfish_deep_sight(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
+    deep_place = ctx["block_def"].get("place")
+    if not deep_place:
+        raise KeyError("context-map.toml [blocks.anglerfish_deep_sight] needs `place`")
     deep_items = []
     for h in divination.get("happenings", []):
-        deep_senses = [
-            s for s in h.get("how_it_can_be_sensed", [])
-            if s.get("from") == "Underwater (The Deep)"
-        ]
+        deep_senses = [s for s in h.get("how_it_can_be_sensed", []) if s.get("from") == deep_place]
         if deep_senses:
-            cosmo = h.get("woven_into_the_cosmology", "").strip()
-            what = deep_senses[0].get("what", "").strip()
-            deep_items.append(f"- **Deep current:** {cosmo}\n  - **What reaches the deep:** {what}")
+            deep_items.append(_t(
+                ctx, "deep_sight.item",
+                cosmology=h.get("woven_into_the_cosmology", "").strip(),
+                what=deep_senses[0].get("what", "").strip(),
+            ))
     if not deep_items:
-        return "", "divination.json (no happenings reach Underwater (The Deep))", {"count": 0}
+        return "", f"divination.json (no happenings reach {deep_place})", {"count": 0}
     return (
         "\n".join(deep_items),
-        "divination.json (Anglerfish deep-sight: woven_into_the_cosmology + deep `what`)",
+        f"divination.json (deep sight: woven_into_the_cosmology + `what` at {deep_place})",
         {"count": len(deep_items)},
     )
 
@@ -537,13 +694,22 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
         ctx["withheld"].append(
             f"Memory RAG filtered {retrieval.below_threshold} visible record(s) below relevance threshold"
         )
+    if retrieval.over_budget:
+        ctx["withheld"].append(
+            f"Memory RAG left out {len(retrieval.over_budget)} relevant record(s) for space "
+            f"(IDs: {', '.join(retrieval.over_budget)})"
+        )
     if not retrieval.memories:
         return "", f"venus_memory ({retrieval.mode}; 0 matches of {retrieval.total_considered} visible)", {
             "mode": retrieval.mode,
             "recalled": [],
             "blocked_by_visibility": retrieval.blocked_by_visibility,
         }
-    text = vm.format_recalled_memories(retrieval)
+    lines = [_t(ctx, "memories.intro")]
+    for m in retrieval.memories:
+        rec = m.record
+        label = _t(ctx, "memories.label", episode=rec["episode"], kind=_t(ctx, f"memories.kind_{rec['kind']}"))
+        lines.append(_t(ctx, "memories.item", label=label, text=rec["text"].strip()))
     trace = [
         {
             "id": m.record["id"],
@@ -552,15 +718,20 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
             "semantic": m.semantic_score,
             "tags": m.matched_tags,
             "terms": m.matched_terms,
+            "why": m.why,
         }
         for m in retrieval.memories
     ]
     ids_str = ", ".join(f"{t['id']} ({t['score']:.2f})" for t in trace)
-    return text, f"venus_memory ({retrieval.mode}: {ids_str})", {
+    return "\n".join(lines), f"venus_memory ({retrieval.mode}: {ids_str})", {
         "mode": retrieval.mode,
         "recalled": trace,
         "blocked_by_visibility": retrieval.blocked_by_visibility,
     }
+
+
+def _holding_line(ctx: dict, holding: dict) -> str:
+    return _t(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"])
 
 
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
@@ -573,49 +744,41 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     conditions = rd.get("conditions") or ctx.get("conditions") or []
     notices = rd.get("notices") or []
 
-    lines = [f"**Where you are:** {place}."]
+    lines = [_t(ctx, "round.where", place=place)]
     if neighbours:
-        lines.append(f"**Neighbouring places you could move toward:** {', '.join(neighbours)}.")
+        lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
+    lines.append("")
     if others:
-        lines.append("")
-        lines.append("**Also visibly here:**")
+        lines.append(_t(ctx, "round.others_heading"))
         for o in others:
-            lines.append(f"- **{o['who']}:** {o['doing']}")
+            lines.append(_t(ctx, "round.other", who=o["who"], doing=o["doing"]))
     else:
-        lines.append("")
-        lines.append("**Also here:** Nobody else is visibly here.")
+        lines.append(_t(ctx, "round.nobody"))
 
     if conditions:
-        lines.append("")
         cond_parts = []
         for c in conditions:
-            mods = []
-            if c.get("good_at"):
-                mods.append(f"good at: {c['good_at']}")
-            if c.get("poor_at"):
-                mods.append(f"poor at: {c['poor_at']}")
-            cond_parts.append(f"{c['name']}" + (f" ({'; '.join(mods)})" if mods else ""))
-        lines.append("**Active conditions on you:** " + "; ".join(cond_parts) + ".")
+            mods = [_t(ctx, f"round.condition_{key}", what=c[key]) for key in ("good_at", "poor_at") if c.get(key)]
+            cond_parts.append(_t(ctx, "round.condition_mods", name=c["name"], mods="; ".join(mods)) if mods else c["name"])
+        lines.append("")
+        lines.append(_t(ctx, "round.conditions", conditions="; ".join(cond_parts)))
 
     if prev_outcome:
         lines.append("")
-        lines.append(f"**What came of your last action:** {prev_outcome}")
+        lines.append(_t(ctx, "round.last_action", outcome=prev_outcome))
 
     if holding:
         lines.append("")
-        lines.append(
-            f"**Your body reacted before you could choose:** {holding['reaction']} "
-            f"(This moment touched: {holding['touched']}.)"
-        )
+        lines.append(_holding_line(ctx, holding))
 
     lines.append("")
     if notices:
-        lines.append("**What your senses catch this round:**")
+        lines.append(_t(ctx, "round.caught_heading"))
         for item in notices:
-            lines.append(f"{item['number']}. {item['text']}")
+            lines.append(_t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
     else:
-        lines.append("**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`).")
+        lines.append(_t(ctx, "round.caught_nothing"))
 
     ctx["withheld"].append(
         "Missed perception rolls withheld (resident never told what it missed); other residents' inner thoughts & intentions withheld"
@@ -631,17 +794,16 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
 def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx["exchange_data"]
     lines = [
-        f"**Where you are:** {ex['place']}.",
-        f"**Who turned to you:** {ex['with_who']}.",
+        _t(ctx, "exchange.where", place=ex["place"]),
+        _t(ctx, "exchange.who", who=ex["with_who"]),
         "",
-        f"**What you visibly saw and caught from them:** {ex['what_they_did']}",
+        _t(ctx, "exchange.what", what=ex["what_they_did"]),
     ]
     if ex.get("how_it_landed"):
-        lines.append(f"**How the gesture landed for you:** {ex['how_it_landed']}")
+        lines.append(_t(ctx, "exchange.landed", landed=ex["how_it_landed"]))
     if ex.get("holding_reaction"):
-        h = ex["holding_reaction"]
         lines.append("")
-        lines.append(f"**Your body reacted before you could choose:** {h['reaction']} (This moment touched: {h['touched']}.)")
+        lines.append(_holding_line(ctx, ex["holding_reaction"]))
     ctx["withheld"].append("Other resident's private intention, mood, and rapport roll number withheld")
     return "\n".join(lines), f"narrator exchange state (with={ex['with_who']})", {
         "place": ex["place"],
@@ -651,11 +813,11 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     jd = ctx.get("journal_data") or {}
-    place = jd.get("ending_place", "where you ended the night")
+    place = jd.get("ending_place") or _t(ctx, "journal.place_default")
     conditions = jd.get("conditions") or ctx.get("conditions") or []
-    lines = [f"You are ending the night at **{place}**."]
+    lines = [_t(ctx, "journal.place", place=place)]
     if conditions:
-        lines.append("Conditions still with you: " + ", ".join(c["name"] for c in conditions) + ".")
+        lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
     return "\n".join(lines), "end-of-night journal state", {"ending_place": place}
 
 
@@ -665,6 +827,9 @@ GENERATORS = {
     "diviner_story_so_far": _gen_diviner_story_so_far,
     "places_for_resident": _gen_places_for_resident,
     "character_self": _gen_character_self,
+    "character_stats": _gen_character_stats,
+    "character_known_others": _gen_character_known_others,
+    "character_tonight": _gen_character_tonight,
     "character_sheet": _gen_character_sheet,
     "resident_story_so_far": _gen_resident_story_so_far,
     "evening_situation": _gen_evening_situation,
@@ -680,13 +845,23 @@ GENERATORS = {
 # Core Assembler
 # ============================================================================
 
-def compute_effective_audience(role: str, resident_id: str | None = None, home_places: list[str] | None = None) -> set[str]:
+def compute_effective_audience(
+    role: str,
+    resident_id: str | None = None,
+    home_places: list[str] | None = None,
+    audiences: dict[str, dict] | None = None,
+) -> set[str]:
+    """Visibility tags for one context: every role gets all_roles and its own role; a resident also
+    gets each tag in context-map.toml [audiences] whose rule it meets."""
     tags = {"all_roles", role}
     if role == "resident":
-        if home_places and "Indoors (The Study)" in home_places:
-            tags.add("study_resident")
-        if resident_id == "anglerfish":
-            tags.add("anglerfish")
+        for tag, rule in (audiences or {}).items():
+            if "home_place" in rule and rule["home_place"] in (home_places or []):
+                tags.add(tag)
+            if "resident" in rule and rule["resident"] == resident_id:
+                tags.add(tag)
+            if "residents" in rule and resident_id in rule["residents"]:
+                tags.add(tag)
     return tags
 
 
@@ -749,17 +924,12 @@ def assemble_context(
         fills["{Name}"] = full_name
         fills["{name}"] = display_name(full_name)
 
-    audience = compute_effective_audience(role, resident_id, home_places)
+    audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     withheld: list[str] = []
-    if role == "resident" and context_name == "resident.system":
-        withheld.append(
-            "Seed meta subsections withheld: Project Process (Meta), Host-PC Echo & Pipeline Roles (Meta), "
-            "Cross-Threshold Correspondences (Meta), Rare Visitors & Open Slots (Meta), "
-            "Two-Speed Delivery/Signals/Showrunner Rules (Meta), Visual & Mockup Spec (§8)"
-        )
 
     gen_ctx: dict[str, Any] = {
         "worldbuilding": wb,
+        "prompts_dir": pdir,
         "seed_text": seed_text,
         "places_toml": places_toml,
         "shared_rules": shared_rules,
@@ -784,6 +954,9 @@ def assemble_context(
         "journal_data": journal_data or {},
         "memory_result": memory_result,
         "withheld": withheld,
+        "block_text": load_block_text(pdir),
+        "block_text_used": set(),
+        "block_def": {},
     }
 
     rendered_blocks: list[RenderedBlock] = []
@@ -831,12 +1004,21 @@ def assemble_context(
             source_detail = f"world/worldbuilding/seed.md ({bdef['source']}, L{start_l}-L{end_l})"
             source_links = [_link_spec(f"seed.md § {clean_h} (L{start_l}-L{end_l})", wb / "seed.md", clean_h)]
             meta["lines"] = [start_l, end_l]
+            meta["seed_lines"] = [[start_l, end_l]]
         elif kind == "generator":
             gen_fn = GENERATORS.get(bdef["source"])
             if gen_fn is None:
                 raise KeyError(f"Unknown generator {bdef['source']!r} for block {block_id!r}")
+            gen_ctx["block_text_used"] = set()
+            gen_ctx["block_def"] = bdef
             body, source_detail, meta = gen_fn(gen_ctx)
             source_links = meta.pop("links", [])
+            if gen_ctx["block_text_used"]:
+                sections = sorted(gen_ctx["block_text_used"])
+                meta["block_text"] = sections
+                source_links.append(_link_spec(
+                    "block-text.toml [" + ", ".join(sections) + "]", pdir / BLOCK_TEXT_FILE))
+                source_detail += " + machinery/prompts/block-text.toml [" + ", ".join(sections) + "]"
         else:
             raise ValueError(f"Unknown block kind {kind!r} for block {block_id!r}")
 
@@ -859,6 +1041,16 @@ def assemble_context(
             source_links=source_links,
             meta=meta,
         ))
+
+    # What of the seed this prompt carries, computed from the lines its blocks actually used.
+    used_seed = [r for b in rendered_blocks for r in b.meta.get("seed_lines", [])]
+    coverage = seed_coverage(seed_text, used_seed) if used_seed else []
+    not_included = [c["section"] for c in coverage if c["status"] == "withheld"]
+    partly = [c["section"] for c in coverage if c["status"] == "partly included"]
+    if not_included:
+        withheld.append("Seed sections not included: " + "; ".join(not_included))
+    if partly:
+        withheld.append("Seed sections only partly included: " + "; ".join(partly))
 
     verbatim = "\n\n".join(b.text for b in rendered_blocks) + "\n"
     map_path = pdir / "context-map.toml"
@@ -898,6 +1090,7 @@ def assemble_context(
         "skipped_conditional": skipped_conditional,
         "skipped_optional": skipped_optional,
         "withheld": withheld,
+        "seed_coverage": coverage,
     }
     return AssembledPrompt(
         context_name=context_name,

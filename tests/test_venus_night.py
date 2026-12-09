@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_context as vctx  # noqa: E402
+import venus_dice as vdice  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 
@@ -100,3 +101,33 @@ def test_night_n_fixture_assembles_evolved_state_holding_and_visibility_gated_ra
     assert "Night 2, your journal" in rnd_p.verbatim
     assert "SECRET OCTOPUS" not in rnd_p.verbatim
     assert any("ep002-octopus-private-secret" in w for w in rnd_p.withheld)
+
+
+def test_roll_catching_for_place_handles_direct_neighbour_and_legacy_names():
+    wb = vctx.config.story_paths()["worldbuilding"]
+    _, chars = vctx.load_characters(wb)
+    places = vctx.load_places(wb)
+    div = {
+        "happenings": [{
+            "name": "Porch Glow",
+            "how_it_can_be_sensed": [
+                {"from": "Porch", "what": "FULL TEXT", "edge": "EDGE TEXT"},  # legacy place name
+            ],
+        }]
+    }
+    # Direct place ("The Porch"): find a seed where Cat catches full, and one where Cat catches edge or misses
+    dice = vdice.Dice(seed=7, characters=chars)
+    notices, details = vn.roll_catching_for_place(dice, "cat", "The Porch", div, places)
+    assert len(details) == 1 and details[0]["from"] == "The Porch" and not details[0]["from_neighbour"]
+    if details[0]["outcome"] == "full":
+        assert notices[0]["text"] == "FULL TEXT"
+    elif details[0]["outcome"] == "edge":
+        assert notices[0]["text"] == "EDGE TEXT"
+    else:
+        assert notices == []
+
+    # Neighbouring place ("The Study" neighbours "The Porch"): capped at edge with -4
+    dice_nb = vdice.Dice(seed=7, characters=chars)
+    nb_notices, nb_details = vn.roll_catching_for_place(dice_nb, "cat", "The Study", div, places)
+    assert len(nb_details) == 1 and nb_details[0]["from"] == "The Porch" and nb_details[0]["from_neighbour"]
+    assert all(n["caught"] == "edge" and n["text"] == "EDGE TEXT" for n in nb_notices)

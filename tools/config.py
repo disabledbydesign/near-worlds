@@ -48,6 +48,11 @@ def embedding_settings() -> dict:
     return settings
 
 
+def memory_settings() -> dict:
+    """Return merged [memory] config: how a turn recalls earlier nights."""
+    return {"mode": "search", "recent_count": 3, **_merged_section("memory")}
+
+
 if __name__ == "__main__":
     for key, path in story_paths().items():
         print(f"{key:14}{path}{'' if path.is_dir() else '  (missing)'}")

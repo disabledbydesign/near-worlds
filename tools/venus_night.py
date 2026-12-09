@@ -5,9 +5,11 @@ documentation, visibility rules, and running code cannot drift.
 
 Usage:
     python tools/venus_night.py inspect cat                              # Night-1 suite (verbatim + annotated)
-    python tools/venus_night.py inspect cat --tired --seed 7             # Night-1 while tired
+    python tools/venus_night.py inspect all --seed 7                     # Night-1 suite for all 6 characters
     python tools/venus_night.py inspect cat --fixture night-n --seed 7   # Night-5 fixture with chronicler state + RAG
     python tools/venus_night.py inspect diviner-diff                     # Compare legacy diviner.md vs single-source
+    python tools/venus_night.py try cat --sample --dry-run               # Build Evening input + dice log, call no model
+    python tools/venus_night.py try cat --day 2026-11-29 --seed 7        # Live Evening + Catching rolls + Round 1 on Ollama
     python tools/venus_night.py sheet cat --seed 7                       # Build system prompt & sheet only
 
 Writes reviewable verbatim + annotated files and manifests to private/night/ (git-ignored).
@@ -28,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_activity as va  # noqa: E402
 import venus_context as vctx  # noqa: E402
+import venus_currents as vc  # noqa: E402
+import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 
@@ -35,43 +39,16 @@ REPO = config.REPO
 OUTPUT = REPO / "private" / "night"
 DIAGNOSTICS = REPO / "private" / "diagnostics" / "night"
 
-# Agreed conditions (docs/story-machinery.md): each is a narrative frame + temporary modifier.
-TIRED = {
-    "name": "tired",
-    "frame": "Heavy-lidded and slower to rouse; warm quiet spots pull harder than usual.",
-    "poor_at": "staying alert",
-}
-SOAKED = {
-    "name": "soaked",
-    "frame": "Wet fur or slick limbs make you chilled, prickly, and keen to dry off.",
-    "poor_at": "keeping still in the cold",
-}
-SHAKEN = {
-    "name": "shaken",
-    "frame": "Something unsettled you earlier; your nerves stay taut.",
-    "poor_at": "keeping your composure",
-}
-EMBOLDENED = {
-    "name": "emboldened",
-    "frame": "Something went well on a recent night; you feel steadier than usual.",
-    "good_at": "pressing on toward something uncertain",
-}
+# Conditions a resident can carry (prompts/conditions.toml: frame + temporary good-at / poor-at).
+CONDITIONS = vctx.load_conditions()
+TIRED = CONDITIONS["tired"]
 
-# Agreed named difficulty ladder for Attempting rolls (docs/story-machinery.md).
-DIFFICULTY_LADDER = {
-    "very easy": 5,
-    "easy": 8,
-    "fairly easy": 10,
-    "ordinary": 12,
-    "fairly hard": 14,
-    "hard": 16,
-    "very hard": 18,
-    "all but impossible": 20,
-}
-
+# The dice live in tools/venus_dice.py; these names stay here for older callers.
+roll_mood = vdice.roll_mood
+effective_stat_modifier = vdice.effective_stat_modifier
 
 # ============================================================================
-# Mechanics Helpers (Moods & Stat Overrides)
+# Characters
 # ============================================================================
 
 def load_characters(folder: Path | None = None) -> tuple[dict, dict[str, dict]]:
@@ -79,37 +56,6 @@ def load_characters(folder: Path | None = None) -> tuple[dict, dict[str, dict]]:
     if folder is not None and folder.name != "characters":
         wb = folder
     return vctx.load_characters(wb)
-
-
-def roll_mood(weights: dict, tired_moods: dict | None, rng: random.Random) -> dict:
-    """Roll tonight's starting mood by weight; after a late night, tired_moods tilts the weights first."""
-    tired = bool(tired_moods)
-    used = {mood: w * (tired_moods.get(mood, 1) if tired else 1) for mood, w in weights.items()}
-    moods = [m for m in used if used[m] > 0]
-    mood = rng.choices(moods, weights=[used[m] for m in moods])[0]
-    return {"mood": mood, "weights": used, "tired": tired}
-
-
-def effective_stat_modifier(base_value: int, exception: str | None = None) -> int:
-    """Apply the agreed exception override rule (docs/story-machinery.md).
-
-    An exception is a strong override, not a small dent:
-      - good_at:      max(base + 2, +2)
-      - very_good_at: max(base + 4, +4)
-      - poor_at:      min(base - 2, -2)
-      - very_poor_at: min(base - 4, -4)
-    """
-    if exception == "good_at":
-        return max(base_value + 2, 2)
-    if exception == "very_good_at":
-        return max(base_value + 4, 4)
-    if exception == "poor_at":
-        return min(base_value - 2, -2)
-    if exception == "very_poor_at":
-        return min(base_value - 4, -4)
-    if exception is None:
-        return base_value
-    raise ValueError(f"Unknown stat exception kind: {exception!r}")
 
 
 # ============================================================================
@@ -200,196 +146,68 @@ def journal_schema() -> dict:
 # ============================================================================
 # Synthetic Inspection Fixtures (Night 1 & Night N)
 # ============================================================================
+#
+# The fixtures are story-shaped text, so they live in the world repository (world/fixtures/),
+# marked as not canon. These helpers load them and fill in what depends on the resident.
 
-SAMPLE_DIVINATION = {
-    "tonights_weave": "[DIVINER-ONLY WEAVE: must never appear in resident prompts]",
-    "venus_message": (
-        "Low above the lake, Venus hangs heavy and rose-amber through slow lavender cloud bands. "
-        "Its reflection does not settle into one steady bar on the water; it breaks into wide, "
-        "patient pulses that brighten, pause, and dim again."
-    ),
-    "sky_and_weather": (
-        "Damp still air over the house and woods. Thin pink-violet mist curls low over the porch steps "
-        "and gathers along the dock planks; the sky above the treeline is clear enough for sparse stars."
-    ),
-    "happenings": [
-        {
-            "name": "The Lantern Moth's Shadow",
-            "carries": ["A lingering restlessness"],
-            "woven_into_the_currents": "[HIDDEN CURRENT STRAND]",
-            "woven_into_the_soul": "[HIDDEN SOUL STRAND]",
-            "woven_into_the_cosmology": "A pale flicker between the porch lantern and the pink reflection on the water.",
-            "woven_into_places_and_residents": "[HIDDEN PLACES STRAND]",
-            "what_begins": "[HIDDEN FULL HAPPENING]",
-            "where": "Porch",
-            "how_it_can_be_sensed": [
-                {
-                    "from": "Porch",
-                    "what": "Beneath the porch eaves, the hanging lantern dims twice in slow rhythm; tiny dry wingbeats brush the glass, leaving a faint trail of silver-violet dust on the railing.",
-                    "edge": "A dry, papery flutter somewhere above the porch railing, gone when you look up.",
-                },
-                {
-                    "from": "Underwater (The Deep)",
-                    "what": "Two faint rose rings answer the lantern flicker from below the dark weeds.",
-                    "edge": "A brief pale ring drifting up from the dark weeds.",
-                },
-            ],
-            "what_it_leaves_open": "[HIDDEN OPEN QUESTIONS]",
-        }
-    ],
-}
+def fixtures_dir() -> Path:
+    return config.story_paths()["root"] / "fixtures"
+
+
+def _load_fixture(name: str) -> dict:
+    return json.loads((fixtures_dir() / name).read_text(encoding="utf-8"))
+
+
+def sample_divination() -> dict:
+    """A sample diviner reply with every hidden field marked, for testing what residents see."""
+    return _load_fixture("sample-divination.json")
+
+
+def _resolve_notices(notices: list[dict], divination: dict) -> list[dict]:
+    """Fixture notices point at a happening's sense from a place; turn them into caught text."""
+    out = []
+    for n in notices:
+        sensed = next(s for s in divination["happenings"][n["happening"]]["how_it_can_be_sensed"] if s["from"] == n["from"])
+        out.append({"number": n["number"], "text": sensed[n["part"]]})
+    return out
 
 
 def build_night_n_fixture(resident_id: str, base_characters: dict[str, dict]) -> dict[str, Any]:
-    """Synthetic Night-5 fixture proving chronicler standing state, evolved relationships,
-    active conditions, Holding reactions, and visibility-gated RAG recall."""
+    """Synthetic Night-5 fixture (world/fixtures/night-n.json): chronicler standing state, evolved
+    relationships, active conditions, a holding reaction, and visibility-gated memory records."""
+    fx = _load_fixture("night-n.json")
     chars = copy.deepcopy(base_characters)
-    if resident_id == "cat":
-        chars["cat"]["relationships"]["octopus"]["regard"] = (
-            "You share a home with the Octopus and are warm with one another. Three nights ago it "
-            "pushed a dry cedar plank onto the dock steps so your paws would not get wet while watching the water."
-        )
-        chars["cat"]["relationships"]["octopus"]["ways"] = [
-            "sitting side by side on the Study windowsill while it clicks the telescope wheel",
-            "batting at the small dry stones it leaves in neat rows on the floorboards",
-        ]
-        chars["cat"]["relationships"]["inkblob"]["regard"] = (
-            "You share a home with the Inkblob and are warm with one another, though its sudden mimicry "
-            "of your tail silhouette startled you once on the porch."
-        )
-        chars["cat"]["relationships"]["inkblob"]["ways"] = [
-            "trading slow blinks when it curls into a matching shadow beside the warm monitor",
-            "keeping half a room's distance when it ripples too fast",
-        ]
-
-    standing_state = (
-        "### Where things stand for you\n"
-        "Four nights have passed since you began keeping track. The potted seedling on the Study windowsill "
-        "tilted noticeably toward the lake two nights ago, and the Porch lantern has begun humming softly whenever mist rolls in.\n\n"
-        "### Threads and curiosities on your mind\n"
-        "- A pale papery wing-sound near the Porch eaves on Night 2 that vanished before you could pounce.\n"
-        "- The Octopus's growing row of flat wet stones by the Study door—one of them smelled faintly of ozone.\n\n"
-        "### Recent nights\n"
-        "- **Night 3:** You followed the Octopus to the Shore / Dock, tested a cold ripple with one paw, and retreated to the warm monitor after a sudden splash.\n"
-        "- **Night 4:** You spent a quiet evening on the Porch watching violet mist pool along the railing; the Inkblob sat beside you in a small curled shape."
-    )
-
-    memory_records = [
-        {
-            "id": "ep002-cat-journal-porch",
-            "episode": 2,
-            "kind": "your journal",
-            "perspective": "cat",
-            "visible_to": ["cat"],
-            "places": ["Porch"],
-            "characters": ["cat"],
-            "tags": ["porch", "lantern", "wingbeats", "dust", "mist"],
-            "text": (
-                "On the Porch under the eaves I heard a dry papery flutter beside the lantern glass. "
-                "When I leaped onto the railing, only a smudge of pale violet dust remained, smelling faintly of rain and warm paper."
-            ),
-        },
-        {
-            "id": "ep004-cat-journal-inkblob",
-            "episode": 4,
-            "kind": "your journal",
-            "perspective": "cat",
-            "visible_to": ["cat"],
-            "places": ["Porch"],
-            "characters": ["cat", "inkblob"],
-            "tags": ["porch", "inkblob", "mimicry", "startled"],
-            "text": (
-                "The Inkblob came onto the Porch and copied my crouched shape down to the twitch at the tip of my tail. "
-                "It startled me so badly I puffed up and hissed before I realized it was only trying to sit beside me."
-            ),
-        },
-        {
-            "id": "ep001-cat-journal-keyboard",
-            "episode": 1,
-            "kind": "your journal",
-            "perspective": "cat",
-            "visible_to": ["cat"],
-            "places": ["Indoors (The Study)"],
-            "characters": ["cat"],
-            "tags": ["study", "monitor", "sleep", "seedling"],
-            "text": (
-                "Curled up across the warm desk keyboard until my chin rested on the edge. "
-                "The Study monitor hummed softly and the potted seedling stayed completely still all night."
-            ),
-        },
-        {
-            "id": "ep002-octopus-private-secret",
-            "episode": 2,
-            "kind": "octopus journal",
-            "perspective": "octopus",
-            "visible_to": ["octopus"],
-            "places": ["Porch", "Shore / Dock"],
-            "characters": ["octopus"],
-            "tags": ["porch", "lantern", "wingbeats", "dust", "secret"],
-            "text": (
-                "SECRET OCTOPUS PRIVATE JOURNAL: I hid a glowing dock stone under the porch lantern "
-                "and counted seventeen wingbeats—this must NEVER leak into the Cat's prompt."
-            ),
-        },
-    ]
-
+    for other, rel in fx["relationships"].get(resident_id, {}).items():
+        chars[resident_id]["relationships"][other].update(rel)
+    round_data = dict(fx["round_data"], notices=_resolve_notices(fx["round_data"]["notices"], sample_divination()))
     return {
         "characters": chars,
-        "standing_state": standing_state,
-        "conditions": [TIRED, SOAKED],
-        "memory_records": memory_records,
-        "prior_leavers": [("The Octopus", "Shore / Dock")],
-        "round_data": {
-            "place": "Porch",
-            "others_here": [
-                {"who": "The Inkblob", "doing": "Resting near the porch step, its dark-ink edges rippling softly into a small crouched shape with a twitching tail."}
-            ],
-            "previous_outcome": "You padded quietly out onto the damp porch boards, shaking cold dew from your front paws.",
-            "holding_reaction": {
-                "reaction": "A sudden gust rattled the hanging lantern overhead; before you could choose, your back arched, your fur puffed, and you hissed softly, skittering two paces toward the railing.",
-                "touched": "your nerve's poor-at: being startled",
-            },
-            "notices": [
-                {
-                    "number": 1,
-                    "text": SAMPLE_DIVINATION["happenings"][0]["how_it_can_be_sensed"][0]["what"],
-                }
-            ],
-        },
-        "exchange_data": {
-            "place": "Porch",
-            "with_who": "The Inkblob",
-            "what_they_did": "It flattens slightly after your hiss, softens its neon rim to a low steady pink, and slowly blinks two wide pale eye-spots in your direction from a respectful pace away.",
-            "how_it_landed": "Unmistakably gentle and apologetic—not a rush, an offering of calm space.",
-        },
+        "standing_state": fx["standing_state"],
+        "conditions": [CONDITIONS[c] for c in fx["conditions"]],
+        "memory_records": fx["memory_records"],
+        "prior_leavers": [tuple(x) for x in fx["prior_leavers"]],
+        "round_data": round_data,
+        "exchange_data": fx["exchange_data"],
     }
 
 
 def build_night_1_fixture(resident_id: str, home_places: list[str]) -> dict[str, Any]:
-    place = "Porch" if "Porch" in home_places else home_places[0]
+    fx = _load_fixture("night-1.json")
+    ov = fx.get("resident_overrides", {}).get(resident_id, {})
+    place = ov.get("place") or ("The Porch" if "The Porch" in home_places else home_places[0])
+    prior = ov["prior_leavers"] if "prior_leavers" in ov else fx["prior_leavers"]
+    prev_tpl = ov.get("previous_outcome", fx["previous_outcome"])
+    raw_notices = ov.get("notices", fx["notices"])
+    exchange = dict(fx["exchange"], **ov.get("exchange", {}))
     return {
-        "prior_leavers": [("The Octopus", "Shore / Dock")] if resident_id != "octopus" else [],
+        "prior_leavers": [tuple(x) for x in prior],
         "round_data": {
             "place": place,
             "others_here": [],
-            "previous_outcome": f"You settled into {place}, taking in the quiet dusk air.",
-            "notices": [
-                {
-                    "number": 1,
-                    "text": SAMPLE_DIVINATION["happenings"][0]["how_it_can_be_sensed"][0]["edge"],
-                }
-            ],
+            "previous_outcome": vctx.fill_placeholders(prev_tpl, {"{place}": place}),
+            "notices": _resolve_notices(raw_notices, sample_divination()),
         },
-        "exchange_data": {
-            "place": place,
-            "with_who": "The Octopus" if resident_id != "octopus" else "The Cat",
-            "what_they_did": (
-                "It sets a damp, flat shore stone down on the planks a paw's length from you, its skin rippling with slow pale-teal bands."
-                if resident_id != "octopus"
-                else "It sits a pace away, tucks its paws under its chest, and gives you one long, deliberate slow blink."
-            ),
-            "how_it_landed": "Quiet, unhurried, and friendly.",
-        },
+        "exchange_data": dict(exchange, place=place),
     }
 
 
@@ -451,7 +269,16 @@ def cmd_inspect_diviner_diff() -> int:
     return 0
 
 
-def cmd_inspect_resident(args) -> int:
+def _inspect_one_resident(
+    resident_id: str,
+    args,
+    *,
+    run_dir: Path,
+    diag_dir: Path,
+    dice_seed: int,
+    embedder: vm.OllamaEmbedder | None,
+    embed_status: str,
+) -> dict[str, Any]:
     wb = config.story_paths()["worldbuilding"]
     shared, characters = vctx.load_characters(wb)
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
@@ -459,11 +286,9 @@ def cmd_inspect_resident(args) -> int:
     all_places = vctx.seed_places_list(seed_text)
     places_toml = vctx.load_places(wb)
 
-    resident_id = args.target
     if resident_id not in cast or resident_id not in characters:
         raise SystemExit(f"Unknown resident {resident_id!r}; available: {', '.join(sorted(characters))}")
 
-    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
     is_night_n = args.fixture == "night-n"
     tired = args.tired or is_night_n
     if args.mood:
@@ -473,7 +298,10 @@ def cmd_inspect_resident(args) -> int:
     else:
         rolled = roll_mood(characters[resident_id]["moods"], shared["tired_moods"] if tired else None, random.Random(dice_seed))
 
-    home_places = vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+    # Supporting cast with [whereabouts] use their whereabouts places (excluding "away") as eligible places;
+    # house/threshold residents without explicit zones can choose any place on the map.
+    wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
+    home_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
     conditions = [TIRED] if args.tired else []
     characters_override = None
     resident_story_override = None
@@ -496,14 +324,16 @@ def cmd_inspect_resident(args) -> int:
         round_data = fx["round_data"]
         exchange_data = fx["exchange_data"]
 
-    embedder, embed_status = _try_embedder(args.no_embed or not memory_records)
     ecfg = config.embedding_settings()
+    mcfg = config.memory_settings()
 
-    # Run RAG queries for Evening, Round, and Exchange (gracefully empty on Night 1)
-    def run_rag(query_text: str, tags: list[str]) -> vm.RetrievalResult:
-        return vm.retrieve(
+    def run_recall(place: str | None, others: list[str], texts: list[str]) -> vm.RetrievalResult:
+        query_text, tags = vm.turn_query(place=place, others_here=others, texts=texts)
+        return vm.recall(
             memory_records,
             resident_id=resident_id,
+            mode=mcfg["mode"],
+            recent_count=mcfg["recent_count"],
             query_text=query_text,
             query_tags=tags,
             embedder=embedder,
@@ -512,17 +342,17 @@ def cmd_inspect_resident(args) -> int:
             max_chars=ecfg["max_chars"],
         )
 
-    mem_evening = run_rag(
-        SAMPLE_DIVINATION["venus_message"] + " " + SAMPLE_DIVINATION["sky_and_weather"],
-        ["porch", "mist", rolled["mood"]],
+    divination = sample_divination()
+    mem_evening = run_recall(None, [], [divination["venus_message"], divination["sky_and_weather"]])
+    mem_round = run_recall(
+        round_data["place"],
+        [vctx.slug(o["who"]) for o in round_data.get("others_here", [])],
+        [n["text"] for n in round_data["notices"]] + [round_data.get("holding_reaction", {}).get("reaction", "")],
     )
-    mem_round = run_rag(
-        " ".join(n["text"] for n in round_data["notices"]) + " " + round_data.get("holding_reaction", {}).get("reaction", ""),
-        [round_data["place"].lower(), "lantern", "wingbeats", "dust"],
-    )
-    mem_exchange = run_rag(
-        exchange_data["what_they_did"] + " " + exchange_data.get("how_it_landed", ""),
-        [exchange_data["place"].lower(), vctx.slug(exchange_data["with_who"]), "mimicry"],
+    mem_exchange = run_recall(
+        exchange_data["place"],
+        [vctx.slug(exchange_data["with_who"])],
+        [exchange_data["what_they_did"], exchange_data.get("how_it_landed", "")],
     )
 
     common = dict(
@@ -532,7 +362,7 @@ def cmd_inspect_resident(args) -> int:
         characters_override=characters_override,
         resident_story_override=resident_story_override,
         resident_story_source=resident_story_source,
-        divination=SAMPLE_DIVINATION,
+        divination=divination,
     )
 
     parts = {
@@ -559,9 +389,6 @@ def cmd_inspect_resident(args) -> int:
         "journal": journal_schema(),
     }
 
-    run_name = f"{resident_id}_{args.fixture}_{time.strftime('%Y%m%d-%H%M%S')}"
-    run_dir = OUTPUT / "inspect" / run_name
-    diag_dir = DIAGNOSTICS / "inspect" / run_name
     run_dir.mkdir(parents=True)
     diag_dir.mkdir(parents=True)
 
@@ -569,7 +396,7 @@ def cmd_inspect_resident(args) -> int:
     index_lines = [
         f"# Inspection Bundle — {cast[resident_id]['name']} (`{args.fixture}`)",
         "",
-        f"Mood: `{rolled['mood']}` · Dice seed: `{dice_seed}` · RAG: `{embed_status}`",
+        f"Mood: `{rolled['mood']}` · Audience: `{', '.join(parts['1-system'].effective_audience)}` · Dice seed: `{dice_seed}` · Memory: `{mcfg['mode']}` · RAG: `{embed_status}`",
         "",
         "| Part | Annotated (Obsidian links) | Verbatim (exact model input) | Blocks | Size |",
         "|---|---|---|---|---|",
@@ -602,15 +429,93 @@ def cmd_inspect_resident(args) -> int:
         "mood_roll": rolled,
         "conditions": conditions,
         "embed_mode": embed_status,
+        "memory_mode": mcfg["mode"],
         "parts": manifests,
     })
     _write_json(diag_dir / "rolls.json", dict(rolled, dice_seed=dice_seed, conditions=conditions))
 
-    print(f"{cast[resident_id]['name']} ({args.fixture}): mood={rolled['mood']}{' (tired)' if tired else ''}; dice seed={dice_seed}")
-    print(f"  RAG mode: {embed_status}")
+    return {
+        "resident": resident_id,
+        "name": cast[resident_id]["name"],
+        "mood": rolled["mood"],
+        "tired": tired,
+        "audience": parts["1-system"].effective_audience,
+        "known_others": sorted(characters[resident_id].get("relationships", {})),
+        "system_chars": len(parts["1-system"].verbatim),
+        "system_blocks": len(parts["1-system"].blocks),
+        "evening_blocks": len(parts["2-evening"].blocks),
+        "parts": parts,
+    }
+
+
+def cmd_inspect_resident(args) -> int:
+    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
+    run_name = f"{args.target}_{args.fixture}_{time.strftime('%Y%m%d-%H%M%S')}"
+    run_dir = OUTPUT / "inspect" / run_name
+    diag_dir = DIAGNOSTICS / "inspect" / run_name
+    summary = _inspect_one_resident(
+        args.target, args, run_dir=run_dir, diag_dir=diag_dir, dice_seed=dice_seed,
+        embedder=embedder, embed_status=embed_status,
+    )
+    print(f"{summary['name']} ({args.fixture}): mood={summary['mood']}{' (tired)' if summary['tired'] else ''}; dice seed={dice_seed}")
     print(f"  Output:   {run_dir}")
-    for label, assembled in parts.items():
+    for label, assembled in summary["parts"].items():
         print(f"    {label:12} {len(assembled.verbatim):>6,} chars (~{round(len(assembled.verbatim)/4):>4,} tokens) | {len(assembled.blocks)} blocks")
+    return 0
+
+
+def cmd_inspect_all(args) -> int:
+    wb = config.story_paths()["worldbuilding"]
+    _, characters = vctx.load_characters(wb)
+    order = ["cat", "octopus", "inkblob", "axolotl", "anglerfish", "jellyfish"]
+    residents = [r for r in order if r in characters] + sorted(r for r in characters if r not in order)
+
+    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
+    run_name = f"all_{args.fixture}_{time.strftime('%Y%m%d-%H%M%S')}"
+    root_dir = OUTPUT / "inspect" / run_name
+    diag_root = DIAGNOSTICS / "inspect" / run_name
+    root_dir.mkdir(parents=True)
+    diag_root.mkdir(parents=True)
+
+    hub = [
+        f"# All Residents — Inspection Hub (`{args.fixture}`)",
+        "",
+        f"Dice seed: `{dice_seed}` · RAG: `{embed_status}`",
+        "",
+        "| Character | Hub | System Prompt | Evening Turn | Audience | Known Others | Mood | Size |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for idx, res_id in enumerate(residents):
+        summary = _inspect_one_resident(
+            res_id, args,
+            run_dir=root_dir / res_id,
+            diag_dir=diag_root / res_id,
+            dice_seed=dice_seed + idx,
+            embedder=embedder,
+            embed_status=embed_status,
+        )
+        known = ", ".join(summary["known_others"]) or "*(stranger)*"
+        aud = ", ".join(a for a in summary["audience"] if a not in ("all_roles", "resident")) or "base"
+        hub.append(
+            f"| **{summary['name']}** | [INDEX.md]({res_id}/INDEX.md) | "
+            f"[annotated-1-system.md]({res_id}/annotated-1-system.md) | "
+            f"[annotated-2-evening.md]({res_id}/annotated-2-evening.md) | "
+            f"`{aud}` | {known} | `{summary['mood']}` | "
+            f"{summary['system_chars']:,} chars (~{round(summary['system_chars']/4):,} tok) |"
+        )
+        print(f"  {summary['name']:15} mood={summary['mood']:13} audience={aud:15} {summary['system_chars']:>6,} chars ({summary['system_blocks']} sys / {summary['evening_blocks']} eve blocks)")
+
+    hub += [
+        "",
+        "Rebuild all six after editing any source file (from `machinery/`):",
+        "```powershell",
+        f"python tools/venus_night.py inspect all --fixture {args.fixture} --seed {dice_seed}",
+        "```",
+    ]
+    (root_dir / "ALL-CHARACTERS.md").write_text("\n".join(hub) + "\n", encoding="utf-8")
+    print(f"All-residents hub: {root_dir / 'ALL-CHARACTERS.md'}")
     return 0
 
 
@@ -634,20 +539,249 @@ def cmd_sheet(args) -> int:
     assembled = vctx.assemble_context(
         "resident.system", resident_id=args.resident, mood=rolled["mood"], conditions=conditions
     )
-    sheet_block = next(b for b in assembled.blocks if b.block_id == "character_sheet")
+    sheet_ids = {"character_stats", "character_known_others", "character_tonight", "character_sheet"}
+    sheet_text = "\n\n".join(b.text for b in assembled.blocks if b.block_id in sheet_ids)
     run = f"{args.resident}_{time.strftime('%Y%m%d-%H%M%S')}"
     out, data = OUTPUT / "sheets" / run, DIAGNOSTICS / "sheets" / run
     out.mkdir(parents=True)
     data.mkdir(parents=True)
-    (out / "sheet.txt").write_text(sheet_block.text + "\n", encoding="utf-8")
+    (out / "sheet.txt").write_text(sheet_text + "\n", encoding="utf-8")
     (out / "system.txt").write_text(assembled.verbatim, encoding="utf-8")
     (out / "system-annotated.md").write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
     _write_json(data / "rolls.json", dict(rolled, dice_seed=dice_seed, conditions=conditions))
     _write_json(data / "manifest.json", assembled.manifest)
     print(f"{cast[args.resident]['name']}: tonight {rolled['mood']}{' (tired)' if args.tired else ''}; dice seed {dice_seed}")
-    print(f"  sheet:     {out / 'sheet.txt'} ({len(sheet_block.text):,} characters)")
+    print(f"  sheet:     {out / 'sheet.txt'} ({len(sheet_text):,} characters)")
     print(f"  system:    {out / 'system.txt'} ({len(assembled.verbatim):,} characters)")
     print(f"  annotated: {out / 'system-annotated.md'}")
+    return 0
+
+
+# Maps pre-rename place strings from older diviner runs onto current seed §5 names.
+LEGACY_PLACE_NAMES = {
+    "Indoors (The Study)": "The Study",
+    "Porch": "The Porch",
+    "Shore / Dock": "The Dock",
+    "Swimming (Surface Layer)": "The Water's Surface",
+    "Underwater (The Deep)": "The Deep",
+}
+
+
+def _normalize_place(name: str, valid_places: set[str]) -> str:
+    if name in valid_places:
+        return name
+    mapped = LEGACY_PLACE_NAMES.get(name)
+    return mapped if mapped in valid_places else name
+
+
+def _latest_divination(day: str) -> Path:
+    runs = [p for p in vd.OUTPUT.glob(f"{day}_*") if "dry-run" not in p.name and (p / vd.HANDOFF_FILE).exists()]
+    if not runs:
+        raise SystemExit(f"No diviner run for {day}. Run tools/venus_diviner.py --day {day} first, or pass --sample.")
+    return max(runs, key=lambda p: p.stat().st_mtime)
+
+
+def _divination_late_night(div_run: Path) -> bool:
+    run_file = vd.DIAGNOSTICS / div_run.name / "run.json"
+    if not run_file.exists():
+        return False
+    source = json.loads(run_file.read_text(encoding="utf-8")).get("currents", "")
+    if not source or source == "quiet day":
+        return False
+    currents_run = REPO / source
+    packet_file = vc.DIAGNOSTICS / currents_run.name / "input.json"
+    if not packet_file.exists():
+        return False
+    return bool(json.loads(packet_file.read_text(encoding="utf-8")).get("late_night", False))
+
+
+def roll_catching_for_place(
+    dice: vdice.Dice,
+    resident_id: str,
+    place: str,
+    divination: dict,
+    places_toml: dict,
+    *,
+    conditions: list[dict] | None = None,
+    keen_on: str = "no",
+) -> tuple[list[dict], list[dict]]:
+    """Roll catching (perception) for happenings reaching `place` and neighbouring places (-4, edge max).
+
+    Returns (notices_for_resident, detailed_roll_summary). Missed happenings are omitted from notices.
+    """
+    valid = set(places_toml)
+    neighbours = set(places_toml.get(place, {}).get("neighbours", []))
+    notices: list[dict] = []
+    details: list[dict] = []
+
+    for h in divination.get("happenings", []):
+        h_name = h.get("name", "unnamed happening")
+        sensed_by_place = {
+            _normalize_place(s.get("from", ""), valid): s
+            for s in h.get("how_it_can_be_sensed", [])
+            if isinstance(s, dict)
+        }
+        if place in sensed_by_place:
+            r = dice.catch(resident_id, keen_on=keen_on, from_neighbour=False, conditions=conditions, what=h_name)
+            entry = sensed_by_place[place]
+            details.append({"happening": h_name, "from": place, "from_neighbour": False, "outcome": r.outcome, "total": r.total, "natural": r.natural})
+            if r.outcome != "nothing":
+                text = entry["what"] if r.outcome == "full" else entry["edge"]
+                notices.append({"number": len(notices) + 1, "happening": h_name, "caught": r.outcome, "text": text})
+        else:
+            # Keyed-in neighbour edge check: at most one neighbour roll per happening
+            adj_hit = next((nb for nb in sorted(neighbours) if nb in sensed_by_place), None)
+            if adj_hit:
+                r = dice.catch(resident_id, keen_on=keen_on, from_neighbour=True, conditions=conditions, what=f"{h_name} (from {adj_hit})")
+                entry = sensed_by_place[adj_hit]
+                details.append({"happening": h_name, "from": adj_hit, "from_neighbour": True, "outcome": r.outcome, "total": r.total, "natural": r.natural})
+                if r.outcome != "nothing":
+                    notices.append({"number": len(notices) + 1, "happening": h_name, "caught": "edge", "text": entry["edge"]})
+    return notices, details
+
+
+def cmd_try(args) -> int:
+    """Piece 2: Run one resident's real Evening turn, real Catching rolls, and Round 1 against Ollama."""
+    paths = config.story_paths()
+    wb, story_dir = paths["worldbuilding"], paths["story"]
+    shared, characters = vctx.load_characters(wb)
+    seed_text = (wb / "seed.md").read_text(encoding="utf-8")
+    cast = vctx.extract_cast_entries(seed_text)
+    all_places = vctx.seed_places_list(seed_text)
+    places_toml = vctx.load_places(wb)
+
+    resident_id = args.resident
+    if resident_id not in cast or resident_id not in characters:
+        raise SystemExit(f"Unknown resident {resident_id!r}; available: {', '.join(sorted(characters))}")
+
+    if args.sample:
+        divination, source_label, tag_prefix, late = sample_divination(), "world/fixtures/sample-divination.json", "sample", False
+    else:
+        div_run = vd.OUTPUT / args.divination if args.divination else _latest_divination(args.day)
+        divination = json.loads((div_run / vd.HANDOFF_FILE).read_text(encoding="utf-8"))
+        source_label, tag_prefix = str(div_run.relative_to(REPO)), div_run.name.split("_")[0]
+        late = _divination_late_night(div_run)
+
+    tired = bool(args.tired or late)
+    dice = vdice.Dice(seed=args.seed, characters=characters)
+    if args.mood:
+        if args.mood not in shared["board"]:
+            raise SystemExit(f"'{args.mood}' is not on the mood board: {', '.join(shared['board'])}")
+        rolled = {"mood": args.mood, "set_by_hand": True, "tired": tired}
+    else:
+        rolled = dice.mood(resident_id, characters[resident_id]["moods"], shared["tired_moods"] if tired else None)
+
+    conditions = [TIRED] if tired else []
+    wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
+    eligible_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+
+    records = vm.load_memory_store(story_dir)
+    embedder, embed_status = _try_embedder(args.no_embed or not records)
+    ecfg, mcfg = config.embedding_settings(), config.memory_settings()
+
+    def run_recall(place: str | None, others: list[str], texts: list[str]) -> vm.RetrievalResult:
+        q_text, q_tags = vm.turn_query(place=place, others_here=others, texts=texts)
+        return vm.recall(
+            records, resident_id=resident_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
+            query_text=q_text, query_tags=q_tags, embedder=embedder,
+            min_score=ecfg["min_score"] if embedder else 0.25,
+            max_items=ecfg["max_items"], max_chars=ecfg["max_chars"],
+        )
+
+    mem_eve = run_recall(None, [], [divination.get("venus_message", ""), divination.get("sky_and_weather", "")])
+    common = dict(resident_id=resident_id, mood=rolled["mood"], conditions=conditions, divination=divination)
+    sys_prompt = vctx.assemble_context("resident.system", **common)
+    eve_prompt = vctx.assemble_context(
+        "resident.evening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve
+    )
+
+    model_tag = "dry-run" if args.dry_run else args.model.replace(":", "-").replace("/", "-")
+    run_name = f"{resident_id}_{tag_prefix}_{model_tag}_{time.strftime('%Y%m%d-%H%M%S')}"
+    run_dir = OUTPUT / "try" / run_name
+    diag_dir = DIAGNOSTICS / "try" / run_name
+    run_dir.mkdir(parents=True)
+    diag_dir.mkdir(parents=True)
+
+    messages = [
+        {"role": "system", "content": sys_prompt.verbatim.strip()},
+        {"role": "user", "content": eve_prompt.verbatim.strip()},
+    ]
+    (run_dir / "1-system-annotated.md").write_text(sys_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / "1-evening-annotated.md").write_text(eve_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / "1-evening-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
+
+    print(f"{cast[resident_id]['name']} try ({source_label}): mood={rolled['mood']}{' (tired)' if tired else ''}; dice seed={dice.seed}")
+    print(f"  Memory: {len(records)} archived record(s) · RAG {embed_status}")
+    print(f"  Output: {run_dir}")
+
+    if args.dry_run:
+        dice.save(diag_dir / "dice-rolls.json")
+        _write_json(diag_dir / "run.json", {
+            "resident": resident_id, "divination": source_label, "dice_seed": dice.seed,
+            "dry_run": True, "mood": rolled, "conditions": conditions, "eligible_places": eligible_places,
+        })
+        print("  dry-run: Evening input saved; pass without --dry-run to call Ollama.")
+        return 0
+
+    # ---- Call 1: Evening ----
+    eve_schema = evening_schema(eligible_places)
+    eve_resp = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think, schema=eve_schema)
+    _write_json(diag_dir / "1-evening-raw.json", eve_resp)
+    try:
+        eve_reply = json.loads(eve_resp.get("message", {}).get("content", ""))
+    except ValueError:
+        print(f"  Evening reply was not valid JSON; see {diag_dir / '1-evening-raw.json'}")
+        dice.save(diag_dir / "dice-rolls.json")
+        return 1
+    _write_json(run_dir / "1-evening-reply.json", eve_reply)
+    chosen_place = eve_reply["where_i_go"]
+    eve_sec = round((eve_resp.get("total_duration") or 0) / 1e9, 1)
+    print(f"  Evening -> {chosen_place} ({eve_sec} s)")
+
+    # ---- Real Catching Rolls ----
+    notices, catch_details = roll_catching_for_place(
+        dice, resident_id, chosen_place, divination, places_toml, conditions=conditions
+    )
+    for d in catch_details:
+        nb_tag = f" [neighbour: {d['from']}]" if d["from_neighbour"] else ""
+        print(f"    catch {d['happening']}{nb_tag}: nat {d['natural']} -> total {d['total']} -> {d['outcome']}")
+
+    # ---- Call 2: Round 1 ----
+    neighbours = places_toml.get(chosen_place, {}).get("neighbours", [])
+    round_data = {
+        "place": chosen_place,
+        "others_here": [],
+        "previous_outcome": f"You arrived at {chosen_place}.",
+        "notices": [{"number": n["number"], "text": n["text"]} for n in notices],
+    }
+    mem_rnd = run_recall(chosen_place, [], [n["text"] for n in notices])
+    rnd_prompt = vctx.assemble_context("resident.round", **common, round_data=round_data, memory_result=mem_rnd)
+    round_messages = messages + [
+        {"role": "assistant", "content": json.dumps(eve_reply, ensure_ascii=False, indent=1)},
+        {"role": "user", "content": rnd_prompt.verbatim.strip()},
+    ]
+    (run_dir / "2-round-annotated.md").write_text(rnd_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / "2-round-input.txt").write_text(vc.model_input_text(round_messages), encoding="utf-8")
+
+    rnd_schema = round_schema(len(notices), neighbours)
+    rnd_resp = vc.call_ollama(args.model, round_messages, args.num_ctx, args.temperature, args.think, schema=rnd_schema)
+    _write_json(diag_dir / "2-round-raw.json", rnd_resp)
+    try:
+        rnd_reply = json.loads(rnd_resp.get("message", {}).get("content", ""))
+    except ValueError:
+        print(f"  Round 1 reply was not valid JSON; see {diag_dir / '2-round-raw.json'}")
+        dice.save(diag_dir / "dice-rolls.json")
+        return 1
+    _write_json(run_dir / "2-round-reply.json", rnd_reply)
+    rnd_sec = round((rnd_resp.get("total_duration") or 0) / 1e9, 1)
+    print(f"  Round 1 -> {len(notices)} notice(s), move_to={rnd_reply.get('move_to')!r} ({rnd_sec} s)")
+
+    dice.save(diag_dir / "dice-rolls.json")
+    _write_json(diag_dir / "run.json", {
+        "resident": resident_id, "divination": source_label, "model": args.model, "num_ctx": args.num_ctx,
+        "temperature": args.temperature, "think": args.think, "dice_seed": dice.seed, "mood": rolled,
+        "conditions": conditions, "chosen_place": chosen_place, "catching": catch_details,
+    })
     return 0
 
 
@@ -655,13 +789,29 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="piece", required=True)
 
-    p_ins = sub.add_parser("inspect", help="inspect verbatim + annotated prompts and schemas for a resident or diviner-diff")
-    p_ins.add_argument("target", help="resident slug (e.g. cat, octopus, inkblob, anglerfish) or 'diviner-diff'")
+    p_ins = sub.add_parser("inspect", help="inspect verbatim + annotated prompts and schemas for a resident, 'all', or 'diviner-diff'")
+    p_ins.add_argument("target", help="resident slug (cat, octopus, inkblob, axolotl, anglerfish, jellyfish), 'all', or 'diviner-diff'")
     p_ins.add_argument("--fixture", choices=["night-1", "night-n"], default="night-1", help="Night-1 baseline or Night-N multi-episode fixture")
     p_ins.add_argument("--tired", action="store_true", help="apply late-night tiredness")
     p_ins.add_argument("--seed", type=int, help="dice seed for repeatable mood roll")
     p_ins.add_argument("--mood", help="set tonight's starting mood directly")
     p_ins.add_argument("--no-embed", action="store_true", help="skip Ollama embeddings and use lexical/tag scoring only")
+
+    p_try = sub.add_parser("try", help="run a resident's real Evening turn, Catching rolls, and Round 1 via Ollama")
+    p_try.add_argument("resident", help="cat, octopus, inkblob, axolotl, anglerfish or jellyfish")
+    src_group = p_try.add_mutually_exclusive_group(required=True)
+    src_group.add_argument("--day", help="YYYY-MM-DD: use the latest diviner run for that day")
+    src_group.add_argument("--divination", help="a diviner run folder name under private/diviner/")
+    src_group.add_argument("--sample", action="store_true", help="use world/fixtures/sample-divination.json")
+    p_try.add_argument("--tired", action="store_true", help="force late-night tiredness")
+    p_try.add_argument("--seed", type=int, help="dice seed for repeatable mood and catching rolls")
+    p_try.add_argument("--mood", help="set tonight's starting mood instead of rolling")
+    p_try.add_argument("--model", default="gemma4:26b")
+    p_try.add_argument("--num-ctx", type=int, default=32768)
+    p_try.add_argument("--temperature", type=float, default=0.8)
+    p_try.add_argument("--think", action="store_true")
+    p_try.add_argument("--no-embed", action="store_true", help="skip Ollama embeddings and use lexical/tag scoring only")
+    p_try.add_argument("--dry-run", action="store_true", help="build Evening input and dice log only, call no model")
 
     p_sheet = sub.add_parser("sheet", help="build a resident's character sheet and full system prompt")
     p_sheet.add_argument("resident", help="cat, octopus, inkblob, axolotl, anglerfish or jellyfish")
@@ -673,7 +823,11 @@ def main(argv=None) -> int:
     if args.piece == "inspect":
         if args.target == "diviner-diff":
             return cmd_inspect_diviner_diff()
+        if args.target == "all":
+            return cmd_inspect_all(args)
         return cmd_inspect_resident(args)
+    if args.piece == "try":
+        return cmd_try(args)
     return cmd_sheet(args)
 
 

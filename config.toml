@@ -33,3 +33,12 @@ min_score = 0.35
 max_items = 3
 max_chars = 1500
 cache_dir = "private/memory-cache"
+
+# How a resident's turn recalls earlier nights (tools/venus_memory.py, recall()).
+#   search  search every record the resident may see, using the turn's own text (the [embeddings] settings)
+#   recent  the resident's own last `recent_count` journals, no search
+#   both    those journals first, then search over the rest
+# The owner's choice; "search" is what the inspect tool used before this setting existed.
+[memory]
+mode = "search"
+recent_count = 3

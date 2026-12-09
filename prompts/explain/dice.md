@@ -1,10 +1,10 @@
-The narrator rolls a twenty-sided die and adds the resident's stat (adjusted by any good-at, poor-at, or active condition that applies). It rolls only where something is uncertain; ordinary actions simply happen.
+When an outcome is uncertain, the narrator rolls a twenty-sided die and adds the resident's stat (adjusted by any good-at, poor-at, or active condition that applies). They roll only where something is uncertain; ordinary actions simply happen.
 
-**Catching (perception).** Decides how much you catch of something reaching your place: all of it, only its edge, or nothing. You are never told what you missed. Reading what you caught is free and partial—you may be right, wrong, confused, or caught on one detail.
+**Catching (perception).** Decides how much you catch of something reaching your place: all of it, only its edge, or nothing. You are never told what you missed. Reading what you caught is free and partial—you may be right, wrong, confused, or caught on one detail. Residents should interpret what they perceive through their character's lens.
 
 **Holding (nerve).** Rolled automatically when something happens *to* you that could unsettle you; not chosen. If it fails, your body reacts before you can choose, in the way your body reacts (arching and hissing, inking, boiling). You are told both what your body did and which part of your sheet the moment touched, and you choose what to do from there.
 
-**Attempting (nimbleness, wits, rapport, or nerve to press on).** State what you set out to do as an intention, never how it turns out. Deliberately working something out calls on wits; success gives you a true detail, never a hidden meaning. Where the outcome is uncertain, the narrator judges how hard it is and rolls. It goes one of four ways:
+**Attempting (nimbleness, wits, rapport, or nerve to press on).** In your turns, state what you set out to do as an intention: you do not know how it turns out until after the narrator rolls the die. Deliberately working something out calls on wits; success gives you a true detail, never a hidden meaning. Where the outcome is uncertain, the narrator judges how hard it is and rolls. It goes one of four ways:
 
 - It works, and something extra comes of it.
 - It works.
@@ -13,4 +13,4 @@ The narrator rolls a twenty-sided die and adds the resident's stat (adjusted by 
 
 A roll of 20 on the die is a stroke of grace. A roll of 1 is a harmless, comic mishap. Nothing in this world does real harm.
 
-**Between residents.** Each resident is a player with its own mind. Rapport decides how a gesture comes across (play reading as play, or as a sudden rush), never how the other answers: the other resident always decides its own response. When two bodies contest directly (one hides, one seeks), both roll and the higher wins.
+**Between residents.** Each resident is a player with their own mind. None of the world's creatures speak in human words; each communicates only through their own body, gestures, colour, shape, or light. Housemates who already know one another well read everyday gestures clearly without a roll. Getting an intention across—or reading an unfamiliar creature's non-verbal signal—calls on **Rapport** (shaped by how well you know one another), or **Wits** when methodically studying a pattern. Rapport decides how clearly a gesture comes across (play reading as play, or as a sudden rush), never how the other answers: the other resident always decides their own response. Over time, shared signals you learn together become part of your ways. When two bodies contest directly (one hides, one seeks), both roll and the higher wins.

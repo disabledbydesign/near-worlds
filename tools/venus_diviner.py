@@ -38,9 +38,8 @@ INPUT_FILE, ANNOTATED_FILE, HANDOFF_FILE = "model-input.txt", "annotated-input.m
 SEED_STOP = "## 8."  # the visual spec starts here; the diviner gets everything before it
 
 # Until a chronicler keeps the story's state, the story stands at its agreed start
-# (docs/story-machinery.md, "Direction the owner has agreed").
-STORY_START = ("There are no episodes yet. The story starts in the Study with the Cat, Octopus, and Inkblob. "
-               "More of the cast and settings can enter the story gradually.")
+# (docs/story-machinery.md, "Direction the owner has agreed"); the wording is in prompts/block-text.toml.
+STORY_START = vctx.load_block_text()["story_start"]["diviner"]
 QUIET_DAY = {"note": "Nothing happened on Venus today: the PC was not used, or nothing was recorded. "
                      "Venus sensed no currents.", "venus_currents": []}
 

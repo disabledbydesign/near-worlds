@@ -1,0 +1,98 @@
+# Wording that code places around generated content: labels, sub-headings and defaults.
+#
+# Everything here reaches a model. tools/venus_context.py reads this file each time it builds a
+# prompt, so edits take effect on the next run, and the annotated view links each generated block
+# back here. Text in {braces} is filled in by code (a place, a name, a mood); keep those as they are.
+# Line breaks inside a value are written as \n.
+
+[story_start]
+# Until the chronicler keeps the story's state, each role is told the story stands at its agreed start.
+diviner = "There are no episodes yet. The story starts in The Study with the Cat, Octopus, and Inkblob. More of the cast and settings can enter the story gradually."
+resident = "Tonight is the first night recorded in your story. You share this lakeside home with those you know, and your own habits, curiosities, and memories will grow from tonight onward."
+resident_solo = "Tonight is the first night recorded in your story. You move through this lakeside world on your own, and your habits, curiosities, and encounters will grow from tonight onward."
+
+[places_reach]
+# The diviner's map of what each place is open to (from the world's places.toml).
+intro = "Use this map when deciding which places a happening reaches:"
+place = "- **{place}** — Open to: {open_to}. Neighbours: {neighbours}."
+
+[places_for_resident]
+# The map shown to residents (descriptions from seed section 5, connections from places.toml).
+intro = "These are the places in the world and how they connect to one another. Move between neighbouring places as fits your body and instincts:"
+place = "- **{place}:** {description}"
+connects = "  - Connects to: {neighbours}."
+open_to = "  - Open to: {open_to}."
+
+[character_sheet]
+stats_heading = "### Stats"
+stat = "- **{stat} {value}.**"
+very_good_at = " Very good at: {items}."
+good_at = " Good at: {items}."
+poor_at = " Poor at: {items}."
+very_poor_at = " Very poor at: {items}."
+others_heading = "### The others you know"
+other = "- **{name}.**"
+observe = "  - *At a glance:* {text}"
+regard = "  - *Your relationship:* {text}"
+ways = "  - *Ways you tend to be together:* {items}."
+nobody_known = "You do not know anyone here yet."
+tonight_heading = "### Tonight"
+tonight_intro = "Your **starting mood** is rolled each episode to colour how you begin the night—it is where you start, not where you must stay; let it shift naturally with what happens. Any **condition** (such as tired, soaked, shaken, emboldened, or uneasy about a place) stays with you through the night; role-play it, and note that some conditions modify dice rolls."
+mood = "- **Starting mood:** {mood}."
+condition = "- **Condition — {name}:** {frame}"
+condition_default_frame = "Carry this through the night."
+# Added after a condition's frame when it works as a temporary good-at or poor-at.
+condition_mods = " ({mods}.)"
+condition_good_at = "Good at: {what}"
+condition_poor_at = "Poor at: {what}"
+
+[evening]
+venus = "**The evening star (Venus):** {venus_message}"
+sky = "**The sky and the weather:** {sky_and_weather}"
+leavers_heading = "**Before you chose, you noticed:**"
+leaver = "- {who} headed toward {where}."
+no_leavers = "**Before you chose:** No one else has left yet."
+conditions = "**How you feel tonight:** You are carrying these conditions: {names}."
+places = "**Places on the map:** {places}."
+
+[deep_sight]
+# The Anglerfish's extra sight of what reaches the deep.
+item = "- **Deep current:** {cosmology}\n  - **What reaches the deep:** {what}"
+
+[memories]
+intro = "Memories from earlier nights that come back to you right now:"
+item = "- *({label})* {text}"
+label = "Night {episode}, {kind}"
+# What each kind of memory record is called in that label (a record's `kind` picks one).
+kind_journal = "your journal"
+kind_perceived = "what you noticed"
+
+[round]
+where = "**Where you are:** {place}."
+neighbours = "**Neighbouring places you could move toward:** {neighbours}."
+others_heading = "**Also visibly here:**"
+other = "- **{who}:** {doing}"
+nobody = "**Also here:** Nobody else is visibly here."
+conditions = "**Active conditions on you:** {conditions}."
+condition_mods = "{name} ({mods})"
+condition_good_at = "good at: {what}"
+condition_poor_at = "poor at: {what}"
+last_action = "**What came of your last action:** {outcome}"
+caught_heading = "**What your senses catch this round:**"
+caught_item = "{number}. {text}"
+caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
+
+[exchange]
+where = "**Where you are:** {place}."
+who = "**Who turned to you:** {who}."
+what = "**What you visibly saw and caught from them:** {what}"
+landed = "**How the gesture landed for you:** {landed}"
+
+[holding]
+# A failed holding roll, in a round or an exchange.
+reaction = "**Your body reacted before you could choose:** {reaction} (This moment touched: {touched}.)"
+
+[journal]
+place = "You are ending the night at **{place}**."
+place_default = "where you ended the night"
+conditions = "Conditions still with you: {names}."

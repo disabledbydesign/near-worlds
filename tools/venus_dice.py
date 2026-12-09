@@ -1,0 +1,404 @@
+"""The dice: every roll the night makes, and a log of each one saved with its seed.
+
+This module rolls and adds up. What a total *means* (the target a catch needs, how big the keen-on
+bonus is, what holding is rolled against) is read from rules/dice.toml. A value left empty there is
+not decided: the roll that needs it stops with DiceRuleMissing, naming the file and the key, rather
+than inventing an answer.
+
+Agreed rules this follows (docs/story-machinery.md, "Stats", "Rolls", "How a happening turns",
+"Supporting cast"):
+  - each roll is d20 + stat;
+  - a good-at / poor-at that applies is an override: good at = max(v+2, +2), poor at = min(v-2, -2),
+    very good / very poor the same with 4;
+  - a condition that bears works as a temporary good-at or poor-at (prompts/conditions.toml);
+  - rapport toward someone adds the holder's closeness to them;
+  - a keyed-in resident catching from a neighbouring place rolls at -4 and catches at most the edge;
+  - natural 20 and natural 1 are flagged;
+  - contests: both roll, the higher wins, close is partway.
+
+    python tools/venus_dice.py demo cat --seed 7     # a few sample rolls for one resident, with the log
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
+
+RULES_FILE = config.REPO / "rules" / "dice.toml"
+EXCEPTION_KINDS = ("good_at", "very_good_at", "poor_at", "very_poor_at")
+
+
+class DiceRuleMissing(LookupError):
+    """A roll needs a value that rules/dice.toml leaves empty (not decided yet)."""
+
+
+def load_rules(path: Path | None = None) -> dict:
+    return tomllib.loads((path or RULES_FILE).read_text(encoding="utf-8"))
+
+
+def rule(rules: dict, dotted: str) -> Any:
+    """Read `a.b.c` from the rules; empty ("" or []) or missing means not decided, and stops the roll."""
+    node: Any = rules
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise DiceRuleMissing(f"rules/dice.toml has no {dotted!r}. Add it once it is decided.")
+        node = node[part]
+    if node == "" or node == []:
+        raise DiceRuleMissing(f"rules/dice.toml: {dotted!r} is not decided yet (empty). Set it there to use this roll.")
+    return node
+
+
+# ============================================================================
+# Modifiers
+# ============================================================================
+
+def effective_stat_modifier(base_value: int, exception: str | None = None) -> int:
+    """The agreed override rule: an exception replaces the stat, it does not dent it."""
+    if exception is None:
+        return base_value
+    if exception == "good_at":
+        return max(base_value + 2, 2)
+    if exception == "very_good_at":
+        return max(base_value + 4, 4)
+    if exception == "poor_at":
+        return min(base_value - 2, -2)
+    if exception == "very_poor_at":
+        return min(base_value - 4, -4)
+    raise ValueError(f"Unknown stat exception kind: {exception!r}")
+
+
+def roll_mood(weights: dict, tired_moods: dict | None, rng: random.Random) -> dict:
+    """Tonight's starting mood by weight; after a late night, tired_moods multiplies the weights first."""
+    tired = bool(tired_moods)
+    used = {mood: w * (tired_moods.get(mood, 1) if tired else 1) for mood, w in weights.items()}
+    moods = [m for m in used if used[m] > 0]
+    mood = rng.choices(moods, weights=[used[m] for m in moods])[0]
+    return {"mood": mood, "weights": used, "tired": tired}
+
+
+@dataclass
+class Applies:
+    """One good-at or poor-at the narrator says applies, found on the sheet or in a condition."""
+    kind: str        # good_at, very_good_at, poor_at, very_poor_at
+    text: str        # the words, exactly as written in the source
+    source: str      # "<resident>.toml stats.<stat>" or "condition <name>"
+
+
+def find_applies(character: dict, stat: str, phrases: list[str], conditions: list[dict] | None = None) -> list[Applies]:
+    """Turn the narrator's named phrases into exceptions, checked against the resident's own sheet.
+
+    A phrase must match an entry under that stat, or a condition the resident carries; otherwise it
+    is an error, so a roll can never use an exception the sheet does not have.
+    """
+    entries: dict[str, Applies] = {}
+    stat_block = character["stats"][stat]
+    for kind in EXCEPTION_KINDS:
+        for text in stat_block.get(kind, []):
+            entries[text] = Applies(kind, text, f"stats.{stat}")
+    for cond in conditions or []:
+        for kind in EXCEPTION_KINDS:
+            if cond.get(kind):
+                applies = Applies(kind, cond[kind], f"condition {cond['name']}")
+                entries[cond[kind]] = applies
+                entries[cond["name"]] = applies
+    out = []
+    for phrase in phrases:
+        if phrase not in entries:
+            known = ", ".join(repr(k) for k in entries) or "none"
+            raise ValueError(f"{phrase!r} is not a good-at or poor-at for {stat} on this sheet or in its conditions (has: {known})")
+        out.append(entries[phrase])
+    return out
+
+
+def stat_after_exceptions(rules: dict, base: int, applies: list[Applies]) -> int:
+    if not applies:
+        return base
+    if len(applies) == 1:
+        return effective_stat_modifier(base, applies[0].kind)
+    how = rule(rules, "exceptions.when_several_apply")
+    if how == "strongest":  # the one that moves the stat furthest from its value
+        return max((effective_stat_modifier(base, a.kind) for a in applies), key=lambda v: abs(v - base))
+    if how == "in_turn":  # each override applied to the result of the one before
+        value = base
+        for a in applies:
+            value = effective_stat_modifier(value, a.kind)
+        return value
+    raise DiceRuleMissing(f"rules/dice.toml: exceptions.when_several_apply = {how!r} is not one this module knows (strongest, in_turn)")
+
+
+# ============================================================================
+# The roller and its log
+# ============================================================================
+
+@dataclass
+class Roll:
+    kind: str
+    who: str
+    stat: str | None
+    natural: int | None
+    base: int | None = None
+    stat_used: int | None = None
+    applies: list[dict] = field(default_factory=list)
+    modifiers: dict[str, int] = field(default_factory=dict)
+    total: int | None = None
+    target: int | None = None
+    margin: int | None = None
+    outcome: str | None = None
+    natural_20: bool = False
+    natural_1: bool = False
+    note: str = ""
+    inputs: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if v not in (None, [], {}, "", False) or k in ("natural_20", "natural_1")}
+
+
+class Dice:
+    """One night's dice: a seeded generator and a log of every roll, in order."""
+
+    def __init__(self, seed: int | None = None, rules: dict | None = None, characters: dict[str, dict] | None = None):
+        self.seed = seed if seed is not None else random.randrange(10 ** 6)
+        self.rng = random.Random(self.seed)
+        self.rules = rules if rules is not None else load_rules()
+        self.characters = characters or {}
+        self.log: list[dict] = []
+
+    # ---- bookkeeping ----
+    def _record(self, roll: Roll) -> Roll:
+        entry = roll.as_dict()
+        entry["seq"] = len(self.log) + 1
+        self.log.append(entry)
+        return roll
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"seed": self.seed, "rules_file": "rules/dice.toml", "rolls": self.log},
+                                   ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    def d20(self) -> int:
+        return self.rng.randint(1, 20)
+
+    # ---- the core: d20 + stat ----
+    def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
+                   toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None) -> Roll:
+        char = character or self.characters.get(who)
+        if char is None:
+            raise KeyError(f"No character file loaded for {who!r}")
+        if stat not in char["stats"]:
+            raise KeyError(f"{who} has no stat {stat!r}")
+        base = int(char["stats"][stat]["value"])
+        found = find_applies(char, stat, list(applies), conditions)
+        stat_used = stat_after_exceptions(self.rules, base, found)
+        modifiers = dict(extra or {})
+        if toward is not None:
+            if stat != "rapport":
+                raise ValueError("Closeness adds only to rapport rolls toward someone")
+            rel = char.get("relationships", {}).get(toward)
+            if rel is None:
+                raise KeyError(f"{who} has no relationship record for {toward!r}")
+            modifiers[f"closeness toward {toward}"] = int(rel["closeness"])
+        natural = self.d20()
+        total = natural + stat_used + sum(modifiers.values())
+        return Roll(kind=kind, who=who, stat=stat, natural=natural, base=base, stat_used=stat_used,
+                    applies=[a.__dict__ for a in found], modifiers=modifiers, total=total,
+                    natural_20=natural == 20, natural_1=natural == 1)
+
+    # ---- catching (perception) ----
+    def catch(self, who: str, *, keen_on: str = "no", from_neighbour: bool = False, applies: list[str] = (),
+              conditions: list[dict] | None = None, what: str = "") -> Roll:
+        """What a resident catches of one thing reaching it: "full", "edge" or "nothing"."""
+        extra = {}
+        bonus = rule(self.rules, f"catching.keen_on.{keen_on}")
+        if bonus:
+            extra[f"keen on ({keen_on})"] = int(bonus)
+        if from_neighbour:
+            extra["from a neighbouring place"] = int(rule(self.rules, "catching.neighbour_modifier"))
+        r = self._stat_roll("catching", who, "perception", applies=applies, conditions=conditions, extra=extra)
+        full_at, edge_at = int(rule(self.rules, "catching.full_at")), int(rule(self.rules, "catching.edge_at"))
+        if r.total >= full_at and not from_neighbour:
+            r.outcome, r.target = "full", full_at
+        elif r.total >= edge_at:
+            r.outcome, r.target = "edge", edge_at
+        else:
+            r.outcome, r.target = "nothing", edge_at
+        r.margin = r.total - r.target
+        if from_neighbour:
+            r.note = "from a neighbouring place: the edge at most"
+        r.inputs = {"keen_on": keen_on, "from_neighbour": from_neighbour, "what": what}
+        return self._record(r)
+
+    # ---- holding (nerve) ----
+    def hold(self, who: str, *, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "") -> Roll:
+        """Whether a resident's nerve holds when something happens to it: "held" or "reaction"."""
+        r = self._stat_roll("holding", who, "nerve", applies=applies, conditions=conditions)
+        r.target = int(rule(self.rules, "holding.target"))
+        r.margin = r.total - r.target
+        r.outcome = "held" if r.margin >= 0 else "reaction"
+        r.inputs = {"what": what}
+        return self._record(r)
+
+    # ---- attempting ----
+    def attempt(self, who: str, stat: str, difficulty: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
+                toward: str | None = None, what: str = "") -> Roll:
+        """A resident tries something uncertain. The narrator names a step on the ladder."""
+        ladder = rule(self.rules, "attempt.ladder")
+        if difficulty not in ladder:
+            raise ValueError(f"{difficulty!r} is not on the ladder in rules/dice.toml: {', '.join(ladder)}")
+        r = self._stat_roll("attempting", who, stat, applies=applies, conditions=conditions, toward=toward)
+        r.target = int(ladder[difficulty])
+        r.margin = r.total - r.target
+        r.outcome = self.band(r.margin)
+        r.inputs = {"difficulty": difficulty, "what": what}
+        return self._record(r)
+
+    def band(self, margin: int) -> str:
+        extra_at = int(rule(self.rules, "attempt.bands.extra_at"))
+        partway_down_to = int(rule(self.rules, "attempt.bands.partway_down_to"))
+        if margin >= extra_at:
+            return "works, with something extra"
+        if margin >= 0:
+            return "works"
+        if margin >= partway_down_to:
+            return "partway, or at a price"
+        return "goes differently"
+
+    # ---- contests ----
+    def contest(self, a: dict, b: dict, *, what: str = "") -> dict:
+        """Two bodies contest: each side is {"who", "stat", "applies"?, "conditions"?, "toward"?}."""
+        close_within = int(rule(self.rules, "contest.close_within"))
+        rolls = []
+        for side in (a, b):
+            r = self._stat_roll("contest", side["who"], side["stat"], applies=side.get("applies", ()),
+                                conditions=side.get("conditions"), toward=side.get("toward"))
+            rolls.append(r)
+        gap = rolls[0].total - rolls[1].total
+        if abs(gap) <= close_within:
+            outcome, winner = "partway", None
+        else:
+            winner = a["who"] if gap > 0 else b["who"]
+            outcome = f"{winner} wins"
+        for r in rolls:
+            r.outcome = outcome
+            r.margin = gap if r.who == a["who"] else -gap
+            r.inputs = {"what": what, "against": b["who"] if r.who == a["who"] else a["who"]}
+            self._record(r)
+        return {"outcome": outcome, "winner": winner, "gap": abs(gap), "rolls": rolls}
+
+    # ---- unweighted and weighted picks ----
+    def _pick(self, kind: str, who: str, weights: dict[str, float], note: str = "", inputs: dict | None = None) -> str:
+        options = [k for k, w in weights.items() if w > 0]
+        if not options:
+            raise ValueError(f"No option with a weight above 0 for {kind} ({who})")
+        choice = self.rng.choices(options, weights=[weights[k] for k in options])[0]
+        self._record(Roll(kind=kind, who=who, stat=None, natural=None, outcome=choice, note=note,
+                          inputs=dict(inputs or {}, weights=weights)))
+        return choice
+
+    def mood(self, who: str, weights: dict, tired_moods: dict | None = None) -> dict:
+        """Tonight's starting mood; after a late night, tired_moods multiplies the weights first."""
+        rolled = roll_mood(weights, tired_moods, self.rng)
+        self._record(Roll(kind="mood", who=who, stat=None, natural=None, outcome=rolled["mood"],
+                          note="tired" if rolled["tired"] else "", inputs={"weights": rolled["weights"]}))
+        return rolled
+
+    def turn(self, happening: str) -> str:
+        """How a happening turns this round (or at the end, for one nobody engaged with)."""
+        weights = {k: float(v) for k, v in rule(self.rules, "turns").items()}
+        return self._pick("turn", happening, weights)
+
+    def evening_order(self, residents: list[str]) -> list[str]:
+        order = list(residents)
+        self.rng.shuffle(order)
+        self._record(Roll(kind="evening order", who="all", stat=None, natural=None, outcome=" → ".join(order),
+                          inputs={"residents": list(residents)}))
+        return order
+
+    def whereabouts(self, who: str, *, calling: list[str] = (), character: dict | None = None) -> str:
+        """Where a supporting resident is tonight, or "away". A happening calling to it doubles its odds there."""
+        char = character or self.characters.get(who)
+        weights = dict(char["whereabouts"])
+        mult = float(rule(self.rules, "whereabouts.calling_multiplier"))
+        for place in calling:
+            if place not in weights:
+                raise ValueError(f"{place!r} is not in {who}'s whereabouts range: {', '.join(weights)}")
+            weights[place] = weights[place] * mult
+        return self._pick("whereabouts", who, weights, inputs={"calling": list(calling)})
+
+    def draw_in(self, who: str, toward: str, *, character: dict | None = None) -> bool:
+        """Once a relationship has grown, whether `who` is drawn toward `toward` tonight."""
+        char = character or self.characters.get(who)
+        closeness = int(char["relationships"][toward]["closeness"])
+        if closeness < 1:
+            raise ValueError(f"{who}'s closeness toward {toward} is {closeness}: a draw-in roll needs +1 or more")
+        chance = float(rule(self.rules, f"draw_in.chance_by_closeness.{closeness}"))
+        if not 0 <= chance <= 1:
+            raise ValueError(f"rules/dice.toml: draw_in chance for closeness {closeness} must be from 0 to 1, got {chance}")
+        draw = self.rng.random()
+        drawn = draw < chance
+        self._record(Roll(kind="draw-in", who=who, stat=None, natural=None, outcome="drawn" if drawn else "not drawn",
+                          inputs={"toward": toward, "closeness": closeness, "chance": chance, "drew": round(draw, 4)}))
+        return drawn
+
+
+# ============================================================================
+# Demo
+# ============================================================================
+
+def _try(label: str, fn) -> None:
+    try:
+        r = fn()
+        print(f"  {label:42} {r.outcome if isinstance(r, Roll) else r}")
+    except DiceRuleMissing as exc:
+        print(f"  {label:42} not rolled: {exc}")
+
+
+def cmd_demo(args) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import venus_context as vctx  # noqa: E402 (only the demo needs the story files)
+    shared, characters = vctx.load_characters(config.story_paths()["worldbuilding"])
+    conditions = vctx.load_conditions()
+    who = args.resident
+    if who not in characters:
+        raise SystemExit(f"Unknown resident {who!r}; available: {', '.join(sorted(characters))}")
+    dice = Dice(args.seed, characters=characters)
+    char = characters[who]
+    print(f"Dice seed {dice.seed}, rules from {RULES_FILE.relative_to(config.REPO)}")
+    _try("mood", lambda: dice.mood(who, char["moods"])["mood"])
+    _try("evening order", lambda: " → ".join(dice.evening_order(["cat", "octopus", "inkblob"])))
+    _try("attempt: nimbleness, hard", lambda: dice.attempt(who, "nimbleness", "hard"))
+    _try("attempt while tired (condition bears)", lambda: dice.attempt(who, "wits", "ordinary", applies=["tired"], conditions=[conditions["tired"]]))
+    _try("catching", lambda: dice.catch(who, keen_on="yes"))
+    _try("holding", lambda: dice.hold(who))
+    _try("turn of a happening", lambda: dice.turn("happening 1"))
+    if "whereabouts" in char:
+        _try("whereabouts", lambda: dice.whereabouts(who))
+    if args.save:
+        out = config.REPO / "private" / "diagnostics" / "dice" / f"demo-{who}-{dice.seed}.json"
+        dice.save(out)
+        print(f"Log: {out}")
+    else:
+        print(json.dumps(dice.log, ensure_ascii=False, indent=1))
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("demo", help="a few sample rolls for one resident")
+    p.add_argument("resident")
+    p.add_argument("--seed", type=int)
+    p.add_argument("--save", action="store_true", help="write the log to private/diagnostics/dice/ instead of printing it")
+    args = parser.parse_args(argv)
+    return cmd_demo(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

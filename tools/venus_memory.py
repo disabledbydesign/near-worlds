@@ -1,7 +1,17 @@
-"""Visibility-gated hybrid memory retrieval (RAG) for residents.
+"""Residents' memory: an append-only store, the records it holds, and visibility-gated recall.
 
-Memories are original records archived by the chronicler (primarily each resident's own past
-journals and directly witnessed moments). Retrieval ALWAYS applies a hard visibility gate first
+Writing. Records are appended, never rewritten, to world/story/memories/episode-NNN.jsonl. Each
+record is one resident's own: its journal (`journal_record`) or what it caught of something
+(`perceived_records`, one record per resident who caught it, at the level it caught it, so who
+may recall a moment comes straight from that night's catching rolls). `visible_to` holds that one
+resident. New records are embedded into the cache as they are written, when an embedder is given.
+
+Recalling. `turn_query` builds a turn's search from what the turn already holds (its place, who is
+there, the text that reached the resident), not from hand-picked keywords. `recall` runs one of
+three modes, set in config.toml [memory]: "search" (below), "recent" (the resident's own last few
+journals, no search) or "both" (those journals, then search over the rest).
+
+Search ALWAYS applies a hard visibility gate first
 (`resident_id in record["visible_to"]`), then ranks eligible records using hybrid scoring:
   - semantic cosine similarity from a CPU-pinned local Ollama embedding model (`num_gpu = 0`),
     with cached document vectors so new records are embedded once at episode end;
@@ -218,6 +228,7 @@ class RecalledMemory:
     lexical_score: float
     matched_tags: list[str] = field(default_factory=list)
     matched_terms: list[str] = field(default_factory=list)
+    why: str = "search"   # "search" or "recent journal"
 
 
 @dataclass
@@ -229,6 +240,7 @@ class RetrievalResult:
     blocked_by_visibility: list[str]
     below_threshold: int
     total_considered: int
+    over_budget: list[str] = field(default_factory=list)
 
 
 def retrieve(
@@ -317,16 +329,18 @@ def retrieve(
 
     scored.sort(key=lambda m: (-m.score, -m.record["episode"], m.record["id"]))
 
+    # The best match is always kept whole, even if it alone is over the character budget: a
+    # journal cut mid-sentence would misrepresent what the resident wrote. The budget limits
+    # what is added after it. Anything left out for space is counted for the audit.
     chosen: list[RecalledMemory] = []
+    over_budget: list[str] = []
     used_chars = 0
     for item in scored:
         if len(chosen) >= max_items:
             break
         snippet_len = len(item.record["text"])
         if chosen and used_chars + snippet_len > max_chars:
-            continue
-        if not chosen and snippet_len > max_chars:
-            # Always keep at least one snippet if it is the sole match, trimmed cleanly by caller if needed
+            over_budget.append(item.record["id"])
             continue
         chosen.append(item)
         used_chars += snippet_len
@@ -339,16 +353,172 @@ def retrieve(
         blocked_by_visibility=blocked_ids,
         below_threshold=below,
         total_considered=len(visible),
+        over_budget=over_budget,
     )
 
 
-def format_recalled_memories(result: RetrievalResult) -> str:
-    """Format recalled memories as concise in-world prose for the resident prompt."""
-    if not result.memories:
-        return ""
-    lines = ["Memories from earlier nights that come back to you right now:"]
-    for item in result.memories:
-        rec = item.record
-        label = f"Night {rec['episode']}, {rec['kind']}"
-        lines.append(f"- *({label})* {rec['text'].strip()}")
-    return "\n".join(lines)
+# ============================================================================
+# Writing: the append-only store
+# ============================================================================
+
+RECALL_MODES = ("search", "recent", "both")
+
+
+def episode_file(story_dir: Path, episode: int) -> Path:
+    return Path(story_dir) / "memories" / f"episode-{episode:03d}.jsonl"
+
+
+def append_records(story_dir: Path, records: Sequence[dict], embedder: OllamaEmbedder | None = None) -> list[str]:
+    """Append records to their episode files. Never rewrites: an id already stored is an error.
+
+    Every record is checked before anything is written, so a bad batch writes nothing.
+    """
+    existing = {r["id"] for r in load_memory_store(Path(story_dir))}
+    seen: set[str] = set()
+    for rec in records:
+        validate_record(rec)
+        if len(rec["visible_to"]) == 0:
+            raise ValueError(f"memory record {rec['id']!r} is visible to no one")
+        if rec["id"] in existing or rec["id"] in seen:
+            raise ValueError(f"memory record {rec['id']!r} is already stored; the store is append-only")
+        seen.add(rec["id"])
+    by_episode: dict[int, list[dict]] = {}
+    for rec in records:
+        by_episode.setdefault(rec["episode"], []).append(rec)
+    for episode, recs in sorted(by_episode.items()):
+        path = episode_file(story_dir, episode)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8", newline="\n") as fh:
+            for rec in recs:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    if embedder is not None:
+        index_records(records, embedder)
+    return [r["id"] for r in records]
+
+
+def journal_record(episode: int, resident_id: str, reply: dict, *, place: str, characters: Iterable[str] = ()) -> dict:
+    """A resident's journal reply as its own memory. The entry is kept verbatim; the other fields ride along."""
+    return {
+        "id": f"ep{episode:03d}-{resident_id}-journal",
+        "episode": episode,
+        "kind": "journal",
+        "perspective": resident_id,
+        "visible_to": [resident_id],
+        "places": [place],
+        "characters": sorted({resident_id, *characters}),
+        "tags": [],
+        "text": reply["entry"],
+        "what_lingers": reply.get("what_lingers", ""),
+        "thoughts_on_others": reply.get("thoughts_on_others", []),
+    }
+
+
+def perceived_records(
+    episode: int,
+    *,
+    source_id: str,
+    place: str,
+    texts: dict[str, str],
+    caught: dict[str, str],
+    characters: Iterable[str] = (),
+) -> list[dict]:
+    """What each resident caught of one thing, as its own record.
+
+    `texts` is {"full": ..., "edge": ...}, the two versions the diviner or narrator wrote.
+    `caught` is {resident: "full" | "edge" | "nothing"}, from that night's catching rolls. A resident
+    who caught nothing gets no record; each other resident gets the text at its level, visible to it alone.
+    """
+    out = []
+    for resident_id, level in sorted(caught.items()):
+        if level == "nothing":
+            continue
+        if level not in texts or not texts[level].strip():
+            raise ValueError(f"{resident_id} caught {level!r} of {source_id!r}, but there is no {level!r} text")
+        out.append({
+            "id": f"ep{episode:03d}-{source_id}-{resident_id}",
+            "episode": episode,
+            "kind": "perceived",
+            "perspective": resident_id,
+            "visible_to": [resident_id],
+            "places": [place],
+            "characters": sorted({resident_id, *characters}),
+            "tags": [],
+            "caught": level,
+            "source": source_id,
+            "text": texts[level],
+        })
+    return out
+
+
+# ============================================================================
+# Recalling
+# ============================================================================
+
+def turn_query(*, place: str | None, others_here: Iterable[str] = (), texts: Iterable[str] = ()) -> tuple[str, list[str]]:
+    """A turn's search, built from what the turn holds: the text that reached the resident, plus
+    its place and who is there (character slugs) as tags, matching records' `places` and `characters`.
+    The evening has no place yet (the resident is choosing one), so it searches by text alone."""
+    query_text = " ".join(t.strip() for t in texts if t and t.strip())
+    tags = ([place.lower()] if place else []) + [o.lower() for o in others_here]
+    return query_text, tags
+
+
+def _recent_journals(records: Sequence[dict], resident_id: str, count: int) -> list[dict]:
+    own = [r for r in records if resident_id in r["visible_to"] and r["kind"] == "journal" and r["perspective"] == resident_id]
+    own.sort(key=lambda r: (-r["episode"], r["id"]))
+    return own[:count]
+
+
+def recall(
+    records: Sequence[dict],
+    *,
+    resident_id: str,
+    mode: str,
+    recent_count: int = 3,
+    query_text: str = "",
+    query_tags: Iterable[str] = (),
+    embedder: OllamaEmbedder | None = None,
+    min_score: float = 0.35,
+    max_items: int = 3,
+    max_chars: int = 1500,
+) -> RetrievalResult:
+    """Recall memories for one turn in the configured mode. The visibility gate applies in every mode."""
+    if mode not in RECALL_MODES:
+        raise ValueError(f"memory recall mode {mode!r} is not one of {', '.join(RECALL_MODES)} (config.toml [memory])")
+    for rec in records:
+        validate_record(rec)
+    if mode == "search":
+        return retrieve(records, resident_id=resident_id, query_text=query_text, query_tags=query_tags,
+                        embedder=embedder, min_score=min_score, max_items=max_items, max_chars=max_chars)
+
+    recent = _recent_journals(records, resident_id, recent_count)
+    chosen: list[RecalledMemory] = []
+    over_budget: list[str] = []
+    used = 0
+    for rec in recent:
+        if chosen and used + len(rec["text"]) > max_chars:
+            over_budget.append(rec["id"])
+            continue
+        chosen.append(RecalledMemory(record=rec, score=0.0, semantic_score=0.0, tag_score=0.0, lexical_score=0.0,
+                                     why="recent journal"))
+        used += len(rec["text"])
+    blocked = [r["id"] for r in records if resident_id not in r["visible_to"]]
+    if mode == "recent":
+        return RetrievalResult(memories=chosen, mode="recent journals", query_text="", query_tags=[],
+                               blocked_by_visibility=blocked, below_threshold=0,
+                               total_considered=len(records) - len(blocked), over_budget=over_budget)
+
+    recent_ids = {r["id"] for r in recent}
+    searched = retrieve([r for r in records if r["id"] not in recent_ids], resident_id=resident_id,
+                        query_text=query_text, query_tags=query_tags, embedder=embedder, min_score=min_score,
+                        max_items=max_items, max_chars=max_chars)
+    for m in searched.memories:
+        if chosen and used + len(m.record["text"]) > max_chars:
+            over_budget.append(m.record["id"])
+            continue
+        chosen.append(m)
+        used += len(m.record["text"])
+    return RetrievalResult(memories=chosen, mode=f"recent journals + {searched.mode}", query_text=query_text,
+                           query_tags=searched.query_tags, blocked_by_visibility=blocked,
+                           below_threshold=searched.below_threshold, total_considered=len(records) - len(blocked),
+                           over_budget=over_budget + searched.over_budget)

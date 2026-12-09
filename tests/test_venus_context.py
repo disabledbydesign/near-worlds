@@ -10,37 +10,104 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_context as vctx  # noqa: E402
 import venus_night as vn  # noqa: E402
 
-# Terms that must NEVER leak into an ordinary resident's prompt (e.g., The Cat).
-FORBIDDEN_FOR_CAT = [
+# Machinery words no resident's prompt should contain. Story content is not listed here: what a
+# resident must not see is computed from the seed below, so no seed text is copied into this repo.
+# Not listed: "GIF" and "keyboard". The shared opening now tells every role that episodes become
+# GIFs on the keyboard (owner's copy, 2026-12-07); add them back if that changes.
+MACHINERY_TERMS = [
     r"\bPC\b",
     r"host computer",
-    r"orbital post office",
-    r"Venusian email",
-    r"\bGIFs?\b",
-    r"240×135",
-    r"240x135",
-    r"\bflash\b",
     r"showrunner",
     r"\bCYOA\b",
-    r"Core Threshold Movers",
-    r"Late-Night Moth",
-    r"Venusian Alien",
-    r"\bAxolotl\b",
-    r"\bAnglerfish\b",
-    r"\bJellyfish\b",
     r"\bcloseness\b",
     r"tonights_weave",
     r"woven_into_",
-    r"\bconversation\b",
-    r"\bsprites\b",
+    r"\bsprites?\b",
     r"\brig\b",
-    r"fictional screen",
-    r"wishes to have",
-    r"fears it has",
-    r"neurodivergent",
-    r"Open Slots",
-    r"RGB",
+    r"\bRGB\b",
+    r"240\s?[×x]\s?135",
 ]
+
+WB = vctx.config.story_paths()["worldbuilding"]
+SEED = (WB / "seed.md").read_text(encoding="utf-8")
+_, CHARACTERS = vctx.load_characters(WB)
+CAST = vctx.extract_cast_entries(SEED)
+PLACES = vctx.seed_places_list(SEED)
+
+
+def _content_lines(text: str) -> list[str]:
+    """Distinctive lines of a seed passage: bullets stripped, long enough not to match by accident."""
+    out = []
+    for line in text.splitlines():
+        line = line.strip().lstrip("*").strip()
+        if len(line) >= 30 and not line.startswith("#") and line != "---":
+            out.append(line)
+    return out
+
+
+def _seed_lines_under(predicate) -> list[str]:
+    """Lines of every seed subsection whose heading matches `predicate`."""
+    lines = SEED.splitlines()
+    picked, keep = [], False
+    for line in lines:
+        if re.match(r"^#{2,3}\s", line):
+            keep = predicate(line)
+            continue
+        if keep:
+            picked.append(line)
+    return _content_lines("\n".join(picked))
+
+
+META_LINES = _seed_lines_under(lambda h: "(Meta)" in h or h.startswith("## 8."))
+SKY_DEEP_LINES = _seed_lines_under(lambda h: "Sky and Deep" in h or "Sky & Deep" in h)
+
+
+def _all_prompts_for(resident_id: str) -> dict[str, vctx.AssembledPrompt]:
+    homes = vctx.resolve_home_places(CAST[resident_id]["zones"], PLACES)
+    fx = vn.build_night_1_fixture(resident_id, homes)
+    common = dict(resident_id=resident_id, mood="curious", conditions=[vn.TIRED], divination=vn.sample_divination())
+    return {
+        "system": vctx.assemble_context("resident.system", **common),
+        "evening": vctx.assemble_context("resident.evening", **common, prior_leavers=fx["prior_leavers"], eligible_places=homes),
+        "round": vctx.assemble_context("resident.round", **common, round_data=fx["round_data"]),
+        "exchange": vctx.assemble_context("resident.exchange", **common, exchange_data=fx["exchange_data"]),
+        "journal": vctx.assemble_context("resident.journal", **common, journal_data={"ending_place": fx["round_data"]["place"]}),
+    }
+
+
+@pytest.mark.parametrize("resident_id", sorted(CHARACTERS))
+def test_no_resident_prompt_leaks_meta_or_others_private_text(resident_id):
+    prompts = _all_prompts_for(resident_id)
+    known = set(CHARACTERS[resident_id].get("relationships", {}))
+    others_private = [
+        line
+        for slug, entry in CAST.items() if slug != resident_id
+        for line in _content_lines("\n".join(entry["sub_bullets"][1:]))
+    ]
+    for label, prompt in prompts.items():
+        text = prompt.verbatim
+        where = f"{resident_id}'s {label} prompt"
+        assert not re.search(r"\{\w+\}", text), f"Unfilled placeholder in {where}"
+        for pattern in MACHINERY_TERMS:
+            assert not re.search(pattern, text, re.I), f"Machinery term {pattern!r} in {where}"
+        for line in META_LINES:
+            assert line not in text, f"Seed meta text in {where}: {line[:60]!r}"
+        if "anglerfish" not in prompt.effective_audience:
+            for line in SKY_DEEP_LINES:
+                assert line not in text, f"Sky & Deep text in {where}: {line[:60]!r}"
+        for line in others_private:
+            assert line not in text, f"Another character's private seed text in {where}: {line[:60]!r}"
+        if label == "system":
+            others = next(b.text for b in prompt.blocks if b.block_id == "character_known_others")
+            for slug, entry in CAST.items():
+                if slug != resident_id and slug not in known:
+                    assert entry["name"] not in others, f"Unmet {entry['name']} named in {resident_id}'s known others"
+
+
+@pytest.mark.parametrize("resident_id", sorted(CHARACTERS))
+def test_every_zone_maps_to_a_place(resident_id):
+    homes = vctx.resolve_home_places(CAST[resident_id]["zones"], PLACES)
+    assert homes and all(h in PLACES for h in homes)
 
 
 def test_context_map_loads_and_all_seed_sections_resolve():
@@ -53,78 +120,36 @@ def test_context_map_loads_and_all_seed_sections_resolve():
             assert start >= 1 and end >= start and body, f"Block {block_id} extracted empty"
 
 
-def test_cat_system_and_all_four_turns_have_zero_forbidden_leaks():
-    assembled_sys = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", conditions=[vn.TIRED])
-    assembled_eve = vctx.assemble_context(
-        "resident.evening",
-        resident_id="cat",
-        mood="curious",
-        conditions=[vn.TIRED],
-        divination=vn.SAMPLE_DIVINATION,
-        prior_leavers=[("The Octopus", "Shore / Dock")],
-        eligible_places=["Indoors (The Study)", "Porch", "The Forest", "Shore / Dock"],
-    )
-    assembled_rnd = vctx.assemble_context(
-        "resident.round",
-        resident_id="cat",
-        mood="curious",
-        conditions=[vn.TIRED],
-        round_data={
-            "place": "Porch",
-            "others_here": [],
-            "previous_outcome": "You padded onto the porch.",
-            "notices": [{"number": 1, "text": vn.SAMPLE_DIVINATION["happenings"][0]["how_it_can_be_sensed"][0]["edge"]}],
-        },
-    )
-    assembled_ex = vctx.assemble_context(
-        "resident.exchange",
-        resident_id="cat",
-        mood="curious",
-        exchange_data={
-            "place": "Porch",
-            "with_who": "The Octopus",
-            "what_they_did": "It places a dry stone beside you.",
-            "how_it_landed": "Calm and unhurried.",
-        },
-    )
-    assembled_jrn = vctx.assemble_context(
-        "resident.journal",
-        resident_id="cat",
-        mood="curious",
-        journal_data={"ending_place": "Porch", "conditions": [vn.TIRED]},
-    )
-
-    for label, prompt in [
-        ("system", assembled_sys),
-        ("evening", assembled_eve),
-        ("round", assembled_rnd),
-        ("exchange", assembled_ex),
-        ("journal", assembled_jrn),
-    ]:
-        text = prompt.verbatim
-        assert not re.search(r"\{\w+\}", text), f"Unfilled placeholder in {label}"
-        for pattern in FORBIDDEN_FOR_CAT:
-            assert not re.search(pattern, text, re.I), f"Forbidden term {pattern!r} leaked into Cat's {label} prompt"
-
-
 def test_cat_sees_layered_known_others_without_private_interiority_or_strangers():
     prompt = vctx.assemble_context("resident.system", resident_id="cat", mood="calm")
-    sheet = next(b.text for b in prompt.blocks if b.block_id == "character_sheet")
-    # Layer 1 observable base + Layer 2 Cat's regard for known housemates
-    assert "**The Octopus.**" in sheet
-    assert "chromatophore patterns" in sheet
-    assert "You share a home with the Octopus" in sheet
-    assert "**The Inkblob.**" in sheet
-    assert "dark-ink core silhouette" in sheet
-    assert "You share a home with the Inkblob" in sheet
-    # Private interiority & closeness withheld
-    assert "neurodivergent" not in sheet
-    assert "fears it has" not in sheet
-    assert "closeness" not in sheet.lower()
+    others = next(b.text for b in prompt.blocks if b.block_id == "character_known_others")
+    # Layer 1 brief observable presence + Layer 2 Cat's regard for known housemates
+    for other in ("octopus", "inkblob"):
+        assert f"**{CAST[other]['name']}.**" in others
+        assert CAST[other]["observable_text"] in others
+        assert CHARACTERS["cat"]["relationships"][other]["regard"] in others
+        # only the first (observable) sub-bullet of another character is shown
+        for private in CAST[other]["sub_bullets"][1:]:
+            assert private not in others
+    assert "closeness" not in others.lower()
+    assert not re.search(r"\bcurios?\b", prompt.verbatim, re.I)
+    assert "usual place" not in prompt.verbatim.lower()
     # Unknown cast withheld and explicitly audited
     for stranger in ("Axolotl", "Anglerfish", "Jellyfish"):
         assert stranger not in prompt.verbatim
     assert any("Unknown characters omitted" in w and "The Anglerfish" in w for w in prompt.withheld)
+
+
+def test_cat_system_block_order_matches_revisions():
+    prompt = vctx.assemble_context("resident.system", resident_id="cat", mood="curious")
+    ids = [b.block_id for b in prompt.blocks]
+    # The Map comes before The Seedling; stat explanations come before Stats; mood guidance lives in Tonight
+    assert ids.index("places_for_resident") < ids.index("seed_seedling")
+    assert ids.index("explain_character_sheets") < ids.index("character_stats")
+    assert ids.index("character_stats") < ids.index("character_known_others") < ids.index("character_tonight")
+    tonight = next(b.text for b in prompt.blocks if b.block_id == "character_tonight")
+    assert "starting mood" in tonight.lower()
+    assert "where you start, not where you must stay" in tonight.lower()
 
 
 def test_visibility_enforcer_blocks_restricted_blocks_in_resident_context():
@@ -155,12 +180,15 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
         "resident.evening",
         resident_id="anglerfish",
         mood="contemplative",
-        divination=vn.SAMPLE_DIVINATION,
-        eligible_places=["Underwater (The Deep)"],
+        divination=vn.sample_divination(),
+        eligible_places=["The Deep"],
     )
     eve_ids = [b.block_id for b in eve_prompt.blocks]
     assert "anglerfish_deep_sight" in eve_ids
-    assert "Two faint rose rings" in eve_prompt.verbatim
+    deep = vctx.load_context_map()["blocks"]["anglerfish_deep_sight"]["place"]
+    expected = [sensed["what"] for h in vn.sample_divination()["happenings"]
+                for sensed in h["how_it_can_be_sensed"] if sensed["from"] == deep]
+    assert expected and all(w in eve_prompt.verbatim for w in expected)
 
 
 def test_annotated_contains_every_verbatim_block_and_clickable_links(tmp_path):
@@ -189,4 +217,69 @@ def test_diviner_and_resident_reuse_exact_shared_opening_and_roles_overview():
     assert div_blocks["roles_overview"].text == cat_blocks["roles_overview"].text
     assert div_blocks["world_opening"].sha256 == cat_blocks["world_opening"].sha256
     assert "places_reach_diviner" in div_blocks
-    assert "Indoors (The Study)" in div_blocks["places_reach_diviner"].text
+    assert "The Study" in div_blocks["places_reach_diviner"].text
+
+
+def test_withheld_audit_is_computed_from_what_the_prompt_used():
+    cat = vctx.assemble_context("resident.system", resident_id="cat", mood="calm")
+    coverage = {c["section"]: c["status"] for c in cat.manifest["seed_coverage"]}
+    # every seed subsection the Cat's prompt left out is named in the withheld list
+    not_included = [s for s, status in coverage.items() if status == "withheld"]
+    assert not_included
+    joined = " ".join(cat.withheld)
+    assert all(s in joined for s in not_included)
+    # and anything marked included really is in the prompt
+    for c in cat.manifest["seed_coverage"]:
+        if c["status"] == "included":
+            first = int(c["lines"].split("-")[0][1:])
+            line = SEED.splitlines()[first - 1].strip().lstrip("*").strip()
+            assert line[:40] in cat.verbatim
+    assert all("(Meta)" not in s or coverage[s] == "withheld" for s in coverage)
+
+
+def test_block_text_wording_comes_from_the_prompt_file():
+    cat = vctx.assemble_context("resident.system", resident_id="cat", mood="calm")
+    stats = next(b for b in cat.blocks if b.block_id == "character_stats")
+    text = vctx.load_block_text()
+    assert text["character_sheet"]["stats_heading"] + "\n\n- **Perception" in stats.text
+    assert "character_sheet" in stats.meta["block_text"]
+
+
+def test_unknown_zone_fails_loudly():
+    with pytest.raises(ValueError, match="matches no place"):
+        vctx.resolve_home_places(["Mountain cave"], PLACES)
+
+
+def test_all_six_characters_follow_audience_and_relationship_contracts():
+    trio = {"cat", "octopus", "inkblob"}
+    strangers = {"axolotl", "anglerfish", "jellyfish"}
+    assert set(CHARACTERS) == trio | strangers
+
+    # Every agreed condition loads cleanly from prompts/conditions.toml
+    conds = vctx.load_conditions()
+    assert {"tired", "soaked", "shaken", "emboldened", "uneasy"} <= set(conds)
+
+    for res_id in sorted(CHARACTERS):
+        sys_p = vctx.assemble_context("resident.system", resident_id=res_id, mood="calm")
+        ids = [b.block_id for b in sys_p.blocks]
+        story = next(b.text for b in sys_p.blocks if b.block_id == "resident_story_so_far")
+        others = next(b.text for b in sys_p.blocks if b.block_id == "character_known_others")
+
+        if res_id in trio:
+            assert "seed_seedling" in ids
+            assert "seed_sky_deep_conversation" not in ids
+            assert "share this lakeside home" in story
+            for mate in trio - {res_id}:
+                assert CAST[mate]["name"] in others
+            for stranger in strangers:
+                assert CAST[stranger]["name"] not in sys_p.verbatim
+        else:
+            assert "seed_seedling" not in ids
+            assert "move through this lakeside world on your own" in story
+            assert "You do not know anyone here yet." in others
+            for other in (trio | strangers) - {res_id}:
+                assert CAST[other]["name"] not in sys_p.verbatim
+            if res_id == "anglerfish":
+                assert "seed_sky_deep_conversation" in ids
+            else:
+                assert "seed_sky_deep_conversation" not in ids
