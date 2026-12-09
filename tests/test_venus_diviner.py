@@ -30,7 +30,7 @@ READING = {"the_life_around_the_work": "Alex is applying to Harbour College.",
 def good_output():
     happening = {"name": "x", **{f: "x" for f in vd.WOVEN}, "what_begins": "The lake hums.", "where": "Shore", "how_it_can_be_sensed": [{"from": "Porch", "what": "a hum", "edge": "a buzz"}],
                  "what_it_leaves_open": "x", "carries": ["A careful weight"]}
-    return {"tonights_weave": "Two pulls meet.", "venus_message": "Slow rose light.", "sky_and_weather": "Mist.", "happenings": [happening] * 3}
+    return {"episode_weave": "Two pulls meet.", "venus_message": "Slow rose light.", "sky_and_weather": "Mist.", "happenings": [happening] * 3}
 
 
 def test_seed_is_sections_one_to_seven_verbatim(tmp_path):
@@ -88,7 +88,7 @@ def test_happening_fields_put_the_day_and_the_world_before_the_scene():
     schema = vd.build_schema(["Porch"])
     order = list(schema["properties"]["happenings"]["items"]["properties"])
     assert all(order.index(f) < order.index("what_begins") for f in vd.WOVEN)
-    assert list(schema["properties"])[0] == "tonights_weave"
+    assert list(schema["properties"])[0] == "episode_weave"
 
 
 def test_places_come_from_the_seed_and_bound_the_senses():
@@ -113,6 +113,6 @@ def test_diviner_single_source_assembly_preserves_key_instructions():
     assert "## How your work is used" in text
     assert "## What you write" in text
     assert "## Places: openness and neighbours" in text
-    assert "tonights_weave" in text and "how_it_can_be_sensed" in text
+    assert "episode_weave" in text and "how_it_can_be_sensed" in text
     assert "Visual & Mockup Spec" not in text
     assert "{" not in text

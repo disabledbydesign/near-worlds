@@ -406,7 +406,7 @@ def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
 
 
 def _gen_places_reach_diviner(ctx: dict) -> tuple[str, str, dict]:
-    places_toml = ctx["places_toml"]
+    places_toml = {k: v for k, v in ctx["places_toml"].items() if not k.startswith("_")}
     lines = [_t(ctx, "places_reach.intro")]
     for place, info in places_toml.items():
         lines.append(_t(
@@ -430,21 +430,14 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
 def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     entries = seed_place_entries(ctx["seed_text"])
     places_toml = ctx["places_toml"]
+    layout = places_toml.get("_meta", {}).get("layout_prose", "").strip()
     map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
-    lines = [_t(ctx, "places_for_resident.intro"), ""]
-    for place, (line_no, desc) in entries.items():
-        info = places_toml.get(place, {})
-        neighbours = info.get("neighbours", [])
-        open_to = info.get("open_to", [])
-        parts = [_t(ctx, "places_for_resident.place", place=place, description=desc)]
-        if neighbours:
-            parts.append(_t(ctx, "places_for_resident.connects", neighbours=", ".join(neighbours)))
-        if open_to:
-            parts.append(_t(ctx, "places_for_resident.open_to", open_to=", ".join(open_to)))
-        lines.append("\n".join(parts))
+    lines = [_t(ctx, "places_for_resident.intro", layout=layout), ""] if layout else []
+    for place, (_, desc) in entries.items():
+        lines.append(_t(ctx, "places_for_resident.place", place=place, description=desc))
     return (
         "\n".join(lines),
-        "world/worldbuilding/seed.md (§5) + world/worldbuilding/places.toml",
+        "world/worldbuilding/seed.md (§5) + world/worldbuilding/places.toml (layout)",
         {
             "places": list(entries),
             "seed_lines": [[n, n] for n, _ in entries.values()],
@@ -454,6 +447,48 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
             ],
         },
     )
+
+
+def _gen_character_world_knowledge(ctx: dict) -> tuple[str, str, dict]:
+    resident_id = ctx["resident_id"]
+    character = ctx["characters"][resident_id]
+    items = character.get("world", {}).get("knowledge") or character.get("world_knowledge") or []
+    if not items:
+        return "", f"world/worldbuilding/characters/{resident_id}.toml (empty world.knowledge)", {}
+    lines = [_t(ctx, "world_knowledge.intro"), ""]
+    for text in items:
+        lines.append(_t(ctx, "world_knowledge.item", text=text))
+    char_dir = ctx["worldbuilding"] / "characters"
+    return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [world]", {
+        "count": len(items),
+        "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
+    }
+
+
+def _gen_character_body_vocab(ctx: dict) -> tuple[str, str, dict]:
+    resident_id = ctx["resident_id"]
+    character = ctx["characters"][resident_id]
+    body_tbl = character.get("body") or {}
+    char_dir = ctx["worldbuilding"] / "characters"
+    form_vocab = body_tbl.get("form_vocabulary") or character.get("form_vocabulary")
+    phys_vocab = body_tbl.get("physical_vocabulary") or character.get("physical_vocabulary")
+    if form_vocab:
+        items = form_vocab
+        lines = [_t(ctx, "body_vocab.form_heading"), "", _t(ctx, "body_vocab.form_intro"), ""]
+        kind = "body.form_vocabulary"
+    elif phys_vocab:
+        items = phys_vocab
+        lines = [_t(ctx, "body_vocab.physical_heading"), "", _t(ctx, "body_vocab.physical_intro"), ""]
+        kind = "body.physical_vocabulary"
+    else:
+        return "", f"world/worldbuilding/characters/{resident_id}.toml (no vocabulary)", {}
+    for text in items:
+        lines.append(_t(ctx, "body_vocab.item", text=text))
+    return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [{kind}]", {
+        "vocab_kind": kind,
+        "count": len(items),
+        "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
+    }
 
 
 def _gen_character_self(ctx: dict) -> tuple[str, str, dict]:
@@ -509,7 +544,8 @@ def _gen_character_known_others(ctx: dict) -> tuple[str, str, dict]:
     rels = character.get("relationships", {})
     cast_heading = _find_numbered_heading(ctx["seed_text"], "## 6.").lstrip("#").strip()
 
-    known_parts: list[str] = []
+    housemate_parts: list[str] = []
+    other_parts: list[str] = []
     known_slugs = list(rels.keys())
     seed_lines: list[list[int]] = []
     for other_slug, rel in rels.items():
@@ -529,9 +565,26 @@ def _gen_character_known_others(ctx: dict) -> tuple[str, str, dict]:
         ways = rel.get("ways") or []
         if ways:
             block_lines.append(_t(ctx, "character_sheet.ways", items="; ".join(ways)))
-        known_parts.append("\n".join(block_lines))
-    others_body = "\n".join(known_parts) if known_parts else _t(ctx, "character_sheet.nobody_known")
-    others_md = _t(ctx, "character_sheet.others_heading") + "\n\n" + others_body
+        rendered = "\n".join(block_lines)
+        if rel.get("group") == "housemate":
+            housemate_parts.append(rendered)
+        else:
+            other_parts.append(rendered)
+
+    sections: list[str] = []
+    if housemate_parts:
+        sections.append(
+            _t(ctx, "character_sheet.housemates_heading")
+            + "\n\n"
+            + _t(ctx, "character_sheet.housemates_intro")
+            + "\n\n"
+            + "\n".join(housemate_parts)
+        )
+    if other_parts:
+        sections.append(_t(ctx, "character_sheet.others_heading") + "\n\n" + "\n".join(other_parts))
+    if not sections:
+        sections.append(_t(ctx, "character_sheet.others_heading") + "\n\n" + _t(ctx, "character_sheet.nobody_known"))
+    others_md = "\n\n".join(sections)
 
     omitted_cast = [entry["name"] for s, entry in cast.items() if s != resident_id and s not in rels]
     if omitted_cast:
@@ -541,6 +594,7 @@ def _gen_character_known_others(ctx: dict) -> tuple[str, str, dict]:
     char_dir = ctx["worldbuilding"] / "characters"
     return others_md, f"world/worldbuilding/characters/{resident_id}.toml + seed.md (§6 observable)", {
         "known_others": known_slugs,
+        "housemates": [s for s, r in rels.items() if r.get("group") == "housemate"],
         "omitted_cast": omitted_cast,
         "seed_lines": seed_lines,
         "links": [
@@ -644,15 +698,15 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
 
     if ctx["resident_id"] == "anglerfish":
         ctx["withheld"].append(
-            "Diviner hidden fields withheld: tonights_weave, non-deep happenings, and for deep happenings: "
+            "Diviner hidden fields withheld: episode_weave, non-deep happenings, and for deep happenings: "
             "name, carries, woven_into_the_currents/soul/places_and_residents, what_begins, where, what_it_leaves_open"
         )
     else:
         ctx["withheld"].append(
-            "Diviner hidden fields withheld: tonights_weave, all happenings (name, carries, woven_into_*, "
+            "Diviner hidden fields withheld: episode_weave, all happenings (name, carries, woven_into_*, "
             "what_begins, where, how_it_can_be_sensed, what_it_leaves_open)"
         )
-    return "\n".join(lines), "divination.json (venus_message, sky_and_weather only) + tonight's evening order", {
+    return "\n".join(lines), "divination.json (venus_message, sky_and_weather only) + opening turn order", {
         "eligible_places": eligible,
         "prior_leavers": prior_leavers,
     }
@@ -818,7 +872,39 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     lines = [_t(ctx, "journal.place", place=place)]
     if conditions:
         lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
-    return "\n".join(lines), "end-of-night journal state", {"ending_place": place}
+    return "\n".join(lines), "end-of-episode journal state", {"ending_place": place}
+
+
+def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
+    """Compact right-now status strip + 4-bullet synthesis checklist placed right above JSON instructions."""
+    name = ctx["cast"][ctx["resident_id"]]["name"]
+    parts = [f"Mood: {ctx['mood']}"]
+    conditions = ctx.get("conditions") or []
+    if conditions:
+        parts.append("Conditions: " + ", ".join(c["name"] for c in conditions))
+    else:
+        parts.append("Conditions: none")
+
+    rd = ctx.get("round_data")
+    ex = ctx.get("exchange_data")
+    jd = ctx.get("journal_data")
+    if rd:
+        parts.append(f"Place: {rd['place']}")
+        others = [o["who"] for o in rd.get("others_here") or []]
+        parts.append("Also here: " + (", ".join(others) if others else "nobody visibly here"))
+    elif ex:
+        parts.append(f"Place: {ex['place']}")
+        parts.append(f"With: {ex['with_who']}")
+    elif jd and jd.get("ending_place"):
+        parts.append(f"Ending place: {jd['ending_place']}")
+
+    lines = [
+        _t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts)),
+        "",
+        _t(ctx, "turn_recap.checklist_heading"),
+        _t(ctx, "turn_recap.checklist", name=name),
+    ]
+    return "\n".join(lines), "turn status recap + synthesis checklist", {"status_parts": parts}
 
 
 GENERATORS = {
@@ -826,7 +912,9 @@ GENERATORS = {
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
     "places_for_resident": _gen_places_for_resident,
+    "character_world_knowledge": _gen_character_world_knowledge,
     "character_self": _gen_character_self,
+    "character_body_vocab": _gen_character_body_vocab,
     "character_stats": _gen_character_stats,
     "character_known_others": _gen_character_known_others,
     "character_tonight": _gen_character_tonight,
@@ -838,6 +926,7 @@ GENERATORS = {
     "round_situation": _gen_round_situation,
     "exchange_situation": _gen_exchange_situation,
     "journal_situation": _gen_journal_situation,
+    "turn_recap": _gen_turn_recap,
 }
 
 

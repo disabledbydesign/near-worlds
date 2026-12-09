@@ -32,7 +32,7 @@ description = "Shared world premise and open-mystery framing (reused across divi
 [blocks.roles_overview]
 kind = "file"
 source = "explain/story-world.md"
-heading = "## How the night works"
+heading = "## How an episode works"
 visibility = ["all_roles"]
 description = "Unified explanation of the four roles (diviner, residents, narrator, chronicler) and hidden information"
 
@@ -67,16 +67,23 @@ kind = "generator"
 source = "diviner_story_so_far"
 heading = "## Where the story stands"
 visibility = ["diviner", "narrator", "chronicler"]
-description = "World-level standing state from the chronicler (or agreed starting state)"
+description = "World-level standing state (including emerging themes) from the chronicler, or agreed starting state"
 
 # ---- Resident-safe slices pulled verbatim from world/worldbuilding/seed.md ----
 
-[blocks.seed_vibe_and_themes]
+[blocks.seed_vibe_tone]
 kind = "seed_section"
-source = "## 2. Soul and Themes"
+source = "### Vibe and Tone"
 heading = "## The world you live in"
 visibility = ["all_roles"]
-description = "Vibe, tone, and open-ended narrative themes verbatim from seed.md §2"
+description = "Atmosphere and tone verbatim from seed.md §2 (macro narrative themes stay with diviner and chronicler)"
+
+[blocks.seed_themes]
+kind = "seed_section"
+source = "### Narrative Themes"
+heading = "## Narrative Themes"
+visibility = ["diviner", "chronicler"]
+description = "Starting narrative themes verbatim from seed.md §2 (diviner and chronicler only; emerging themes grow alongside these)"
 
 [blocks.seed_lakeside_environment]
 kind = "seed_section"
@@ -87,8 +94,8 @@ description = "Plain in-world description of the lakeside house, woods, Venus, l
 [blocks.seed_seedling]
 kind = "seed_section"
 source = "### The Seedling on the Windowsill"
-visibility = ["diviner", "study_resident", "narrator", "chronicler"]
-description = "Potted seedling on The Study windowsill and how the Cat and Octopus care for it (Study housemates only)"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "Potted seedling on The Study windowsill and how the Cat, Octopus, and Inkblob care for it (residents receive their own view inside character_world_knowledge)"
 
 [blocks.seed_sky_deep_conversation]
 kind = "seed_section"
@@ -98,7 +105,7 @@ description = "Sky <-> Deep conversation framing verbatim from seed.md §3 (rest
 
 [blocks.seed_tone_guardrails]
 kind = "seed_section"
-source = "### Tone and Quiet-Night Guardrails"
+source = "### Tone and Quiet-Episode Guardrails"
 visibility = ["all_roles"]
 description = "Non-events belong and things that never happen here verbatim from seed.md §7"
 
@@ -109,14 +116,21 @@ kind = "file"
 source = "roles/resident-part.md"
 heading = "## Your part: you play {name}"
 visibility = ["resident"]
-description = "Player framing, vicarious existence, player-vs-character boundary, and body/communication discipline"
+description = "Player framing, vicarious existence, player-vs-character boundary, and species ethology discipline"
 
 [blocks.places_for_resident]
 kind = "generator"
 source = "places_for_resident"
 heading = "### The Map"
 visibility = ["resident"]
-description = "All places from seed.md §5 merged with places.toml neighbours and openness"
+description = "Natural-language spatial layout from places.toml + place descriptions from seed.md §5"
+
+[blocks.character_world_knowledge]
+kind = "generator"
+source = "character_world_knowledge"
+heading = "## What you know about this world"
+visibility = ["resident"]
+description = "This resident's standing knowledge, familiar anchors (including the seedling for housemates), discoveries, and private theories from <char>.toml (updated by the chronicler)"
 
 [blocks.character_self]
 kind = "generator"
@@ -124,6 +138,13 @@ source = "character_self"
 heading = "## Who you are"
 visibility = ["resident", "narrator"]
 description = "This resident's full cast entry verbatim from seed.md §6 (body, habits, communication, reactive states)"
+
+[blocks.character_body_vocab]
+kind = "generator"
+source = "character_body_vocab"
+visibility = ["resident", "narrator"]
+optional = true
+description = "Researched species physical vocabulary (or Inkblob's living form vocabulary) from world/worldbuilding/characters/<char>.toml"
 
 [blocks.explain_character_sheets]
 kind = "file"
@@ -143,48 +164,55 @@ description = "This resident's five stats and good-at/poor-at exceptions from wo
 kind = "generator"
 source = "character_known_others"
 visibility = ["resident"]
-description = "Creatures this resident knows: brief observable presence from seed.md §6 + holder's own regard and ways from <char>.toml (no closeness, strangers omitted)"
+description = "Creatures this resident knows: grouped as housemates (core trio only) and others met, with observable presence + holder's own regard and ways (no closeness, strangers omitted)"
 
 [blocks.character_tonight]
 kind = "generator"
 source = "character_tonight"
 visibility = ["resident"]
-description = "Tonight's rolled starting mood and active conditions, with inline guidance on how to role-play them"
+description = "This episode's rolled starting mood and active conditions, with inline guidance on how to role-play them"
 
 [blocks.resident_story_so_far]
 kind = "generator"
 source = "resident_story_so_far"
 heading = "## Your story so far"
 visibility = ["resident"]
-description = "Chronicler's standing state for this resident (world/story/state/<char>.md or Night-1 baseline)"
+description = "Chronicler's standing state for this resident (world/story/state/<char>.md or Episode-1 baseline)"
 
 [blocks.explain_dice]
 kind = "file"
 source = "explain/dice.md"
 heading = "## How the dice work"
-visibility = ["resident", "narrator"]
-description = "Shared explanation of Catching, Holding, Attempting, Wits, Rapport, and Contests"
+visibility = ["narrator"]
+description = "Full dice resolution reference for the narrator (Catching, Holding, Attempting, Wits, Rapport, Contests)"
+
+[blocks.explain_dice_resident]
+kind = "file"
+source = "explain/dice-resident.md"
+heading = "## How outcomes work"
+visibility = ["resident"]
+description = "Concise resident-facing summary of how intentions, perception, nerve, and non-verbal rapport resolve"
 
 [blocks.resident_how_night_goes]
 kind = "file"
 source = "roles/resident-how-night-goes.md"
-heading = "## Structure of the Episode"
+heading = "## Structure of an episode"
 visibility = ["resident"]
-description = "Four-step episode flow (Starting -> Rounds -> Exchanges -> Journal) and rules of play"
+description = "Four-step episode flow (Opening -> Rounds -> Exchanges -> Journal) and rules of play"
 
 # ---- Turn-level dynamic blocks & instructions ----
 
 [blocks.evening_situation]
 kind = "generator"
 source = "evening_situation"
-heading = "## Tonight, as anyone can see it"
+heading = "## As this episode begins"
 visibility = ["resident"]
-description = "Diviner's venus_message & sky_and_weather, prior leavers in tonight's random order, eligible places, active conditions"
+description = "Diviner's venus_message & sky_and_weather, prior leavers in this episode's random order, eligible places, active conditions"
 
 [blocks.anglerfish_deep_sight]
 kind = "generator"
 source = "anglerfish_deep_sight"
-heading = "## What reaches the deep tonight"
+heading = "## What reaches the deep"
 visibility = ["anglerfish"]
 optional = true
 place = "The Deep"   # the place whose full sense the Anglerfish is shown
@@ -196,21 +224,27 @@ source = "recalled_memories"
 heading = "## What comes to mind"
 visibility = ["resident"]
 optional = true
-description = "Visibility-gated hybrid RAG snippets from this resident's own past journals and witnessed records"
+description = "Visibility-gated hybrid RAG snippets from this resident's own past journals, exchanges, and witnessed records"
+
+[blocks.turn_recap]
+kind = "generator"
+source = "turn_recap"
+visibility = ["resident"]
+description = "Compact right-now status strip (mood, conditions, place, who's here) and 4-bullet synthesis checklist placed immediately before JSON instructions"
 
 [blocks.turn_evening_instructions]
 kind = "file"
 source = "roles/resident-evening.md"
-heading = "## Your evening"
+heading = "## Starting the episode"
 visibility = ["resident"]
-description = "Evening turn prompt and JSON schema instructions"
+description = "Opening turn prompt and JSON schema instructions"
 
 [blocks.round_situation]
 kind = "generator"
 source = "round_situation"
 heading = "## This round"
 visibility = ["resident"]
-description = "Current place, neighbours, visible others, outcome of last action / Holding reaction, active conditions, and caught sensory items"
+description = "Current place, nearby places, visible others, outcome of last action / Holding reaction, active conditions, and caught sensory items"
 
 [blocks.turn_round_instructions]
 kind = "file"
@@ -222,7 +256,7 @@ description = "Round turn prompt and JSON schema instructions"
 [blocks.exchange_situation]
 kind = "generator"
 source = "exchange_situation"
-heading = "## Right now"
+heading = "## In this exchange"
 visibility = ["resident"]
 description = "Who turned to you, what they visibly did as you caught it, how their gesture landed, and any Holding reaction"
 
@@ -236,9 +270,9 @@ description = "Exchange turn prompt and JSON schema instructions"
 [blocks.journal_situation]
 kind = "generator"
 source = "journal_situation"
-heading = "## The night has settled"
+heading = "## The episode has settled"
 visibility = ["resident"]
-description = "Closing cue with tonight's ending place and active conditions"
+description = "Closing cue with ending place and active conditions"
 
 [blocks.turn_journal_instructions]
 kind = "file"
@@ -271,29 +305,31 @@ blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
   { id = "resident_part" },
-  { id = "seed_vibe_and_themes" },
+  { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment" },
   { id = "places_for_resident" },
-  { id = "seed_seedling", when = "study_resident" },
+  { id = "character_world_knowledge" },
   { id = "seed_sky_deep_conversation", when = "anglerfish" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
+  { id = "character_body_vocab" },
   { id = "explain_character_sheets" },
   { id = "character_stats" },
   { id = "character_known_others" },
   { id = "character_tonight" },
   { id = "resident_story_so_far" },
-  { id = "explain_dice" },
+  { id = "explain_dice_resident" },
   { id = "resident_how_night_goes" },
 ]
 
-[contexts."resident.evening"]
+[contexts."resident.opening"]
 role = "resident"
-description = "Turn 1 user message: resident chooses where to spend tonight before knowing what is stirring"
+description = "Turn 1 user message: resident chooses where to go as the episode begins before knowing what is stirring"
 blocks = [
   { id = "evening_situation" },
   { id = "anglerfish_deep_sight", when = "anglerfish" },
   { id = "recalled_memories" },
+  { id = "turn_recap" },
   { id = "turn_evening_instructions" },
 ]
 
@@ -303,6 +339,7 @@ description = "Turn 2 user message: resident receives caught sensory items, visi
 blocks = [
   { id = "round_situation" },
   { id = "recalled_memories" },
+  { id = "turn_recap" },
   { id = "turn_round_instructions" },
 ]
 
@@ -312,14 +349,16 @@ description = "Turn 3 user message: turn-taking interaction with another residen
 blocks = [
   { id = "exchange_situation" },
   { id = "recalled_memories" },
+  { id = "turn_recap" },
   { id = "turn_exchange_instructions" },
 ]
 
 [contexts."resident.journal"]
 role = "resident"
-description = "Turn 4 user message: end-of-night private journal written in the resident's own voice"
+description = "Turn 4 user message: end-of-episode private journal written in the resident's own voice"
 blocks = [
   { id = "journal_situation" },
+  { id = "turn_recap" },
   { id = "turn_journal_instructions" },
 ]
 
@@ -340,7 +379,7 @@ blocks = [
 [contexts."chronicler.update"]
 role = "chronicler"
 planned = true
-description = "Planned: Chronicler reads the full night and all resident journals to update world/story/state/, character files, places.toml, and memory records"
+description = "Planned: Chronicler reads the full episode and all resident journals to update world/story/state/ (including emerging themes), character files (world_knowledge, form_vocabulary, relationships), places.toml, and memory records"
 blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },

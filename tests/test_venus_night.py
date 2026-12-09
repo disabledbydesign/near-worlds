@@ -42,7 +42,7 @@ def test_effective_stat_modifier_applies_override_rule():
 def test_four_turn_schemas_match_design():
     eve = vn.evening_schema(["Indoors (The Study)", "Porch"])
     assert eve["properties"]["where_i_go"]["enum"] == ["Indoors (The Study)", "Porch"]
-    assert set(eve["required"]) == {"where_i_go", "my_evening"}
+    assert set(eve["required"]) == {"where_i_go", "my_opening"}
 
     rnd = vn.round_schema(2, ["Indoors (The Study)", "The Forest", "Shore / Dock"])
     assert rnd["properties"]["notices"]["minItems"] == 2
@@ -98,7 +98,7 @@ def test_night_n_fixture_assembles_evolved_state_holding_and_visibility_gated_ra
     )
     assert "Your body reacted before you could choose" in rnd_p.verbatim
     assert "## What comes to mind" in rnd_p.verbatim
-    assert "Night 2, your journal" in rnd_p.verbatim
+    assert "Episode 2, your journal" in rnd_p.verbatim
     assert "SECRET OCTOPUS" not in rnd_p.verbatim
     assert any("ep002-octopus-private-secret" in w for w in rnd_p.withheld)
 

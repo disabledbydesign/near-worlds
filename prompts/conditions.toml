@@ -1,12 +1,10 @@
-# Conditions a resident can carry through a night (agreed in docs/story-machinery.md, "Conditions").
+# Conditions a resident can carry through an episode (agreed in docs/story-machinery.md, "Conditions").
 #
 # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
-# under "Tonight". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
+# under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
 # applied only where it plainly bears. Who sets each, and for how long, is still to build: code
 # sets tired from the late-night flag; the narrator (soaked, shaken) and the chronicler
 # (emboldened, uneasy about a place) are not built yet.
-#
-# First draft, written in the resident build; not yet reviewed by the owner.
 
 [tired]
 frame = "Heavy-lidded and slower to rouse; warm quiet spots pull harder than usual."
@@ -21,10 +19,10 @@ frame = "Something unsettled you earlier; your nerves stay taut."
 poor_at = "keeping your composure"
 
 [emboldened]
-frame = "Something went well on a recent night; you feel steadier than usual."
+frame = "Something went well in a recent episode; you feel steadier than usual."
 good_at = "pressing on toward something uncertain"
 
 [uneasy]
-# Chronicler names the specific place when setting this condition across nights.
+# Chronicler names the specific place when setting this condition across episodes.
 frame = "Something about a particular place still sits wrong with you; you are slower to settle there."
 poor_at = "keeping your composure in that place"

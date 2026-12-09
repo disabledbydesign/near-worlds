@@ -58,13 +58,13 @@ def build_schema(places: list) -> dict:
     return {
         "type": "object",
         "properties": {
-            "tonights_weave": {"type": "string"},
+            "episode_weave": {"type": "string"},
             "venus_message": {"type": "string"},
             "sky_and_weather": {"type": "string"},
             "happenings": {"type": "array", "items": {"type": "object", "properties": {
                 f: field(f) for f in HAPPENING_FIELDS}, "required": list(HAPPENING_FIELDS)}},
         },
-        "required": ["tonights_weave", "venus_message", "sky_and_weather", "happenings"],
+        "required": ["episode_weave", "venus_message", "sky_and_weather", "happenings"],
     }
 
 
@@ -132,7 +132,7 @@ def reading_terms(reading: dict, step2_packet: dict | None, seed: str, handle: s
 def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set) -> dict:
     currents = {c.get("name") for c in reading.get("venus_currents", [])}
     happenings = output.get("happenings", [])
-    texts = {k: output.get(k, "") for k in ("tonights_weave", "venus_message", "sky_and_weather")}
+    texts = {k: output.get(k, "") for k in ("episode_weave", "venus_message", "sky_and_weather")}
     for h in happenings:
         sensed = [s.get(k, "") for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) for k in ("what", "edge")]
         texts[f"happening: {h.get('name')}"] = " ".join([str(h.get(k, "")) for k in TEXT_FIELDS
@@ -202,6 +202,7 @@ def main(argv=None) -> int:
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--think", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="build and save the input, call no model")
+    parser.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing this day's folder in place")
     args = parser.parse_args(argv)
 
     step2_packet = None
@@ -219,10 +220,16 @@ def main(argv=None) -> int:
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
-    name = f"{label}_{tag}_{time.strftime('%H%M%S')}"
+    base_name = f"{label}_{tag}"
+    name = f"{base_name}_{time.strftime('%H%M%S')}" if args.snapshot else base_name
     run_dir, data = OUTPUT / name, DIAGNOSTICS / name
-    run_dir.mkdir(parents=True)
-    data.mkdir(parents=True)
+    if not args.snapshot:
+        import shutil
+        for d in (run_dir, data):
+            if d.exists():
+                shutil.rmtree(d)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    data.mkdir(parents=True, exist_ok=True)
     (run_dir / INPUT_FILE).write_text(vc.model_input_text(messages), encoding="utf-8")
     (run_dir / ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
     (data / "manifest.json").write_text(json.dumps(assembled.manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

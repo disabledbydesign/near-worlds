@@ -171,6 +171,22 @@ def load_memory_store(story_dir: Path) -> list[dict]:
     return records
 
 
+def searchable_text(record: dict) -> str:
+    """Text used for lexical & semantic indexing: keeps `text` verbatim for display while also
+    making journal `what_lingers` and `thoughts_on_others` searchable."""
+    parts = [record["text"].strip()]
+    lingers = record.get("what_lingers")
+    if isinstance(lingers, str) and lingers.strip():
+        parts.append(lingers.strip())
+    for item in record.get("thoughts_on_others") or []:
+        if isinstance(item, dict):
+            who = str(item.get("who", "")).strip()
+            imp = str(item.get("impression", "")).strip()
+            if who or imp:
+                parts.append(f"{who}: {imp}".strip(": "))
+    return "\n".join(parts)
+
+
 def index_records(records: Iterable[dict], embedder: OllamaEmbedder) -> int:
     """Batch-embed archived memory records into the disk cache (run once at episode end)."""
     rec_list = list(records)
@@ -178,7 +194,7 @@ def index_records(records: Iterable[dict], embedder: OllamaEmbedder) -> int:
         validate_record(rec)
     if not rec_list:
         return 0
-    embedder.embed([r["text"] for r in rec_list], use_cache=True)
+    embedder.embed([searchable_text(r) for r in rec_list], use_cache=True)
     return len(rec_list)
 
 
@@ -284,7 +300,8 @@ def retrieve(
     # 2. Lexical & structured tag scoring
     q_tokens = tokenize(query_text)
     q_token_set = set(q_tokens)
-    docs_tokens = [tokenize(r["text"]) for r in visible]
+    search_texts = [searchable_text(r) for r in visible]
+    docs_tokens = [tokenize(t) for t in search_texts]
     lex_scores = _bm25_scores(q_tokens, docs_tokens)
 
     # 3. Optional CPU-pinned semantic embedding similarity
@@ -293,7 +310,7 @@ def retrieve(
     if embedder is not None and query_text.strip():
         mode = "hybrid_embeddings"
         q_vec = embedder.embed([query_text], use_cache=False)[0]
-        doc_vecs = embedder.embed([r["text"] for r in visible], use_cache=True)
+        doc_vecs = embedder.embed(search_texts, use_cache=True)
         sem_scores = [cosine_similarity(q_vec, dv) for dv in doc_vecs]
 
     scored: list[RecalledMemory] = []
@@ -448,6 +465,52 @@ def perceived_records(
             "text": texts[level],
         })
     return out
+
+
+def exchange_record(
+    episode: int,
+    resident_id: str,
+    *,
+    exchange_id: str,
+    place: str,
+    with_who: str,
+    beats: Sequence[dict],
+) -> dict:
+    """One resident's own memory of a direct back-and-forth exchange with another resident.
+
+    `beats` is an ordered list of turns as *this* resident experienced them, e.g.:
+      {"other_did": "...", "landed": "...", "i_did": "..."}
+    Only visible gestures and this resident's own responses are stored—never the other resident's
+    private thoughts or roll numbers. Visible strictly to `resident_id`.
+    """
+    if not beats:
+        raise ValueError(f"exchange {exchange_id!r} for {resident_id!r} needs at least one beat")
+    lines = []
+    for beat in beats:
+        parts = []
+        if beat.get("other_did"):
+            part = str(beat["other_did"]).strip()
+            if beat.get("landed"):
+                part += f" ({str(beat['landed']).strip()})"
+            parts.append(part)
+        if beat.get("i_did"):
+            parts.append(f"I responded: {str(beat['i_did']).strip()}")
+        if parts:
+            lines.append(" ".join(parts))
+    if not lines:
+        raise ValueError(f"exchange {exchange_id!r} for {resident_id!r} had no text in beats")
+    return {
+        "id": f"ep{episode:03d}-{exchange_id}-{resident_id}",
+        "episode": episode,
+        "kind": "exchange",
+        "perspective": resident_id,
+        "visible_to": [resident_id],
+        "places": [place],
+        "characters": sorted({resident_id, with_who.lower()}),
+        "tags": [],
+        "source": exchange_id,
+        "text": " ".join(lines),
+    }
 
 
 # ============================================================================

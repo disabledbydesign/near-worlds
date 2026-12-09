@@ -21,6 +21,7 @@ MACHINERY_TERMS = [
     r"\bCYOA\b",
     r"\bcloseness\b",
     r"tonights_weave",
+    r"episode_weave",
     r"woven_into_",
     r"\bsprites?\b",
     r"\brig\b",
@@ -68,7 +69,7 @@ def _all_prompts_for(resident_id: str) -> dict[str, vctx.AssembledPrompt]:
     common = dict(resident_id=resident_id, mood="curious", conditions=[vn.TIRED], divination=vn.sample_divination())
     return {
         "system": vctx.assemble_context("resident.system", **common),
-        "evening": vctx.assemble_context("resident.evening", **common, prior_leavers=fx["prior_leavers"], eligible_places=homes),
+        "opening": vctx.assemble_context("resident.opening", **common, prior_leavers=fx["prior_leavers"], eligible_places=homes),
         "round": vctx.assemble_context("resident.round", **common, round_data=fx["round_data"]),
         "exchange": vctx.assemble_context("resident.exchange", **common, exchange_data=fx["exchange_data"]),
         "journal": vctx.assemble_context("resident.journal", **common, journal_data={"ending_place": fx["round_data"]["place"]}),
@@ -143,13 +144,18 @@ def test_cat_sees_layered_known_others_without_private_interiority_or_strangers(
 def test_cat_system_block_order_matches_revisions():
     prompt = vctx.assemble_context("resident.system", resident_id="cat", mood="curious")
     ids = [b.block_id for b in prompt.blocks]
-    # The Map comes before The Seedling; stat explanations come before Stats; mood guidance lives in Tonight
-    assert ids.index("places_for_resident") < ids.index("seed_seedling")
+    # The Map comes before What you know about this world; body vocab follows Who you are; stat explanations precede Stats
+    assert ids.index("places_for_resident") < ids.index("character_world_knowledge")
+    assert ids.index("character_self") < ids.index("character_body_vocab")
     assert ids.index("explain_character_sheets") < ids.index("character_stats")
     assert ids.index("character_stats") < ids.index("character_known_others") < ids.index("character_tonight")
+    assert "seed_themes" not in ids  # macro narrative themes stay with diviner & chronicler
     tonight = next(b.text for b in prompt.blocks if b.block_id == "character_tonight")
     assert "starting mood" in tonight.lower()
     assert "where you start, not where you must stay" in tonight.lower()
+    map_block = next(b.text for b in prompt.blocks if b.block_id == "places_for_resident")
+    assert "Connects to:" not in map_block  # natural prose layout, not spreadsheet bullets
+    assert "The Study opens directly onto The Porch" in map_block
 
 
 def test_visibility_enforcer_blocks_restricted_blocks_in_resident_context():
@@ -174,10 +180,11 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
     sys_prompt = vctx.assemble_context("resident.system", resident_id="anglerfish", mood="contemplative")
     block_ids = [b.block_id for b in sys_prompt.blocks]
     assert "seed_sky_deep_conversation" in block_ids
-    assert "seed_seedling" not in block_ids  # Anglerfish does not live in the Study
+    wk = next(b.text for b in sys_prompt.blocks if b.block_id == "character_world_knowledge")
+    assert "seedling" not in wk.lower()  # Anglerfish does not live in the Study
 
     eve_prompt = vctx.assemble_context(
-        "resident.evening",
+        "resident.opening",
         resident_id="anglerfish",
         mood="contemplative",
         divination=vn.sample_divination(),
@@ -185,6 +192,7 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
     )
     eve_ids = [b.block_id for b in eve_prompt.blocks]
     assert "anglerfish_deep_sight" in eve_ids
+    assert "turn_recap" in eve_ids
     deep = vctx.load_context_map()["blocks"]["anglerfish_deep_sight"]["place"]
     expected = [sensed["what"] for h in vn.sample_divination()["happenings"]
                 for sensed in h["how_it_can_be_sensed"] if sensed["from"] == deep]
@@ -264,9 +272,19 @@ def test_all_six_characters_follow_audience_and_relationship_contracts():
         ids = [b.block_id for b in sys_p.blocks]
         story = next(b.text for b in sys_p.blocks if b.block_id == "resident_story_so_far")
         others = next(b.text for b in sys_p.blocks if b.block_id == "character_known_others")
+        wk = next(b.text for b in sys_p.blocks if b.block_id == "character_world_knowledge")
+        vocab = next(b.text for b in sys_p.blocks if b.block_id == "character_body_vocab")
+
+        assert "character_world_knowledge" in ids
+        assert "character_body_vocab" in ids
+        if res_id == "inkblob":
+            assert "Your form vocabulary" in vocab
+        else:
+            assert "Your body and signals" in vocab
 
         if res_id in trio:
-            assert "seed_seedling" in ids
+            assert "seedling" in wk.lower()
+            assert "### Your housemates" in others
             assert "seed_sky_deep_conversation" not in ids
             assert "share this lakeside home" in story
             for mate in trio - {res_id}:
@@ -274,7 +292,8 @@ def test_all_six_characters_follow_audience_and_relationship_contracts():
             for stranger in strangers:
                 assert CAST[stranger]["name"] not in sys_p.verbatim
         else:
-            assert "seed_seedling" not in ids
+            assert "seedling" not in wk.lower()
+            assert "### Your housemates" not in others
             assert "move through this lakeside world on your own" in story
             assert "You do not know anyone here yet." in others
             for other in (trio | strangers) - {res_id}:

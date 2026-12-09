@@ -21,6 +21,7 @@ import copy
 import difflib
 import json
 import random
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -67,9 +68,9 @@ def evening_schema(eligible_places: list[str]) -> dict:
         "type": "object",
         "properties": {
             "where_i_go": {"type": "string", "enum": list(eligible_places)},
-            "my_evening": {"type": "string"},
+            "my_opening": {"type": "string"},
         },
-        "required": ["where_i_go", "my_evening"],
+        "required": ["where_i_go", "my_opening"],
     }
 
 
@@ -237,7 +238,14 @@ def _try_embedder(no_embed: bool) -> tuple[vm.OllamaEmbedder | None, str]:
         return None, f"lexical/tag fallback (Ollama unavailable: {exc})"
 
 
-def cmd_inspect_diviner_diff() -> int:
+def _prepare_dir(path: Path) -> None:
+    """Clear and recreate a preview output directory so repeated inspect runs never pile up duplicates."""
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+
+
+def cmd_inspect_diviner_diff(snapshot: bool = False) -> int:
     """Compare the legacy flat prompts/diviner.md against the single-source context-map assembly."""
     handle = va.load_settings()["handle"]
     seed = vd.seed_text()
@@ -255,11 +263,12 @@ def cmd_inspect_diviner_diff() -> int:
         tofile="assembled:context-map.toml (diviner.system)",
         n=2,
     ))
-    run_dir = OUTPUT / "inspect" / f"diviner-diff_{time.strftime('%Y%m%d-%H%M%S')}"
-    run_dir.mkdir(parents=True)
+    folder = f"diviner-diff_{time.strftime('%Y%m%d-%H%M%S')}" if snapshot else "diviner-diff"
+    run_dir = OUTPUT / "inspect" / folder
+    _prepare_dir(run_dir)
     (run_dir / "legacy.txt").write_text(legacy, encoding="utf-8")
-    (run_dir / "assembled-verbatim.txt").write_text(assembled.verbatim, encoding="utf-8")
-    (run_dir / "assembled-annotated.md").write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / "diviner-verbatim.txt").write_text(assembled.verbatim, encoding="utf-8")
+    (run_dir / "diviner-annotated.md").write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
     (run_dir / "diff.patch").write_text("".join(diff_lines), encoding="utf-8")
     _write_json(run_dir / "manifest.json", assembled.manifest)
     print(f"Diviner before/after diff written to {run_dir}")
@@ -274,7 +283,6 @@ def _inspect_one_resident(
     args,
     *,
     run_dir: Path,
-    diag_dir: Path,
     dice_seed: int,
     embedder: vm.OllamaEmbedder | None,
     embed_status: str,
@@ -367,8 +375,8 @@ def _inspect_one_resident(
 
     parts = {
         "1-system": vctx.assemble_context("resident.system", **common),
-        "2-evening": vctx.assemble_context(
-            "resident.evening", **common, prior_leavers=prior_leavers, eligible_places=home_places, memory_result=mem_evening
+        "2-opening": vctx.assemble_context(
+            "resident.opening", **common, prior_leavers=prior_leavers, eligible_places=home_places, memory_result=mem_evening
         ),
         "3-round": vctx.assemble_context(
             "resident.round", **common, round_data=round_data, memory_result=mem_round
@@ -383,14 +391,16 @@ def _inspect_one_resident(
 
     neighbours = places_toml.get(round_data["place"], {}).get("neighbours", [])
     schemas = {
-        "evening": evening_schema(home_places),
+        "opening": evening_schema(home_places),
         "round": round_schema(len(round_data["notices"]), neighbours),
         "exchange": exchange_schema(),
         "journal": journal_schema(),
     }
 
-    run_dir.mkdir(parents=True)
-    diag_dir.mkdir(parents=True)
+    _prepare_dir(run_dir)
+
+    prefix = resident_id if args.fixture == "night-1" else f"{resident_id}-{args.fixture}"
+    index_name = f"{prefix}-INDEX.md"
 
     manifests = {}
     index_lines = [
@@ -402,12 +412,14 @@ def _inspect_one_resident(
         "|---|---|---|---|---|",
     ]
     for label, assembled in parts.items():
-        (run_dir / f"verbatim-{label}.txt").write_text(assembled.verbatim, encoding="utf-8")
-        (run_dir / f"annotated-{label}.md").write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
+        md_name = f"{prefix}-{label}.md"
+        txt_name = f"{prefix}-{label}-verbatim.txt"
+        (run_dir / txt_name).write_text(assembled.verbatim, encoding="utf-8")
+        (run_dir / md_name).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
         manifests[label] = assembled.manifest
         index_lines.append(
-            f"| `{label}` | [annotated-{label}.md](annotated-{label}.md) | "
-            f"[verbatim-{label}.txt](verbatim-{label}.txt) | {len(assembled.blocks)} | "
+            f"| `{label}` | [{md_name}]({md_name}) | "
+            f"[{txt_name}]({txt_name}) | {len(assembled.blocks)} | "
             f"{len(assembled.verbatim):,} chars (~{round(len(assembled.verbatim)/4):,} tok) |"
         )
     index_lines += [
@@ -419,7 +431,7 @@ def _inspect_one_resident(
         f"python tools/venus_night.py inspect {resident_id} --fixture {args.fixture} --seed {dice_seed}",
         "```",
     ]
-    (run_dir / "INDEX.md").write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+    (run_dir / index_name).write_text("\n".join(index_lines) + "\n", encoding="utf-8")
 
     _write_json(run_dir / "schemas.json", schemas)
     _write_json(run_dir / "manifest.json", {
@@ -432,10 +444,11 @@ def _inspect_one_resident(
         "memory_mode": mcfg["mode"],
         "parts": manifests,
     })
-    _write_json(diag_dir / "rolls.json", dict(rolled, dice_seed=dice_seed, conditions=conditions))
 
     return {
         "resident": resident_id,
+        "prefix": prefix,
+        "index_name": index_name,
         "name": cast[resident_id]["name"],
         "mood": rolled["mood"],
         "tired": tired,
@@ -443,7 +456,7 @@ def _inspect_one_resident(
         "known_others": sorted(characters[resident_id].get("relationships", {})),
         "system_chars": len(parts["1-system"].verbatim),
         "system_blocks": len(parts["1-system"].blocks),
-        "evening_blocks": len(parts["2-evening"].blocks),
+        "opening_blocks": len(parts["2-opening"].blocks),
         "parts": parts,
     }
 
@@ -451,11 +464,11 @@ def _inspect_one_resident(
 def cmd_inspect_resident(args) -> int:
     dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
     embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
-    run_name = f"{args.target}_{args.fixture}_{time.strftime('%Y%m%d-%H%M%S')}"
+    base_name = f"{args.target}-{args.fixture}"
+    run_name = f"{base_name}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
     run_dir = OUTPUT / "inspect" / run_name
-    diag_dir = DIAGNOSTICS / "inspect" / run_name
     summary = _inspect_one_resident(
-        args.target, args, run_dir=run_dir, diag_dir=diag_dir, dice_seed=dice_seed,
+        args.target, args, run_dir=run_dir, dice_seed=dice_seed,
         embedder=embedder, embed_status=embed_status,
     )
     print(f"{summary['name']} ({args.fixture}): mood={summary['mood']}{' (tired)' if summary['tired'] else ''}; dice seed={dice_seed}")
@@ -473,49 +486,48 @@ def cmd_inspect_all(args) -> int:
 
     dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
     embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
-    run_name = f"all_{args.fixture}_{time.strftime('%Y%m%d-%H%M%S')}"
+    base_name = "all" if args.fixture == "night-1" else f"all-{args.fixture}"
+    run_name = f"{base_name}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
     root_dir = OUTPUT / "inspect" / run_name
-    diag_root = DIAGNOSTICS / "inspect" / run_name
-    root_dir.mkdir(parents=True)
-    diag_root.mkdir(parents=True)
+    _prepare_dir(root_dir)
 
     hub = [
         f"# All Residents — Inspection Hub (`{args.fixture}`)",
         "",
         f"Dice seed: `{dice_seed}` · RAG: `{embed_status}`",
         "",
-        "| Character | Hub | System Prompt | Evening Turn | Audience | Known Others | Mood | Size |",
+        "| Character | Hub | System Prompt | Opening Turn | Audience | Known Others | Mood | Size |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for idx, res_id in enumerate(residents):
         summary = _inspect_one_resident(
             res_id, args,
             run_dir=root_dir / res_id,
-            diag_dir=diag_root / res_id,
             dice_seed=dice_seed + idx,
             embedder=embedder,
             embed_status=embed_status,
         )
         known = ", ".join(summary["known_others"]) or "*(stranger)*"
         aud = ", ".join(a for a in summary["audience"] if a not in ("all_roles", "resident")) or "base"
+        p = summary["prefix"]
         hub.append(
-            f"| **{summary['name']}** | [INDEX.md]({res_id}/INDEX.md) | "
-            f"[annotated-1-system.md]({res_id}/annotated-1-system.md) | "
-            f"[annotated-2-evening.md]({res_id}/annotated-2-evening.md) | "
+            f"| **{summary['name']}** | [{summary['index_name']}]({res_id}/{summary['index_name']}) | "
+            f"[{p}-1-system.md]({res_id}/{p}-1-system.md) | "
+            f"[{p}-2-opening.md]({res_id}/{p}-2-opening.md) | "
             f"`{aud}` | {known} | `{summary['mood']}` | "
             f"{summary['system_chars']:,} chars (~{round(summary['system_chars']/4):,} tok) |"
         )
-        print(f"  {summary['name']:15} mood={summary['mood']:13} audience={aud:15} {summary['system_chars']:>6,} chars ({summary['system_blocks']} sys / {summary['evening_blocks']} eve blocks)")
+        print(f"  {summary['name']:15} mood={summary['mood']:13} audience={aud:15} {summary['system_chars']:>6,} chars ({summary['system_blocks']} sys / {summary['opening_blocks']} open blocks)")
 
     hub += [
         "",
-        "Rebuild all six after editing any source file (from `machinery/`):",
+        "Rebuild all six in place after editing any source file (from `machinery/`):",
         "```powershell",
         f"python tools/venus_night.py inspect all --fixture {args.fixture} --seed {dice_seed}",
         "```",
     ]
-    (root_dir / "ALL-CHARACTERS.md").write_text("\n".join(hub) + "\n", encoding="utf-8")
-    print(f"All-residents hub: {root_dir / 'ALL-CHARACTERS.md'}")
+    (root_dir / "ALL-INDEX.md").write_text("\n".join(hub) + "\n", encoding="utf-8")
+    print(f"All-residents hub: {root_dir / 'ALL-INDEX.md'}")
     return 0
 
 
@@ -541,19 +553,19 @@ def cmd_sheet(args) -> int:
     )
     sheet_ids = {"character_stats", "character_known_others", "character_tonight", "character_sheet"}
     sheet_text = "\n\n".join(b.text for b in assembled.blocks if b.block_id in sheet_ids)
-    run = f"{args.resident}_{time.strftime('%Y%m%d-%H%M%S')}"
-    out, data = OUTPUT / "sheets" / run, DIAGNOSTICS / "sheets" / run
-    out.mkdir(parents=True)
-    data.mkdir(parents=True)
-    (out / "sheet.txt").write_text(sheet_text + "\n", encoding="utf-8")
-    (out / "system.txt").write_text(assembled.verbatim, encoding="utf-8")
-    (out / "system-annotated.md").write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
-    _write_json(data / "rolls.json", dict(rolled, dice_seed=dice_seed, conditions=conditions))
-    _write_json(data / "manifest.json", assembled.manifest)
+    run = f"{args.resident}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else args.resident
+    out = OUTPUT / "sheets" / run
+    _prepare_dir(out)
+    md_name = f"{args.resident}-sheet-system.md"
+    (out / f"{args.resident}-sheet.txt").write_text(sheet_text + "\n", encoding="utf-8")
+    (out / f"{args.resident}-system.txt").write_text(assembled.verbatim, encoding="utf-8")
+    (out / md_name).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
+    _write_json(out / "rolls.json", dict(rolled, dice_seed=dice_seed, conditions=conditions))
+    _write_json(out / "manifest.json", assembled.manifest)
     print(f"{cast[args.resident]['name']}: tonight {rolled['mood']}{' (tired)' if args.tired else ''}; dice seed {dice_seed}")
-    print(f"  sheet:     {out / 'sheet.txt'} ({len(sheet_text):,} characters)")
-    print(f"  system:    {out / 'system.txt'} ({len(assembled.verbatim):,} characters)")
-    print(f"  annotated: {out / 'system-annotated.md'}")
+    print(f"  sheet:     {out / f'{args.resident}-sheet.txt'} ({len(sheet_text):,} characters)")
+    print(f"  system:    {out / f'{args.resident}-system.txt'} ({len(assembled.verbatim):,} characters)")
+    print(f"  annotated: {out / md_name}")
     return 0
 
 
@@ -692,22 +704,21 @@ def cmd_try(args) -> int:
     common = dict(resident_id=resident_id, mood=rolled["mood"], conditions=conditions, divination=divination)
     sys_prompt = vctx.assemble_context("resident.system", **common)
     eve_prompt = vctx.assemble_context(
-        "resident.evening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve
+        "resident.opening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve
     )
 
     model_tag = "dry-run" if args.dry_run else args.model.replace(":", "-").replace("/", "-")
-    run_name = f"{resident_id}_{tag_prefix}_{model_tag}_{time.strftime('%Y%m%d-%H%M%S')}"
+    base_name = f"{resident_id}-{tag_prefix}" if not args.dry_run else f"{resident_id}-dry-run"
+    run_name = f"{base_name}_{model_tag}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
     run_dir = OUTPUT / "try" / run_name
-    diag_dir = DIAGNOSTICS / "try" / run_name
-    run_dir.mkdir(parents=True)
-    diag_dir.mkdir(parents=True)
+    _prepare_dir(run_dir)
 
     messages = [
         {"role": "system", "content": sys_prompt.verbatim.strip()},
         {"role": "user", "content": eve_prompt.verbatim.strip()},
     ]
-    (run_dir / "1-system-annotated.md").write_text(sys_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
-    (run_dir / "1-evening-annotated.md").write_text(eve_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / f"try-{resident_id}-1-system.md").write_text(sys_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / f"try-{resident_id}-1-evening.md").write_text(eve_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
     (run_dir / "1-evening-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
 
     print(f"{cast[resident_id]['name']} try ({source_label}): mood={rolled['mood']}{' (tired)' if tired else ''}; dice seed={dice.seed}")
@@ -715,8 +726,8 @@ def cmd_try(args) -> int:
     print(f"  Output: {run_dir}")
 
     if args.dry_run:
-        dice.save(diag_dir / "dice-rolls.json")
-        _write_json(diag_dir / "run.json", {
+        dice.save(run_dir / "dice-rolls.json")
+        _write_json(run_dir / "run.json", {
             "resident": resident_id, "divination": source_label, "dice_seed": dice.seed,
             "dry_run": True, "mood": rolled, "conditions": conditions, "eligible_places": eligible_places,
         })
@@ -726,12 +737,12 @@ def cmd_try(args) -> int:
     # ---- Call 1: Evening ----
     eve_schema = evening_schema(eligible_places)
     eve_resp = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think, schema=eve_schema)
-    _write_json(diag_dir / "1-evening-raw.json", eve_resp)
+    _write_json(run_dir / "1-evening-raw.json", eve_resp)
     try:
         eve_reply = json.loads(eve_resp.get("message", {}).get("content", ""))
     except ValueError:
-        print(f"  Evening reply was not valid JSON; see {diag_dir / '1-evening-raw.json'}")
-        dice.save(diag_dir / "dice-rolls.json")
+        print(f"  Evening reply was not valid JSON; see {run_dir / '1-evening-raw.json'}")
+        dice.save(run_dir / "dice-rolls.json")
         return 1
     _write_json(run_dir / "1-evening-reply.json", eve_reply)
     chosen_place = eve_reply["where_i_go"]
@@ -760,24 +771,24 @@ def cmd_try(args) -> int:
         {"role": "assistant", "content": json.dumps(eve_reply, ensure_ascii=False, indent=1)},
         {"role": "user", "content": rnd_prompt.verbatim.strip()},
     ]
-    (run_dir / "2-round-annotated.md").write_text(rnd_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
+    (run_dir / f"try-{resident_id}-2-round.md").write_text(rnd_prompt.render_annotated(base_dir=run_dir), encoding="utf-8")
     (run_dir / "2-round-input.txt").write_text(vc.model_input_text(round_messages), encoding="utf-8")
 
     rnd_schema = round_schema(len(notices), neighbours)
     rnd_resp = vc.call_ollama(args.model, round_messages, args.num_ctx, args.temperature, args.think, schema=rnd_schema)
-    _write_json(diag_dir / "2-round-raw.json", rnd_resp)
+    _write_json(run_dir / "2-round-raw.json", rnd_resp)
     try:
         rnd_reply = json.loads(rnd_resp.get("message", {}).get("content", ""))
     except ValueError:
-        print(f"  Round 1 reply was not valid JSON; see {diag_dir / '2-round-raw.json'}")
-        dice.save(diag_dir / "dice-rolls.json")
+        print(f"  Round 1 reply was not valid JSON; see {run_dir / '2-round-raw.json'}")
+        dice.save(run_dir / "dice-rolls.json")
         return 1
     _write_json(run_dir / "2-round-reply.json", rnd_reply)
     rnd_sec = round((rnd_resp.get("total_duration") or 0) / 1e9, 1)
     print(f"  Round 1 -> {len(notices)} notice(s), move_to={rnd_reply.get('move_to')!r} ({rnd_sec} s)")
 
-    dice.save(diag_dir / "dice-rolls.json")
-    _write_json(diag_dir / "run.json", {
+    dice.save(run_dir / "dice-rolls.json")
+    _write_json(run_dir / "run.json", {
         "resident": resident_id, "divination": source_label, "model": args.model, "num_ctx": args.num_ctx,
         "temperature": args.temperature, "think": args.think, "dice_seed": dice.seed, "mood": rolled,
         "conditions": conditions, "chosen_place": chosen_place, "catching": catch_details,
@@ -796,6 +807,7 @@ def main(argv=None) -> int:
     p_ins.add_argument("--seed", type=int, help="dice seed for repeatable mood roll")
     p_ins.add_argument("--mood", help="set tonight's starting mood directly")
     p_ins.add_argument("--no-embed", action="store_true", help="skip Ollama embeddings and use lexical/tag scoring only")
+    p_ins.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing in place")
 
     p_try = sub.add_parser("try", help="run a resident's real Evening turn, Catching rolls, and Round 1 via Ollama")
     p_try.add_argument("resident", help="cat, octopus, inkblob, axolotl, anglerfish or jellyfish")
@@ -812,17 +824,19 @@ def main(argv=None) -> int:
     p_try.add_argument("--think", action="store_true")
     p_try.add_argument("--no-embed", action="store_true", help="skip Ollama embeddings and use lexical/tag scoring only")
     p_try.add_argument("--dry-run", action="store_true", help="build Evening input and dice log only, call no model")
+    p_try.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing in place")
 
     p_sheet = sub.add_parser("sheet", help="build a resident's character sheet and full system prompt")
     p_sheet.add_argument("resident", help="cat, octopus, inkblob, axolotl, anglerfish or jellyfish")
     p_sheet.add_argument("--tired", action="store_true", help="as after one of the owner's late nights")
     p_sheet.add_argument("--seed", type=int, help="seed for the dice, to repeat a roll")
     p_sheet.add_argument("--mood", help="set tonight's mood instead of rolling it")
+    p_sheet.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing in place")
 
     args = parser.parse_args(argv)
     if args.piece == "inspect":
         if args.target == "diviner-diff":
-            return cmd_inspect_diviner_diff()
+            return cmd_inspect_diviner_diff(snapshot=args.snapshot)
         if args.target == "all":
             return cmd_inspect_all(args)
         return cmd_inspect_resident(args)

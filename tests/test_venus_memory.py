@@ -217,3 +217,82 @@ def test_recall_modes():
     assert "ep002-octopus-journal" in both.blocked_by_visibility
     with pytest.raises(ValueError, match="config.toml"):
         vm.recall(recs, resident_id="cat", mode="dreams")
+
+
+def test_exchange_record_stores_back_and_forth_for_one_resident_only(tmp_path):
+    rec = vm.exchange_record(
+        4, "cat",
+        exchange_id="ex1",
+        place="The Dock",
+        with_who="octopus",
+        beats=[
+            {
+                "other_did": "Octopus slid two smooth river stones onto the wet plank.",
+                "landed": "clear invitation to look closer",
+                "i_did": "I tapped the brighter stone once with a front paw and stepped back.",
+            },
+            {
+                "other_did": "Octopus nudged the stone closer and flicked water toward the lantern.",
+                "i_did": "I sat down on my tail and watched.",
+            },
+        ],
+    )
+    assert rec["id"] == "ep004-ex1-cat"
+    assert rec["kind"] == "exchange"
+    assert rec["visible_to"] == ["cat"]
+    assert rec["places"] == ["The Dock"]
+    assert rec["characters"] == ["cat", "octopus"]
+    assert "two smooth river stones" in rec["text"]
+    assert "(clear invitation to look closer)" in rec["text"]
+    assert "I responded: I tapped the brighter stone" in rec["text"]
+
+    vm.append_records(tmp_path, [rec])
+    stored = vm.load_memory_store(tmp_path)
+
+    # Cat recalls the exchange when back at The Dock with Octopus
+    q_text, q_tags = vm.turn_query(place="The Dock", others_here=["octopus"], texts=["smooth stone"])
+    cat_hit = vm.recall(stored, resident_id="cat", mode="search", query_text=q_text, query_tags=q_tags, min_score=0.2)
+    assert [m.record["id"] for m in cat_hit.memories] == ["ep004-ex1-cat"]
+    assert set(cat_hit.memories[0].matched_tags) == {"the dock", "octopus"}
+
+    # Octopus CANNOT see Cat's exchange memory
+    octo_hit = vm.recall(stored, resident_id="octopus", mode="search", query_text=q_text, query_tags=q_tags, min_score=0.0)
+    assert octo_hit.memories == []
+    assert octo_hit.blocked_by_visibility == ["ep004-ex1-cat"]
+
+    with pytest.raises(ValueError, match="at least one beat"):
+        vm.exchange_record(4, "cat", exchange_id="ex2", place="The Dock", with_who="octopus", beats=[])
+
+
+def test_searchable_text_indexes_thoughts_on_others_and_what_lingers_without_altering_text(tmp_path):
+    embedder, _ = _make_fake_embedder(tmp_path)
+    reply = {
+        "entry": "A quiet night on the floorboards.",
+        "what_lingers": "the faint flutter of papery moth wings",
+        "thoughts_on_others": [{"who": "octopus", "impression": "seemed oddly watchful by the wet stones"}],
+    }
+    rec = vm.journal_record(3, "cat", reply, place="The Study", characters=["octopus"])
+    assert rec["text"] == "A quiet night on the floorboards."
+
+    # Semantic search matches what_lingers ("moth wings") even though entry doesn't mention it
+    hit_sem = vm.retrieve(
+        [rec],
+        resident_id="cat",
+        query_text="A moth fluttered softly overhead",
+        embedder=embedder,
+        min_score=0.4,
+    )
+    assert [m.record["id"] for m in hit_sem.memories] == ["ep003-cat-journal"]
+    assert hit_sem.memories[0].record["text"] == "A quiet night on the floorboards."
+
+    # Lexical search matches thoughts_on_others ("watchful", "stones")
+    hit_lex = vm.retrieve(
+        [rec],
+        resident_id="cat",
+        query_text="watchful by the stones",
+        query_tags=["octopus"],
+        embedder=None,
+        min_score=0.2,
+    )
+    assert [m.record["id"] for m in hit_lex.memories] == ["ep003-cat-journal"]
+    assert "watchful" in hit_lex.memories[0].matched_terms
