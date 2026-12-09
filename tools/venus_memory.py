@@ -473,14 +473,14 @@ def exchange_record(
     *,
     exchange_id: str,
     place: str,
-    with_who: str,
+    with_who: str | Iterable[str],
     beats: Sequence[dict],
 ) -> dict:
-    """One resident's own memory of a direct back-and-forth exchange with another resident.
+    """One resident's own memory of a direct back-and-forth exchange (pair or group).
 
     `beats` is an ordered list of turns as *this* resident experienced them, e.g.:
       {"other_did": "...", "landed": "...", "i_did": "..."}
-    Only visible gestures and this resident's own responses are stored—never the other resident's
+    Only visible gestures and this resident's own responses are stored—never another resident's
     private thoughts or roll numbers. Visible strictly to `resident_id`.
     """
     if not beats:
@@ -488,6 +488,8 @@ def exchange_record(
     lines = []
     for beat in beats:
         parts = []
+        if beat.get("i_began"):
+            parts.append(f"I began: {str(beat['i_began']).strip()}")
         if beat.get("other_did"):
             part = str(beat["other_did"]).strip()
             if beat.get("landed"):
@@ -499,6 +501,7 @@ def exchange_record(
             lines.append(" ".join(parts))
     if not lines:
         raise ValueError(f"exchange {exchange_id!r} for {resident_id!r} had no text in beats")
+    others = [with_who.lower()] if isinstance(with_who, str) else [str(w).lower() for w in with_who if str(w).strip()]
     return {
         "id": f"ep{episode:03d}-{exchange_id}-{resident_id}",
         "episode": episode,
@@ -506,7 +509,7 @@ def exchange_record(
         "perspective": resident_id,
         "visible_to": [resident_id],
         "places": [place],
-        "characters": sorted({resident_id, with_who.lower()}),
+        "characters": sorted({resident_id, *others}),
         "tags": [],
         "source": exchange_id,
         "text": " ".join(lines),

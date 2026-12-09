@@ -12,6 +12,7 @@ Every assembly returns an AssembledPrompt containing:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sys
@@ -512,11 +513,15 @@ def _gen_character_personality(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     character = ctx["characters"][resident_id]
     pers = character.get("personality") or {}
+    voice = (pers.get("voice") or "").strip()
     temperament = pers.get("temperament") or []
     emergent = pers.get("emergent_traits") or []
-    if not temperament and not emergent:
+    if not voice and not temperament and not emergent:
         return "", f"world/worldbuilding/characters/{resident_id}.toml (empty [personality])", {}
     lines = [_t(ctx, "personality.heading"), "", _t(ctx, "personality.intro"), ""]
+    if voice:
+        lines.append(_t(ctx, "personality.voice", voice=voice))
+        lines.append("")
     for text in temperament:
         lines.append(_t(ctx, "personality.item", text=text))
     if emergent:
@@ -526,6 +531,7 @@ def _gen_character_personality(ctx: dict) -> tuple[str, str, dict]:
             lines.append(_t(ctx, "personality.item", text=text))
     char_dir = ctx["worldbuilding"] / "characters"
     return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [personality]", {
+        "has_voice": bool(voice),
         "temperament_count": len(temperament),
         "emergent_count": len(emergent),
         "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
@@ -914,6 +920,11 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "round.last_action", outcome=prev_outcome))
 
+    for ev in rd.get("room_events") or []:
+        if isinstance(ev, str) and ev.strip():
+            lines.append("")
+            lines.append(_t(ctx, "round.room_event", event=ev.strip()))
+
     if holding:
         lines.append("")
         lines.append(_holding_line(ctx, holding))
@@ -942,6 +953,13 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     lines = [
         _t(ctx, "exchange.where", place=ex["place"]),
         _t(ctx, "exchange.who", who=ex["with_who"]),
+    ]
+    if ex.get("also_present"):
+        lines.append(_t(ctx, "exchange.also_present", others=", ".join(ex["also_present"])))
+    focus = (ex.get("focus") or "").strip()
+    if focus and focus.lower() != "each other":
+        lines.append(_t(ctx, "exchange.focus", focus=focus))
+    lines += [
         "",
         _t(ctx, "exchange.what", what=ex["what_they_did"]),
     ]
@@ -964,6 +982,22 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     lines = [_t(ctx, "journal.place", place=place)]
     if conditions:
         lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
+    if jd.get("last_outcome"):
+        lines.append("")
+        lines.append(_t(ctx, "journal.last_action", outcome=jd["last_outcome"]))
+    if jd.get("holding_reaction"):
+        lines.append("")
+        lines.append(_holding_line(ctx, jd["holding_reaction"]))
+    for ev in jd.get("room_events") or []:
+        if isinstance(ev, str) and ev.strip():
+            lines.append("")
+            lines.append(_t(ctx, "journal.room_event", event=ev.strip()))
+    others = jd.get("others_here") or []
+    if others:
+        lines.append("")
+        lines.append(_t(ctx, "journal.others_heading"))
+        for o in others:
+            lines.append(_t(ctx, "journal.other", who=o["who"], doing=o["doing"]))
     return "\n".join(lines), "end-of-episode journal state", {"ending_place": place}
 
 
@@ -999,6 +1033,151 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), "turn status recap + synthesis checklist", {"status_parts": parts}
 
 
+def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
+    """Single-source dossier of every active resident for the Narrator: seed §6 entry, temperament,
+    physical/form vocabulary, stats & exact exceptions, known places, and pairwise relationships."""
+    active = ctx.get("active_residents") or sorted(ctx["characters"])
+    cast = ctx["cast"]
+    chars = ctx["characters"]
+    shared = ctx["shared_rules"]
+    char_dir = ctx["worldbuilding"] / "characters"
+
+    blocks: list[str] = []
+    links: list[dict[str, str]] = []
+    seed_lines: list[list[int]] = []
+    for res_id in active:
+        entry = cast[res_id]
+        ch = chars[res_id]
+        seed_lines.append([entry["start_line"], entry["end_line"]])
+        links.append(_link_spec(f"{res_id}.toml", char_dir / f"{res_id}.toml"))
+
+        lines = [f"### {entry['name']} (`{res_id}`)", "", entry["full_text"]]
+        pers = ch.get("personality") or {}
+        if pers.get("temperament"):
+            lines.append("- **Temperament:** " + "; ".join(pers["temperament"]))
+        if pers.get("emergent_traits"):
+            lines.append("- **Emergent traits:** " + "; ".join(pers["emergent_traits"]))
+        body = ch.get("body") or {}
+        vocab = body.get("form_vocabulary") or body.get("physical_vocabulary") or []
+        if vocab:
+            label = "Form vocabulary" if body.get("form_vocabulary") else "Body & signals"
+            lines.append(f"- **{label}:** " + "; ".join(vocab))
+        known_places = ch.get("world", {}).get("known_places") or []
+        if known_places:
+            lines.append("- **Known places (spatial horizon):** " + ", ".join(known_places))
+        lines.append("- **Stats:**")
+        for s_line in _stats_lines(ctx, ch.get("stats", {}), shared["stats"]).splitlines():
+            lines.append("  " + s_line)
+        rels = ch.get("relationships") or {}
+        if rels:
+            rel_parts = []
+            for other, r in sorted(rels.items()):
+                grp = f" [{r['group']}]" if r.get("group") else ""
+                ways = f" (ways: {'; '.join(r['ways'])})" if r.get("ways") else ""
+                rel_parts.append(f"{other}{grp} closeness={r.get('closeness', 0):+d}{ways}")
+            lines.append("- **Relationships:** " + "; ".join(rel_parts))
+        else:
+            lines.append("- **Relationships:** none yet (stranger to all other residents)")
+        blocks.append("\n".join(lines))
+
+    return (
+        "\n\n".join(blocks),
+        f"seed.md (§6) + characters/*.toml ({', '.join(active)})",
+        {"active_residents": active, "seed_lines": seed_lines, "links": links},
+    )
+
+
+def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
+    """Episode's divination for the Narrator (stripped of host-PC current names)."""
+    div = ctx.get("divination") or {}
+    weave = (div.get("episode_weave") or div.get("tonights_weave") or "").strip()
+    lines = []
+    if weave:
+        lines.append(f"**Episode weave:** {weave}")
+    if div.get("venus_message"):
+        lines.append(f"**Venus:** {div['venus_message'].strip()}")
+    if div.get("sky_and_weather"):
+        lines.append(f"**Sky and weather:** {div['sky_and_weather'].strip()}")
+    happenings = div.get("happenings") or []
+    if happenings:
+        lines.append("")
+        lines.append("### Happenings stirring")
+        for h in happenings:
+            lines.append(f"- **{h.get('name', 'Unnamed')}** (starts at: {h.get('where', '?')})")
+            if h.get("what_begins"):
+                lines.append(f"  - *What begins:* {h['what_begins'].strip()}")
+            if h.get("woven_into_the_cosmology"):
+                lines.append(f"  - *Cosmology:* {h['woven_into_the_cosmology'].strip()}")
+            if h.get("what_it_leaves_open"):
+                lines.append(f"  - *Leaves open:* {h['what_it_leaves_open'].strip()}")
+            for s in h.get("how_it_can_be_sensed") or []:
+                lines.append(f"  - *From {s['from']}:* full: {s['what'].strip()} | edge: {s['edge'].strip()}")
+    ctx["withheld"].append("Host-PC readings, day_summary, work, and current names (`carries`) withheld from Narrator")
+    return "\n".join(lines), "episode divination.json (in-world fields only)", {"happening_count": len(happenings)}
+
+
+def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
+    nd = ctx.get("narrator_data") or {}
+    lines = [f"**Round {nd.get('round_num', 1)} of {nd.get('max_rounds', 4)}**"]
+    lines.append("")
+    lines.append("### Active happenings")
+    for h in nd.get("active_happenings") or []:
+        places = ", ".join(s["from"] for s in h.get("how_it_can_be_sensed") or [])
+        lines.append(f"- **{h['name']}** (reaches: {places})")
+    lines.append("")
+    lines.append("### Residents' intentions this round")
+    for res_id, state in (nd.get("residents") or {}).items():
+        conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
+        lines.append(
+            f"- **`{res_id}`** at **{state['place']}** (mood: {state['mood']}; conditions: {conds})"
+        )
+        lines.append("  ```json\n  " + json.dumps(state["reply"], ensure_ascii=False) + "\n  ```")
+    return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
+
+
+def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
+    nd = ctx.get("narrator_data") or {}
+    lines = [f"**Resolving Round {nd.get('round_num', 1)} of {nd.get('max_rounds', 4)}**", ""]
+    lines.append("### Residents' current places and intentions")
+    for res_id, state in (nd.get("residents") or {}).items():
+        conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
+        lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
+    lines.append("")
+    lines.append("### Exact dice outcomes rolled by code")
+    for line in nd.get("roll_lines") or ["(No uncertain rolls were needed this round.)"]:
+        lines.append(f"- {line}")
+    if nd.get("exchange_summaries"):
+        lines.append("")
+        lines.append("### Exchanges that took place this round")
+        for line in nd["exchange_summaries"]:
+            lines.append(f"- {line}")
+    lines.append("")
+    lines.append("### Rolled happening turns")
+    for h_name, turn_outcome in (nd.get("happening_turns") or {}).items():
+        lines.append(f"- **{h_name}:** `{turn_outcome}`")
+    return "\n".join(lines), f"narrator resolve inputs (round {nd.get('round_num', 1)})", {}
+
+
+def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
+    nd = ctx.get("narrator_data") or {}
+    lines = [
+        f"**Place:** {nd.get('place', '?')}",
+        f"**Speaker:** `{nd.get('speaker', '?')}` ({nd.get('speaker_name', '?')})",
+        f"**Listener:** `{nd.get('listener', '?')}` ({nd.get('listener_name', '?')})",
+    ]
+    if nd.get("also_present"):
+        lines.append(f"**Also present in this exchange:** {', '.join(nd['also_present'])}")
+    if nd.get("focus") and str(nd["focus"]).strip().lower() != "each other":
+        lines.append(f"**Shared focus (happening / object):** {nd['focus']}")
+    lines += [
+        f"**Relationship:** {nd.get('relationship_summary', 'strangers')}",
+        f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
+        "",
+        f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
+    ]
+    return "\n".join(lines), f"exchange beat ({nd.get('speaker')} -> {nd.get('listener')})", {}
+
+
 GENERATORS = {
     "seed_full_diviner": _gen_seed_full_diviner,
     "places_reach_diviner": _gen_places_reach_diviner,
@@ -1021,6 +1200,11 @@ GENERATORS = {
     "exchange_situation": _gen_exchange_situation,
     "journal_situation": _gen_journal_situation,
     "turn_recap": _gen_turn_recap,
+    "narrator_cast_dossier": _gen_narrator_cast_dossier,
+    "narrator_divination": _gen_narrator_divination,
+    "narrator_round_input": _gen_narrator_round_input,
+    "narrator_resolve_input": _gen_narrator_resolve_input,
+    "narrator_exchange_input": _gen_narrator_exchange_input,
 }
 
 
@@ -1072,6 +1256,8 @@ def assemble_context(
     exchange_data: dict | None = None,
     journal_data: dict | None = None,
     memory_result: vm.RetrievalResult | None = None,
+    active_residents: list[str] | None = None,
+    narrator_data: dict | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -1136,6 +1322,8 @@ def assemble_context(
         "exchange_data": exchange_data or {},
         "journal_data": journal_data or {},
         "memory_result": memory_result,
+        "active_residents": active_residents,
+        "narrator_data": narrator_data or {},
         "withheld": withheld,
         "block_text": load_block_text(pdir),
         "block_text_used": set(),

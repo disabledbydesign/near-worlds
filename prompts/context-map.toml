@@ -305,6 +305,71 @@ heading = "### Sending a signal into the deep"
 visibility = ["anglerfish"]
 description = "Optional Anglerfish-only deep_signal field: one unspoken light-question or pulse per episode that feeds back to the diviner in a later episode"
 
+# ---- Narrator blocks (single-source cast dossier, divination, and round/exchange steps) ----
+
+[blocks.narrator_job]
+kind = "file"
+source = "roles/narrator-job.md"
+heading = "## Your part: the narrator"
+visibility = ["narrator"]
+description = "Narrator craft, mystery protection, per-resident sensory framing, non-verbal discipline, and dice rules"
+
+[blocks.narrator_cast_dossier]
+kind = "generator"
+source = "narrator_cast_dossier"
+heading = "## Active cast this episode"
+visibility = ["narrator"]
+description = "All active residents' seed §6 entries, temperaments, physical/form vocabularies, stats & exact exceptions, known places, and pairwise relationships (closeness + ways)"
+
+[blocks.narrator_divination]
+kind = "generator"
+source = "narrator_divination"
+heading = "## What is stirring in this episode"
+visibility = ["narrator"]
+description = "Diviner's weave, venus_message, sky_and_weather, and happenings (stripped of host-PC current names)"
+
+[blocks.narrator_round_input]
+kind = "generator"
+source = "narrator_round_input"
+heading = "## Round state and resident intentions"
+visibility = ["narrator"]
+description = "Current round number, active happenings, and every active resident's place, conditions, and turn JSON"
+
+[blocks.turn_narrator_judge]
+kind = "file"
+source = "roles/narrator-judge.md"
+heading = "## Judge what needs rolls"
+visibility = ["narrator"]
+description = "Narrator Step A JSON specification (action judgments, holding checks, exchanges, contests, keen_on)"
+
+[blocks.narrator_resolve_input]
+kind = "generator"
+source = "narrator_resolve_input"
+heading = "## Rolled dice and happening turns"
+visibility = ["narrator"]
+description = "Exact dice outcomes (including critical success/failure prose) and rolled happening turns for this round"
+
+[blocks.turn_narrator_resolve]
+kind = "file"
+source = "roles/narrator-resolve.md"
+heading = "## Resolve this round"
+visibility = ["narrator"]
+description = "Narrator Step C JSON specification (per-resident sensory outcomes, outward visible activities, happening updates, settled flag)"
+
+[blocks.narrator_exchange_input]
+kind = "generator"
+source = "narrator_exchange_input"
+heading = "## Exchange beat to mediate"
+visibility = ["narrator"]
+description = "Speaker, listener, place, relationship/housemate status, speaker's outward action, and rolled communication result"
+
+[blocks.turn_narrator_exchange]
+kind = "file"
+source = "roles/narrator-exchange.md"
+heading = "## Translate for the listener"
+visibility = ["narrator"]
+description = "Narrator exchange mediation JSON specification (what_they_did, how_it_landed, triggers_holding)"
+
 # ============================================================================
 # CONTEXTS (ordered assembly specs executed by tools/venus_context.py)
 # ============================================================================
@@ -389,18 +454,49 @@ blocks = [
   { id = "anglerfish_journal_signal", when = "anglerfish" },
 ]
 
-# Planned future contexts (documented here so full multi-role visibility stays in one place):
-[contexts."narrator.round"]
+# Narrator contexts (Piece 3 & Piece 4)
+[contexts."narrator.system"]
 role = "narrator"
-planned = true
-description = "Planned: Narrator sees world_opening, roles_overview, in-world seed + Sky<->Deep, places_reach_diviner, diviner_story_so_far, explain_character_sheets, explain_dice, divination.json (never Venus PC reading), and residents' actions"
+description = "System prompt for the Narrator: full in-world seed (zero host-PC/meta), map reach, dice & communication rules, active cast dossier, and this episode's divination"
 blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
+  { id = "narrator_job" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_lakeside_environment" },
+  { id = "seed_seedling" },
+  { id = "seed_sky_deep_conversation" },
+  { id = "seed_tone_guardrails" },
   { id = "places_reach_diviner" },
   { id = "diviner_story_so_far" },
   { id = "explain_character_sheets" },
   { id = "explain_dice" },
+  { id = "narrator_cast_dossier" },
+  { id = "narrator_divination" },
+]
+
+[contexts."narrator.judge"]
+role = "narrator"
+description = "Narrator Step A: judge which actions need rolls, any Holding checks, Exchanges, Contests, and keen_on levels"
+blocks = [
+  { id = "narrator_round_input" },
+  { id = "turn_narrator_judge" },
+]
+
+[contexts."narrator.resolve"]
+role = "narrator"
+description = "Narrator Step C: resolve exact dice outcomes and rolled happening turns into per-resident sensory outcomes and outward visible activities"
+blocks = [
+  { id = "narrator_resolve_input" },
+  { id = "turn_narrator_resolve" },
+]
+
+[contexts."narrator.exchange"]
+role = "narrator"
+description = "Narrator Exchange mediation: translate one resident's non-verbal gesture and communication roll into strictly what the listener perceives"
+blocks = [
+  { id = "narrator_exchange_input" },
+  { id = "turn_narrator_exchange" },
 ]
 
 [contexts."chronicler.update"]

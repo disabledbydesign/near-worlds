@@ -29,8 +29,9 @@ deep = "- **The Deep:** {description}"
 surface = "- **The Water's Surface (far above):** A bright, thin, shimmering ceiling where starlight enters and breaks, and through which unfamiliar silhouettes or fallen things occasionally drift down. You have no clear picture of what exists beyond it, and rising that high is deeply uncomfortable for your body."
 
 [personality]
-heading = "### Your temperament and growing personality"
-intro = "This is where your personality stands right now—not a fixed cage; let it shift, surprise you, and deepen through what you live:"
+heading = "### Your temperament, voice, and growing personality"
+intro = "This is where your personality and inner voice stand right now—not a fixed cage; let them shift, surprise you, and deepen through what you live:"
+voice = "**Your inner voice & cadence:** {voice}"
 emergent_heading = "**Habits and traits you have developed so far:**"
 item = "- {text}"
 
@@ -104,6 +105,7 @@ condition_mods = "{name} ({mods})"
 condition_good_at = "good at: {what}"
 condition_poor_at = "poor at: {what}"
 last_action = "**What came of your last action:** {outcome}"
+room_event = "**What just visibly happened around you:** {event}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
@@ -111,6 +113,8 @@ caught_nothing = "**What your senses catch this round:** Nothing out of the ordi
 [exchange]
 where = "**Where you are:** {place}."
 who = "**Who turned to you:** {who}."
+also_present = "**Also part of this moment here:** {others}."
+focus = "**What you are both (or all) looking at together:** {focus}."
 what = "**What you visibly saw and caught from them:** {what}"
 landed = "**How the gesture landed for you:** {landed}"
 
@@ -122,9 +126,13 @@ reaction = "**Your body reacted before you could choose:** {reaction} (This mome
 place = "You are ending this episode at **{place}**."
 place_default = "where you ended this episode"
 conditions = "Conditions still with you: {names}."
+last_action = "**How your final action settled:** {outcome}"
+room_event = "**What visibly happened around you as the episode settled:** {event}"
+others_heading = "**Who else is visibly here as things quiet down:**"
+other = "- **{who}:** {doing}"
 
 [turn_recap]
 # Placed right before the JSON schema on every turn so mood, conditions, and habits stay at peak attention.
 status_line = "**Right now as {name}:** {parts}"
 checklist_heading = "**Before you answer:**"
-checklist = "- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- State what you try as an intention (never its outcome, and never write what another creature thinks or does).\n- Return only valid JSON matching the fields below."
+checklist = "- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."

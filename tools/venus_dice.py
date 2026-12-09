@@ -255,7 +255,14 @@ class Dice:
         r = self._stat_roll("attempting", who, stat, applies=applies, conditions=conditions, toward=toward)
         r.target = int(ladder[difficulty])
         r.margin = r.total - r.target
-        r.outcome = self.band(r.margin)
+        if r.natural_20:
+            r.outcome = "critical success"
+            r.note = "natural 20 — a stroke of grace: works cleanly, and something extra or quietly wonderful comes of it"
+        elif r.natural_1:
+            r.outcome = "critical failure"
+            r.note = "natural 1 — a harmless, comic mishap: goes distinctly sideways in a funny or awkward way, with zero real harm"
+        else:
+            r.outcome = self.band(r.margin)
         r.inputs = {"difficulty": difficulty, "what": what}
         return self._record(r)
 

@@ -7,7 +7,7 @@
 # (emboldened, uneasy about a place) are not built yet.
 
 [tired]
-frame = "Heavy-lidded and slower to rouse; warm quiet spots pull harder than usual."
+frame = "You are low on energy and move at an unhurried, heavy-lidded pace; warm quiet spots pull harder, though your distinct starting mood still colours how you feel and notice things."
 poor_at = "staying alert"
 
 [soaked]

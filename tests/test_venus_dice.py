@@ -80,6 +80,13 @@ def test_attempt_bands_follow_the_margin():
         assert (r.total, r.target, r.outcome) == (natural + 2, 12, outcome)
 
 
+def test_attempt_critical_success_and_critical_failure():
+    crit_ok = FixedDice([20]).attempt("cat", "nimbleness", "all but impossible")
+    assert crit_ok.natural_20 and crit_ok.outcome == "critical success" and "stroke of grace" in crit_ok.note
+    crit_fail = FixedDice([1]).attempt("cat", "nimbleness", "very easy")
+    assert crit_fail.natural_1 and crit_fail.outcome == "critical failure" and "comic mishap" in crit_fail.note
+
+
 def test_a_poor_at_replaces_the_stat_and_must_be_on_the_sheet():
     r = FixedDice([10]).attempt("cat", "nimbleness", "ordinary", applies=["water"])
     assert r.stat_used == -2 and r.total == 8
