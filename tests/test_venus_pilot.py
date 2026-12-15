@@ -37,7 +37,7 @@ def test_new_copies_and_refuses_existing(setup_pilot):
 def stub_steps(monkeypatch, root, mode='applied'):
     called = []
     monkeypatch.setattr(pilot.chronicler, 'next_episode_number', lambda story: 1)
-    monkeypatch.setattr(pilot, 'collect_day', lambda day, out: {'items': []})
+    monkeypatch.setattr(pilot, 'collect_day', lambda day, out, strict=True: {'items': []})
     def current(record, day, out, dry):
         called.append('currents')
         pilot._write(out / 'input.json', {})
@@ -114,7 +114,7 @@ def test_dry_run_assembles_without_models_or_consuming_day(tmp_path, monkeypatch
     monkeypatch.setattr(pilot.config, 'REPO', repo)
     monkeypatch.setattr(pilot, 'PILOTS', repo / 'private' / 'pilot')
     monkeypatch.setattr(pilot.config, 'story_paths', lambda: {'worldbuilding': real / 'worldbuilding', 'story': real / 'story'})
-    monkeypatch.setattr(pilot, 'collect_day', lambda day, out: {'items': [], 'standing_context': {}})
+    monkeypatch.setattr(pilot, 'collect_day', lambda day, out, strict=True: {'items': [], 'standing_context': {}})
     monkeypatch.setattr(pilot.currents, 'call_ollama', lambda *a, **kw: pytest.fail('model called'))
     pilot.new('preview')
     pilot.run('preview', '2026-01-01', dry_run=True)
