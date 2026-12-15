@@ -1025,3 +1025,12 @@ def test_personal_path_check_catches_json_escaped_windows_paths():
     errors: list[str] = []
     vchron._check_story_dates("details", [_json.dumps({"note": "C:\\Users\\someone\\notes.txt"})], errors)
     assert errors and "personal path" in errors[0]
+
+
+def test_resident_chronicler_context_omits_original_notices():
+    item = {"episode": 1, "resident_episode_transcript": [{"notices": [{"source_text": "SECRET_ORIGINAL", "text": "TRANSLATED_NOTICE"}]}], "resident_happening_views": []}
+    for pass_name in ("record", "growth"):
+        prompt = vchron._resident_episode_context(item)
+        assert "SECRET_ORIGINAL" not in prompt, pass_name
+        assert "TRANSLATED_NOTICE" in prompt
+    assert item['resident_episode_transcript'][0]['notices'][0]['source_text'] == 'SECRET_ORIGINAL'

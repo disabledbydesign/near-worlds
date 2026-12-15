@@ -10,9 +10,10 @@
 # User messages of the two log-only continuity checks (tools/venus_continuity_checks.py).
 draft_heading = "## The draft's happenings"
 happening = "### {name} ({where})"
-what = "Full: {text}"
-edge = "Edge: {text}"
+what_begins = "What begins: {text}"
+leaves_open = "What it leaves open: {text}"
 sensed = "Sensed from {place}: {text}"
+sensed_edge = "At the edge of sensing from {place}: {text}"
 round_heading = "## Round {round}"
 scene = "### World entries in this round's scene"
 resident_heading = "### {resident}"
@@ -224,6 +225,7 @@ deep_signal = "### Unanswered signal from The Deep"
 recent = "### Recent happenings"
 # Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
 recent_episode = "Episode {episode}:"
+recent_episode_other_mode = "Episode {episode} (told in {mode} mode):"
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes

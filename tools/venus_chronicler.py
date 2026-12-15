@@ -949,6 +949,13 @@ def _resident_history_record(record: dict[str, Any]) -> dict[str, Any]:
 
 def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     """Render the captured resident-only call sequence, preserving legacy uncertainty."""
+    def without_source_text(value):
+        if isinstance(value, dict):
+            return {k: without_source_text(v) for k, v in value.items() if k != "source_text"}
+        if isinstance(value, list):
+            return [without_source_text(v) for v in value]
+        return value
+    resident_slice = without_source_text(resident_slice)
     transcript = resident_slice.get("resident_episode_transcript")
     heading = f"## Current episode {resident_slice['episode']}: resident-scoped transcript\n"
     if isinstance(transcript, list):

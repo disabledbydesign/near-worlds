@@ -87,6 +87,16 @@ def test_hold_and_failure_stop(setup_pilot, monkeypatch):
     with pytest.raises(ValueError, match='invalid JSON'):
         pilot.run('test', '2026-01-02')
     assert calls == ['currents']
+    data = json.loads((root / 'pilot.json').read_text())
+    assert data['days'] == ['2026-01-01']
+    assert data['failed_attempts'][0]['day'] == '2026-01-02'
+    assert data['failed_attempts'][0]['error'] == 'invalid JSON'
+    assert (root / data['failed_attempts'][0]['folder']).name.startswith('failed-')
+    with pytest.raises(ValueError, match='already used'):
+        pilot.run('test', '2026-01-01')
+    stub_steps(monkeypatch, root)
+    pilot.run('test', '2026-01-02')
+    assert json.loads((root / 'pilot.json').read_text())['days'] == ['2026-01-01', '2026-01-02']
 
 
 def test_diviner_forwards_paths(monkeypatch, tmp_path):
@@ -149,3 +159,12 @@ def test_diviner_reads_copied_seed_places_and_story(tmp_path, monkeypatch):
     assert 'PILOT_SEED_MARKER' in result.verbatim
     assert 'PILOT_STORY_MARKER' in result.verbatim
     assert seen == [wb]
+
+
+def test_report_handles_unreadable_diagnostics(setup_pilot, tmp_path, capsys):
+    _, root = setup_pilot
+    path = tmp_path / 'diagnostics' / 'continuity' / 'test' / 'episode-001-diviner.json'
+    path.parent.mkdir(parents=True)
+    path.write_text('{broken')
+    pilot.report('test', diagnostics_root=tmp_path / 'diagnostics')
+    assert 'unreadable' in capsys.readouterr().out

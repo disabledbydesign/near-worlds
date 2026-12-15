@@ -25,3 +25,17 @@ episodes, residents and calls the claim rests on."""
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
     terminalreporter.section("note for agents: what these tests do not show")
     terminalreporter.write_line(MODEL_TEST_NOTE)
+
+
+import pytest
+
+@pytest.fixture(autouse=True)
+def isolate_continuity_diagnostics(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import venus_continuity_checks as checks
+    original = checks.diagnostic_path
+    def isolated(story_dir, episode, kind, diagnostics_root=None):
+        return original(story_dir, episode, kind, diagnostics_root or tmp_path / "diagnostics")
+    monkeypatch.setattr(checks, "diagnostic_path", isolated)

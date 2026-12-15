@@ -22,6 +22,7 @@ import argparse
 import copy
 import json
 import random
+import re
 import shutil
 import sys
 import time
@@ -466,10 +467,45 @@ def validate_first_contact(reply: Any, catches: list[dict]) -> tuple[bool, dict[
     return not errors and set(valid) == set(expected), valid
 
 
+def _withhold_private_shared_cues(resolved, established, notices, replies):
+    """Remove shared text containing an eight-word private span before delivery."""
+    def words(text):
+        return re.findall(r"[^\W_]+", str(text).casefold(), flags=re.UNICODE)
+    def strings(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for item in value.values():
+                yield from strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from strings(item)
+    private = {}
+    for resident, records in established.items():
+        texts = list(strings(records)) + [n.get("text", "") for n in notices.get(resident, [])]
+        texts += [n.get("how_i_read_it", "") for n in replies.get(resident, {}).get("notices", []) if isinstance(n, dict)]
+        outward = set(tuple(words(replies.get(resident, {}).get("what_i_do", ""))[i:i+8]) for i in range(max(0, len(words(replies.get(resident, {}).get("what_i_do", ""))) - 7)))
+        private[resident] = {tuple(w[i:i+8]) for text in texts for w in [words(text)] for i in range(max(0, len(w)-7))} - outward
+    withheld = []
+    def allowed(text, kind, cue):
+        w = words(text)
+        spans = {tuple(w[i:i+8]) for i in range(max(0, len(w)-7))}
+        owners = [rid for rid, known in private.items() if spans & known]
+        if owners:
+            withheld.append({"kind": kind, "cue": copy.deepcopy(cue), "residents": owners})
+            return False
+        return True
+    resolved["room_events"] = [cue for cue in resolved.get("room_events") or [] if allowed(cue.get("event", ""), "room_event", cue)]
+    for update in resolved.get("happening_updates") or []:
+        update["sensed_by_place"] = [cue for cue in update.get("sensed_by_place") or [] if allowed(" ".join(str(cue.get(k) or "") for k in ("what", "edge")), "sensed_by_place", cue)]
+    return withheld
+
+
 def translate_first_contact(catches: list[dict], *, round_num: int, caller: ModelCaller,
                             system: dict, ctx_paths: dict, out_dir: Path | None) -> tuple[dict, list[dict]]:
     prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches})
-    messages = [system, {"role": "user", "content": prompt.verbatim.strip()}]
+    intro = vctx.assemble_context("narrator.first_contact_system", **ctx_paths)
+    messages = [{"role": "system", "content": intro.verbatim.strip()}, {"role": "user", "content": prompt.verbatim.strip()}]
     valid = {}
     for attempt in (1, 2):
         stem = f"narrator-first-contact-r{round_num}" + ("-retry" if attempt == 2 else "")
@@ -541,6 +577,7 @@ def run_episode(
     confirm_mode_change: bool = False,
     continuity_caller: ModelCaller | None = None,
     diviner_check: dict | None = None,
+    diagnostics_root: Path | None = None,
 ) -> dict[str, Any]:
     """Run a full multi-resident episode with Narrator, Exchanges, Dice, and Journals."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
@@ -554,8 +591,8 @@ def run_episode(
     perspective_mode = vchron.check_mode_change(story_dir, confirm_mode_change=confirm_mode_change)
     if episode_num is None:
         episode_num = vchron.next_episode_number(story_dir)
-    if diviner_check is None:
-        check_path = continuity_checks.diagnostic_path(story_dir, episode_num, "diviner")
+    if diviner_check is None and not dry_run and out_dir:
+        check_path = Path(out_dir).parent / "diviner" / "continuity-check-diviner.json"
         if check_path.exists():
             diviner_check = json.loads(check_path.read_text(encoding="utf-8"))
     shared, characters = vctx.load_characters(wb)
@@ -688,7 +725,7 @@ def run_episode(
             vn._prepare_dir(out_dir)
             (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
             (out_dir / "narrator-system-verbatim.txt").write_text(narr_sys.verbatim, encoding="utf-8")
-            (out_dir / "narrator-first-contact-r1-input.txt").write_text(vc.model_input_text([{"role": "system", "content": narr_sys.verbatim.strip()}, {"role": "user", "content": first_contact.verbatim.strip()}]), encoding="utf-8")
+            (out_dir / "narrator-first-contact-r1-input.txt").write_text(vc.model_input_text([{"role": "system", "content": vctx.assemble_context("narrator.first_contact_system", **ctx_paths).verbatim.strip()}, {"role": "user", "content": first_contact.verbatim.strip()}]), encoding="utf-8")
             dice.save(out_dir / "dice-rolls.json")
         if verbose:
             print(f"Dry-run ready ({source_label}); seed={dice.seed}")
@@ -696,7 +733,7 @@ def run_episode(
             print(f"  Narrator system prompt: {len(narr_sys.verbatim):,} chars (~{round(len(narr_sys.verbatim)/4):,} tok)")
             if out_dir:
                 print(f"  Output: {out_dir}")
-        check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=None, rounds=[], residents=active_ids, dry_run=True)
+        check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=None, rounds=[], residents=active_ids, dry_run=True, diagnostics_root=diagnostics_root)
         return {"dry_run": True, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim), "continuity_checks": {"diviner": diviner_check, "narrator": check}}
 
     assert caller is not None, "caller is required when dry_run=False"
@@ -1250,6 +1287,7 @@ def run_episode(
                            [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)]),
         )
         resolved = res_call["parsed"]
+        withheld_shared_cues = _withhold_private_shared_cues(resolved, established_by_resident, round_notices, round_replies)
         if verbose:
             print(f"  [Narrator Resolve] ({res_call['seconds']}s): settled={resolved['episode_settled']} — {resolved['settled_reason']}")
 
@@ -1272,18 +1310,24 @@ def run_episode(
                 next_room_events.setdefault(pl, []).extend(retreats)
         room_events_by_place = next_room_events
 
-        # Apply outcomes to resident_state
+        # Apply outcomes to resident_state. A local model's slip in one item is kept on record
+        # (rejected_outcome_items) and not applied; it never ends the episode.
+        rejected_outcome_items: list[dict] = []
         for out in resolved.get("outcomes") or []:
-            r_id = out["resident"]
+            r_id = out.get("resident")
+            if r_id not in resident_state or not isinstance(out.get("outcome"), str):
+                rejected_outcome_items.append({"item": out, "reason": "unknown resident or missing outcome"})
+                continue
             st = resident_state[r_id]
             destination = out.get("new_place")
-            if destination not in all_places:
-                raise RuntimeError(f"Narrator resolved {r_id}'s move to an unknown place")
-            if destination != st["place"] and destination not in (places_toml.get(st["place"], {}).get("neighbours") or []):
-                raise RuntimeError(f"Narrator resolved {r_id}'s move outside the actual neighboring places")
+            if destination not in all_places or (destination != st["place"] and destination not in (places_toml.get(st["place"], {}).get("neighbours") or [])):
+                rejected_outcome_items.append({"resident": r_id, "new_place": destination,
+                                               "reason": "move to an unknown or non-neighbouring place; resident stays put"})
+                destination = st["place"]
+                out["new_place"] = destination
             st["place"] = out["new_place"]
             st["last_outcome"] = out["outcome"]
-            st["visible_activity"] = out["visible_activity"]
+            st["visible_activity"] = out.get("visible_activity") or ""
             st["holding_reaction"] = out.get("holding_reaction")
             resident_episode_transcripts.setdefault(r_id, []).append({
                 "turn_id": f"round-{round_num}-outcome", "kind": "outcome",
@@ -1293,23 +1337,27 @@ def run_episode(
             existing_names = {c["name"] for c in st["conditions"]}
             existing_ids = {c.get("id") for c in st["conditions"]}
             for idx, added in enumerate(out.get("conditions_add") or [], 1):
+                problem = None
                 if not isinstance(added, dict) or not isinstance(added.get("name"), str) or not added["name"].strip() or not isinstance(added.get("frame"), str) or not added["frame"].strip():
-                    raise RuntimeError(f"Invalid condition for {r_id}: name and frame are required")
-                if not any(isinstance(added.get(key), str) and added[key].strip() for key in ("good_at", "poor_at")):
-                    raise RuntimeError(f"Invalid condition for {r_id}: a good-at or poor-at is required")
-                future = added.get("future_episodes")
-                if type(future) is not int or future < 0:
-                    raise RuntimeError(f"Invalid condition duration for {r_id}")
-                if added["name"] in existing_names:
-                    raise RuntimeError(f"Duplicate active condition for {r_id}: {added['name']}")
+                    problem = "name and frame are required"
+                elif not any(isinstance(added.get(key), str) and added[key].strip() for key in ("good_at", "poor_at")):
+                    problem = "a good-at or poor-at is required"
+                elif type(added.get("future_episodes")) is not int or added["future_episodes"] < 0:
+                    problem = "invalid duration"
+                elif added["name"] in existing_names:
+                    problem = "duplicate active condition"
+                if problem:
+                    rejected_outcome_items.append({"resident": r_id, "condition_add": added, "reason": problem})
+                    continue
                 condition = {key: added.get(key) for key in ("name", "frame", "good_at", "poor_at", "future_episodes")}
                 condition.update({"id": f"condition-{r_id}-{episode_num:03d}-{round_num:02d}-{idx:02d}", "_carried": False})
                 st["conditions"].append(condition)
                 existing_names.add(added["name"])
-            to_clear = set(out.get("conditions_clear") or [])
+            to_clear = {c for c in out.get("conditions_clear") or [] if isinstance(c, str)}
+            if to_clear - existing_ids:
+                rejected_outcome_items.append({"resident": r_id, "conditions_clear": sorted(to_clear - existing_ids), "reason": "unknown condition ID"})
+                to_clear &= existing_ids
             if to_clear:
-                if not to_clear <= existing_ids:
-                    raise RuntimeError(f"Unknown condition ID for {r_id}")
                 st["conditions"] = [c for c in st["conditions"] if c.get("id") not in to_clear]
 
         # Apply happening updates
@@ -1358,7 +1406,9 @@ def run_episode(
             "exchanges": round_exchanges_log,
             "happening_turns": happening_turns,
             "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
+            "withheld_shared_cues": withheld_shared_cues,
             "duplicate_happening_updates": duplicate_updates,
+            "rejected_outcome_items": rejected_outcome_items,
             "rejected_happening_updates": rejected_updates,
             **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
@@ -1384,7 +1434,7 @@ def run_episode(
         if h_name and h_name not in caught_happening_names:
             unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or dice.turn(h_name)
 
-    narrator_check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=continuity_caller or caller, rounds=continuity_checks.narrator_rounds(rounds_log, perspective_mode), residents=active_ids)
+    narrator_check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=continuity_caller or caller, rounds=continuity_checks.narrator_rounds(rounds_log, perspective_mode), residents=active_ids, diagnostics_root=diagnostics_root, record_modes=[{"episode": episode_num, "mode": perspective_mode}])
 
     # ---- Phase 3: Sealed Private Journals ----
     if verbose:

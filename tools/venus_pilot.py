@@ -118,7 +118,7 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
     return handoff
 
 
-def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None) -> dict:
+def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None, diagnostics_root: Path | None = None) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
     assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
@@ -130,7 +130,7 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode})
     if dry_run:
         result = {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
-        diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True)
+        diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
     response = currents.call_ollama("gemma4:26b", messages, 65536, 0.8, False,
                                     schema=diviner.build_schema(diviner.seed_places(seed)))
@@ -139,11 +139,11 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
     _write(out / "checks.json", {**diviner.check(reading, result, response, 65536, terms), **diviner.prompt_size(messages)})
     _write(out / diviner.HANDOFF_FILE, result)
-    diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode)
+    diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, diagnostics_root=diagnostics_root)
     return result
 
 
-def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool = False) -> None:
+def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool = False, diagnostics_root: Path | None = None) -> None:
     date = dt.date.fromisoformat(day)
     if date.isoformat() != day:
         raise ValueError("Day must be YYYY-MM-DD")
@@ -166,32 +166,47 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     if not dry_run:
         data["days"].append(day)
         _write(root / "pilot.json", data)
-    record = collect_day(date, out / "activity", strict=not dry_run)
-    reading = run_currents(record, date, out / "currents", dry_run)
-    if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
-        _write(out / "currents" / currents.HANDOFF_FILE, reading)
-    packet = json.loads((out / "currents" / "input.json").read_text(encoding="utf-8"))
-    div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run, perspective_mode=perspective_mode)
-    check_path = continuity_checks.diagnostic_path(story, episode, "diviner")
-    div_check = json.loads(check_path.read_text(encoding="utf-8")) if check_path.exists() else None
-    ep_dir = out / "episode"
-    caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
-    result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
-                                  worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
-                                  no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller,
-                                  confirm_mode_change=confirm_mode_change, diviner_check=div_check,
-                                  continuity_caller=None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False))
-    if dry_run:
-        # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
-        _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
-                                         "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"]})
-    elif not isinstance(result, dict) or result.get("episode") != episode:
-        raise RuntimeError("Narrator did not complete the episode")
-    caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
-    result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
-                                       apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
-                                       confirm_mode_change=confirm_mode_change)
-    report(name)
+    try:
+        record = collect_day(date, out / "activity", strict=not dry_run)
+        reading = run_currents(record, date, out / "currents", dry_run)
+        if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
+            _write(out / "currents" / currents.HANDOFF_FILE, reading)
+        packet = json.loads((out / "currents" / "input.json").read_text(encoding="utf-8"))
+        div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run, perspective_mode=perspective_mode, **({"diagnostics_root": diagnostics_root} if diagnostics_root is not None else {}))
+        check_path = out / "diviner" / "continuity-check-diviner.json"
+        div_check = json.loads(check_path.read_text(encoding="utf-8")) if check_path.exists() else None
+        ep_dir = out / "episode"
+        caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
+        result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
+                                      worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
+                                      no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller,
+                                      confirm_mode_change=confirm_mode_change, diviner_check=div_check, diagnostics_root=diagnostics_root,
+                                      continuity_caller=None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False))
+        if dry_run:
+            # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
+            _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
+                                             "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"]})
+        elif not isinstance(result, dict) or result.get("episode") != episode:
+            raise RuntimeError("Narrator did not complete the episode")
+        caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
+        result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
+                                           apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
+                                           confirm_mode_change=confirm_mode_change)
+    except Exception as exc:
+        applied = not dry_run and int(chronicler.load_ledger(story).get("last_episode", 0)) >= episode
+        if applied:
+            if episode not in data["episodes"]:
+                data["episodes"].append(episode)
+            _write(root / "pilot.json", data)
+        elif not dry_run:
+            failed = out.with_name("failed-" + out.name)
+            if failed.exists():
+                failed = out.with_name("failed-" + out.name + "-" + uuid.uuid4().hex[:8])
+            out.rename(failed)
+            data["days"].remove(day)
+            data.setdefault("failed_attempts", []).append({"day": day, "folder": str(failed.relative_to(root)), "error": str(exc)})
+            _write(root / "pilot.json", data)
+        raise
     if dry_run:
         print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
     elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
@@ -199,19 +214,26 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     else:
         data["episodes"].append(episode)
         _write(root / "pilot.json", data)
+        report(name, diagnostics_root=diagnostics_root)
         print(f"Completed episode {episode} for {day}: {out}")
 
 
-def report(name: str) -> None:
+def report(name: str, *, diagnostics_root: Path | None = None) -> None:
     root = _pilot(name)
     if not (root / "pilot.json").is_file():
         raise ValueError("Pilot does not exist")
-    folder = config.REPO / "private" / "diagnostics" / "continuity" / name
+    folder = Path(diagnostics_root or config.REPO / "private" / "diagnostics") / "continuity" / name
     episodes = {}
     for path in sorted(folder.glob("episode-*-*.json")):
         match = re.fullmatch(r"episode-(\d+)-(diviner|narrator)\.json", path.name)
         if match:
-            episodes.setdefault(int(match[1]), {})[match[2]] = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(value, dict):
+                    raise ValueError("diagnostics must be an object")
+            except (OSError, UnicodeError, ValueError):
+                value = {"status": "unreadable", "count": 0}
+            episodes.setdefault(int(match[1]), {})[match[2]] = value
     totals = {"diviner": 0, "narrator": 0}
     for number, checks in sorted(episodes.items()):
         for kind in totals:
@@ -226,6 +248,9 @@ def report(name: str) -> None:
         print(f"  {kind.title()} rate: {rate} candidates per completed check ({len(completed)} completed)")
     for number, checks in sorted(episodes.items()):
         print(f"  Episode {number:03d} status: Diviner {checks.get('diviner', {}).get('status', 'missing')}, Narrator {checks.get('narrator', {}).get('status', 'missing')}")
+        for kind, check in checks.items():
+            modes = check.get("record_modes", [])
+            print(f"    {kind.title()} checked record modes: " + (", ".join(f"{m.get('episode')}: {m.get('mode') or 'unknown'}" for m in modes) or "none"))
 
 
 def main(argv=None) -> int:

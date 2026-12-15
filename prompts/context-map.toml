@@ -645,6 +645,15 @@ blocks = [
   { id = "turn_narrator_judge" },
 ]
 
+[contexts."narrator.first_contact_system"]
+role = "narrator"
+description = "Shared introduction for first-contact translation"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "narrator_job" },
+]
+
 [contexts."narrator.first_contact"]
 role = "narrator"
 description = "Translate this round's catches"

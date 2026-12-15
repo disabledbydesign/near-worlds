@@ -22,11 +22,11 @@ def _contains(haystack, needle):
     return bool(needle and " ".join(needle.split()) in " ".join(_text(haystack).split()))
 
 
-def diagnostic_path(story_dir, episode, kind):
+def diagnostic_path(story_dir, episode, kind, diagnostics_root=None):
     story = Path(story_dir)
     name = story.parent.parent.name if story.parent.name == "world" else story.parent.name
     # Only a basename goes into the diagnostics path, never an absolute source path.
-    return config.REPO / "private" / "diagnostics" / "continuity" / name / f"episode-{episode:03d}-{kind}.json"
+    return Path(diagnostics_root or config.REPO / "private" / "diagnostics") / "continuity" / name / f"episode-{episode:03d}-{kind}.json"
 
 
 def schema(kind, residents):
@@ -41,13 +41,14 @@ def schema(kind, residents):
 
 
 def run_check(kind, *, worldbuilding, story_dir, episode, mode, out_dir, caller, record=None,
-              draft=None, rounds=None, residents=(), skip_reason=None, dry_run=False):
+              draft=None, rounds=None, residents=(), skip_reason=None, dry_run=False, diagnostics_root=None, record_modes=None):
     policy = config.continuity_settings()[kind + "_conflict_policy"]
     system = context.assemble_context("continuity_check." + kind, worldbuilding=worldbuilding,
                                       story_dir=story_dir, perspective_mode=mode)
     payload = render_diviner_input(record, draft) if kind == "diviner" else render_narrator_input(rounds)
     messages = [{"role": "system", "content": system.verbatim.strip()}, {"role": "user", "content": payload}]
     summary = {"mode": mode, "policy": policy, "status": "dry_run" if dry_run else "skipped" if skip_reason else "ok", "candidates": [], "count": 0}
+    summary["record_modes"] = record_modes if record_modes is not None else []
     if policy == "reconsider":
         summary["policy_note"] = "reconsider is not built; behaving as log_only"
     if skip_reason:
@@ -95,10 +96,12 @@ def run_check(kind, *, worldbuilding, story_dir, episode, mode, out_dir, caller,
             (out_dir / (stem + "-reply.txt")).write_text(reply_text, encoding="utf-8")
             (out_dir / (stem + "-timing.json")).write_text(json.dumps({"seconds": seconds}) + "\n", encoding="utf-8")
     if out_dir:
-        path = diagnostic_path(story_dir, episode, kind)
+        path = (out_dir / (stem + ".json") if dry_run else
+                diagnostic_path(story_dir, episode, kind, diagnostics_root))
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not dry_run or not path.exists():
-            path.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        if not dry_run:
+            (out_dir / (stem + ".json")).write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return summary
 
 
@@ -113,12 +116,16 @@ def render_diviner_input(record, draft):
     lines = [(record or "").strip() or t["none"], "", t["draft_heading"]]
     for h in draft or []:
         lines += ["", t["happening"].format(name=h.get("name", ""), where=h.get("where", ""))]
-        if h.get("what"):
-            lines.append(t["what"].format(text=h["what"]))
-        if h.get("edge"):
-            lines.append(t["edge"].format(text=h["edge"]))
+        if h.get("what_begins"):
+            lines.append(t["what_begins"].format(text=_text(h["what_begins"])))
+        if h.get("what_it_leaves_open"):
+            lines.append(t["leaves_open"].format(text=_text(h["what_it_leaves_open"])))
         for sense in h.get("how_it_can_be_sensed") or []:
+            if not isinstance(sense, dict):
+                continue
             lines.append(t["sensed"].format(place=sense.get("from", ""), text=_text(sense.get("what", ""))))
+            if sense.get("edge"):
+                lines.append(t["sensed_edge"].format(place=sense.get("from", ""), text=_text(sense["edge"])))
     if not draft:
         lines += ["", t["none"]]
     return "\n".join(lines)

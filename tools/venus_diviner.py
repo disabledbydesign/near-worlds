@@ -115,7 +115,7 @@ def assemble_diviner_system(
     )
 
 
-def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None):
+def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None, diagnostics_root=None):
     record = next(b.text for b in assembled.blocks if b.block_id == "diviner_story_so_far")
     ledger = chronicler.load_ledger(story_dir)
     episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
@@ -126,7 +126,8 @@ def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir
         caller = narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False)
     return continuity_checks.run_check("diviner", worldbuilding=worldbuilding, story_dir=story_dir,
         episode=chronicler.next_episode_number(story_dir), mode=mode, out_dir=out_dir, caller=caller,
-        record=record, draft=draft, dry_run=dry_run,
+        record=record, draft=draft, dry_run=dry_run, diagnostics_root=diagnostics_root,
+        record_modes=[{"episode": e.get("episode") or e.get("id") or i, "mode": e.get("perspective_mode")} for i, e in enumerate(episodes[-config.continuity_settings()["recent_episodes"]:], start=max(1, len(episodes) - config.continuity_settings()["recent_episodes"] + 1))],
         skip_reason=None if episodes else "No world record yet (first episode)")
 
 

@@ -503,7 +503,7 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
             sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
         recent = episodes[-config.continuity_settings()["recent_episodes"]:]
         digests = [
-            _t(ctx, "diviner_story.recent_episode", episode=record.get("episode") or record.get("id") or index)
+            _t(ctx, "diviner_story.recent_episode_other_mode" if record.get("perspective_mode") and record["perspective_mode"] != ctx["perspective_mode"] else "diviner_story.recent_episode", episode=record.get("episode") or record.get("id") or index, mode=record.get("perspective_mode"))
             + "\n" + record["text"].strip()
             for index, record in enumerate(recent, start=len(episodes) - len(recent) + 1) if record.get("text")
         ]

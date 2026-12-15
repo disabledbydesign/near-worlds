@@ -544,3 +544,35 @@ def test_continuing_view_prompt_and_schema_modes():
         prompt = vctx.assemble_context("narrator.resolve", perspective_mode=mode, active_residents=["cat"], divination=vn.sample_divination(), narrator_data=data).verbatim
         assert ("resident_happening_views" in schema["properties"]) == (mode == "multinatural")
         assert prompt.count(addition) == (1 if mode == "multinatural" else 0)
+
+
+def test_first_contact_system_is_minimal_and_identical_across_modes(tmp_path):
+    texts = []
+    for mode in ("multinatural", "situated_knowledge"):
+        contexts = {"story_dir": tmp_path, "perspective_mode": mode, "divination": {"happenings": [{"name": "OTHER_PLACE_SECRET"}]}}
+        seen = []
+        def call(label, messages, schema):
+            seen.append(messages[0]["content"])
+            return first_contact_stub(messages)
+        catch = {"resident": "cat", "place": "The Study", "happening": "A catch", "strength": "full", "text": "CAUGHT_WORDS"}
+        vnarr.translate_first_contact([catch], round_num=1, caller=call, system={"role": "system", "content": "HAPPENING_SECRET"}, ctx_paths=contexts, out_dir=None)
+        texts.append(seen[0])
+    assert texts[0] == texts[1]
+    for forbidden in ("OTHER_PLACE_SECRET", "HAPPENING_SECRET", "## Active cast", "## Where the story stands"):
+        assert forbidden not in texts[0]
+    assert "## Your part: the narrator" in texts[0]
+    for mode in ("multinatural", "situated-knowledge"):
+        assert (Path(__file__).resolve().parents[1] / 'prompts' / 'shared' / f'ontology-{mode}.md').read_text(encoding='utf-8').strip() not in texts[0]
+
+
+def test_private_spans_are_withheld_from_shared_cues():
+    private = "the silver lantern hums beneath the old wooden bridge"
+    resolved = {"room_events": [{"place": "shore", "event": "THE silver lantern hums, beneath the old wooden bridge!"}, {"place": "shore", "event": "A ripple touches the bank."}], "happening_updates": [{"name": "light", "sensed_by_place": [{"from": "shore", "what": private}, {"from": "dock", "what": "A gentle tapping."}]}]}
+    withheld = vnarr._withhold_private_shared_cues(resolved, {"cat": {"memories": [private]}, "octopus": {}}, {}, {})
+    assert [x['kind'] for x in withheld] == ['room_event', 'sensed_by_place']
+    assert all(x['residents'] == ['cat'] for x in withheld)
+    assert resolved['room_events'][0]['event'] == 'A ripple touches the bank.'
+    assert resolved['happening_updates'][0]['sensed_by_place'][0]['what'] == 'A gentle tapping.'
+    own = {"room_events": [{"event": private}]}
+    assert not vnarr._withhold_private_shared_cues(own, {"cat": {"memories": [private]}}, {}, {"cat": {"what_i_do": private}})
+    assert own['room_events']
