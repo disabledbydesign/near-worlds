@@ -35,6 +35,8 @@ import venus_currents as vc  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
+import venus_navigation as navigation  # noqa: E402
+import venus_resident_map as resident_map  # noqa: E402
 
 REPO = config.REPO
 OUTPUT = REPO / "private" / "night"
@@ -67,7 +69,7 @@ def evening_schema(eligible_places: list[str]) -> dict:
     return {
         "type": "object",
         "properties": {
-            "where_i_go": {"type": "string", "enum": list(eligible_places)},
+            "where_i_go": {"type": "string"},
             "my_opening": {"type": "string"},
         },
         "required": ["where_i_go", "my_opening"],
@@ -93,11 +95,7 @@ def round_schema(notice_count: int, neighbouring_places: list[str]) -> dict:
     else:
         notices_prop = {"type": "array", "maxItems": 0}
 
-    move_prop: dict[str, Any] = (
-        {"type": ["string", "null"], "enum": list(neighbouring_places) + [None]}
-        if neighbouring_places
-        else {"type": "null"}
-    )
+    move_prop: dict[str, Any] = {"type": ["string", "null"]}
     return {
         "type": "object",
         "properties": {
@@ -260,7 +258,7 @@ def cmd_inspect_diviner_diff(snapshot: bool = False) -> int:
         .replace("{story_so_far}", vd.STORY_START)
         .replace("{handle}", handle)
     )
-    assembled = vd.assemble_diviner_system(handle=handle)
+    assembled = vd.assemble_diviner_system(story_so_far=vd.STORY_START, handle=handle)
     diff_lines = list(difflib.unified_diff(
         legacy.splitlines(keepends=True),
         assembled.verbatim.splitlines(keepends=True),
@@ -311,15 +309,7 @@ def _inspect_one_resident(
     else:
         rolled = roll_mood(characters[resident_id]["moods"], shared["tired_moods"] if tired else None, random.Random(dice_seed))
 
-    # Eligible places stay inside the resident's known_places (and whereabouts for supporting cast).
-    known_places = characters[resident_id].get("world", {}).get("known_places")
-    wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
-    if wb_places and known_places:
-        home_places = [p for p in wb_places if p in known_places] or list(known_places)
-    elif known_places:
-        home_places = list(known_places)
-    else:
-        home_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+    home_places = resident_map.names(characters[resident_id])
     conditions = [TIRED] if args.tired else []
     characters_override = None
     resident_story_override = None
@@ -693,15 +683,14 @@ def cmd_try(args) -> int:
     else:
         rolled = dice.mood(resident_id, characters[resident_id]["moods"], shared["tired_moods"] if tired else None)
 
+    import venus_chronicler as vchron
     conditions = [TIRED] if tired else []
-    known_places = characters[resident_id].get("world", {}).get("known_places")
-    wb_places = [p for p in characters[resident_id].get("whereabouts", {}) if p != "away"]
-    if wb_places and known_places:
-        eligible_places = [p for p in wb_places if p in known_places] or list(known_places)
-    elif known_places:
-        eligible_places = list(known_places)
-    else:
-        eligible_places = wb_places or vctx.resolve_home_places(cast[resident_id]["zones"], all_places)
+    existing_c = {c["name"] for c in conditions}
+    for c in vchron.active_conditions_for_episode(story_dir, resident_id, CONDITIONS):
+        if c["name"] not in existing_c:
+            conditions.append(c)
+            existing_c.add(c["name"])
+    eligible_places = resident_map.names(characters[resident_id])
 
     records = vm.load_memory_store(story_dir)
     embedder, embed_status = _try_embedder(args.no_embed or not records)
@@ -761,7 +750,18 @@ def cmd_try(args) -> int:
         dice.save(run_dir / "dice-rolls.json")
         return 1
     _write_json(run_dir / "1-evening-reply.json", eve_reply)
-    chosen_place = eve_reply["where_i_go"]
+    def call_navigation(label: str, nav_messages: list[dict], schema: dict) -> dict:
+        response = vc.call_ollama(args.model, nav_messages, args.num_ctx, args.temperature, args.think, schema=schema)
+        return {"parsed": json.loads(response.get("message", {}).get("content", "")), "seconds": 0}
+    previous = (vchron.load_ledger(story_dir).get("residents") or {}).get(resident_id) or {}
+    origin = previous.get("last_physical_place")
+    nav_result = navigation.interpret_opening(
+        call_navigation, resident_id=resident_id, intention=eve_reply["where_i_go"],
+        resident_map=resident_map.entries(characters[resident_id], resident_id), places=places_toml,
+        current_place=origin if origin in all_places else None,
+    )
+    _write_json(run_dir / "1-opening-navigation.json", nav_result)
+    chosen_place = nav_result["resolved_place"]
     eve_sec = round((eve_resp.get("total_duration") or 0) / 1e9, 1)
     print(f"  Evening -> {chosen_place} ({eve_sec} s)")
 
@@ -835,7 +835,7 @@ def main(argv=None) -> int:
     p_try.add_argument("--seed", type=int, help="dice seed for repeatable mood and catching rolls")
     p_try.add_argument("--mood", help="set tonight's starting mood instead of rolling")
     p_try.add_argument("--model", default="gemma4:26b")
-    p_try.add_argument("--num-ctx", type=int, default=32768)
+    p_try.add_argument("--num-ctx", type=int, default=65536)
     p_try.add_argument("--temperature", type=float, default=0.8)
     p_try.add_argument("--think", action="store_true")
     p_try.add_argument("--no-embed", action="store_true", help="skip Ollama embeddings and use lexical/tag scoring only")

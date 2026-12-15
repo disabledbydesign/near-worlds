@@ -12,6 +12,21 @@ import venus_narrator as vnarr  # noqa: E402
 import venus_night as vn  # noqa: E402
 
 
+def test_journal_notes_use_only_residents_own_visible_perceptions_and_exchanges():
+    records = [
+        {"kind": "perceived", "perspective": "cat", "visible_to": ["cat"], "text": "CAT_CAUGHT"},
+        {"kind": "exchange", "perspective": "cat", "visible_to": ["cat"], "text": "CAT_EXCHANGE"},
+        {"kind": "perceived", "perspective": "axolotl", "visible_to": ["axolotl"], "text": "AXOLOTL_PRIVATE"},
+        {"kind": "journal", "perspective": "cat", "visible_to": ["cat"], "text": "OLD_JOURNAL"},
+        {"kind": "perceived", "perspective": "cat", "visible_to": ["axolotl"], "text": "NOT_VISIBLE"},
+    ]
+    notes = vnarr._journal_episode_notes(records, "cat")
+    assert notes == ["CAT_CAUGHT", "CAT_EXCHANGE"]
+    prompt = vctx.assemble_context("resident.journal", resident_id="cat", journal_data={"ending_place": "The Study", "episode_notes": notes}).verbatim
+    assert "CAT_CAUGHT" in prompt and "CAT_EXCHANGE" in prompt
+    assert "AXOLOTL_PRIVATE" not in prompt and "NOT_VISIBLE" not in prompt
+
+
 def test_narrator_system_assembles_cast_dossier_and_withholds_host_pc_meta():
     div = vn.sample_divination()
     prompt = vctx.assemble_context(
@@ -36,17 +51,45 @@ def test_narrator_system_assembles_cast_dossier_and_withholds_host_pc_meta():
     assert "{" not in text  # no unfilled placeholders
 
 
-def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path):
+def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch):
     calls: list[str] = []
     prompts_by_label: dict[str, str] = {}
+    systems_by_label: dict[str, str] = {}
+    original_assemble = vctx.assemble_context
+
+    def assemble_with_private_system_marker(context_name, **kwargs):
+        assembled = original_assemble(context_name, **kwargs)
+        if context_name == "resident.system":
+            assembled.verbatim += f"\nSYSTEM_ONLY_PRIVATE_{kwargs['resident_id'].upper()}"
+        return assembled
+
+    monkeypatch.setattr(vctx, "assemble_context", assemble_with_private_system_marker)
+    story = tmp_path / "story"
+    (story / "memories").mkdir(parents=True)
+    (story / "state").mkdir(parents=True)
+    cat_state = story / "state" / "cat.md"
+    old_state = ("### Earlier in your story\n\nRemembered history.\n\n"
+                 "### Unfinished pulls on your mind\n\nLEGACY_PRIVATE_PULL\n\n"
+                 "### Your recent journals\n\nA journal.\n")
+    cat_state.write_text(old_state, encoding="utf-8")
+    memories = [
+        vm.journal_record(1, r, {"entry": f"{r.upper()}_OLD_PRIVATE", "what_lingers": ""}, place="The Study")
+        for r in ("cat", "octopus")
+    ]
+    (story / "memories" / "episode-001.jsonl").write_text("\n".join(json.dumps(m) for m in memories), encoding="utf-8")
+    monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
 
     def mock_caller(label: str, messages: list[dict], schema: dict) -> dict:
         calls.append(label)
         prompts_by_label[label] = messages[-1]["content"]
+        systems_by_label[label] = messages[0]["content"]
+        if label.startswith("narrator.navigation.opening."):
+            resident = label.rsplit(".", 1)[-1]
+            place = "The Deep" if resident == "anglerfish" else ("The Water's Surface" if resident == "jellyfish" else "The Study")
+            return {"parsed": {"resolved_place": place, "reason": "The intention leads here."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
-            places = schema["properties"]["where_i_go"]["enum"]
-            # Put Cat, Octopus, and Inkblob together in The Study so a multi-party Exchange triggers
-            chosen = "The Study" if "The Study" in places else places[0]
+            assert "enum" not in schema["properties"]["where_i_go"]
+            chosen = "The Study"
             return {"parsed": {"where_i_go": chosen, "my_opening": f"I settle quietly in {chosen}."}, "raw": {}, "seconds": 0.1}
         if ".round" in label:
             min_n = schema["properties"]["notices"].get("minItems", 0)
@@ -129,8 +172,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                             "outcome": "You settled back as the quiet moment held steady.",
                             "holding_reaction": None,
                             "visible_activity": "Resting attentively.",
-                            "conditions_add": [],
-                            "conditions_clear": [],
+                            "conditions_add": ([{"name": "steadied", "frame": "You feel steadier.", "good_at": "trying again", "poor_at": "rushing", "future_episodes": 2}] if r == "cat" and label.endswith(".r1") else []),
+                            "conditions_clear": (["condition-cat-002-01-01"] if r == "cat" and label.endswith(".r2") else []),
                         }
                         for r in res_list
                     ],
@@ -160,17 +203,60 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     ep = vnarr.run_episode(
         divination=vn.sample_divination(),
         source_label="sample",
-        episode_num=1,
+        episode_num=2,
         seed=7,
         min_rounds=2,
         max_rounds=3,
         no_embed=True,
         caller=mock_caller,
         out_dir=out_dir,
+        story_dir=story,
         verbose=False,
     )
 
     assert len(ep["rounds"]) == 2
+    assert "CAT_OLD_PRIVATE" in prompts_by_label["cat.opening"]
+    assert [m["text"] for m in ep["residents"]["cat"]["recalled_memories"]] == ["CAT_OLD_PRIVATE"]
+    assert [m["text"] for m in ep["residents"]["octopus"]["recalled_memories"]] == ["OCTOPUS_OLD_PRIVATE"]
+    assert json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["residents"]["cat"]["recalled_memories"] == ep["residents"]["cat"]["recalled_memories"]
+    # Each chronological resident record contains the exact input that resident
+    # received, rather than a deduplicated, episode-wide account of recall.
+    cat_turns = ep["residents"]["cat"]["resident_episode_transcript"]
+    cat_opening = next(t for t in cat_turns if t["turn_id"] == "opening")
+    cat_rounds = [t for t in cat_turns if t["kind"] == "round"]
+    assert cat_opening["input"] == prompts_by_label["cat.opening"]
+    assert cat_opening["system_input"] == systems_by_label["cat.opening"]
+    assert list(cat_opening).index("system_input") < list(cat_opening).index("input") < list(cat_opening).index("response")
+    assert "SYSTEM_ONLY_PRIVATE_CAT" in cat_opening["system_input"]
+    assert "Remembered history." in cat_opening["system_input"]
+    assert "LEGACY_PRIVATE_PULL" not in cat_opening["system_input"]
+    assert cat_state.read_text(encoding="utf-8") == old_state
+    assert "SYSTEM_ONLY_PRIVATE_OCTOPUS" not in json.dumps(cat_turns)
+    assert cat_rounds[0]["input"] == prompts_by_label["cat.round1"]
+    assert cat_opening["memories_presented"][0]["text"] == "CAT_OLD_PRIVATE"
+    assert cat_rounds[0]["memories_presented"][0]["text"] == "CAT_OLD_PRIVATE"
+    assert cat_opening["response"] == ep["residents"]["cat"]["opening"]
+    assert cat_turns[-1]["response"] == ep["residents"]["cat"]["journal"]
+    assert "OCTOPUS_OLD_PRIVATE" not in json.dumps(cat_turns)
+    octopus_turns = ep["residents"]["octopus"]["resident_episode_transcript"]
+    assert octopus_turns[0]["system_input"] == systems_by_label["octopus.opening"]
+    assert "SYSTEM_ONLY_PRIVATE_OCTOPUS" in octopus_turns[0]["system_input"]
+    assert "SYSTEM_ONLY_PRIVATE_CAT" not in json.dumps(octopus_turns)
+    octopus_exchange = next(t for t in octopus_turns if t["turn_id"] == "exchange-ex1-beat-1")
+    assert octopus_exchange["input"] == prompts_by_label["octopus.exchange.ex1.b1"]
+    assert octopus_exchange["memories_presented"][0]["text"] == "OCTOPUS_OLD_PRIVATE"
+    assert "CAT_OLD_PRIVATE" not in json.dumps(octopus_turns)
+    saved = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))
+    assert saved["residents"]["octopus"]["resident_episode_transcript"] == octopus_turns
+    for resident in ("cat", "octopus", "inkblob"):
+        turns = ep["residents"][resident]["resident_episode_transcript"]
+        assert turns[0]["kind"] == "opening" and turns[-1]["kind"] == "journal"
+        round_one = next(i for i, turn in enumerate(turns) if turn["turn_id"] == "round-1")
+        outcome_one = next(i for i, turn in enumerate(turns) if turn["turn_id"] == "round-1-outcome")
+        assert round_one < outcome_one
+        for i, turn in enumerate(turns):
+            if turn["kind"] == "exchange" and "ex1" in turn["turn_id"]:
+                assert round_one < i < outcome_one
     assert ep["rounds"][0]["exchanges"]  # 3-resident Study exchange ran on round 1
     ex0 = ep["rounds"][0]["exchanges"][0]
     assert ex0["participants"] == ["cat", "octopus", "inkblob"]
@@ -179,6 +265,9 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
 
     # Verify room_events reached Round 2 AND final-round outcomes + room_events reached 5-journal
     assert "flashed pale lavender" in prompts_by_label["cat.round2"]
+    assert "You feel steadier." in prompts_by_label["cat.round2"]
+    assert "trying again" in prompts_by_label["cat.round2"] and "rushing" in prompts_by_label["cat.round2"]
+    assert ep["residents"]["cat"]["condition_carryover"] == []
     assert "flashed pale lavender" in prompts_by_label["cat.journal"]
     assert "You settled back as the quiet moment held steady." in prompts_by_label["cat.journal"]
     assert "What you are both (or all) looking at together" in prompts_by_label["octopus.exchange.ex1.b1"]

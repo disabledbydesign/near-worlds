@@ -25,6 +25,8 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_memory as vm  # noqa: E402
+import venus_resident_map as resident_map  # noqa: E402
+import venus_continuity as vcontinuity  # noqa: E402
 
 REPO = config.REPO
 PROMPTS = REPO / "prompts"
@@ -76,6 +78,28 @@ def load_conditions(prompts_dir: Path | None = None) -> dict[str, dict]:
     """Conditions by name, each with its frame and any good_at / poor_at (prompts/conditions.toml)."""
     data = tomllib.loads(((prompts_dir or PROMPTS) / CONDITIONS_FILE).read_text(encoding="utf-8"))
     return {name: {"name": name, **spec} for name, spec in data.items()}
+
+
+def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | None = None) -> dict[str, Any]:
+    """Build a runtime condition dict from prompts/conditions.toml, filling {place} for place-scoped conditions."""
+    if name not in cond_defs:
+        raise KeyError(f"Unknown condition {name!r}; available in conditions.toml: {sorted(cond_defs)}")
+    raw = cond_defs[name]
+    out: dict[str, Any] = {"name": name}
+    if raw.get("frame"):
+        out["frame"] = raw["frame"]
+    for key in ("good_at", "poor_at", "very_good_at", "very_poor_at"):
+        if raw.get(key):
+            out[key] = raw[key]
+    if place:
+        out["place"] = place
+        fills = {"{place}": place}
+        if raw.get("place_frame"):
+            out["frame"] = fill_placeholders(raw["place_frame"], fills)
+        for key in ("good_at", "poor_at", "very_good_at", "very_poor_at"):
+            if raw.get(f"place_{key}"):
+                out[key] = fill_placeholders(raw[f"place_{key}"], fills)
+    return out
 
 
 def load_places(worldbuilding: Path) -> dict[str, dict]:
@@ -422,10 +446,49 @@ def _gen_places_reach_diviner(ctx: dict) -> tuple[str, str, dict]:
     }
 
 
+def _strip_markdown_subsection(text: str, heading: str) -> tuple[str, bool]:
+    """Remove a single Markdown subsection (e.g. '### Emerging themes') while keeping surrounding sections."""
+    lines = text.splitlines()
+    target = heading.strip()
+    level = len(target) - len(target.lstrip("#"))
+    out: list[str] = []
+    skipping = False
+    removed = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            h_lvl = len(stripped) - len(stripped.lstrip("#"))
+            if stripped == target:
+                skipping = True
+                removed = True
+                continue
+            if skipping and h_lvl <= level:
+                skipping = False
+        if not skipping:
+            out.append(line)
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+    return cleaned, removed
+
+
 def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
+    meta: dict[str, Any] = {}
     if ctx.get("story_so_far"):
-        return ctx["story_so_far"].strip(), ctx.get("story_so_far_source") or "given story state", {}
-    return _t(ctx, "story_start.diviner"), "default starting state", {}
+        raw = ctx["story_so_far"].strip()
+        source = ctx.get("story_so_far_source") or "given story state"
+    else:
+        state_file = ctx["story_dir"] / "state" / "world.md"
+        if state_file.exists():
+            raw = state_file.read_text(encoding="utf-8").strip()
+            source = "world/story/state/world.md"
+            meta["links"] = [_link_spec("state/world.md", state_file)]
+        else:
+            return _t(ctx, "story_start.diviner"), "default starting state", {}
+
+    if ctx.get("role") == "narrator":
+        raw, removed = _strip_markdown_subsection(raw, "### Emerging themes")
+        if removed:
+            ctx["withheld"].append("Macro emerging_themes withheld from Narrator (Diviner and Chronicler only)")
+    return raw, source, meta
 
 
 def _subset_layout_prose(known: list[str], places_toml: dict[str, dict]) -> str:
@@ -450,63 +513,33 @@ def _subset_layout_prose(known: list[str], places_toml: dict[str, dict]) -> str:
 
 
 def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
-    entries = seed_place_entries(ctx["seed_text"])
-    places_toml = ctx["places_toml"]
     resident_id = ctx["resident_id"]
     character = ctx["characters"][resident_id]
-    known_raw = character.get("world", {}).get("known_places")
-    known_set = set(known_raw) if known_raw else set(entries)
-    visible_places = [p for p in entries if p in known_set]
-    omitted_places = [p for p in entries if p not in known_set]
-
-    if not omitted_places:
-        layout = places_toml.get("_meta", {}).get("layout_prose", "").strip()
-    else:
-        layout = _subset_layout_prose(visible_places, places_toml)
-        ctx["withheld"].append(f"Unknown places omitted (not in known_places): {', '.join(omitted_places)}")
-
-    map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
-    lines = [_t(ctx, "places_for_resident.intro", layout=layout), ""] if layout else []
-    for place in visible_places:
-        _, desc = entries[place]
-        lines.append(_t(ctx, "places_for_resident.place", place=place, description=desc))
+    known = resident_map.entries(character, resident_id)
+    lines = ["These are the places as you know or understand them; your impressions may change."]
+    for entry in known:
+        lines.append(f"\n### {entry['place']}")
+        for item in entry.get("knowledge") or []:
+            if item.get("description"):
+                lines.append(f"- {item['description']}")
+        for item in entry.get("spatial_relationships") or []:
+            if item.get("description"):
+                lines.append(f"- {item['description']}")
+    if not known:
+        lines.append("\nNo places are recorded here yet.")
     char_dir = ctx["worldbuilding"] / "characters"
     return (
         "\n".join(lines),
-        f"world/worldbuilding/seed.md (§5) + places.toml + {resident_id}.toml [world.known_places]",
+        f"{resident_id}.toml [world.known_places] (resident's own map)",
         {
-            "places": visible_places,
-            "omitted_places": omitted_places,
-            "seed_lines": [[entries[p][0], entries[p][0]] for p in visible_places],
-            "links": [
-                _link_spec(f"seed.md § {map_heading}", ctx["worldbuilding"] / "seed.md", map_heading),
-                _link_spec("places.toml", ctx["worldbuilding"] / "places.toml"),
-                _link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml"),
-            ],
+            "places": [entry["place"] for entry in known],
+            "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
         },
     )
 
 
 def _gen_places_for_anglerfish(ctx: dict) -> tuple[str, str, dict]:
-    entries = seed_place_entries(ctx["seed_text"])
-    map_heading = _find_numbered_heading(ctx["seed_text"], "## 5.").lstrip("#").strip()
-    deep_line, deep_desc = entries["The Deep"]
-    lines = [
-        _t(ctx, "places_for_anglerfish.intro"),
-        "",
-        _t(ctx, "places_for_anglerfish.deep", description=deep_desc),
-        _t(ctx, "places_for_anglerfish.surface"),
-    ]
-    ctx["withheld"].append("Topside environment and map places withheld (The Study, The Porch, The Forest, The Dock)")
-    return (
-        "\n".join(lines),
-        "world/worldbuilding/seed.md (§5 The Deep only)",
-        {
-            "places": ["The Deep", "The Water's Surface"],
-            "seed_lines": [[deep_line, deep_line]],
-            "links": [_link_spec(f"seed.md § {map_heading}", ctx["worldbuilding"] / "seed.md", map_heading)],
-        },
-    )
+    return _gen_places_for_resident(ctx)
 
 
 def _gen_character_personality(ctx: dict) -> tuple[str, str, dict]:
@@ -743,17 +776,33 @@ def _gen_character_sheet(ctx: dict) -> tuple[str, str, dict]:
 
 
 def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
+    def without_legacy_pulls(text: str) -> str:
+        heading = ctx["block_text"]["state_render"]["resident_pulls_heading"]
+        filtered, _ = _strip_markdown_subsection(text, heading)
+        return filtered.strip()
+
     if ctx.get("resident_story_override") is not None:
         return (
-            ctx["resident_story_override"].strip(),
+            without_legacy_pulls(ctx["resident_story_override"]),
             ctx.get("resident_story_source", "injected fixture state"),
             {},
         )
     state_file = ctx["story_dir"] / "state" / f"{ctx['resident_id']}.md"
     if state_file.exists():
-        return state_file.read_text(encoding="utf-8").strip(), f"world/story/state/{ctx['resident_id']}.md", {
-            "links": [_link_spec(f"state/{ctx['resident_id']}.md", state_file)],
-        }
+        text = without_legacy_pulls(state_file.read_text(encoding="utf-8"))
+        links = [_link_spec(f"state/{ctx['resident_id']}.md", state_file)]
+        ledger_file = ctx["story_dir"] / "state" / "ledger.json"
+        if ledger_file.exists():
+            ledger = json.loads(ledger_file.read_text(encoding="utf-8"))
+            journals = vcontinuity.recent_resident_journals(
+                ledger, ctx["resident_id"], limit=config.continuity_settings()["recent_episodes"],
+            )
+            if journals:
+                heading = ctx["block_text"]["state_render"]["resident_recent_heading"]
+                text, _ = _strip_markdown_subsection(text, heading)
+                text = (text + "\n\n" + vcontinuity.render_recent_journals(ctx["block_text"], journals)).strip()
+                links.append(_link_spec("state/ledger.json (own journals)", ledger_file))
+        return text, f"world/story/state/{ctx['resident_id']}.md + own journal window", {"links": links}
     if ctx["resident_id"] == "anglerfish":
         key = "story_start.resident_deep"
     else:
@@ -765,7 +814,7 @@ def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
     prior_leavers = ctx.get("prior_leavers") or []
-    eligible = ctx.get("eligible_places") or ctx["home_places"]
+    eligible = resident_map.names(ctx["characters"][ctx["resident_id"]])
     conditions = ctx.get("conditions") or []
 
     if ctx["resident_id"] == "anglerfish":
@@ -783,7 +832,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     if prior_leavers:
         lines.append(_t(ctx, "evening.leavers_heading"))
         for who, where in prior_leavers:
-            lines.append(_t(ctx, "evening.leaver", who=who, where=where))
+            lines.append(_t(ctx, "evening.leaver", who=who, where=_resident_place_label(ctx, where)))
     elif ctx["characters"][ctx["resident_id"]].get("relationships"):
         lines.append(_t(ctx, "evening.no_leavers"))
 
@@ -791,8 +840,9 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "evening.conditions", names=", ".join(c["name"] for c in conditions)))
 
-    lines.append("")
-    lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
+    if eligible:
+        lines.append("")
+        lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
 
     if ctx["resident_id"] == "anglerfish":
         ctx["withheld"].append(
@@ -886,17 +936,23 @@ def _holding_line(ctx: dict, holding: dict) -> str:
     return _t(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"])
 
 
+def _resident_place_label(ctx: dict, place: str) -> str:
+    """Do not expose a canonical location the resident has not named in their own map."""
+    known = resident_map.names(ctx["characters"][ctx["resident_id"]])
+    return next((name for name in known if name.casefold() == str(place or "").casefold()), "an unfamiliar place")
+
+
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     rd = ctx["round_data"]
     place = rd["place"]
-    neighbours = ctx["places_toml"].get(place, {}).get("neighbours", [])
+    neighbours = []  # Residents use their own map, not canonical adjacency.
     others = rd.get("others_here") or []
     prev_outcome = rd.get("previous_outcome", "").strip()
     holding = rd.get("holding_reaction")
     conditions = rd.get("conditions") or ctx.get("conditions") or []
     notices = rd.get("notices") or []
 
-    lines = [_t(ctx, "round.where", place=place)]
+    lines = [_t(ctx, "round.where", place=_resident_place_label(ctx, place))]
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -912,7 +968,8 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         cond_parts = []
         for c in conditions:
             mods = [_t(ctx, f"round.condition_{key}", what=c[key]) for key in ("good_at", "poor_at") if c.get(key)]
-            cond_parts.append(_t(ctx, "round.condition_mods", name=c["name"], mods="; ".join(mods)) if mods else c["name"])
+            name = _t(ctx, "round.condition_frame", name=c["name"], frame=c["frame"]) if c.get("frame") else c["name"]
+            cond_parts.append(_t(ctx, "round.condition_mods", name=name, mods="; ".join(mods)) if mods else name)
         lines.append("")
         lines.append(_t(ctx, "round.conditions", conditions="; ".join(cond_parts)))
 
@@ -951,7 +1008,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
 def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx["exchange_data"]
     lines = [
-        _t(ctx, "exchange.where", place=ex["place"]),
+        _t(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"])),
         _t(ctx, "exchange.who", who=ex["with_who"]),
     ]
     if ex.get("also_present"):
@@ -977,7 +1034,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     jd = ctx.get("journal_data") or {}
-    place = jd.get("ending_place") or _t(ctx, "journal.place_default")
+    place = _resident_place_label(ctx, jd["ending_place"]) if jd.get("ending_place") else _t(ctx, "journal.place_default")
     conditions = jd.get("conditions") or ctx.get("conditions") or []
     lines = [_t(ctx, "journal.place", place=place)]
     if conditions:
@@ -992,6 +1049,10 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
         if isinstance(ev, str) and ev.strip():
             lines.append("")
             lines.append(_t(ctx, "journal.room_event", event=ev.strip()))
+    notes = [note.strip() for note in (jd.get("episode_notes") or []) if isinstance(note, str) and note.strip()]
+    if notes:
+        lines += ["", _t(ctx, "journal.episode_notes_heading")]
+        lines.extend(f"- {note}" for note in notes)
     others = jd.get("others_here") or []
     if others:
         lines.append("")
@@ -1015,14 +1076,14 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx.get("exchange_data")
     jd = ctx.get("journal_data")
     if rd:
-        parts.append(f"Place: {rd['place']}")
+        parts.append(f"Place: {_resident_place_label(ctx, rd['place'])}")
         others = [o["who"] for o in rd.get("others_here") or []]
         parts.append("Also here: " + (", ".join(others) if others else "nobody visibly here"))
     elif ex:
-        parts.append(f"Place: {ex['place']}")
+        parts.append(f"Place: {_resident_place_label(ctx, ex['place'])}")
         parts.append(f"With: {ex['with_who']}")
     elif jd and jd.get("ending_place"):
-        parts.append(f"Ending place: {jd['ending_place']}")
+        parts.append(f"Ending place: {_resident_place_label(ctx, jd['ending_place'])}")
 
     voice = ((ctx["characters"][ctx["resident_id"]].get("personality") or {}).get("voice") or "").strip()
     lines = [
@@ -1033,7 +1094,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     lines += [
         "",
         _t(ctx, "turn_recap.checklist_heading"),
-        _t(ctx, "turn_recap.checklist", name=name),
+        _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=name),
     ]
     return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {"status_parts": parts}
 
@@ -1067,7 +1128,7 @@ def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
         if vocab:
             label = "Form vocabulary" if body.get("form_vocabulary") else "Body & signals"
             lines.append(f"- **{label}:** " + "; ".join(vocab))
-        known_places = ch.get("world", {}).get("known_places") or []
+        known_places = resident_map.names(ch)
         if known_places:
             lines.append("- **Known places (spatial horizon):** " + ", ".join(known_places))
         lines.append("- **Stats:**")
@@ -1147,6 +1208,10 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     for res_id, state in (nd.get("residents") or {}).items():
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
+    lines += ["", "### Active conditions"]
+    for res_id, state in (nd.get("residents") or {}).items():
+        conditions = [{k: c.get(k) for k in ("id", "name", "frame", "good_at", "poor_at", "future_episodes")} for c in state.get("conditions") or []]
+        lines.append(f"- **`{res_id}`:** " + json.dumps(conditions, ensure_ascii=False))
     lines.append("")
     lines.append("### Exact dice outcomes rolled by code")
     for line in nd.get("roll_lines") or ["(No uncertain rolls were needed this round.)"]:
@@ -1176,11 +1241,363 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
         lines.append(f"**Shared focus (happening / object):** {nd['focus']}")
     lines += [
         f"**Relationship:** {nd.get('relationship_summary', 'strangers')}",
+    ]
+    if nd.get("learned_ways"):
+        lines.append("**Shared signals / ways learned together:** " + "; ".join(nd["learned_ways"]))
+    lines += [
         f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
         "",
         f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
     ]
     return "\n".join(lines), f"exchange beat ({nd.get('speaker')} -> {nd.get('listener')})", {}
+
+
+def _gen_seed_cast_overview(ctx: dict) -> tuple[str, str, dict]:
+    heading = _find_numbered_heading(ctx["seed_text"], "## 6.")
+    start_l, end_l, body = extract_seed_section(ctx["seed_text"], heading, strip_heading=True)
+    clean_h = heading.lstrip("#").strip()
+    return (
+        body,
+        f"world/worldbuilding/seed.md ({heading}, L{start_l}-L{end_l})",
+        {
+            "lines": [start_l, end_l],
+            "seed_lines": [[start_l, end_l]],
+            "links": [_link_spec(f"seed.md § {clean_h} (L{start_l}-L{end_l})", ctx["worldbuilding"] / "seed.md", clean_h)],
+        },
+    )
+
+
+def _numbered_chronicler_items(ctx: dict, items: list[str], soft_threshold: int, indent: str = "") -> list[str]:
+    if not items:
+        return [f"{indent}None yet."]
+    out = [f"{indent}{idx}. {item}" for idx, item in enumerate(items, 1)]
+    if len(items) > soft_threshold:
+        out.append(
+            f"{indent}"
+            + _t(ctx, "chronicler.soft_consolidate_note", count=len(items), threshold=soft_threshold)
+        )
+    return out
+
+
+def _gen_chronicler_resident_dossier(ctx: dict) -> tuple[str, str, dict]:
+    res_id = ctx["resident_id"]
+    ch = ctx["characters"][res_id]
+    shared = ctx["shared_rules"]
+    cast = ctx["cast"]
+    cd = ctx.get("chronicler_data") or {}
+    name = display_name(cast[res_id]["name"])
+    char_dir = ctx["worldbuilding"] / "characters"
+
+    lines = [_t(ctx, "chronicler.resident_dossier_intro", name=name, resident_id=res_id), ""]
+    lines.append("### Current stats")
+    lines.append(_stats_lines(ctx, ch.get("stats", {}), shared["stats"]))
+    lines.append("")
+
+    pers_tbl = ch.get("personality") or {}
+    emergent = pers_tbl.get("emergent_traits") or []
+    lines.append("### Current numbered `emergent_traits` (soft consolidation threshold: 15)")
+    lines.extend(_numbered_chronicler_items(ctx, emergent, 15))
+    lines.append("")
+
+    if res_id == "inkblob":
+        forms = (ch.get("body") or {}).get("form_vocabulary") or []
+        lines.append("### Current numbered `form_vocabulary` (soft consolidation threshold: 25)")
+        lines.extend(_numbered_chronicler_items(ctx, forms, 25))
+        lines.append("")
+
+    world_tbl = ch.get("world") or {}
+    known_places = world_tbl.get("known_places") or []
+    lines.append("### Current known places")
+    lines.append(", ".join(p if isinstance(p, str) else str(p.get("place", "")) for p in known_places) if known_places else "(none)")
+    lines.append("")
+
+    knowledge = world_tbl.get("knowledge") or []
+    lines.append("### Current numbered `world.knowledge` (soft consolidation threshold: 25)")
+    lines.extend(_numbered_chronicler_items(ctx, knowledge, 25))
+    lines.append("")
+
+    rels = ch.get("relationships") or {}
+    lines.append("### Current directional relationships (this resident's side only; `ways` soft threshold: 15)")
+    if rels:
+        for other, r in sorted(rels.items()):
+            grp = f" [{r['group']}]" if r.get("group") else ""
+            other_nm = cast[other]["name"] if other in cast else other
+            lines.append(f"- **{other_nm} (`{other}`)**{grp} — current `closeness = {int(r.get('closeness', 0)):+d}`")
+            if r.get("regard"):
+                lines.append(f"  - `regard`: {r['regard']}")
+            ways = r.get("ways") or []
+            lines.append("  - numbered `ways`:")
+            lines.extend(_numbered_chronicler_items(ctx, ways, 15, indent="    "))
+    else:
+        lines.append("None yet (stranger to all other residents).")
+    lines.append("")
+
+    prior_conds = cd.get("prior_conditions") or []
+    lines.append(_t(ctx, "chronicler.active_conditions_heading"))
+    lines.append("")
+    if prior_conds:
+        for c in prior_conds:
+            pl = f" at {c['place']}" if c.get("place") else ""
+            lines.append(f"- `{c['name']}`{pl} ({c.get('episodes_left', 1)} episode(s) remaining)")
+    else:
+        lines.append(_t(ctx, "chronicler.active_conditions_none"))
+
+    return "\n".join(lines), f"world/worldbuilding/characters/{res_id}.toml + state/ledger.json", {
+        "resident_id": res_id,
+        "links": [_link_spec(f"{res_id}.toml", char_dir / f"{res_id}.toml")],
+    }
+
+
+def _gen_chronicler_resident_episode(ctx: dict) -> tuple[str, str, dict]:
+    res_id = ctx["resident_id"]
+    cast = ctx["cast"]
+    cd = ctx.get("chronicler_data") or {}
+    ep_num = cd.get("episode", 1)
+    name = display_name(cast[res_id]["name"])
+
+    lines = [_t(ctx, "chronicler.resident_episode_intro", episode=ep_num, name=name), ""]
+    lines.append(f"- **Starting mood:** `{cd.get('starting_mood', 'calm')}`")
+    if cd.get("starting_conditions"):
+        lines.append("- **Starting conditions:** " + ", ".join(f"`{c}`" for c in cd["starting_conditions"]))
+    if cd.get("eligible_relationship_targets"):
+        lines.append(
+            "- **Residents known or encountered this episode (eligible for `relationship_updates`):** "
+            + ", ".join(f"`{r}`" for r in cd["eligible_relationship_targets"])
+        )
+    else:
+        lines.append("- **Residents known or encountered this episode:** none (`relationship_updates` must be `[]`)")
+    lines.append("")
+
+    if cd.get("opening"):
+        lines.append("### Opening choice")
+        lines.append("```json\n" + json.dumps(cd["opening"], ensure_ascii=False, indent=1) + "\n```")
+        lines.append("")
+
+    for r_slice in cd.get("rounds") or []:
+        rnum = r_slice["round"]
+        lines.append(f"### Round {rnum} (at {r_slice.get('place', '?')})")
+        if r_slice.get("others_here"):
+            lines.append("- **Visibly co-present:** " + "; ".join(f"{o['who']} ({o['doing']})" for o in r_slice["others_here"]))
+        if r_slice.get("caught_notices"):
+            lines.append("- **What reached their senses:**")
+            for n in r_slice["caught_notices"]:
+                lines.append(f"  - #{n['number']}: {n['text']}")
+        else:
+            lines.append("- **What reached their senses:** nothing unusual.")
+        lines.append("- **Their round reply:**")
+        lines.append("  ```json\n  " + json.dumps(r_slice.get("reply") or {}, ensure_ascii=False) + "\n  ```")
+        if r_slice.get("exchanges"):
+            lines.append("- **Exchanges participated in:**")
+            for ex_line in r_slice["exchanges"]:
+                lines.append(f"  - {ex_line}")
+        if r_slice.get("outcome"):
+            out = r_slice["outcome"]
+            lines.append(f"- **How the round resolved for them (ending at {out.get('new_place', '?')}):** {out.get('outcome', '')}")
+            if out.get("holding_reaction"):
+                hr = out["holding_reaction"]
+                lines.append(f"  - *Involuntary nerve reaction:* {hr.get('reaction', '')} (touched: {hr.get('touched', '')})")
+        for ev in r_slice.get("room_events") or []:
+            lines.append(f"  - *Visibly happened in the room:* {ev}")
+        lines.append("")
+
+    lines.append(f"### Ending state & private journal (ended at {cd.get('ending_place', '?')})")
+    if cd.get("ending_conditions"):
+        lines.append("- **Conditions at episode end:** " + ", ".join(f"`{c}`" for c in cd["ending_conditions"]))
+    lines.append("```json\n" + json.dumps(cd.get("journal") or {}, ensure_ascii=False, indent=1) + "\n```")
+
+    ctx["withheld"].append("Other residents' private journals, unobservable actions, and hidden moods withheld")
+    ctx["withheld"].append("Missed perception rolls and un-caught happenings withheld")
+    ctx["withheld"].append("Host-PC activity, current labels, and Diviner secret weave withheld")
+    return "\n".join(lines), f"episode {ep_num} sealed resident slice ({res_id})", {"episode": ep_num, "resident_id": res_id}
+
+
+def _render_chronicler_divination_lines(div: dict) -> list[str]:
+    weave = (div.get("episode_weave") or div.get("tonights_weave") or "").strip()
+    lines = ["### What stirred in the world (Divination, in-world thematic & sensory fields)"]
+    if weave:
+        lines.append(f"- **Episode weave:** {weave}")
+    if div.get("venus_message"):
+        lines.append(f"- **Venus:** {div['venus_message'].strip()}")
+    if div.get("sky_and_weather"):
+        lines.append(f"- **Sky and weather:** {div['sky_and_weather'].strip()}")
+    for h in div.get("happenings") or []:
+        lines.append(f"- **Happening — {h.get('name', 'Unnamed')}** (began at {h.get('where', '?')})")
+        if h.get("what_begins"):
+            lines.append(f"  - *What began:* {h['what_begins'].strip()}")
+        if h.get("woven_into_the_soul"):
+            lines.append(f"  - *Soul & themes:* {h['woven_into_the_soul'].strip()}")
+        if h.get("woven_into_the_cosmology"):
+            lines.append(f"  - *Cosmology:* {h['woven_into_the_cosmology'].strip()}")
+        if h.get("woven_into_places_and_residents"):
+            lines.append(f"  - *Places & residents:* {h['woven_into_places_and_residents'].strip()}")
+        if h.get("what_it_leaves_open"):
+            lines.append(f"  - *Leaves open:* {h['what_it_leaves_open'].strip()}")
+    return lines
+
+
+def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
+    cd = ctx.get("chronicler_data") or {}
+    ep_num = cd.get("episode", 1)
+    div = cd.get("divination") or {}
+
+    lines = [_t(ctx, "chronicler.world_episode_intro", episode=ep_num), ""]
+    if cd.get("prior_deep_signal"):
+        lines.append(f"**Prior unanswered signal from The Deep:** {cd['prior_deep_signal']}")
+        lines.append("")
+
+    prior_threads = cd.get("prior_threads_and_traces") or []
+    prior_mysteries = cd.get("prior_open_mysteries") or []
+    prior_themes = cd.get("prior_emerging_themes") or []
+
+    lines.append("### Current numbered `threads_and_traces` (soft consolidation threshold: 15)")
+    lines.extend(_numbered_chronicler_items(ctx, prior_threads, 15))
+    lines.append("")
+
+    lines.append("### Current numbered `open_mysteries` (soft consolidation threshold: 12; never fade)")
+    lines.extend(_numbered_chronicler_items(ctx, prior_mysteries, 12))
+    lines.append("")
+
+    if ep_num >= 3 or prior_themes:
+        lines.append("### Current numbered `emerging_themes` (soft consolidation threshold: 8; Episode 3+)")
+        lines.extend(_numbered_chronicler_items(ctx, prior_themes, 8))
+        lines.append("")
+
+    lines.extend(_render_chronicler_divination_lines(div))
+    lines.append("")
+
+    lines.append("### Active and away cast")
+    lines.append("- **Active this episode:** " + (", ".join(cd.get("active_residents") or []) or "none"))
+    lines.append("- **Away (sat this episode out):** " + (", ".join(cd.get("away_residents") or []) or "none"))
+    lines.append("")
+
+    lines.append("### Outward trajectories across the episode")
+    for r_traj in cd.get("resident_trajectories") or []:
+        sig = f" — *Anglerfish outward deep_signal:* {r_traj['deep_signal']}" if r_traj.get("deep_signal") else ""
+        lines.append(
+            f"- **{r_traj['name']} (`{r_traj['id']}`):** "
+            f"{r_traj['opening_place']} -> {r_traj['ending_place']}{sig}"
+        )
+    lines.append("")
+
+    lines.append("### How the rounds unfolded in the shared world")
+    for r_sum in cd.get("round_summaries") or []:
+        rnum = r_sum["round"]
+        lines.append(f"- **Round {rnum}:**")
+        for hn, ht in (r_sum.get("happening_turns") or {}).items():
+            lines.append(f"  - *Happening turn ({hn}):* `{ht}`")
+        for hu in r_sum.get("happening_updates") or []:
+            if isinstance(hu, dict) and hu.get("what_shifted"):
+                lines.append(f"  - *Happening shift ({hu.get('happening', '?')}):* {hu['what_shifted']}")
+        for ex_line in r_sum.get("public_exchanges") or []:
+            lines.append(f"  - *Outward exchange:* {ex_line}")
+        for ev in r_sum.get("room_events") or []:
+            lines.append(f"  - *Visible event at {ev['place']}:* {ev['event']}")
+        for act in r_sum.get("outward_outcomes") or []:
+            lines.append(f"  - *{act['name']} ({act['place']}):* {act['visible_activity']}")
+    if cd.get("unnoticed_happenings"):
+        lines.append("")
+        lines.append("### Happenings no resident directly caught (still unfolded and left traces)")
+        for u in cd["unnoticed_happenings"]:
+            turn_note = f" (closing turn: `{u['closing_turn']}`)" if u.get("closing_turn") else ""
+            lines.append(f"- **{u['name']}** at {u.get('where', '?')}{turn_note}: {u.get('what_begins', '')}")
+
+    ctx["withheld"].append(
+        "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"
+    )
+    ctx["withheld"].append(
+        "Residents' private end-of-episode journals and secret inner thoughts withheld from World Chronicler (except outward Anglerfish deep_signal)"
+    )
+    return "\n".join(lines), f"episode {ep_num} world continuity input", {"episode": ep_num}
+
+
+def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
+    cd = ctx.get("chronicler_data") or {}
+    ep_num = cd.get("episode", 1)
+    div = cd.get("divination") or {}
+
+    lines = [_t(ctx, "chronicler.story_episode_intro", episode=ep_num), ""]
+    lines.extend(_render_chronicler_divination_lines(div))
+    lines.append("")
+
+    lines.append("### Active and away cast")
+    lines.append("- **Active this episode:** " + (", ".join(cd.get("active_residents") or []) or "none"))
+    lines.append("- **Away (sat this episode out):** " + (", ".join(cd.get("away_residents") or []) or "none"))
+    lines.append("")
+
+    # Group the chronological record by place while retaining movements between places.
+    # A scene can contain several residents; outcomes belong to the place where
+    # the turn began, with their destination stated explicitly.
+    places = []
+    def add_place(place):
+        if place and place not in places:
+            places.append(place)
+    for op in cd.get("openings") or []:
+        add_place(op.get("where_i_go"))
+    for rnd in cd.get("rounds") or []:
+        for turn in rnd.get("resident_turns") or []:
+            add_place(turn.get("place"))
+        for ex in rnd.get("exchanges") or []:
+            add_place(ex.get("place"))
+        for ev in rnd.get("room_events") or []:
+            add_place(ev.get("place"))
+    for j in cd.get("journals") or []:
+        add_place(j.get("ending_place"))
+
+    for place in places:
+        lines += [f"### Scene Thread: {place}", ""]
+        for op in cd.get("openings") or []:
+            if op.get("where_i_go") == place:
+                lines.append(f"- **Opening — {op['name']}** (mood: {op['starting_mood']}): {op['my_opening']}")
+        for rnd in cd.get("rounds") or []:
+            turns = [t for t in rnd.get("resident_turns") or [] if t.get("place") == place]
+            exchanges = [e for e in rnd.get("exchanges") or [] if e.get("place") == place]
+            events = [e for e in rnd.get("room_events") or [] if e.get("place") == place]
+            if not (turns or exchanges or events):
+                continue
+            lines += ["", f"#### Round {rnd['round']}"]
+            for t in turns:
+                lines.append(f"- **{t['name']}**:")
+                for notice in t.get("caught_and_read") or []:
+                    lines.append(f"  - Sensed ({notice.get('happening', '?')}): {notice.get('text', '')} | Read: {notice.get('how_i_read_it', '')} | Felt: {notice.get('why', '')}")
+                if t.get("what_i_do"):
+                    lines.append(f"  - Action: {t['what_i_do']} (moving toward: {t.get('move_to') or 'no move'})")
+                if t.get("meanwhile"):
+                    lines.append(f"  - Body: {t['meanwhile']}")
+                for out in rnd.get("outcomes") or []:
+                    if out.get("id") == t.get("id"):
+                        lines.append(f"  - Outcome (ending at {out.get('new_place', '?')}): {out.get('outcome', '')}")
+                        if out.get("holding_reaction"):
+                            lines.append(f"  - Involuntary reaction: {out['holding_reaction']}")
+            for ex in exchanges:
+                lines.append(f"- **Exchange** ({', '.join(ex['participants'])}; focus: {ex['focus']}):")
+                for beat in ex.get("beats") or []:
+                    lines.append(f"  - {beat['speaker']} → {beat['listener']}: {beat['what_they_did']} | Landed: {beat['how_it_landed']} | Read: {beat['how_i_read_it']} | Answered: {beat['what_i_do']} | Pulled away: {beat['pulling_away']}")
+            for ev in events:
+                lines.append(f"- Visible event: {ev['event']}")
+        for j_arc in cd.get("journals") or []:
+            if j_arc.get("ending_place") == place:
+                j = j_arc.get("journal") or {}
+                lines.append(f"\n#### {j_arc['name']}'s private reflection")
+                lines.append(json.dumps(j, ensure_ascii=False, indent=1))
+        lines.append("")
+
+    lines.append("### Wider-world happening turns and changes")
+    for rnd in cd.get("rounds") or []:
+        for name, turn in (rnd.get("happening_turns") or {}).items():
+            lines.append(f"- Round {rnd['round']}: {name} — {turn}")
+        for change in rnd.get("happening_updates") or []:
+            if isinstance(change, dict) and change.get("what_shifted"):
+                lines.append(f"- Round {rnd['round']}: {change.get('happening', '?')} — {change['what_shifted']}")
+    if cd.get("unnoticed_happenings"):
+        lines.append("\n### Happenings no creature directly caught")
+        for u in cd["unnoticed_happenings"]:
+            lines.append(f"- {u['name']} at {u.get('where', '?')}: {u.get('what_begins', '')} (closing turn: {u.get('closing_turn')})")
+    lines.append("")
+
+    ctx["withheld"].append(
+        "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from Story Chronicler"
+    )
+    return "\n".join(lines), f"episode {ep_num} complete story material", {"episode": ep_num}
 
 
 GENERATORS = {
@@ -1210,6 +1627,11 @@ GENERATORS = {
     "narrator_round_input": _gen_narrator_round_input,
     "narrator_resolve_input": _gen_narrator_resolve_input,
     "narrator_exchange_input": _gen_narrator_exchange_input,
+    "seed_cast_overview": _gen_seed_cast_overview,
+    "chronicler_resident_dossier": _gen_chronicler_resident_dossier,
+    "chronicler_resident_episode": _gen_chronicler_resident_episode,
+    "chronicler_world_episode": _gen_chronicler_world_episode,
+    "chronicler_story_episode": _gen_chronicler_story_episode,
 }
 
 
@@ -1223,10 +1645,10 @@ def compute_effective_audience(
     home_places: list[str] | None = None,
     audiences: dict[str, dict] | None = None,
 ) -> set[str]:
-    """Visibility tags for one context: every role gets all_roles and its own role; a resident also
-    gets each tag in context-map.toml [audiences] whose rule it meets."""
+    """Visibility tags for one context: every role gets all_roles and its own role; a resident (or
+    per-resident chronicler) also gets each tag in context-map.toml [audiences] whose rule it meets."""
     tags = {"all_roles", role}
-    if role == "resident":
+    if role in ("resident", "resident_chronicler"):
         for tag, rule in (audiences or {}).items():
             if "home_place" in rule and rule["home_place"] in (home_places or []):
                 tags.add(tag)
@@ -1263,6 +1685,7 @@ def assemble_context(
     memory_result: vm.RetrievalResult | None = None,
     active_residents: list[str] | None = None,
     narrator_data: dict | None = None,
+    chronicler_data: dict | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -1275,7 +1698,7 @@ def assemble_context(
         raise KeyError(f"Unknown context {context_name!r} in context-map.toml")
     ctx_spec = cmap["contexts"][context_name]
     role = ctx_spec["role"]
-    if role == "resident" and not resident_id:
+    if role in ("resident", "resident_chronicler") and not resident_id:
         raise ValueError(f"Context {context_name!r} requires resident_id")
 
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
@@ -1287,7 +1710,7 @@ def assemble_context(
     all_places = seed_places_list(seed_text)
 
     home_places: list[str] = []
-    fills: dict[str, str] = {"{handle}": handle}
+    fills: dict[str, str] = {"{handle}": handle, "{n}": str(config.continuity_settings()["recent_episodes"])}
     if resident_id:
         if resident_id not in cast:
             raise ValueError(f"Unknown resident {resident_id!r}; available in seed.md: {sorted(cast)}")
@@ -1297,6 +1720,7 @@ def assemble_context(
         home_places = resolve_home_places(cast[resident_id]["zones"], all_places)
         fills["{Name}"] = full_name
         fills["{name}"] = display_name(full_name)
+        fills["{name's}"] = display_name(full_name) + "'s"
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     withheld: list[str] = []
@@ -1329,6 +1753,9 @@ def assemble_context(
         "memory_result": memory_result,
         "active_residents": active_residents,
         "narrator_data": narrator_data or {},
+        "chronicler_data": chronicler_data or {},
+        "context_name": context_name,
+        "role": role,
         "withheld": withheld,
         "block_text": load_block_text(pdir),
         "block_text_used": set(),

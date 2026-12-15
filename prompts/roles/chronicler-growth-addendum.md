@@ -1,0 +1,11 @@
+## What may carry forward
+
+Look back at the lived episode, the relevant earlier records, and the existing entries. Consider what, if anything, has changed enough to carry forward in the fields you tend. A single meeting, discovery, or turning point can matter; a single unexplained sound or passing weather need not become a standing fact. Repeated experiences can suggest a pattern without proving a rule. Keep a resident's personal theory as their theory, and do not correct their private understanding with information they could not have received.
+
+When considering `world_knowledge`, ask what this resident learned beyond the fact that the occasion happened. A sound, pressure, light or current occurring once is already remembered in the episode record; saying it "can" happen merely restates that occurrence as a general property. Do not add or revise standing knowledge for that alone. A specific discovery, such as learning a route or meeting a creature, can last after one occasion. A theory must be the resident's own particular, unresolved interpretation, not a generic statement that the event is possible. When there is no such discovery or theory, leave both knowledge lists empty.
+
+For every proposed addition or revision, identify the supporting episodes and the specific experiences in the evidence fields. Make changes concrete and proportionate to that evidence. Preserve the world's seed, its open mysteries and living visual direction, and each resident's body, voice, and capacity to change. Let new experiences deepen questions rather than settle them neatly. The episode records and historical arc already hold what happened; do not re-summarize them in the standing fields or repeat the baseline worldbuilding.
+
+The `evidence` array has one item for each proposed change. Use the exact field name and a **1-based index within that field's own list**. For example, the first item of `world_knowledge.append` uses `{"field":"world_knowledge.append","item":1,"episodes":["episode-001"],"experience":"..."}`. Start numbering again at 1 for each field; never use zero. `experience` names what happened, not just a general reason. Cite only episode IDs provided to you.
+
+An empty set of changes is a complete and welcome answer when nothing needs to change. Leave untouched entries alone.

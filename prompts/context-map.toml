@@ -146,20 +146,20 @@ description = "This resident's standing knowledge, familiar anchors (including t
 kind = "generator"
 source = "character_self"
 heading = "## Who you are"
-visibility = ["resident", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator"]
 description = "This resident's full cast entry verbatim from seed.md §6 (body, habits, communication, reactive states)"
 
 [blocks.character_personality]
 kind = "generator"
 source = "character_personality"
-visibility = ["resident", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator"]
 optional = true
 description = "Starting temperament and Chronicler-grown emergent personality traits from <char>.toml [personality]"
 
 [blocks.character_body_vocab]
 kind = "generator"
 source = "character_body_vocab"
-visibility = ["resident", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator"]
 optional = true
 description = "Researched species physical vocabulary (or Inkblob's living form vocabulary) from world/worldbuilding/characters/<char>.toml"
 
@@ -167,7 +167,7 @@ description = "Researched species physical vocabulary (or Inkblob's living form 
 kind = "file"
 source = "explain/character-sheets.md"
 heading = "## How to read your stats"
-visibility = ["resident", "narrator", "chronicler"]
+visibility = ["resident", "resident_chronicler", "narrator", "chronicler"]
 description = "Shared explanation of the five stats and good-at/poor-at exceptions (placed directly above the character sheet)"
 
 [blocks.character_stats]
@@ -193,7 +193,7 @@ description = "This episode's rolled starting mood and active conditions, with i
 kind = "generator"
 source = "resident_story_so_far"
 heading = "## Your story so far"
-visibility = ["resident"]
+visibility = ["resident", "resident_chronicler"]
 description = "Chronicler's standing state for this resident (world/story/state/<char>.md or Episode-1 baseline)"
 
 [blocks.explain_dice]
@@ -370,6 +370,78 @@ heading = "## Translate for the listener"
 visibility = ["narrator"]
 description = "Narrator exchange mediation JSON specification (what_they_did, how_it_landed, triggers_holding)"
 
+# ---- Chronicler blocks (Piece 5: per-resident subjective continuity & world state synthesis) ----
+
+[blocks.chronicler_resident_growth_job]
+kind = "file"
+source = "roles/chronicler-growth-resident.md"
+heading = "## Your part: chronicler for {Name}"
+visibility = ["resident_chronicler"]
+description = "Per-resident growth role; the record pass substitutes its own role prompt"
+
+[blocks.chronicler_resident_dossier]
+kind = "generator"
+source = "chronicler_resident_dossier"
+heading = "## Current sheet and active state for {Name}"
+visibility = ["resident_chronicler"]
+description = "This resident's current <char>.toml fields (stats, world knowledge, known places, directional relationships with closeness) and active conditions"
+
+[blocks.chronicler_resident_episode]
+kind = "generator"
+source = "chronicler_resident_episode"
+heading = "## What {Name} lived in this episode"
+visibility = ["resident_chronicler"]
+description = "Strictly what this resident chose, perceived, experienced in rounds and exchanges, and wrote in their private journal (other residents' journals and missed happenings withheld)"
+
+[blocks.chronicler_world_job]
+kind = "file"
+source = "roles/chronicler-world-job.md"
+heading = "## Your part: the world chronicler"
+visibility = ["chronicler"]
+description = "World Chronicler craft, mystery protection, unnoticed traces, external-only world.md rule, and JSON guidance"
+
+[blocks.seed_emergent_wants]
+kind = "seed_section"
+source = "### Emergent Wants, Blind Spots, and Pacing (Diviner and Chronicler)"
+heading = "## Emergent Wants, Blind Spots, and Pacing"
+visibility = ["diviner", "chronicler"]
+description = "Emergent wants, blind spots, and kitchen-sink guardrail verbatim from seed.md §3"
+
+[blocks.seed_sky_weather_curios]
+kind = "seed_section"
+source = "### Sky States, Weather, and Curios (Diviner and Narrator)"
+heading = "## Sky States, Weather, and Curios"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "Sky states, light split, weather pace, curios, and quiet instrument states from seed.md §4"
+
+[blocks.seed_cast_overview]
+kind = "generator"
+source = "seed_cast_overview"
+heading = "## Cast and Rare Visitors"
+visibility = ["chronicler"]
+description = "In-world cast entries and rare-visitor / open-slot candidates from seed.md §6 for the World Chronicler"
+
+[blocks.chronicler_world_episode]
+kind = "generator"
+source = "chronicler_world_episode"
+heading = "## This episode across the world"
+visibility = ["chronicler"]
+description = "In-world divination (including soul, cosmology, and place/resident strands; stripped of host-PC current names), outward round movements/exchanges/events, and unnoticed happenings (no private resident journals)"
+
+[blocks.chronicler_story_job]
+kind = "file"
+source = "roles/chronicler-story-job.md"
+heading = "## Your part: the storyteller"
+visibility = ["chronicler"]
+description = "Storyteller's role: write the episode for human readers"
+
+[blocks.chronicler_story_episode]
+kind = "generator"
+source = "chronicler_story_episode"
+heading = "## Everything that unfolded in this episode"
+visibility = ["chronicler"]
+description = "Complete dramatic material for the episode story: divination atmosphere/strands, resident openings, round perceptions + inner readings, actions, beat-by-beat exchanges, roll/holding outcomes, unseen happenings, and end-of-episode journals"
+
 # ============================================================================
 # CONTEXTS (ordered assembly specs executed by tools/venus_context.py)
 # ============================================================================
@@ -499,15 +571,65 @@ blocks = [
   { id = "turn_narrator_exchange" },
 ]
 
-[contexts."chronicler.update"]
-role = "chronicler"
-planned = true
-description = "Planned: Chronicler reads the full episode and all resident journals to update world/story/state/ (including emerging themes), character files (world_knowledge, form_vocabulary, relationships), places.toml, and memory records"
+# Chronicler contexts (Piece 5: sealed per-resident calls + world synthesis call)
+[contexts."chronicler.resident"]
+role = "resident_chronicler"
+description = "Per-resident Chronicler call: updates one resident's subjective state/<char>.md, <char>.toml fields, and cross-episode conditions strictly from what that resident lived and wrote"
 blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
-  { id = "seed_full_diviner" },
-  { id = "places_reach_diviner" },
-  { id = "diviner_story_so_far" },
+  { id = "chronicler_resident_growth_job" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_lakeside_environment", when = "study_resident" },
+  { id = "places_for_resident", when = "surface_world" },
+  { id = "places_for_anglerfish", when = "anglerfish" },
+  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
   { id = "explain_character_sheets" },
+  { id = "chronicler_resident_dossier" },
+  { id = "resident_story_so_far" },
+  { id = "chronicler_resident_episode" },
+]
+
+[contexts."chronicler.world"]
+role = "chronicler"
+description = "World Chronicler call: maintains world.md continuity ledger (world_arc, threads_and_traces, open_mysteries, emerging_themes Ep 3+, Anglerfish deep_signal routing) from observable world events and Diviner thematic strands"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "chronicler_world_job" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_themes" },
+  { id = "seed_emergent_wants" },
+  { id = "seed_lakeside_environment" },
+  { id = "seed_sky_weather_curios" },
+  { id = "seed_seedling" },
+  { id = "seed_sky_deep_conversation" },
+  { id = "seed_tone_guardrails" },
+  { id = "places_reach_diviner" },
+  { id = "seed_cast_overview" },
+  { id = "diviner_story_so_far" },
+  { id = "chronicler_world_episode" },
+]
+
+[contexts."chronicler.story"]
+role = "chronicler"
+description = "Storyteller call: writes the episode for human readers (legacy context identifier retained)"
+blocks = [
+  { id = "world_opening" },
+  { id = "chronicler_story_job" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_themes" },
+  { id = "seed_lakeside_environment" },
+  { id = "seed_sky_weather_curios" },
+  { id = "seed_seedling" },
+  { id = "seed_sky_deep_conversation" },
+  { id = "seed_tone_guardrails" },
+  { id = "places_reach_diviner" },
+  { id = "seed_cast_overview" },
+  { id = "diviner_story_so_far" },
+  { id = "chronicler_story_episode" },
 ]

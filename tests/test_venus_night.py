@@ -41,14 +41,13 @@ def test_effective_stat_modifier_applies_override_rule():
 
 def test_four_turn_schemas_match_design():
     eve = vn.evening_schema(["Indoors (The Study)", "Porch"])
-    assert eve["properties"]["where_i_go"]["enum"] == ["Indoors (The Study)", "Porch"]
+    assert eve["properties"]["where_i_go"] == {"type": "string"}
     assert set(eve["required"]) == {"where_i_go", "my_opening"}
 
     rnd = vn.round_schema(2, ["Indoors (The Study)", "The Forest", "Shore / Dock"])
     assert rnd["properties"]["notices"]["minItems"] == 2
     assert rnd["properties"]["notices"]["items"]["properties"]["notice"]["enum"] == [1, 2]
-    assert None in rnd["properties"]["move_to"]["enum"]
-    assert "Shore / Dock" in rnd["properties"]["move_to"]["enum"]
+    assert rnd["properties"]["move_to"] == {"type": ["string", "null"]}
 
     rnd_empty = vn.round_schema(0, ["Porch"])
     assert rnd_empty["properties"]["notices"]["maxItems"] == 0

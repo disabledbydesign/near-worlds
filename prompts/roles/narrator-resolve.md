@@ -2,6 +2,8 @@ Code has rolled every requested die and rolled how each active happening turns. 
 
 Remember: frame each resident's `outcome` strictly through what *their* senses can perceive, keep `visible_activity` strictly outward (never private thoughts), preserve ambiguity, and deepen mysteries without answering them.
 
+Residents express movement intentions in their own words and may be mistaken about a route. Use the authoritative map privately to resolve each attempt: `new_place` is the actual current or adjacent place, not the resident's guess. An uncertain or impossible route can leave them where they are or take them partway. Tell the resident only what reaches their senses, without automatically revealing the map's names or connections.
+
 Return JSON with:
 
 - `outcomes`: one object per active resident:
@@ -10,8 +12,14 @@ Return JSON with:
   - `outcome`: 2–3 sentences written consistently in **second person (`You...`)** describing what came of their action, framed strictly from their own sensory perspective (and honoring how any Exchange actually ended—never contradicting a resident who pulled away or fled).
   - `holding_reaction`: `null` unless they failed a Holding roll (`reaction`); if they failed, an object with `reaction` (1–2 sentences of their involuntary body reaction before they could choose) and `touched` (short phrase naming what it touched).
   - `visible_activity`: 1 concise sentence describing *only* what another resident in `new_place` would visibly see them doing (no inner thoughts or intentions).
-  - `conditions_add`: array of condition names to add from `["soaked", "shaken"]` (empty `[]` if none).
-  - `conditions_clear`: array of active condition names that clearly ended (empty `[]` if none).
+  - `conditions_add`: conditions that arise from this resident's experience, or `[]`. A condition is a temporary circumstance, feeling, bodily state, or environmental factor that changes how they meet the next moment. Give each a concise `name`, an in-world `frame` the resident can play from, `good_at` and `poor_at` (a string describing when each applies, or `null`; at least one must apply), and `future_episodes` (a nonnegative integer, 0 for this episode only, otherwise how many later episodes in which this resident plays). You may create a fitting condition or draw on an existing one. Do not impose an understanding the resident could not have reached; conditions do not dictate their choices. A passing feeling need not become a condition.
+  - `conditions_clear`: IDs of this resident's active conditions that have ended, or `[]`. Find the IDs and frames in `### Active conditions`. Use only IDs shown for this resident. A condition cleared now will not carry forward; never invent an ID.
+
+For example, if `condition-cat-01` is already active for the resident, the condition fields of their outcome might be:
+
+```json
+{"conditions_add": [{"name": "steadied", "frame": "Your breathing has slowed; there is room to try again.", "good_at": "trying that uncertain approach again", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
+```
 - `room_events`: array (empty `[]` if nothing notable happened in the open) of `{ "place": exact_place, "event": 1 concise outward sentence }` capturing any striking visible moment that anyone awake in that place would witness in real time (for example, a resident suddenly blanching ghostly pale and knotting their arms, someone darting away into the reeds, or an ink ribbon flowing across the floorboards). Never include private thoughts.
 - `happening_updates`: one object per active happening:
   - `name`: exact happening name.

@@ -1,0 +1,190 @@
+"""Subjective resident maps and resident-scoped, traceable numbered edits."""
+from __future__ import annotations
+
+import copy
+import uuid
+from typing import Any
+
+
+def edit_schema() -> dict[str, Any]:
+    def item(spatial: bool, revision: bool = False) -> dict:
+        props = {"kind": {"type": "string"}, "description": {"type": "string"},
+                 "experiences": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"episode_id": {"type": "string"}, "experience": {"type": "string"}}, "required": ["episode_id", "experience"]}},
+                 "heard_from": {"type": ["string", "null"]}}
+        required = ["kind", "description", "experiences"]
+        if spatial:
+            props["other_place"] = {"type": "string"}
+            required.append("other_place")
+        if revision:
+            props["replace"] = {"type": "array", "items": {"type": "integer"}}
+            required.append("replace")
+        return {"type": "object", "properties": props, "required": required}
+    def changes(spatial: bool) -> dict:
+        return {"type": "object", "properties": {"append": {"type": "array", "items": item(spatial)},
+                "revise": {"type": "array", "items": item(spatial, True)}}, "required": ["append", "revise"]}
+    new_place = {"type": "object", "properties": {"place": {"type": "string"},
+                 "knowledge": {"type": "array", "items": item(False)},
+                 "spatial_relationships": {"type": "array", "items": item(True)}},
+                 "required": ["place", "knowledge", "spatial_relationships"]}
+    revision = {"type": "object", "properties": {"replace": {"type": "array", "items": {"type": "integer"}},
+                "place": {"type": "string"}, "experiences": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"episode_id": {"type": "string"}, "experience": {"type": "string"}}, "required": ["episode_id", "experience"]}},
+                "knowledge": changes(False), "spatial_relationships": changes(True)},
+                "required": ["replace", "place", "knowledge", "spatial_relationships"]}
+    schema = {"type": "object", "properties": {"append": {"type": "array", "items": new_place},
+              "revise": {"type": "array", "items": revision}}, "required": ["append", "revise"]}
+
+    def close_objects(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                node["additionalProperties"] = False
+            for value in node.values():
+                close_objects(value)
+        elif isinstance(node, list):
+            for value in node:
+                close_objects(value)
+
+    close_objects(schema)
+    return schema
+
+
+def baseline_map(resident: str, names: list[str]) -> list[dict[str, Any]]:
+    """Prepare a conservative in-memory migration without asserting visits or routes."""
+    return [{"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"resident-map:{resident}:{i}:{name}")),
+             "place": name, "knowledge": [], "spatial_relationships": [], "source": "seed"}
+            for i, name in enumerate(names)]
+
+
+def names(character: dict[str, Any]) -> list[str]:
+    entries = (character.get("world") or {}).get("known_places") or []
+    return [x if isinstance(x, str) else x.get("place", "") for x in entries if isinstance(x, (str, dict))]
+
+
+def entries(character: dict[str, Any], resident: str) -> list[dict[str, Any]]:
+    raw = (character.get("world") or {}).get("known_places") or []
+    if all(isinstance(x, str) for x in raw):
+        return baseline_map(resident, raw)
+    if not all(isinstance(x, dict) for x in raw):
+        raise ValueError(f"Mixed legacy and structured known places for {resident}")
+    return copy.deepcopy(raw)
+
+
+def _source_refs(item: dict[str, Any], allowed: set[str]) -> list[str]:
+    """Validate nested sources, while continuing to accept stored legacy map edits."""
+    experiences = item.get("experiences")
+    if experiences is None and isinstance(item.get("episode_id"), str):
+        if item["episode_id"] not in allowed:
+            raise ValueError("map item cites unavailable episode")
+        return [item["episode_id"]]
+    if not isinstance(experiences, list) or not experiences:
+        raise ValueError("map item requires experiences")
+    refs = []
+    for source in experiences:
+        if not isinstance(source, dict) or source.get("episode_id") not in allowed or not isinstance(source.get("experience"), str) or not source["experience"].strip():
+            raise ValueError("map item has invalid or unavailable experience")
+        refs.append(source["episode_id"])
+    return refs
+
+
+def _item(item: Any, *, spatial: bool, allowed: set[str], known_residents: set[str]) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ValueError("map item must be an object")
+    for field in ("kind", "description") + (("other_place",) if spatial else ()):
+        if not isinstance(item.get(field), str) or not item[field].strip():
+            raise ValueError(f"map item requires {field}")
+    _source_refs(item, allowed)
+    if item["kind"] == "heard_of":
+        if "heard_from" not in item or (item["heard_from"] is not None and item["heard_from"] not in known_residents):
+            raise ValueError("heard_of requires a known source slug or null")
+    elif "heard_from" in item:
+        raise ValueError("heard_from is only valid for heard_of")
+    return {key: copy.deepcopy(item[key]) for key in ("kind", "description", "episode_id", "experiences", "other_place", "heard_from") if key in item and item[key] is not None}
+
+
+def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, resident: str,
+                episode: int, allowed: set[str], known_residents: set[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Apply edits atomically; append/revise indexes always refer to original lists."""
+    if not isinstance(edits, dict) or not isinstance(edits.get("append"), list) or not isinstance(edits.get("revise"), list):
+        raise ValueError("known_places requires append and revise arrays")
+    original = copy.deepcopy(current)
+    slots: list[dict[str, Any] | None] = copy.deepcopy(current)
+    history: list[dict[str, Any]] = []
+    counter = 0
+    def new_id() -> str:
+        nonlocal counter
+        counter += 1
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"resident-map:{resident}:episode:{episode}:item:{counter}"))
+    def make_items(items: list, spatial: bool) -> list[dict]:
+        out = []
+        for item in items:
+            value = _item(item, spatial=spatial, allowed=allowed, known_residents=known_residents)
+            value["id"] = new_id()
+            history.append({"id": value["id"], "operation": "append", "parents": [], "episode_ids": _source_refs(value, allowed), "before": [], "after": copy.deepcopy(value)})
+            out.append(value)
+        return out
+    def change_list(old: list[dict], value: Any, spatial: bool) -> list[dict]:
+        if not isinstance(value, dict) or not isinstance(value.get("append"), list) or not isinstance(value.get("revise"), list):
+            raise ValueError("nested map edits require append and revise arrays")
+        parts: list[dict | None] = copy.deepcopy(old)
+        touched: set[int] = set()
+        for change in value["revise"]:
+            targets = change.get("replace") if isinstance(change, dict) else None
+            if not isinstance(targets, list) or not targets or any(type(i) is not int or i < 1 or i > len(old) or i in touched for i in targets) or len(set(targets)) != len(targets):
+                raise ValueError("invalid or overlapping nested map revision")
+            targets = sorted(targets)
+            touched.update(targets)
+            new = _item(change, spatial=spatial, allowed=allowed, known_residents=known_residents)
+            new["id"] = old[targets[0]-1]["id"]
+            history.append({"id": new["id"], "operation": "revise", "parents": [old[i-1]["id"] for i in targets], "episode_ids": _source_refs(new, allowed), "before": [old[i-1] for i in targets], "after": copy.deepcopy(new)})
+            parts[targets[0]-1] = new
+            for i in targets[1:]: parts[i-1] = None
+        return [x for x in parts if x is not None] + make_items(value["append"], spatial)
+    touched: set[int] = set()
+    for change in edits["revise"]:
+        targets = change.get("replace") if isinstance(change, dict) else None
+        if not isinstance(targets, list) or not targets or any(type(i) is not int or i < 1 or i > len(original) or i in touched for i in targets) or len(set(targets)) != len(targets):
+            raise ValueError("invalid or overlapping place revision")
+        targets = sorted(targets)
+        touched.update(targets)
+        before = [original[i-1] for i in targets]
+        start_history = len(history)
+        if len(targets) > 1:
+            if not isinstance(change.get("place"), str) or not change["place"].strip() or any(not isinstance(change.get(k), list) for k in ("knowledge", "spatial_relationships")):
+                raise ValueError("place merge needs a name, evidence, and complete replacement lists")
+            _source_refs(change, allowed)
+            new = {"id": before[0]["id"], "place": change["place"].strip(),
+                   "knowledge": make_items(change["knowledge"], False), "spatial_relationships": make_items(change["spatial_relationships"], True)}
+            # A merged place rewrites its nested lists. Preserve their lineage,
+            # including predecessors whose details were woven into a new item.
+            for key in ("knowledge", "spatial_relationships"):
+                parents = [entry["id"] for place in before for entry in place.get(key, []) if entry.get("id")]
+                for entry in new[key]:
+                    record = next(h for h in history[start_history:] if h["id"] == entry["id"])
+                    record["parents"] = parents[:]
+        else:
+            new = copy.deepcopy(before[0])
+            if "place" in change and change["place"] != new["place"]:
+                if not isinstance(change["place"], str) or not change["place"].strip():
+                    raise ValueError("renaming requires a nonempty place")
+                _source_refs(change, allowed)
+                new["place"] = change["place"].strip()
+            for key in ("knowledge", "spatial_relationships"):
+                if key in change:
+                    new[key] = change_list(new.get(key) or [], change[key], key == "spatial_relationships")
+        refs = _source_refs(change, allowed) if change.get("episode_id") or change.get("experiences") else sorted({r for h in history[start_history:] for r in h.get("episode_ids", [])})
+        if not refs:
+            raise ValueError("place revision has no changes or supporting episode")
+        history.append({"id": new["id"], "operation": "revise", "parents": [x["id"] for x in before], "episode_ids": refs, "before": before, "after": copy.deepcopy(new)})
+        slots[targets[0]-1] = new
+        for index in targets[1:]: slots[index-1] = None
+    for change in edits["append"]:
+        if not isinstance(change, dict) or not isinstance(change.get("place"), str) or not change["place"].strip():
+            raise ValueError("new place needs a name")
+        if not isinstance(change.get("knowledge"), list) or not isinstance(change.get("spatial_relationships"), list):
+            raise ValueError("new place needs knowledge and spatial_relationships lists")
+        value = {"id": new_id(), "place": change["place"].strip(), "knowledge": make_items(change["knowledge"], False), "spatial_relationships": make_items(change["spatial_relationships"], True)}
+        refs = [ref for key in ("knowledge", "spatial_relationships") for x in value[key] for ref in _source_refs(x, allowed)]
+        if not refs:
+            raise ValueError("new place requires an evidenced observation")
+        history.append({"id": value["id"], "operation": "append", "parents": [], "episode_ids": sorted(set(refs)), "before": [], "after": copy.deepcopy(value)})
+        slots.append(value)
+    return [p for p in slots if p is not None], history

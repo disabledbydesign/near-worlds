@@ -2,7 +2,7 @@
 
 ## The pet (first framing; episodes are now the main direction, see [story-machinery.md](story-machinery.md))
 
-A reacting Tamagotchi-style creature. The owner wants to test with a looping version and develop a system that changes. No creature or design chosen yet.
+A reacting creature. The owner wants to test with a looping version and develop a system that changes. No creature or design chosen yet.
 
 - The pet's logic runs on the computer; the keyboard only displays it.
 - Candidate moods: content, busy, sleepy, wants a break.

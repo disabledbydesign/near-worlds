@@ -89,22 +89,30 @@ def seed_places(seed: str) -> list:
 
 
 def assemble_diviner_system(
-    story_so_far: str = STORY_START,
+    story_so_far: str | None = None,
     *,
     seed_override: str | None = None,
     handle: str | None = None,
+    story_dir: Path | None = None,
+    worldbuilding: Path | None = None,
 ) -> vctx.AssembledPrompt:
-    """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth)."""
+    """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
+
+    When `story_so_far` is None, automatically loads `world/story/state/world.md` if present,
+    falling back to `story_start.diviner` on Episode 1.
+    """
     resolved_handle = handle if handle is not None else va.load_settings()["handle"]
     return vctx.assemble_context(
         "diviner.system",
+        worldbuilding=worldbuilding,
+        story_dir=story_dir,
         handle=resolved_handle,
         story_so_far=story_so_far,
         seed_override=seed_override,
     )
 
 
-def build_messages(reading: dict, seed: str | None = None, story_so_far: str = STORY_START) -> list:
+def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None) -> list:
     assembled = assemble_diviner_system(story_so_far=story_so_far, seed_override=seed)
     return [{"role": "system", "content": assembled.verbatim.strip()},
             {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
@@ -198,7 +206,7 @@ def main(argv=None) -> int:
     source.add_argument("--currents", help="a step-2 run folder name")
     source.add_argument("--quiet", action="store_true", help="a day with nothing on Venus")
     parser.add_argument("--model", default="gemma4:26b")
-    parser.add_argument("--num-ctx", type=int, default=32768)
+    parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--think", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="build and save the input, call no model")

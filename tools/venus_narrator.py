@@ -30,12 +30,15 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
+import venus_chronicler as vchron  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_navigation as navigation  # noqa: E402
+import venus_resident_map as resident_map  # noqa: E402
 
 REPO = config.REPO
 OUTPUT = REPO / "private" / "night" / "episode"
@@ -44,12 +47,23 @@ CORE_RESIDENTS = ["cat", "octopus", "inkblob"]
 SUPPORTING_RESIDENTS = ["axolotl", "anglerfish", "jellyfish"]
 STATS = ["perception", "nimbleness", "wits", "rapport", "nerve"]
 DIFFICULTIES = list(vdice.load_rules()["attempt"]["ladder"])
-TEMP_CONDITIONS = ["soaked", "shaken"]
 
 
 # ============================================================================
 # Helpers: divination normalization, dice prose, exception matching
 # ============================================================================
+
+def _journal_episode_notes(records: list[dict], resident_id: str) -> list[str]:
+    """Select only this resident's own episode perceptions and exchange memories."""
+    return [
+        str(r["text"]).strip()
+        for r in records
+        if r.get("kind") in ("perceived", "exchange")
+        and r.get("perspective") == resident_id
+        and resident_id in (r.get("visible_to") or [])
+        and str(r.get("text") or "").strip()
+    ]
+
 
 def normalize_divination_places(divination: dict, valid_places: set[str]) -> dict:
     """Return a deep copy of `divination` with legacy place names mapped onto current seed §5 names."""
@@ -214,7 +228,11 @@ def resolve_schema(active_residents: list[str], valid_places: list[str]) -> dict
                             "required": ["reaction", "touched"],
                         },
                         "visible_activity": {"type": "string"},
-                        "conditions_add": {"type": "array", "items": {"type": "string", "enum": TEMP_CONDITIONS}},
+                        "conditions_add": {"type": "array", "items": {"type": "object", "properties": {
+                            "name": {"type": "string"}, "frame": {"type": "string"},
+                            "good_at": {"type": ["string", "null"]}, "poor_at": {"type": ["string", "null"]},
+                            "future_episodes": {"type": "integer", "minimum": 0},
+                        }, "required": ["name", "frame", "good_at", "poor_at", "future_episodes"]}},
                         "conditions_clear": {"type": "array", "items": {"type": "string"}},
                     },
                     "required": [
@@ -288,8 +306,13 @@ def roll_supporting_cast(
     divination: dict,
     core_places: dict[str, str],
     supporting_ids: list[str],
+    drawn_in_out: set[str] | None = None,
 ) -> tuple[dict[str, str], list[str]]:
     """Roll whereabouts (doubled where happenings reach) and optional draw-in for supporting cast.
+
+    When a supporting resident already has `closeness >= 1` toward an active resident and passes
+    a `draw_in` roll, they earn their own Evening choice (recorded in `drawn_in_out`) rather than
+    being forced to a single place. Otherwise they are placed by their `[whereabouts]` weights.
 
     Returns ({resident_id: starting_place}, [away_resident_ids]).
     """
@@ -307,26 +330,31 @@ def roll_supporting_cast(
         ch = characters[res_id]
         wb = ch.get("whereabouts") or {}
         if not wb:
-            known = ch.get("world", {}).get("known_places") or []
-            if known:
-                active_places[res_id] = known[0]
+            # Subjective place names do not establish an authoritative location.
+            away.append(res_id)
             continue
-        calling = [p for p in wb if p != "away" and p in happening_places]
-        chosen = dice.whereabouts(res_id, calling=calling)
 
-        # Draw-in check if this supporting resident already has closeness >= 1 with an active resident
-        drawn_place = None
+        # Once a relationship has grown (closeness >= 1), roll draw-in first; if drawn in, they get an Evening choice.
+        drawn_toward_place = None
         for other, rel in sorted((ch.get("relationships") or {}).items()):
             if int(rel.get("closeness", 0)) >= 1 and other in core_places:
                 candidate = core_places[other]
                 if candidate in wb and dice.draw_in(res_id, other):
-                    drawn_place = candidate
+                    drawn_toward_place = candidate
                     break
-        final_place = drawn_place or chosen
-        if final_place == "away":
+
+        if drawn_toward_place is not None:
+            active_places[res_id] = drawn_toward_place
+            if drawn_in_out is not None:
+                drawn_in_out.add(res_id)
+            continue
+
+        calling = [p for p in wb if p != "away" and p in happening_places]
+        chosen = dice.whereabouts(res_id, calling=calling)
+        if chosen == "away":
             away.append(res_id)
         else:
-            active_places[res_id] = final_place
+            active_places[res_id] = chosen
     return active_places, away
 
 
@@ -351,22 +379,19 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
 
 
 def _eligible_places_for(res_id: str, characters: dict, cast: dict, all_places: list[str], forced_place: str | None = None) -> list[str]:
-    if forced_place:
-        return [forced_place]
-    known = characters[res_id].get("world", {}).get("known_places")
-    wb_places = [p for p in characters[res_id].get("whereabouts", {}) if p != "away"]
-    if wb_places and known:
-        return [p for p in wb_places if p in known] or list(known)
-    if known:
-        return list(known)
-    return wb_places or vctx.resolve_home_places(cast[res_id]["zones"], all_places)
+    return resident_map.names(characters[res_id])
+
+
+def _subjective_place(character: dict, physical: str) -> str:
+    return next((name for name in resident_map.names(character)
+                 if name.casefold() == str(physical or "").casefold()), "an unfamiliar place")
 
 
 def run_episode(
     *,
     divination: dict,
     source_label: str,
-    episode_num: int = 1,
+    episode_num: int | None = None,
     seed: int | None = None,
     tired: bool = False,
     residents_override: list[str] | None = None,
@@ -376,6 +401,8 @@ def run_episode(
     no_embed: bool = False,
     caller: ModelCaller | None = None,
     out_dir: Path | None = None,
+    worldbuilding: Path | None = None,
+    story_dir: Path | None = None,
     dry_run: bool = False,
     verbose: bool = True,
 ) -> dict[str, Any]:
@@ -386,7 +413,10 @@ def run_episode(
         except Exception:
             pass
     paths = config.story_paths()
-    wb, story_dir = paths["worldbuilding"], paths["story"]
+    wb = Path(worldbuilding or paths["worldbuilding"])
+    story_dir = Path(story_dir or paths["story"])
+    if episode_num is None:
+        episode_num = vchron.next_episode_number(story_dir)
     shared, characters = vctx.load_characters(wb)
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
     cast = vctx.extract_cast_entries(seed_text)
@@ -394,6 +424,19 @@ def run_episode(
     valid_places = set(all_places)
     places_toml = vctx.load_places(wb)
     cond_defs = vctx.load_conditions()
+
+    def _starting_conditions(res_id: str) -> list[dict[str, Any]]:
+        conds: list[dict[str, Any]] = [dict(cond_defs["tired"])] if tired else []
+        for cond in conds:
+            cond.update({"id": f"condition-{res_id}-tired-{episode_num}", "future_episodes": 0, "_carried": False})
+        existing = {c["name"] for c in conds}
+        for c in vchron.active_conditions_for_episode(story_dir, res_id, cond_defs):
+            if c["name"] not in existing:
+                conds.append(c)
+                existing.add(c["name"])
+        return conds
+
+    ctx_paths = dict(worldbuilding=wb, story_dir=story_dir, characters_override=characters)
 
     div = normalize_divination_places(divination, valid_places)
     dice = vdice.Dice(seed=seed, characters=characters)
@@ -410,15 +453,42 @@ def run_episode(
     stored_memories = vm.load_memory_store(story_dir)
     embedder, embed_status = vn._try_embedder(no_embed or not stored_memories)
     ecfg, mcfg = config.embedding_settings(), config.memory_settings()
+    recalled_by_resident: dict[str, dict[str, dict[str, Any]]] = {}
+    # A resident's turn prompts are already visibility-filtered. Preserve them in
+    # the order actually sent, including repeated recall, for their Chroniclers.
+    resident_episode_transcripts: dict[str, list[dict[str, Any]]] = {}
+
+    def record_resident_turn(res_id: str, turn_id: str, kind: str, prompt: str,
+                             reply: dict, memory_result: vm.RetrievalResult | None = None,
+                             system_input: str | None = None) -> None:
+        memories: list[dict[str, Any]] = []
+        for memory in memory_result.memories if memory_result is not None else []:
+            record = memory.record
+            if res_id not in (record.get("visible_to") or []):
+                raise RuntimeError(f"Memory recall returned a record not visible to {res_id}")
+            memories.append({key: copy.deepcopy(record[key]) for key in ("id", "episode", "kind", "text", "visible_to") if key in record})
+        turn = {"turn_id": turn_id, "kind": kind}
+        if system_input is not None:
+            turn["system_input"] = system_input
+        turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
+        resident_episode_transcripts.setdefault(res_id, []).append(turn)
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str]) -> vm.RetrievalResult:
         q_text, q_tags = vm.turn_query(place=place, others_here=others, texts=texts)
-        return vm.recall(
+        result = vm.recall(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=q_tags, embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
             max_items=ecfg["max_items"], max_chars=ecfg["max_chars"],
         )
+        for memory in result.memories:
+            record = memory.record
+            if res_id not in (record.get("visible_to") or []):
+                raise RuntimeError(f"Memory recall returned a record not visible to {res_id}")
+            recalled_by_resident.setdefault(res_id, {})[record["id"]] = {
+                key: record[key] for key in ("id", "episode", "kind", "text", "visible_to")
+            }
+        return result
 
     # ---- Phase 0: Core opening order, supporting cast whereabouts, moods ----
     opening_order = dice.evening_order(core_ids) if len(core_ids) > 1 else list(core_ids)
@@ -426,7 +496,7 @@ def run_episode(
     resident_state: dict[str, dict[str, Any]] = {}
     for res_id in opening_order:
         rolled_mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)
-        conds = [dict(cond_defs["tired"])] if tired else []
+        conds = _starting_conditions(res_id)
         resident_state[res_id] = {
             "id": res_id,
             "name": cast[res_id]["name"],
@@ -446,14 +516,14 @@ def run_episode(
         sup_places, away_ids = roll_supporting_cast(dice, characters, div, {}, supporting_ids)
         for res_id, place in sup_places.items():
             rolled_mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)
-            conds = [dict(cond_defs["tired"])] if tired else []
+            conds = _starting_conditions(res_id)
             resident_state[res_id] = {
                 "id": res_id, "name": cast[res_id]["name"], "mood": rolled_mood["mood"],
                 "conditions": conds, "place": place, "visible_activity": "", "last_outcome": "",
                 "holding_reaction": None, "messages": [], "opening": None, "journal": None,
             }
         active_ids = opening_order + list(sup_places)
-        narr_sys = vctx.assemble_context("narrator.system", active_residents=active_ids, divination=div)
+        narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div)
         if out_dir:
             vn._prepare_dir(out_dir)
             (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
@@ -475,11 +545,17 @@ def run_episode(
     # ---- Phase 1: Opening Turns (core housemates in rolled order, then supporting cast) ----
     prior_leavers: list[tuple[str, str]] = []
     core_chosen_places: dict[str, str] = {}
+    prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
 
-    def run_opening(res_id: str, forced_place: str | None = None, leavers: list[tuple[str, str]] = ()) -> None:
+    def run_opening(
+        res_id: str,
+        forced_place: str | None = None,
+        leavers: list[tuple[str, str]] = (),
+        allow_away: bool = False,
+    ) -> str:
         st = resident_state[res_id]
         eligible = _eligible_places_for(res_id, characters, cast, all_places, forced_place=forced_place)
-        common = dict(resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
+        common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
         sys_p = vctx.assemble_context("resident.system", **common)
         mem_open = recall_for(res_id, None, [], [div.get("venus_message", ""), div.get("sky_and_weather", "")])
         open_p = vctx.assemble_context(
@@ -491,37 +567,69 @@ def run_episode(
         ]
         res = caller(f"{res_id}.opening", msgs, vn.evening_schema(eligible))
         reply = res["parsed"]
+        if not isinstance(reply, dict) or not isinstance(reply.get("where_i_go"), str) or not reply["where_i_go"].strip():
+            raise RuntimeError(f"{res_id} did not provide a usable opening intention")
+        record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), reply, mem_open,
+                             system_input=sys_p.verbatim.strip())
+        prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
+        origin = forced_place or (prior_physical if prior_physical in all_places else None)
+        nav = navigation.interpret_opening(
+            caller, resident_id=res_id, intention=reply["where_i_go"],
+            resident_map=resident_map.entries(characters[res_id], res_id), places=places_toml,
+            current_place=origin, allow_away=allow_away,
+        )
         msgs.append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
         st["messages"] = msgs
         st["opening"] = reply
-        st["place"] = reply["where_i_go"]
-        st["last_outcome"] = f"You settled in at {st['place']}."
-        st["visible_activity"] = f"Settling into {st['place']}."
+        st["place"] = nav["resolved_place"]
+        st["opening_navigation"] = nav
+        st["opening_resolved_place"] = st["place"]
+        if st["place"] != "away":
+            st["last_outcome"] = f"You settled in at {_subjective_place(characters[res_id], st['place'])}."
+            st["visible_activity"] = "Settling in."
         if verbose:
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
+        return st["place"]
 
     for res_id in opening_order:
         run_opening(res_id, leavers=prior_leavers)
         core_chosen_places[res_id] = resident_state[res_id]["place"]
-        prior_leavers.append((resident_state[res_id]["name"], resident_state[res_id]["place"]))
+        prior_leavers.append((resident_state[res_id]["name"], "somewhere beyond your sight"))
 
-    sup_places, away_ids = roll_supporting_cast(dice, characters, div, core_chosen_places, supporting_ids)
+    drawn_in_ids: set[str] = set()
+    sup_places, away_ids = roll_supporting_cast(
+        dice, characters, div, core_chosen_places, supporting_ids, drawn_in_out=drawn_in_ids
+    )
+    active_sup_ids: list[str] = []
     for res_id, start_place in sup_places.items():
         rolled_mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)
-        conds = [dict(cond_defs["tired"])] if tired else []
+        conds = _starting_conditions(res_id)
         resident_state[res_id] = {
             "id": res_id, "name": cast[res_id]["name"], "mood": rolled_mood["mood"],
             "conditions": conds, "place": start_place, "visible_activity": "", "last_outcome": "",
             "holding_reaction": None, "messages": [], "opening": None, "journal": None,
         }
-        run_opening(res_id, forced_place=start_place, leavers=())
+        if res_id in drawn_in_ids:
+            known_friends = [
+                (cast[o]["name"], core_chosen_places[o])
+                for o, r in sorted((characters[res_id].get("relationships") or {}).items())
+                if int(r.get("closeness", 0)) >= 1 and o in core_chosen_places
+            ]
+            chosen_pl = run_opening(res_id, forced_place=None, leavers=known_friends, allow_away=True)
+            if chosen_pl == "away":
+                away_ids.append(res_id)
+                del resident_state[res_id]
+                continue
+        else:
+            run_opening(res_id, forced_place=start_place, leavers=())
+        active_sup_ids.append(res_id)
 
-    active_ids = opening_order + list(sup_places)
+    active_ids = opening_order + active_sup_ids
     if verbose and away_ids:
         print(f"  [Whereabouts] Sitting this episode out (away): {', '.join(away_ids)}")
 
     # Assemble Narrator system prompt once for the episode
-    narr_sys = vctx.assemble_context("narrator.system", active_residents=active_ids, divination=div)
+    narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div)
     narrator_base_msg = {"role": "system", "content": narr_sys.verbatim.strip()}
 
     # Track live happenings, visible room events, and generated memory records
@@ -574,8 +682,7 @@ def run_episode(
         for res_id in active_ids:
             st = resident_state[res_id]
             place = st["place"]
-            known_set = set(characters[res_id].get("world", {}).get("known_places") or all_places)
-            neighbours = [nb for nb in places_toml.get(place, {}).get("neighbours", []) if nb in known_set or res_id == "anglerfish"]
+            neighbours = []
             others_here_ids = [o for o in active_ids if o != res_id and resident_state[o]["place"] == place]
             others_here = [
                 {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
@@ -598,11 +705,12 @@ def run_episode(
                 + ([st["last_outcome"]] if st["last_outcome"] else [])
                 + place_events,
             )
-            common = dict(resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
+            common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
             rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
             res = caller(f"{res_id}.round{round_num}", st["messages"], vn.round_schema(len(round_notices[res_id]), neighbours))
             reply = res["parsed"]
+            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd)
             st["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
             st["holding_reaction"] = None  # consumed this round
             round_replies[res_id] = reply
@@ -616,7 +724,7 @@ def run_episode(
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
                 why = (rn.get("why") or "").strip()
-                mem_parts = [f"At {place}, I noticed: {n['text'].strip()}"]
+                mem_parts = [f"At {_subjective_place(characters[res_id], place)}, I noticed: {n['text'].strip()}"]
                 if reading:
                     mem_parts.append(f"How I made sense of it: {reading}")
                 if why:
@@ -654,7 +762,7 @@ def run_episode(
                 for r in active_ids
             },
         }
-        judge_p = vctx.assemble_context("narrator.judge", active_residents=active_ids, divination=div, narrator_data=judge_data)
+        judge_p = vctx.assemble_context("narrator.judge", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=judge_data)
         judge_res = caller(
             f"narrator.judge.r{round_num}",
             [narrator_base_msg, {"role": "user", "content": judge_p.verbatim.strip()}],
@@ -759,26 +867,40 @@ def run_episode(
                 also_present_ids = [p for p in active_participants if p not in (speaker, listener)]
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
-                # Communication roll: housemates read everyday cues with no roll; strangers roll Fairly Hard Rapport
+                # Communication roll: housemates read everyday cues with no roll; strangers start at Fairly Hard,
+                # easing to Ordinary / Easy / no roll as closeness and learned `ways` grow across episodes.
                 rel_sp = characters[speaker].get("relationships", {}).get(listener)
                 rel_ls = characters[listener].get("relationships", {}).get(speaker)
+                learned_ways = list((rel_sp or {}).get("ways") or [])
                 is_housemates = bool((rel_sp and rel_sp.get("group") == "housemate") or (rel_ls and rel_ls.get("group") == "housemate"))
                 if is_housemates:
                     rel_summary = f"housemates (closeness {rel_sp.get('closeness', 0):+d}; everyday cues clear without a roll)"
                     comm_summary = "clear housemate cue (no roll needed)"
                 else:
                     toward_arg = listener if listener in characters[speaker].get("relationships", {}) else None
-                    rel_summary = (
-                        f"acquaintances (closeness {rel_sp.get('closeness', 0):+d})"
-                        if rel_sp else "strangers (unfamiliar species; Fairly Hard Rapport)"
-                    )
-                    comm_roll = dice.attempt(
-                        speaker, "rapport", "fairly hard",
-                        conditions=resident_state[speaker]["conditions"],
-                        toward=toward_arg,
-                        what=f"non-verbal signal to {listener}",
-                    )
-                    comm_summary = format_roll_for_narrator(comm_roll)
+                    sp_close = int((rel_sp or {}).get("closeness", 0))
+                    has_ways = bool(learned_ways)
+                    if sp_close >= 3 and has_ways:
+                        rel_summary = f"close companions (closeness {sp_close:+d} with shared signals; clear without a roll)"
+                        comm_summary = "shared learned signals at closeness +3 (no roll needed)"
+                    else:
+                        if has_ways or sp_close >= 2:
+                            comm_diff = "easy"
+                        elif sp_close == 1:
+                            comm_diff = "ordinary"
+                        else:
+                            comm_diff = "fairly hard"
+                        rel_summary = (
+                            f"acquaintances (closeness {sp_close:+d}; {comm_diff.title()} Rapport)"
+                            if rel_sp else "strangers (unfamiliar species; Fairly Hard Rapport)"
+                        )
+                        comm_roll = dice.attempt(
+                            speaker, "rapport", comm_diff,
+                            conditions=resident_state[speaker]["conditions"],
+                            toward=toward_arg,
+                            what=f"non-verbal signal to {listener}",
+                        )
+                        comm_summary = format_roll_for_narrator(comm_roll)
 
                 ex_med_data = {
                     "place": ex_place,
@@ -789,10 +911,11 @@ def run_episode(
                     "also_present": also_present_names,
                     "focus": focus,
                     "relationship_summary": rel_summary,
+                    "learned_ways": learned_ways,
                     "roll_summary": comm_summary,
                     "speaker_action": speaker_action,
                 }
-                med_p = vctx.assemble_context("narrator.exchange", active_residents=active_ids, divination=div, narrator_data=ex_med_data)
+                med_p = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=ex_med_data)
                 med_res = caller(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
@@ -822,11 +945,12 @@ def run_episode(
                     "holding_reaction": ex_holding,
                 }
                 mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"], med["how_it_landed"]])
-                common_l = dict(resident_id=listener, mood=lst["mood"], conditions=lst["conditions"], divination=div)
+                common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"], divination=div)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
                 l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"], vn.exchange_schema())
                 l_reply = l_res["parsed"]
+                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex)
                 lst["messages"].append({"role": "assistant", "content": json.dumps(l_reply, ensure_ascii=False, indent=1)})
 
                 beats_by_resident[listener].append({
@@ -913,7 +1037,7 @@ def run_episode(
             "exchange_summaries": exchange_summaries,
             "happening_turns": happening_turns,
         }
-        res_p = vctx.assemble_context("narrator.resolve", active_residents=active_ids, divination=div, narrator_data=resolve_data)
+        res_p = vctx.assemble_context("narrator.resolve", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=resolve_data)
         res_call = caller(
             f"narrator.resolve.r{round_num}",
             [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}],
@@ -939,19 +1063,41 @@ def run_episode(
         for out in resolved.get("outcomes") or []:
             r_id = out["resident"]
             st = resident_state[r_id]
+            destination = out.get("new_place")
+            if destination not in all_places:
+                raise RuntimeError(f"Narrator resolved {r_id}'s move to an unknown place")
+            if destination != st["place"] and destination not in (places_toml.get(st["place"], {}).get("neighbours") or []):
+                raise RuntimeError(f"Narrator resolved {r_id}'s move outside the actual neighboring places")
             st["place"] = out["new_place"]
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out["visible_activity"]
             st["holding_reaction"] = out.get("holding_reaction")
+            resident_episode_transcripts.setdefault(r_id, []).append({
+                "turn_id": f"round-{round_num}-outcome", "kind": "outcome",
+                "outcome": out["outcome"],
+            })
             # Condition updates
             existing_names = {c["name"] for c in st["conditions"]}
-            for cname in out.get("conditions_add") or []:
-                if cname in cond_defs and cname not in existing_names:
-                    st["conditions"].append(dict(cond_defs[cname]))
-                    existing_names.add(cname)
+            existing_ids = {c.get("id") for c in st["conditions"]}
+            for idx, added in enumerate(out.get("conditions_add") or [], 1):
+                if not isinstance(added, dict) or not isinstance(added.get("name"), str) or not added["name"].strip() or not isinstance(added.get("frame"), str) or not added["frame"].strip():
+                    raise RuntimeError(f"Invalid condition for {r_id}: name and frame are required")
+                if not any(isinstance(added.get(key), str) and added[key].strip() for key in ("good_at", "poor_at")):
+                    raise RuntimeError(f"Invalid condition for {r_id}: a good-at or poor-at is required")
+                future = added.get("future_episodes")
+                if type(future) is not int or future < 0:
+                    raise RuntimeError(f"Invalid condition duration for {r_id}")
+                if added["name"] in existing_names:
+                    raise RuntimeError(f"Duplicate active condition for {r_id}: {added['name']}")
+                condition = {key: added.get(key) for key in ("name", "frame", "good_at", "poor_at", "future_episodes")}
+                condition.update({"id": f"condition-{r_id}-{episode_num:03d}-{round_num:02d}-{idx:02d}", "_carried": False})
+                st["conditions"].append(condition)
+                existing_names.add(added["name"])
             to_clear = set(out.get("conditions_clear") or [])
             if to_clear:
-                st["conditions"] = [c for c in st["conditions"] if c["name"] not in to_clear]
+                if not to_clear <= existing_ids:
+                    raise RuntimeError(f"Unknown condition ID for {r_id}")
+                st["conditions"] = [c for c in st["conditions"] if c.get("id") not in to_clear]
 
         # Apply happening updates
         updates_by_name = {u["name"]: u for u in resolved.get("happening_updates") or []}
@@ -970,6 +1116,8 @@ def run_episode(
 
         rounds_log.append({
             "round": round_num,
+            "places_perceived": {r: _subjective_place(characters[r], resident_state[r]["place"])
+                                 for r in active_ids},
             "catching": round_catch_details,
             "notices": round_notices,
             "resident_replies": round_replies,
@@ -983,6 +1131,23 @@ def run_episode(
         if round_num >= min_rounds and resolved.get("episode_settled"):
             break
 
+    # Record closing turns for any happening that went completely unnoticed across all rounds
+    caught_happening_names = {
+        n["happening"]
+        for rlog in rounds_log
+        for nlist in (rlog.get("notices") or {}).values()
+        for n in (nlist or [])
+        if n.get("happening")
+    }
+    last_rolled_turns: dict[str, str] = {}
+    for rlog in rounds_log:
+        last_rolled_turns.update(rlog.get("happening_turns") or {})
+    unengaged_closing_turns: dict[str, str] = {}
+    for h in div.get("happenings") or []:
+        h_name = h.get("name", "")
+        if h_name and h_name not in caught_happening_names:
+            unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or dice.turn(h_name)
+
     # ---- Phase 3: Sealed Private Journals ----
     if verbose:
         print("\n--- Private Journals ---")
@@ -992,7 +1157,7 @@ def run_episode(
             {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
             for o in active_ids if o != res_id and resident_state[o]["place"] == st["place"]
         ]
-        common = dict(resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
+        common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
         jrn_p = vctx.assemble_context(
             "resident.journal", **common,
             journal_data={
@@ -1002,11 +1167,13 @@ def run_episode(
                 "holding_reaction": st["holding_reaction"],
                 "room_events": list(room_events_by_place.get(st["place"], [])),
                 "others_here": others_here_end,
+                "episode_notes": _journal_episode_notes(candidate_memories, res_id),
             },
         )
         st["messages"].append({"role": "user", "content": jrn_p.verbatim.strip()})
         j_res = caller(f"{res_id}.journal", st["messages"], vn.journal_schema(res_id))
         j_reply = j_res["parsed"]
+        record_resident_turn(res_id, "journal", "journal", jrn_p.verbatim.strip(), j_reply)
         st["messages"].append({"role": "assistant", "content": json.dumps(j_reply, ensure_ascii=False, indent=1)})
         st["journal"] = j_reply
         if verbose:
@@ -1032,13 +1199,24 @@ def run_episode(
                 "name": resident_state[r]["name"],
                 "starting_mood": resident_state[r]["mood"],
                 "ending_place": resident_state[r]["place"],
+                "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
+                "condition_carryover": [
+                    {key: value for key, value in {**c, "future_episodes": c.get("future_episodes", 0) - (1 if c.get("_carried") else 0)}.items() if key != "_carried"}
+                    for c in resident_state[r]["conditions"]
+                    if c.get("future_episodes", 0) - (1 if c.get("_carried") else 0) > 0
+                ],
                 "opening": resident_state[r]["opening"],
+                "opening_resolved_place": resident_state[r].get("opening_resolved_place"),
+                "opening_navigation": resident_state[r].get("opening_navigation"),
                 "journal": resident_state[r]["journal"],
+                "recalled_memories": list(recalled_by_resident.get(r, {}).values()),
+                "resident_episode_transcript": resident_episode_transcripts.get(r, []),
             }
             for r in active_ids
         },
         "rounds": rounds_log,
+        "unengaged_closing_turns": unengaged_closing_turns,
         "memory_record_count": len(candidate_memories),
     }
 
@@ -1392,12 +1570,209 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
     return out
 
 
+def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str]:
+    """Render the showrunner's Chronicler & Episode Overview right at the top of EPISODE-TRANSCRIPT.md."""
+    if not chronicler_summary:
+        return [
+            "**Quick Jump:** [Roll Summary ↓](#roll-summary-audit-tables) · "
+            "[1. Divination ↓](#1-divination-input-to-the-episode) · "
+            "[3. Openings ↓](#3-opening-turns-sealed-per-resident-conversations) · "
+            "[5. Private Journals ↓](#5-private-journals-sealed-end-of-episode-reflections)  ",
+            "*Chronicler has not been run on this episode folder yet (`python tools/venus_chronicler.py --episode-dir <folder>`).*",
+            "",
+        ]
+
+    mode = chronicler_summary.get("mode", "rehearsal")
+    val = chronicler_summary.get("validation") or {}
+    hard_errs = val.get("hard_errors") or []
+    soft_adj = val.get("soft_adjustments") or []
+    props = chronicler_summary.get("proposals") or []
+    diffs = chronicler_summary.get("file_diffs") or {}
+    w_rep = chronicler_summary.get("world_reply") or {}
+
+    mode_badge = (
+        "Applied to `world/`"
+        if mode == "applied"
+        else ("HELD on Hard Error (`world/` untouched)" if mode == "held_on_hard_error" else "Rehearsal (`world/` untouched)")
+    )
+    out = [
+        "**Quick Jump:** [Chronicler Overview ↓](#chronicler-and-episode-overview) · "
+        "[Roll Summary ↓](#roll-summary-audit-tables) · "
+        "[1. Divination ↓](#1-divination-input-to-the-episode) · "
+        "[5. Private Journals ↓](#5-private-journals-sealed-end-of-episode-reflections) · "
+        "[6. Chronicler Verbatim & File Diffs ↓](#6-chronicler-verbatim-replies-and-file-diffs)",
+        "",
+        "---",
+        "",
+        "## Chronicler and Episode Overview",
+        "",
+        f"> [!abstract] Author: Chronicler (`{chronicler_summary.get('model', 'gemma4:26b')}`) + Python rule checks (`tools/venus_chronicler.py`) · Status: **{mode_badge}**",
+        "> High-level showrunner summary for reviewing and tuning how this episode played out and what carries forward into Episode N+1. "
+        "[Jump to Section 6 for verbatim Chronicler JSON replies, rule-check details, and unified file diffs ↓](#6-chronicler-verbatim-replies-and-file-diffs)",
+        "",
+    ]
+
+    digest = (chronicler_summary.get("episode_digest") or "").strip()
+    if digest:
+        out += ["### Episode Story", "", digest, ""]
+
+    res_rows = chronicler_summary.get("resident_overview") or []
+    if res_rows:
+        out += [
+            "### Resident Arcs & Carry-Forward State",
+            "",
+            "| Resident | Start Mood | Path | Journal & What Lingers | Carry-Forward (Pulls, Conditions & Sheet Updates) |",
+            "|---|---|---|---|---|",
+        ]
+        for row in res_rows:
+            carry_bits: list[str] = []
+            if row.get("active_conditions"):
+                carry_bits.append("Conditions: " + ", ".join(row["active_conditions"]))
+            if row.get("sheet_changes"):
+                carry_bits.append("Sheet: " + "; ".join(row["sheet_changes"]))
+            if row.get("lingering_pulls"):
+                carry_bits.append(f"Pulls ({len(row['lingering_pulls'])}): " + " / ".join(row["lingering_pulls"]))
+            carry_str = " · ".join(carry_bits) if carry_bits else "Steady (no sheet changes)"
+            path_str = f"{row.get('opening_place', '?')} → {row.get('ending_place', '?')}"
+            arc_txt = str(row.get("episode_experience") or row.get("story_arc") or "").strip()
+            lingers_txt = str(row.get("what_lingers") or "").strip()
+            arc_cell = f"{arc_txt} *(Lingers: {lingers_txt})*" if (arc_txt and lingers_txt) else (arc_txt or lingers_txt)
+            out.append(
+                f"| **{row.get('name', row.get('id'))}** (`{row.get('id')}`) "
+                f"| `{row.get('starting_mood', '?')}` "
+                f"| {_td(path_str, 65)} "
+                f"| {_td(arc_cell, 240)} "
+                f"| {_td(carry_str, 240)} |"
+            )
+        out.append("")
+
+    # World carry-forward bullets (prefer merged world_state; fall back to raw world_reply for older summaries)
+    ws = chronicler_summary.get("world_state") if isinstance(chronicler_summary.get("world_state"), dict) else {}
+    raw_traces = ws.get("threads_and_traces") if "threads_and_traces" in ws else w_rep.get("lingering_traces_and_threads")
+    raw_mysteries = ws.get("open_mysteries") if "open_mysteries" in ws else w_rep.get("open_mysteries")
+    raw_themes = ws.get("emerging_themes") if "emerging_themes" in ws else w_rep.get("emerging_themes")
+    traces = raw_traces if isinstance(raw_traces, list) else (raw_traces.get("append", []) if isinstance(raw_traces, dict) else [])
+    mysteries = raw_mysteries if isinstance(raw_mysteries, list) else (raw_mysteries.get("append", []) if isinstance(raw_mysteries, dict) else [])
+    themes = raw_themes if isinstance(raw_themes, list) else (raw_themes.get("append", []) if isinstance(raw_themes, dict) else [])
+    dsu = w_rep.get("deep_signal_update") or {}
+    out += ["### What Carries Forward in World & Files", ""]
+    out.append(
+        f"- **Files staged / modified ({len(diffs)}):** "
+        + (", ".join(f"`{p}`" for p in sorted(diffs)) if diffs else "none")
+        + f" · **Memory records:** `{chronicler_summary.get('memory_record_count', 0)}` "
+        + (f"(committed `{chronicler_summary.get('memory_records_committed', 0)}`)" if mode == "applied" else "(staged)")
+    )
+    if ws.get("world_arc"):
+        out.append(f"- **World arc so far:** {ws['world_arc']}")
+    for t in traces:
+        out.append(f"- **World trace / thread:** {t}")
+    for m in mysteries:
+        out.append(f"- **Open mystery:** {m}")
+    if dsu.get("active_signal_for_diviner"):
+        out.append(f"- **Anglerfish `deep_signal` carried to next Diviner:** {dsu['active_signal_for_diviner']}")
+    if dsu.get("pending_reply_for_away_anglerfish"):
+        out.append(f"- **Queued `pending_deep_reply` for away Anglerfish:** {dsu['pending_reply_for_away_anglerfish']}")
+    if int(chronicler_summary.get("episode", 1)) >= 3:
+        for th in themes:
+            out.append(f"- **Emerging theme:** {th}")
+    out.append("")
+
+    if hard_errs:
+        out.append("> [!danger] Hard Rule-Check Errors (`world/` was NOT modified)")
+        for e in hard_errs:
+            out.append(f"> - {e}")
+        out.append("")
+    if soft_adj:
+        out.append("> [!warning] Soft Rule-Check Adjustments Applied by Python")
+        for a in soft_adj:
+            out.append(f"> - {a}")
+        out.append("")
+    if props:
+        out.append("> [!important] Flagged Showrunner Proposals (Held for Human Review)")
+        for p in props:
+            nm = f" `{p['name']}`" if p.get("name") else ""
+            out.append(f"> - **[{p.get('scope', '?')} · `{p.get('kind', '?')}`]{nm}:** {p.get('proposal', '')} *(Why: {p.get('why', '')})*")
+        out.append("")
+    if not hard_errs and not soft_adj and not props:
+        out += [
+            "> [!success] Rule Checks Clean",
+            "> All Chronicler outputs passed validation with zero adjustments or flagged proposals.",
+            "",
+        ]
+    return out
+
+
+def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
+    """Render Section 6: verbatim per-resident & world Chronicler JSON replies, validation, and unified file diffs."""
+    out = [
+        "---",
+        "",
+        "## 6. Chronicler Verbatim Replies and File Diffs",
+        "",
+        f"> [!info] Author: Chronicler model (`{chronicler_summary.get('model', 'gemma4:26b')}`) + Python validation (`tools/venus_chronicler.py`)",
+        "> Complete verbatim JSON replies from each sealed `chronicler.resident` call and `chronicler.world`, followed by `chronicler-validation.json` and unified before/after diffs.",
+        "",
+        "### Episode Record Pass (Verbatim JSON)",
+        "",
+    ]
+    for res_id, rep in (chronicler_summary.get("resident_record_replies") or {}).items():
+        out += [f"#### `{res_id}` record", "", *_json_block(rep), ""]
+    if chronicler_summary.get("world_record_reply") is not None:
+        out += ["#### World record", "", *_json_block(chronicler_summary["world_record_reply"]), ""]
+    out += [
+        "### 6A. Per-Resident Chronicler Replies (Verbatim JSON)",
+        "",
+    ]
+    for res_id, rep in (chronicler_summary.get("resident_replies") or {}).items():
+        out += [
+            f"#### `{res_id}` (`chronicler-resident-{res_id}-reply.json`)",
+            "",
+            *_json_block(rep),
+            "",
+        ]
+    out += [
+        "### 6B. World Chronicler Reply (`chronicler-world-reply.json`)",
+        "",
+        *_json_block(chronicler_summary.get("world_reply") or {}),
+        "",
+    ]
+    if chronicler_summary.get("story_reply") is not None:
+        out += [
+            "### 6C. Storyteller Reply (`chronicler-story-reply.json`)",
+            "",
+            *_json_block(chronicler_summary.get("story_reply") or {}),
+            "",
+        ]
+    val_hdr = "6D" if chronicler_summary.get("story_reply") is not None else "6C"
+    diff_hdr = "6E" if chronicler_summary.get("story_reply") is not None else "6D"
+    out += [
+        f"### {val_hdr}. Python Rule-Check Validation (`chronicler-validation.json`)",
+        "",
+        *_json_block(chronicler_summary.get("validation") or {}),
+        "",
+    ]
+    diffs = chronicler_summary.get("file_diffs") or {}
+    if diffs:
+        out += [f"### {diff_hdr}. Unified File Diffs (`world.md`, `<char>.md`, `<char>.toml`)", ""]
+        for rel_path, diff_txt in sorted(diffs.items()):
+            out += [
+                f"#### `{rel_path}`",
+                "",
+                "```diff",
+                diff_txt.rstrip(),
+                "```",
+                "",
+            ]
+    return out
+
+
 def render_transcript(
     ep: dict,
     div: dict,
     *,
     dice_log: list[dict] | None = None,
     memory_records: list[dict] | None = None,
+    chronicler_summary: dict | None = None,
     model_name: str = "gemma4:26b",
 ) -> str:
     """Render a full, unabridged, author-labelled trace of the episode (literal model JSON + code steps)."""
@@ -1414,8 +1789,9 @@ def render_transcript(
         f"**Housemate opening order:** {' → '.join(ep['opening_order'])}",
         "",
         "> [!quote] How to read this transcript",
-        "> Every block is labelled with its exact **Author** (Diviner model, Python code, a specific Resident model, or Narrator model). Every model section shows the **literal, complete JSON output** returned by that model, and every Python code section explains what the deterministic code rolled or enforced.",
+        "> Every block is labelled with its exact **Author** (Diviner model, Python code, a specific Resident model, Narrator model, or Chronicler model). Every model section shows the **literal, complete JSON output** returned by that model, and every Python code section explains what the deterministic code rolled or enforced.",
         "",
+        *_render_chronicler_top_overview(chronicler_summary),
         *_render_roll_summary_tables(ep, rolls),
         "---",
         "",
@@ -1548,7 +1924,8 @@ def render_transcript(
                 ]
                 for b in ex["beats"]:
                     sp, ls = b["speaker"], b["listener"]
-                    sp_nm, ls_nm = ep["residents"][sp]["name"], ep["residents"][ls]["name"]
+                    sp_nm = (ep["residents"].get(sp) or {}).get("name", sp)
+                    ls_nm = (ep["residents"].get(ls) or {}).get("name", ls)
                     med_obj = {
                         "what_they_did": b["what_they_did"],
                         "how_it_landed": b["how_it_landed"],
@@ -1598,12 +1975,17 @@ def render_transcript(
             "",
         ]
 
-    # 6. Complete Dice Log & Candidate Memory Records (Python code)
+    # 6. Chronicler (when run) + Complete Dice Log & Candidate Memory Records (Python code)
+    next_sec = 6
+    if chronicler_summary is not None:
+        lines += _render_chronicler_detail_section(chronicler_summary)
+        next_sec = 7
+
     if rolls:
         lines += [
             "---",
             "",
-            "## 6. Complete Seeded Dice Log (Python Code Audit)",
+            f"## {next_sec}. Complete Seeded Dice Log (Python Code Audit)",
             "",
             "> [!note] Author: Python code (`tools/venus_dice.py` · `dice-rolls.json`)",
             f"> Every single random roll in this episode in exact sequence (`seed = {ep['dice_seed']}`), reproducible bit-for-bit:",
@@ -1612,12 +1994,13 @@ def render_transcript(
         for r in rolls:
             lines.append(f"- {_format_code_roll(r)}")
         lines.append("")
+        next_sec += 1
 
     if memory_records is not None:
         lines += [
             "---",
             "",
-            "## 7. Candidate Memory Records Produced (Python Code Audit)",
+            f"## {next_sec}. Candidate Memory Records Produced (Python Code Audit)",
             "",
             "> [!note] Author: Python code (`tools/venus_memory.py` · `memory-records.jsonl`)",
             f"> Built **{len(memory_records)}** visibility-gated memory records (`journal`, `perceived`, `exchange`), each strictly locked to `visible_to: [perspective]` so no resident can ever recall another's private record:",
@@ -1632,9 +2015,7 @@ def render_transcript(
 def rerender_episode_dir(ep_dir: Path) -> Path:
     """Re-render EPISODE-TRANSCRIPT.md from an existing saved episode folder without calling Ollama."""
     ep = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
-    src = ep["source"]
-    src_path = (REPO / src / vd.HANDOFF_FILE) if (REPO / src / vd.HANDOFF_FILE).exists() else (REPO.parent / src)
-    div = json.loads(src_path.read_text(encoding="utf-8"))
+    div = vchron._resolve_divination_for_episode(ep, ep_dir)
     dice_path = ep_dir / "dice-rolls.json"
     dice_log = json.loads(dice_path.read_text(encoding="utf-8")).get("rolls", []) if dice_path.exists() else []
     mem_path = ep_dir / "memory-records.jsonl"
@@ -1642,8 +2023,13 @@ def rerender_episode_dir(ep_dir: Path) -> Path:
         [json.loads(l) for l in mem_path.read_text(encoding="utf-8").splitlines() if l.strip()]
         if mem_path.exists() else None
     )
+    chron_path = ep_dir / "chronicler-summary.json"
+    chron_summary = json.loads(chron_path.read_text(encoding="utf-8")) if chron_path.exists() else None
     out = ep_dir / "EPISODE-TRANSCRIPT.md"
-    out.write_text(render_transcript(ep, div, dice_log=dice_log, memory_records=mem_records), encoding="utf-8")
+    out.write_text(
+        render_transcript(ep, div, dice_log=dice_log, memory_records=mem_records, chronicler_summary=chron_summary),
+        encoding="utf-8",
+    )
     return out
 
 
@@ -1658,7 +2044,7 @@ def main(argv=None) -> int:
     src.add_argument("--divination", help="folder name under private/diviner/")
     src.add_argument("--sample", action="store_true", help="use world/fixtures/sample-divination.json")
     src.add_argument("--rerender", help="folder name under private/night/episode/ to re-render EPISODE-TRANSCRIPT.md")
-    parser.add_argument("--episode", type=int, default=1, help="episode number for memory record IDs (default 1)")
+    parser.add_argument("--episode", type=int, default=None, help="episode number (default: ledger last_episode + 1, or 1)")
     parser.add_argument("--seed", type=int, help="dice seed for reproducible rolls")
     parser.add_argument("--tired", action="store_true", help="apply late-night tiredness")
     parser.add_argument("--residents", help="comma-separated resident slugs (omit for full cast with supporting whereabouts)")
@@ -1666,12 +2052,14 @@ def main(argv=None) -> int:
     parser.add_argument("--max-rounds", type=int, default=3)
     parser.add_argument("--max-exchange-beats", type=int, default=4)
     parser.add_argument("--model", default="gemma4:26b")
-    parser.add_argument("--num-ctx", type=int, default=32768)
+    parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--think", action="store_true")
     parser.add_argument("--no-embed", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="roll cast & assemble Narrator prompt without calling Ollama")
     parser.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing in place")
+    parser.add_argument("--chronicle", action="store_true", help="run venus_chronicler after the episode completes (rehearsal unless --apply)")
+    parser.add_argument("--apply", action="store_true", help="when used with --chronicle, commit Chronicler updates to world/")
     args = parser.parse_args(argv)
 
     if args.rerender:
@@ -1689,8 +2077,9 @@ def main(argv=None) -> int:
         source_label, tag_prefix = str(div_run.relative_to(REPO)), div_run.name.split("_")[0]
         late = vn._divination_late_night(div_run)
 
+    ep_num = args.episode if args.episode is not None else vchron.next_episode_number(config.story_paths()["story"])
     residents_override = [r.strip() for r in args.residents.split(",") if r.strip()] if args.residents else None
-    base_name = f"ep{args.episode:03d}-{tag_prefix}" + ("-dry-run" if args.dry_run else "")
+    base_name = f"ep{ep_num:03d}-{tag_prefix}" + ("-dry-run" if args.dry_run else "")
     run_name = f"{base_name}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
     out_dir = OUTPUT / run_name
 
@@ -1698,7 +2087,7 @@ def main(argv=None) -> int:
     run_episode(
         divination=divination,
         source_label=source_label,
-        episode_num=args.episode,
+        episode_num=ep_num,
         seed=args.seed,
         tired=bool(args.tired or late),
         residents_override=residents_override,
@@ -1710,6 +2099,17 @@ def main(argv=None) -> int:
         out_dir=out_dir,
         dry_run=args.dry_run,
     )
+    if args.chronicle:
+        chron_caller = None if args.dry_run else vchron._default_ollama_caller(args.model, args.num_ctx, 0.5, args.think)
+        vchron.run_chronicler(
+            ep_dir=out_dir,
+            divination=divination,
+            apply=args.apply,
+            dry_run=args.dry_run,
+            no_embed=args.no_embed,
+            caller=chron_caller,
+            model_name=args.model,
+        )
     return 0
 
 

@@ -53,6 +53,18 @@ def memory_settings() -> dict:
     return {"mode": "search", "recent_count": 3, **_merged_section("memory")}
 
 
+def continuity_settings() -> dict:
+    """The shared recent-journal and Chronicler episode window."""
+    settings = {"recent_episodes": 3, "growth_verification_calls": 3, **_merged_section("continuity")}
+    count = settings["recent_episodes"]
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise ValueError("[continuity].recent_episodes must be a positive integer")
+    reviews = settings["growth_verification_calls"]
+    if not isinstance(reviews, int) or isinstance(reviews, bool) or reviews < 1:
+        raise ValueError("[continuity].growth_verification_calls must be a positive integer")
+    return settings
+
+
 if __name__ == "__main__":
     for key, path in story_paths().items():
         print(f"{key:14}{path}{'' if path.is_dir() else '  (missing)'}")

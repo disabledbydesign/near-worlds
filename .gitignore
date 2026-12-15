@@ -8,3 +8,6 @@ preview/
 config.local.toml
 .env
 .claude/settings.local.json
+
+# private activity records from tools/venus_activity.py
+private/

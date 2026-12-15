@@ -1,0 +1,333 @@
+"""Staging and verification loops for resident Chroniclers.
+
+The loop does not apply or persist anything. The caller supplies validation,
+resident-scoped lookup, and preview functions against the original pass state.
+The incremental loop preserves earlier proposed changes across lookups; lookup
+results are supplied only after the combined proposal passes validation.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Callable, Sequence
+from typing import Any
+
+
+class DraftLoopError(RuntimeError):
+    """A held draft, with the response and context for diagnostics."""
+
+    def __init__(self, message: str, *, reply: Any = None,
+                 messages: list[dict[str, str]] | None = None,
+                 errors: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.reply = copy.deepcopy(reply)
+        self.messages = copy.deepcopy(messages or [])
+        self.errors = list(errors or [])
+
+
+def _change_items(response: dict, *, record: bool) -> list[tuple[str, str, Any, str | None]]:
+    """Split a response into separately withdrawable changes."""
+    out = []
+    fields = ("arc",) if record else ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes")
+    for field in fields:
+        for operation, items in response[field].items():
+            out.extend((field, operation, copy.deepcopy(item), None) for item in items)
+    if not record:
+        for rel in response["relationship_updates"]:
+            before = len(out)
+            for op in ("regard", "ways_append", "ways_revise", "ways_remove", "closeness_delta"):
+                value = rel[op]
+                if op in ("regard", "closeness_delta"):
+                    if value is not None:
+                        out.append(("relationship_updates", op, copy.deepcopy(value), rel["who"]))
+                else:
+                    out.extend(("relationship_updates", op, copy.deepcopy(item), rel["who"]) for item in value)
+            if len(out) == before:
+                out.append(("relationship_updates", "create", None, rel["who"]))
+    return out
+
+
+def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence[str]) -> dict:
+    result = copy.deepcopy(template)
+    result["withdraw_staged_changes"] = []
+    for field in lookup_fields:
+        result[field] = []
+    for field, value in list(result.items()):
+        if field in lookup_fields or field == "withdraw_staged_changes":
+            continue
+        if isinstance(value, dict):
+            result[field] = {key: [] for key in value}
+        elif isinstance(value, list):
+            result[field] = []
+    relationships = {}
+    for change in staged:
+        field, op, value = change["field"], change["operation"], copy.deepcopy(change["value"])
+        if field == "relationship_updates":
+            who = change["who"]
+            rel = relationships.setdefault(who, {"who": who, "regard": None, "ways_append": [],
+                                               "ways_revise": [], "ways_remove": [], "closeness_delta": None})
+            if op == "create":
+                continue
+            if op in ("regard", "closeness_delta"):
+                if rel[op] is not None:
+                    raise ValueError(f"{who}: withdraw the previous staged {op} before replacing it")
+                rel[op] = value
+            else:
+                rel[op].append(value)
+        else:
+            result[field][op].append(value)
+    if "relationship_updates" in result:
+        result["relationship_updates"] = list(relationships.values())
+    return result
+
+
+def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
+                         check: Callable, input_check: Callable, lookup_fields: Sequence[str],
+                         resolve_lookups: Callable, preview: Callable, verify: bool,
+                         max_verifications: int = 3) -> tuple[dict, float, list[dict]]:
+    """Stage only new changes each round; no state is persisted before confirmation."""
+    if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
+        raise ValueError("draft loop needs a system message")
+    if verify and (type(max_verifications) is not int or max_verifications < 1):
+        raise ValueError("max_verifications must be a positive integer")
+    if not lookup_fields or len(set(lookup_fields)) != len(lookup_fields):
+        raise ValueError("lookup fields must be nonempty and distinct")
+    base = copy.deepcopy(messages)
+    current = copy.deepcopy(base)
+    staged: list[dict] = []
+    next_id = 1
+    results: list[Any] = []
+    elapsed = 0.0
+    reviews = 0
+    reviewing = False
+    last_reply = None
+
+    def candidate(obj):
+        withdrawals = obj.get("withdraw_staged_changes", [])
+        if not isinstance(withdrawals, list) or len(set(withdrawals)) != len(withdrawals):
+            raise ValueError("withdraw_staged_changes must contain distinct staged change IDs")
+        available = {item["id"] for item in staged}
+        if any(not isinstance(ident, str) or ident not in available for ident in withdrawals):
+            raise ValueError("withdraw_staged_changes contains an unknown staged change ID")
+        proposed = [copy.deepcopy(item) for item in staged if item["id"] not in withdrawals]
+        staged_indexes: dict[tuple[str, str | None, int], str] = {}
+        for prev in proposed:
+            p_op = prev["operation"]
+            p_val = prev["value"]
+            if p_op in ("revise", "ways_revise") and isinstance(p_val, dict):
+                for idx in p_val.get("replace") or []:
+                    if type(idx) is int:
+                        staged_indexes[(prev["field"], prev.get("who"), idx)] = prev["id"]
+            elif p_op in ("remove", "ways_remove") and isinstance(p_val, dict) and type(p_val.get("index")) is int:
+                staged_indexes[(prev["field"], prev.get("who"), p_val["index"])] = prev["id"]
+        for offset, (field, op, value, who) in enumerate(_change_items(obj, record=not verify)):
+            if op in ("revise", "ways_revise") and isinstance(value, dict):
+                for idx in value.get("replace") or []:
+                    if (field, who, idx) in staged_indexes:
+                        cid = staged_indexes[(field, who, idx)]
+                        raise ValueError(f"{field} entry {idx} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
+            elif op in ("remove", "ways_remove") and isinstance(value, dict) and (field, who, value.get("index")) in staged_indexes:
+                cid = staged_indexes[(field, who, value["index"])]
+                raise ValueError(f"{field} entry {value['index']} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
+            item = {"id": f"change-{next_id + offset:03d}", "field": field, "operation": op, "value": value}
+            if who is not None:
+                item["who"] = who
+            proposed.append(item)
+        combined = _assemble_staged(obj, proposed, lookup_fields)
+        for field in lookup_fields:
+            combined[field] = copy.deepcopy(obj[field])
+        return proposed, combined
+
+    def check_response(obj):
+        errors = input_check(obj)
+        if errors:
+            return errors
+        try:
+            _, combined = candidate(obj)
+        except (TypeError, KeyError, ValueError) as exc:
+            return [str(exc)]
+        return check(combined)
+
+    while True:
+        if reviewing:
+            if reviews >= max_verifications:
+                raise DraftLoopError(f"{label}: verification limit reached; run held", reply=last_reply, messages=current)
+            reviews += 1
+        suffix = ".verify" if reviewing else (".with_history" if last_reply is not None else "")
+        parsed, seconds, errors = call(label + suffix, copy.deepcopy(current), check_response)
+        elapsed += float(seconds or 0.0)
+        if errors or not isinstance(parsed, dict):
+            detail = errors or ["expected a JSON object"]
+            raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(detail), reply=parsed, messages=current, errors=detail)
+        errors = check_response(parsed)
+        if errors:
+            raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors), reply=parsed, messages=current, errors=errors)
+        proposed, combined = candidate(parsed)
+        changed = proposed != staged
+        next_id += len(_change_items(parsed, record=not verify))
+        staged = proposed
+        last_reply = copy.deepcopy(parsed)
+        has_requests = any(parsed[field] for field in lookup_fields)
+        if reviewing and not changed and not has_requests:
+            combined.pop("withdraw_staged_changes", None)
+            return combined, round(elapsed, 1), current
+        if has_requests:
+            try:
+                results.append(copy.deepcopy(resolve_lookups(parsed)))
+            except Exception as exc:
+                raise DraftLoopError(f"{label}: lookup failed: {exc}", reply=parsed, messages=current) from exc
+        if not has_requests and not verify:
+            combined.pop("withdraw_staged_changes", None)
+            return combined, round(elapsed, 1), current
+        if not has_requests:
+            reviewing = True
+        try:
+            draft = _draft_without_requests(combined, lookup_fields)
+            draft.pop("withdraw_staged_changes", None)
+            payload = json.dumps({"staged_changes": staged, "preview": preview(draft)}, ensure_ascii=False, indent=2)
+            material = json.dumps(results, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}", reply=parsed, messages=current) from exc
+        current = copy.deepcopy(base)
+        if results:
+            current[0]["content"] += "\n\n## Requested resident-scoped material\n" + material
+        current[0]["content"] += "\n\n## Staged changes and resulting preview\n" + payload
+        instruction = ("Look over your staged changes and the preview to check that each update landed as you meant it to. "
+                       "Check that every entry stays true to what the resident actually lived and keeps their own voice, cadence, and honest misreadings intact—"
+                       "withdraw or adjust anything that slipped into an outside summary, invented an unexperienced detail, or turned a single occasion into a permanent rule. "
+                       "Never repeat edits already listed in staged_changes: they are already kept unless you list their ID in withdraw_staged_changes (to replace a staged item, withdraw its ID in the same reply). "
+                       "Return only new changes or withdrawals and any lookups, or return all empty lists to confirm." if reviewing else
+                       "The requested material is supplied. Never repeat edits already listed in staged_changes—return only new changes or withdrawals and any further lookups; earlier changes stay staged.")
+        current.append({"role": "user", "content": instruction + " Use the originally supplied numbered lists."})
+
+
+def _draft_without_requests(response: dict[str, Any], lookup_fields: Sequence[str]) -> dict[str, Any]:
+    draft = copy.deepcopy(response)
+    for field in lookup_fields:
+        draft[field] = []
+    return draft
+
+
+def run_draft_loop(
+    *,
+    label: str,
+    messages: list[dict[str, str]],
+    call: Callable[[str, list[dict[str, str]], Callable[[dict[str, Any]], list[str]]],
+                   tuple[dict[str, Any] | None, float, list[str]]],
+    check: Callable[[dict[str, Any]], list[str]],
+    lookup_fields: Sequence[str],
+    resolve_lookups: Callable[[dict[str, Any]], Any],
+    preview: Callable[[dict[str, Any]], Any],
+    verify: bool = True,
+    max_verifications: int = 3,
+) -> tuple[dict[str, Any], float, list[dict[str, str]]]:
+    """Obtain a complete resident draft, optionally reviewed to confirmation.
+
+    ``call`` handles the configured model schema and retry policy and returns
+    ``(parsed, seconds, errors)``. ``check`` validates the whole response against
+    source material already visible at the start of this round. The lookup
+    resolver runs *after* validation and can then add returned sources to the
+    visibility set used by subsequent checks. It must reject invalid or repeated
+    requests and return only material this resident may see. ``preview`` must
+    compute a result from the original state and a request-free draft without
+    writing persistent state; it receives a fresh copy on each call.
+
+    All lookup fields are required arrays even during verification. The full
+    replacement draft and original context remain visible on subsequent calls;
+    the system prompt accumulates lookup results, not prior draft versions.
+    A verification response confirms only when every lookup list is empty and
+    the draft equals the one whose preview was just displayed. A changed draft,
+    including an empty one, requires a further review. ``verify=False`` is used
+    for a record pass, which completes as soon as no further lookup is requested.
+    """
+    if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
+        raise ValueError("draft loop needs a system message")
+    if verify and (type(max_verifications) is not int or max_verifications < 1):
+        raise ValueError("max_verifications must be a positive integer")
+    if not lookup_fields or len(set(lookup_fields)) != len(lookup_fields):
+        raise ValueError("lookup fields must be nonempty and distinct")
+
+    base = copy.deepcopy(messages)
+    if any(not isinstance(x, dict) or "content" not in x or "role" not in x for x in base):
+        raise ValueError("draft loop messages must have role and content")
+    last_reply: dict[str, Any] | None = None
+    results: list[Any] = []
+    current_messages = copy.deepcopy(base)
+    elapsed = 0.0
+    reviews = 0
+    reviewing = False
+    shown_draft: dict[str, Any] | None = None
+
+    def check_response(obj: dict[str, Any]) -> list[str]:
+        missing = [field for field in lookup_fields if not isinstance(obj.get(field), list)]
+        if missing:
+            return ["lookup fields must be arrays: " + ", ".join(missing)]
+        return check(obj)
+
+    def context_for(draft: dict[str, Any], *, review: bool) -> list[dict[str, str]]:
+        try:
+            rendered = preview(copy.deepcopy(draft))
+            payload = json.dumps({"draft": draft, "preview": rendered}, ensure_ascii=False, indent=2)
+            material = json.dumps(results, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}",
+                                 reply=last_reply, messages=current_messages) from exc
+        out = copy.deepcopy(base)
+        if results:
+            out[0]["content"] += "\n\n## Requested resident-scoped material\n" + material
+        out[0]["content"] += "\n\n## Complete draft and resulting preview\n" + payload
+        instruction = ("Look over your draft and the preview to check that each update landed as you meant it to. "
+                       "Check that every entry stays true to what the resident actually lived and keeps their own voice, cadence, and honest misreadings intact—"
+                       "adjust anything that slipped into an outside summary, invented an unexperienced detail, or turned a single occasion into a permanent rule. "
+                       "Return the same complete draft with empty lookup lists to confirm, "
+                       "or return the entire replacement draft and any further requests. "
+                       "Use the originally supplied numbered lists." if review else
+                       "The requested material is supplied. Return the entire replacement "
+                       "draft, retaining each change you still want, and any further requests. "
+                       "Use the originally supplied numbered lists.")
+        out.append({"role": "user", "content": instruction})
+        return out
+
+    while True:
+        if reviewing:
+            if reviews >= max_verifications:
+                raise DraftLoopError(f"{label}: verification limit reached; run held",
+                                     reply=last_reply, messages=current_messages)
+            reviews += 1
+        suffix = ".verify" if reviewing else (".with_history" if last_reply is not None else "")
+        parsed, seconds, errors = call(label + suffix, copy.deepcopy(current_messages), check_response)
+        elapsed += float(seconds or 0.0)
+        if errors or not isinstance(parsed, dict):
+            detail = errors or ["expected a JSON object"]
+            raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(detail),
+                                 reply=parsed, messages=current_messages, errors=detail)
+        # An adapter is expected to call check_response. Validate here as well so
+        # a caller cannot accidentally bypass the privacy or source checks.
+        errors = check_response(parsed)
+        if errors:
+            raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors),
+                                 reply=parsed, messages=current_messages, errors=errors)
+        last_reply = copy.deepcopy(parsed)
+        draft = _draft_without_requests(parsed, lookup_fields)
+        has_requests = any(parsed[field] for field in lookup_fields)
+
+        if reviewing and not has_requests and draft == shown_draft:
+            return draft, round(elapsed, 1), current_messages
+
+        if has_requests:
+            try:
+                material = resolve_lookups(copy.deepcopy(parsed))
+            except Exception as exc:
+                raise DraftLoopError(f"{label}: lookup failed: {exc}",
+                                     reply=parsed, messages=current_messages) from exc
+            results.append(copy.deepcopy(material))
+            shown_draft = copy.deepcopy(draft) if reviewing else None
+            current_messages = context_for(draft, review=reviewing)
+            continue
+
+        if not verify:
+            return draft, round(elapsed, 1), current_messages
+
+        reviewing = True
+        shown_draft = copy.deepcopy(draft)
+        current_messages = context_for(draft, review=True)

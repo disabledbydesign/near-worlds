@@ -10,6 +10,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_context as vctx  # noqa: E402
 import venus_night as vn  # noqa: E402
 
+
+def test_round_context_includes_condition_frame_and_modifier():
+    shaken = vctx.load_conditions()["shaken"]
+    prompt = vctx.assemble_context(
+        "resident.round", resident_id="cat", mood="calm", conditions=[shaken],
+        round_data={"place": "The Study", "notices": []},
+    ).verbatim
+    assert shaken["frame"] in prompt
+    assert shaken["poor_at"] in prompt
+
 # Machinery words no resident's prompt should contain. Story content is not listed here: what a
 # resident must not see is computed from the seed below, so no seed text is copied into this repo.
 # Not listed: "GIF" and "keyboard". The shared opening now tells every role that episodes become
@@ -74,6 +84,16 @@ def _all_prompts_for(resident_id: str) -> dict[str, vctx.AssembledPrompt]:
         "exchange": vctx.assemble_context("resident.exchange", **common, exchange_data=fx["exchange_data"]),
         "journal": vctx.assemble_context("resident.journal", **common, journal_data={"ending_place": fx["round_data"]["place"]}),
     }
+
+
+def test_journal_recap_allows_witnessed_actions_without_changing_turn_rules():
+    prompts = _all_prompts_for("cat")
+    journal = prompts["journal"].verbatim
+    assert "what you saw others do" in journal
+    assert "their inner thoughts remain their own" in journal
+    assert "never write what another creature thinks or does" not in journal
+    for turn in ("opening", "round", "exchange"):
+        assert "never write what another creature thinks or does" in prompts[turn].verbatim
 
 
 @pytest.mark.parametrize("resident_id", sorted(CHARACTERS))
@@ -155,8 +175,18 @@ def test_cat_system_block_order_matches_revisions():
     assert "where you start, not where you must stay" in tonight.lower()
     map_block = next(b.text for b in prompt.blocks if b.block_id == "places_for_resident")
     assert "Connects to:" not in map_block  # natural prose layout, not spreadsheet bullets
-    assert "The Study connects to The Porch" in map_block
+    assert "The Study connects to The Porch" not in map_block  # authoritative connections are not resident knowledge
     assert "The Deep" not in map_block  # dry-footed Cat does not start knowing underwater places
+
+
+def test_unknown_physical_place_is_not_disclosed_in_resident_turn():
+    prompt = vctx.assemble_context(
+        "resident.round", resident_id="cat", mood="curious",
+        round_data={"place": "SECRET_CANONICAL_PLACE", "notices": [], "others_here": [],
+                    "previous_outcome": "You pause and listen."},
+    )
+    assert "SECRET_CANONICAL_PLACE" not in prompt.verbatim
+    assert "unfamiliar place" in prompt.verbatim
 
 
 def test_visibility_enforcer_blocks_restricted_blocks_in_resident_context():
@@ -276,7 +306,7 @@ def test_unknown_zone_fails_loudly():
         vctx.resolve_home_places(["Mountain cave"], PLACES)
 
 
-def test_all_six_characters_follow_audience_and_relationship_contracts():
+def test_all_six_characters_follow_audience_and_relationship_contracts(tmp_path):
     trio = {"cat", "octopus", "inkblob"}
     strangers = {"axolotl", "anglerfish", "jellyfish"}
     assert set(CHARACTERS) == trio | strangers
@@ -286,7 +316,7 @@ def test_all_six_characters_follow_audience_and_relationship_contracts():
     assert {"tired", "soaked", "shaken", "emboldened", "uneasy"} <= set(conds)
 
     for res_id in sorted(CHARACTERS):
-        sys_p = vctx.assemble_context("resident.system", resident_id=res_id, mood="calm")
+        sys_p = vctx.assemble_context("resident.system", resident_id=res_id, mood="calm", story_dir=tmp_path)
         ids = [b.block_id for b in sys_p.blocks]
         story = next(b.text for b in sys_p.blocks if b.block_id == "resident_story_so_far")
         others = next(b.text for b in sys_p.blocks if b.block_id == "character_known_others")

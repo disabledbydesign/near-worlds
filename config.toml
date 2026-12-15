@@ -42,3 +42,8 @@ cache_dir = "private/memory-cache"
 [memory]
 mode = "search"
 recent_count = 3
+
+# Recent journals shown to residents and prior episodes shown to Chroniclers.
+[continuity]
+recent_episodes = 3
+growth_verification_calls = 3

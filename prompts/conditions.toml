@@ -2,9 +2,12 @@
 #
 # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
 # under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
-# applied only where it plainly bears. Who sets each, and for how long, is still to build: code
-# sets tired from the late-night flag; the narrator (soaked, shaken) and the chronicler
-# (emboldened, uneasy about a place) are not built yet.
+# applied only where it plainly bears. Code sets tired from the late-night flag.
+# During an episode the Narrator can add soaked or shaken and clear active conditions.
+# After an episode the resident's growth Chronicler can set emboldened or uneasy
+# for one or two of that resident's played episodes. The permitted names are also
+# defined in the Narrator and Chronicler schemas; adding a table here alone does not
+# make a new condition available to those roles.
 
 [tired]
 frame = "You are low on energy and move at an unhurried, heavy-lidded pace; warm quiet spots pull harder, though your distinct starting mood still colours how you feel and notice things."
@@ -26,3 +29,5 @@ good_at = "pressing on toward something uncertain"
 # Chronicler names the specific place when setting this condition across episodes.
 frame = "Something about a particular place still sits wrong with you; you are slower to settle there."
 poor_at = "keeping your composure in that place"
+place_frame = "Something about {place} still sits wrong with you; you are slower to settle there."
+place_poor_at = "keeping your composure at {place}"
