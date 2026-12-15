@@ -1,0 +1,150 @@
+﻿import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import venus_pilot as pilot
+import venus_diviner as diviner
+
+
+@pytest.fixture
+def setup_pilot(tmp_path, monkeypatch):
+    repo = tmp_path / 'machinery'
+    repo.mkdir()
+    real = tmp_path / 'world'
+    for name in ('worldbuilding', 'story'):
+        (real / name).mkdir(parents=True)
+        (real / name / 'marker').write_text(name)
+    monkeypatch.setattr(pilot.config, 'REPO', repo)
+    monkeypatch.setattr(pilot, 'PILOTS', repo / 'private' / 'pilot')
+    monkeypatch.setattr(pilot.config, 'story_paths', lambda: {'worldbuilding': real / 'worldbuilding', 'story': real / 'story'})
+    pilot.new('test')
+    return real, repo / 'private' / 'pilot' / 'test'
+
+
+def test_new_copies_and_refuses_existing(setup_pilot):
+    real, root = setup_pilot
+    (root / 'world' / 'story' / 'marker').write_text('changed')
+    assert (real / 'story' / 'marker').read_text() == 'story'
+    with pytest.raises(FileExistsError):
+        pilot.new('test')
+    with pytest.raises(ValueError):
+        pilot._pilot('../world')
+
+
+def stub_steps(monkeypatch, root, mode='applied'):
+    called = []
+    monkeypatch.setattr(pilot.chronicler, 'next_episode_number', lambda story: 1)
+    monkeypatch.setattr(pilot, 'collect_day', lambda day, out: {'items': []})
+    def current(record, day, out, dry):
+        called.append('currents')
+        pilot._write(out / 'input.json', {})
+        return {}
+    monkeypatch.setattr(pilot, 'run_currents', current)
+    def divine(reading, packet, out, wb, story, dry):
+        assert wb.is_relative_to(root) and story.is_relative_to(root)
+        called.append('diviner')
+        return {}
+    monkeypatch.setattr(pilot, 'run_diviner', divine)
+    monkeypatch.setattr(pilot.narrator, '_default_ollama_caller', lambda *a: None)
+    monkeypatch.setattr(pilot.chronicler, '_default_ollama_caller', lambda *a: None)
+    def narr(**kwargs):
+        assert kwargs['worldbuilding'].is_relative_to(root)
+        assert kwargs['story_dir'].is_relative_to(root)
+        called.append('narrator')
+        return {'episode': 1}
+    def chron(**kwargs):
+        assert kwargs['apply'] and kwargs['story_dir'].is_relative_to(root)
+        called.append('chronicler')
+        return {'mode': mode, 'validation': {'passed': mode == 'applied'}}
+    monkeypatch.setattr(pilot.narrator, 'run_episode', narr)
+    monkeypatch.setattr(pilot.chronicler, 'run_chronicler', chron)
+    return called
+
+
+def test_run_isolated_and_day_cannot_repeat(setup_pilot, monkeypatch):
+    real, root = setup_pilot
+    calls = stub_steps(monkeypatch, root)
+    pilot.run('test', '2026-01-01')
+    assert calls == ['currents', 'diviner', 'narrator', 'chronicler']
+    assert json.loads((root / 'pilot.json').read_text()) == {'days': ['2026-01-01'], 'episodes': [1]}
+    assert (real / 'story' / 'marker').read_text() == 'story'
+    with pytest.raises(ValueError, match='already used'):
+        pilot.run('test', '2026-01-01')
+
+
+def test_hold_and_failure_stop(setup_pilot, monkeypatch):
+    _, root = setup_pilot
+    calls = stub_steps(monkeypatch, root, 'rehearsal')
+    with pytest.raises(RuntimeError, match='held'):
+        pilot.run('test', '2026-01-01')
+    assert calls[-1] == 'chronicler'
+    assert json.loads((root / 'pilot.json').read_text())['episodes'] == []
+    monkeypatch.setattr(pilot, 'run_diviner', lambda *args: (_ for _ in ()).throw(ValueError('invalid JSON')))
+    calls.clear()
+    with pytest.raises(ValueError, match='invalid JSON'):
+        pilot.run('test', '2026-01-02')
+    assert calls == ['currents']
+
+
+def test_diviner_forwards_paths(monkeypatch, tmp_path):
+    received = {}
+    class Prompt:
+        verbatim = 'example'
+    def assemble(name, **kwargs):
+        received.update(kwargs)
+        return Prompt()
+    monkeypatch.setattr(diviner.vctx, 'assemble_context', assemble)
+    monkeypatch.setattr(diviner.va, 'load_settings', lambda: {'handle': 'the Human'})
+    diviner.build_messages({}, worldbuilding=tmp_path / 'wb', story_dir=tmp_path / 'story')
+    assert received['worldbuilding'] == tmp_path / 'wb'
+    assert received['story_dir'] == tmp_path / 'story'
+
+
+def test_dry_run_assembles_without_models_or_consuming_day(tmp_path, monkeypatch):
+    import shutil
+    source = pilot.config.story_paths()['worldbuilding']
+    repo = tmp_path / 'machinery'
+    repo.mkdir()
+    real = tmp_path / 'world'
+    shutil.copytree(source, real / 'worldbuilding')
+    (real / 'story').mkdir()
+    monkeypatch.setattr(pilot.config, 'REPO', repo)
+    monkeypatch.setattr(pilot, 'PILOTS', repo / 'private' / 'pilot')
+    monkeypatch.setattr(pilot.config, 'story_paths', lambda: {'worldbuilding': real / 'worldbuilding', 'story': real / 'story'})
+    monkeypatch.setattr(pilot, 'collect_day', lambda day, out: {'items': [], 'standing_context': {}})
+    monkeypatch.setattr(pilot.currents, 'call_ollama', lambda *a, **kw: pytest.fail('model called'))
+    pilot.new('preview')
+    pilot.run('preview', '2026-01-01', dry_run=True)
+    root = repo / 'private' / 'pilot' / 'preview'
+    assert json.loads((root / 'pilot.json').read_text())['days'] == []
+    run = next((root / 'runs').iterdir())
+    assert (run / 'currents' / 'model-input.txt').exists()
+    assert (run / 'diviner' / 'model-input.txt').exists()
+    assert (run / 'episode' / 'narrator-system-verbatim.txt').exists()
+    assert (run / 'episode' / 'chronicler' / 'chronicler-world-prompt-verbatim.txt').exists()
+
+
+def test_diviner_reads_copied_seed_places_and_story(tmp_path, monkeypatch):
+    import shutil
+    source = pilot.config.story_paths()['worldbuilding']
+    wb = tmp_path / 'copy' / 'worldbuilding'
+    shutil.copytree(source, wb)
+    seed = wb / 'seed.md'
+    text = seed.read_text(encoding='utf-8')
+    seed.write_text(text.replace('## 1.', '## 1.', 1).replace('\n', '\nPILOT_SEED_MARKER\n', 1), encoding='utf-8')
+    story = tmp_path / 'copy' / 'story'
+    (story / 'state').mkdir(parents=True)
+    (story / 'state' / 'world.md').write_text('PILOT_STORY_MARKER', encoding='utf-8')
+    seen = []
+    original = diviner.vctx.load_places
+    def places(path):
+        seen.append(path)
+        return original(path)
+    monkeypatch.setattr(diviner.vctx, 'load_places', places)
+    result = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, handle='the Human')
+    assert 'PILOT_SEED_MARKER' in result.verbatim
+    assert 'PILOT_STORY_MARKER' in result.verbatim
+    assert seen == [wb]

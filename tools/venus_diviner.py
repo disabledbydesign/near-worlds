@@ -112,8 +112,10 @@ def assemble_diviner_system(
     )
 
 
-def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None) -> list:
-    assembled = assemble_diviner_system(story_so_far=story_so_far, seed_override=seed)
+def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None, *,
+                   worldbuilding: Path | None = None, story_dir: Path | None = None) -> list:
+    assembled = assemble_diviner_system(story_so_far=story_so_far, seed_override=seed,
+                                        worldbuilding=worldbuilding, story_dir=story_dir)
     return [{"role": "system", "content": assembled.verbatim.strip()},
             {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
 
@@ -199,7 +201,7 @@ def latest_currents(day: str) -> Path:
     return max(runs, key=lambda p: p.stat().st_mtime)
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--day", help="YYYY-MM-DD: use the latest step-2 run for this day")
@@ -223,8 +225,8 @@ def main(argv=None) -> int:
         step2_packet = json.loads(packet_file.read_text(encoding="utf-8")) if packet_file.exists() else None
         source_name, label = str(run.relative_to(REPO)), run.name.split("_")[0]
 
-    seed = seed_text()
-    assembled = assemble_diviner_system()
+    seed = seed_text(Path(worldbuilding) / "seed.md" if worldbuilding is not None else None)
+    assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)

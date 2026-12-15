@@ -21,6 +21,7 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 
 - `tools/upload_gif.py`: cable upload, rehearsal by default (optional `--profile ak980` non-linear red calibration).
 - `tools/make_test_card.py`, `tools/make_red_calibration_card.py`, `tools/make_axolotl.py`: test and calibration pictures.
+- `tools/venus_pilot.py`: run isolated, one-episode pilots against a copy of the world.
 - `tools/venus_activity.py`: step 1 of the episode pipeline, collects a brief account of work on this computer (AI session titles, requests and final replies, memory files, commits, Controlled Drift tasks) into a private, git-ignored record and day-by-day report (`--days 7` to look back a week). Tests in `tests/test_venus_activity.py`.
 - `tools/venus_currents.py`: step 2, one local model call per day: the life around the work, a plain account and Venus's currents (`prompts/venus-currents.md`).
 - `tools/venus_diviner.py`: step 3, the diviner: sets things in motion in the world from a day's reading and the seed, assembled via `prompts/context-map.toml` (saving both `model-input.txt` and `annotated-input.txt`).

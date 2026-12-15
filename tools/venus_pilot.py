@@ -1,0 +1,209 @@
+﻿"""Run one isolated pilot episode: new NAME, run NAME --day YYYY-MM-DD, status NAME."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import shutil
+import sys
+import uuid
+from pathlib import Path
+
+import config
+import venus_activity as activity
+import venus_currents as currents
+import venus_diviner as diviner
+import venus_narrator as narrator
+import venus_chronicler as chronicler
+
+PILOTS = config.REPO / "private" / "pilot"
+
+
+def _inside(path: Path, root: Path) -> Path:
+    resolved, base = path.resolve(), root.resolve()
+    if not resolved.is_relative_to(base):
+        raise ValueError(f"Path escapes pilot: {path}")
+    return resolved
+
+
+def _pilot(name: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+        raise ValueError("Pilot name must contain only letters, numbers, underscores or hyphens")
+    private = config.REPO / "private"
+    _inside(PILOTS, private)
+    sources = config.story_paths()
+    for source in (sources.get("root"), sources["worldbuilding"], sources["story"]):
+        if source is not None and private.resolve().is_relative_to(Path(source).resolve()):
+            raise ValueError("Private output resolves inside the real world")
+    candidate = PILOTS / name
+    if PILOTS.is_symlink() or candidate.is_symlink() or (hasattr(candidate, "is_junction") and candidate.is_junction()):
+        raise ValueError("Pilot paths cannot be links")
+    path = _inside(candidate, PILOTS)
+    _inside(path, private)
+    return path
+
+
+def _check_tree(root: Path) -> None:
+    # Reject links and junctions before any downstream code writes through them.
+    for path in [root, *root.rglob('*')]:
+        _inside(path, root)
+        if path.is_symlink() or (hasattr(path, 'is_junction') and path.is_junction()):
+            raise ValueError(f"Links are not allowed in a pilot: {path}")
+
+
+def _write(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def new(name: str) -> None:
+    root = _pilot(name)
+    root.mkdir(parents=True, exist_ok=False)
+    try:
+        sources = config.story_paths()
+        for key in ("worldbuilding", "story"):
+            _check_tree(sources[key])
+            shutil.copytree(sources[key], _inside(root / "world" / key, root), symlinks=False)
+        _write(root / "pilot.json", {"days": [], "episodes": []})
+    except BaseException:
+        shutil.rmtree(root)
+        raise
+    print(f"Created pilot {name}")
+
+
+def status(name: str) -> None:
+    root = _pilot(name)
+    _check_tree(root)
+    data = json.loads((root / "pilot.json").read_text(encoding="utf-8"))
+    print("Days used: " + (", ".join(data["days"]) or "none"))
+    print("Episodes completed: " + (", ".join(str(x) for x in data["episodes"]) or "none"))
+
+
+def collect_day(day: dt.date, out: Path) -> dict:
+    start, end = currents.day_window(day)
+    record = activity.collect(activity.load_settings(), start, end)
+    record["window"]["basis"] = "pilot day"
+    _write(out / "record.json", record)
+    (out / "report.md").write_text(activity.render_report(record), encoding="utf-8")
+    if record["status"] == "incomplete":
+        raise RuntimeError("Activity collection was incomplete")
+    return record
+
+
+def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
+    packet = currents.build_packet(record, day)
+    messages = currents.build_messages(packet)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "model-input.txt").write_text(currents.model_input_text(messages), encoding="utf-8")
+    _write(out / "input.json", packet)
+    if dry_run or not packet["items"]:
+        return dict(diviner.QUIET_DAY)
+    response = currents.call_ollama("gemma4:26b", messages, 32768, 0.7, False)
+    _write(out / "raw-response.json", response)
+    result = json.loads(response.get("message", {}).get("content", ""))
+    _write(out / "checks.json", currents.check(packet, result, response, 32768))
+    handoff = currents.handoff(result)
+    _write(out / currents.HANDOFF_FILE, handoff)
+    return handoff
+
+
+def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool) -> dict:
+    seed = diviner.seed_text(wb / "seed.md")
+    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story)
+    messages = [{"role": "system", "content": assembled.verbatim.strip()},
+                {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding="utf-8")
+    (out / diviner.ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
+    _write(out / "manifest.json", assembled.manifest)
+    if dry_run:
+        return {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
+    response = currents.call_ollama("gemma4:26b", messages, 65536, 0.8, False,
+                                    schema=diviner.build_schema(diviner.seed_places(seed)))
+    _write(out / "raw-response.json", response)
+    result = json.loads(response.get("message", {}).get("content", ""))
+    terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
+    _write(out / "checks.json", diviner.check(reading, result, response, 65536, terms))
+    _write(out / diviner.HANDOFF_FILE, result)
+    return result
+
+
+def run(name: str, day: str, dry_run: bool = False) -> None:
+    date = dt.date.fromisoformat(day)
+    if date.isoformat() != day:
+        raise ValueError("Day must be YYYY-MM-DD")
+    root = _pilot(name)
+    if not (root / "pilot.json").is_file():
+        raise ValueError("Pilot does not exist")
+    _check_tree(root)
+    if not dry_run:
+        _inside(config.embedding_settings()["cache_dir"], config.REPO / "private")
+    wb = _inside(root / "world" / "worldbuilding", root)
+    story = _inside(root / "world" / "story", root)
+    data = json.loads((root / "pilot.json").read_text(encoding="utf-8"))
+    if day in data["days"]:
+        raise ValueError(f"Day {day} was already used")
+    episode = chronicler.next_episode_number(story)
+    suffix = f"-dry-run-{uuid.uuid4().hex[:8]}" if dry_run else ""
+    out = _inside(root / "runs" / f"episode-{episode:03d}-{day}{suffix}", root)
+    out.mkdir(parents=True, exist_ok=False)
+    if not dry_run:
+        data["days"].append(day)
+        _write(root / "pilot.json", data)
+    record = collect_day(date, out / "activity")
+    reading = run_currents(record, date, out / "currents", dry_run)
+    if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
+        _write(out / "currents" / currents.HANDOFF_FILE, reading)
+    packet = json.loads((out / "currents" / "input.json").read_text(encoding="utf-8"))
+    div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run)
+    ep_dir = out / "episode"
+    caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
+    result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
+                                  worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
+                                  no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller)
+    if dry_run:
+        # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
+        _write(ep_dir / "episode.json", {"episode": episode, "active_residents": result["active"],
+                                         "residents": {resident: {} for resident in result["active"]}, "rounds": []})
+    elif not isinstance(result, dict) or result.get("episode") != episode:
+        raise RuntimeError("Narrator did not complete the episode")
+    caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
+    result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
+                                       apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller)
+    if dry_run:
+        print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
+    elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
+        raise RuntimeError("Chronicler held the episode; no further steps run")
+    else:
+        data["episodes"].append(episode)
+        _write(root / "pilot.json", data)
+        print(f"Completed episode {episode} for {day}: {out}")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for cmd in ("new", "status"):
+        sub.add_parser(cmd).add_argument("name")
+    p = sub.add_parser("run")
+    p.add_argument("name")
+    p.add_argument("--day", required=True)
+    p.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "run":
+            run(args.name, args.day, args.dry_run)
+        elif args.command == "new":
+            new(args.name)
+        else:
+            status(args.name)
+    except (Exception, SystemExit) as exc:
+        print(f"Pilot stopped: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
