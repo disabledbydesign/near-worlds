@@ -168,6 +168,15 @@ resident_recent_item = "- **Episode {episode} (ending at {place}):**\n  {entry}\
 resident_recent_item_no_lingers = "- **Episode {episode} (ending at {place}):**\n  {entry}"
 resident_deep_reply_heading = "### Waiting for you in The Deep"
 
+[diviner_story]
+# Sub-headings of the Diviner's "Where the story stands", built from the world ledger
+# (tools/venus_context.py _gen_diviner_story_so_far). Residents' records never appear here.
+world_entries = "### What the world holds"
+open_mysteries = "### Open mysteries"
+emerging_themes = "### Emerging themes"
+deep_signal = "### Unanswered signal from The Deep"
+recent = "### Recent happenings"
+
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
 # (chronicler.record.world, then chronicler.growth.world). tools/venus_world_passes.py

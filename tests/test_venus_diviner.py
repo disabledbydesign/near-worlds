@@ -116,3 +116,68 @@ def test_diviner_single_source_assembly_preserves_key_instructions():
     assert "episode_weave" in text and "how_it_can_be_sensed" in text
     assert "Visual & Mockup Spec" not in text
     assert "{" not in text
+
+
+def test_diviner_world_record_privacy_and_window(tmp_path, monkeypatch):
+    import json
+    import venus_chronicler as chronicler
+    marker = 'PRIVATE_RESIDENT_RECORD_XYZ'
+    story = tmp_path / 'story'
+    (story / 'state').mkdir(parents=True)
+    (story / 'memories').mkdir()
+    (story / 'memories' / 'episode-001.jsonl').write_text(marker, encoding='utf-8')
+    source = {'divination': {'happenings': [{'name': 'Still water', 'where': 'The Dock', 'what_begins': 'A ripple begins.'}]},
+              'unnoticed_happenings': [{'name': 'Still water', 'closing_turn': 'The ripple thins.'}],
+              'round_summaries': [{'round': 1, 'happening_turns': {'Still water': 'INVENTED_OUTCOME'}}]}
+    digest = chronicler.world_history_digest(source)
+    ledger = {'continuity_format': 'stage2-v1', 'active_deep_signal': 'A deep pulse.',
+              'pending_deep_reply': marker,
+              'world_state': {'world_entries': [{'id': 'we-001', 'text': 'A branch rests.', 'where': [{'type': 'place', 'id': 'The Dock'}]},
+                                                 {'id': 'we-002', 'text': 'FADED_MARKER', 'active': False, 'where': []}],
+                              'open_mysteries': [{'text': 'A question remains.'}], 'emerging_themes': [{'text': 'Slow echoes.'}]},
+              'residents': {'cat': {'arc': marker}},
+              'continuity': {'world': {'episodes': [{'text': 'OLD_DIGEST'}, {'text': digest, 'details': {'resident_records': marker}}]},
+                             'residents': {'cat': {'episodes': [{'journal': marker, 'notices': marker, 'views': marker}]}}}}
+    (story / 'state' / 'ledger.json').write_text(json.dumps(ledger), encoding='utf-8')
+    monkeypatch.setattr(vd.config, 'continuity_settings', lambda: {'recent_episodes': 1})
+    result = vd.assemble_diviner_system(story_dir=story, handle='the Human').verbatim
+    for expected in ('A branch rests.', 'The Dock', 'A question remains.', 'Slow echoes.', 'A deep pulse.', 'A ripple begins.', 'The ripple thins.'):
+        assert expected in result
+    for forbidden in (marker, 'FADED_MARKER', 'we-001', 'OLD_DIGEST', 'INVENTED_OUTCOME', '"where":'):
+        assert forbidden not in result
+
+
+def test_diviner_mode_blocks_and_job_text(tmp_path):
+    for mode in ('multinatural', 'situated_knowledge'):
+        prompt = vd.assemble_diviner_system(story_dir=tmp_path, handle='the Human', perspective_mode=mode)
+        ids = [block.block_id for block in prompt.blocks]
+        job = ids.index('diviner_job')
+        assert ids[job - 1] == 'ontology_' + mode
+        assert ('diviner_multinatural' in ids) == (mode == 'multinatural')
+        if mode == 'multinatural':
+            assert ids[job + 1] == 'diviner_multinatural'
+    job_text = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
+    assert 'tonight' not in job_text.lower()
+
+
+def test_diviner_refuses_unconfirmed_mode_change(tmp_path, monkeypatch):
+    import json
+    import pytest
+    (tmp_path / 'state').mkdir()
+    (tmp_path / 'state' / 'ledger.json').write_text(json.dumps({'continuity_format': 'stage2-v1', 'continuity': {'world': {'episodes': [{'perspective_mode': 'situated_knowledge'}]}}}), encoding='utf-8')
+    monkeypatch.setattr(vd.config, 'perspective_mode', lambda: 'multinatural')
+    with pytest.raises(RuntimeError, match='--confirm-mode-change'):
+        vd.main(['--quiet', '--dry-run'], story_dir=tmp_path)
+    assert vd.chronicler.check_mode_change(tmp_path, confirm_mode_change=True) == 'multinatural'
+
+
+def test_ollama_request_disables_context_loss(monkeypatch):
+    import json
+    import io
+    captured = {}
+    def open_request(request, timeout):
+        captured.update(json.loads(request.data))
+        return io.BytesIO(b'{}')
+    monkeypatch.setattr(vd.vc.urllib.request, 'urlopen', open_request)
+    vd.vc.call_ollama('model', [], 128, 0.8, False)
+    assert captured['truncate'] is False and captured['shift'] is False

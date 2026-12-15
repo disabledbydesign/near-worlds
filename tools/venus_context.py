@@ -481,6 +481,30 @@ def _strip_markdown_subsection(text: str, heading: str) -> tuple[str, bool]:
 
 def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     meta: dict[str, Any] = {}
+    if ctx.get("role") == "diviner" and not ctx.get("story_so_far"):
+        # Import here: the chronicler itself imports this assembler.
+        import venus_chronicler as chronicler
+        ledger = chronicler.load_ledger(ctx["story_dir"])
+        episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
+        if not episodes:
+            return _t(ctx, "story_start.diviner"), "default starting state", {}
+        state = ledger.get("world_state") or {}
+        sections = []
+        entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner")
+        if entries:
+            sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
+        for key in ("open_mysteries", "emerging_themes"):
+            items = [item if isinstance(item, str) else item.get("text", "") for item in state.get(key) or []]
+            items = [item.strip() for item in items if item and item.strip()]
+            if items:
+                sections.append(_t(ctx, f"diviner_story.{key}") + "\n\n" + "\n".join("- " + item for item in items))
+        if ledger.get("active_deep_signal"):
+            sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
+        recent = episodes[-config.continuity_settings()["recent_episodes"]:]
+        digests = [record.get("text", "").strip() for record in recent if record.get("text")]
+        if digests:
+            sections.append(_t(ctx, "diviner_story.recent") + "\n\n" + "\n\n".join(digests))
+        return "\n\n".join(sections), "world ledger (standing state and recent world digests)", {}
     if ctx.get("story_so_far"):
         raw = ctx["story_so_far"].strip()
         source = ctx.get("story_so_far_source") or "given story state"

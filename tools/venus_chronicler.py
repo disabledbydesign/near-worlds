@@ -1065,7 +1065,13 @@ def world_history_digest(source: dict[str, Any]) -> str:
             lines.append(f"Closing turn: {closing[name]}")
     for r in rounds:
         for event in r.get("room_events") or []:
-            lines.append(f"Round {r.get('round')} room event: " + (event if isinstance(event, str) else json.dumps(event, ensure_ascii=False, sort_keys=True)))
+            if isinstance(event, dict):
+                where, said = str(event.get("place") or "").strip(), str(event.get("event") or "").strip()
+                text_ev = f"{where}: {said}" if where and said else said or where
+            else:
+                text_ev = str(event).strip()
+            if text_ev:
+                lines.append(f"Round {r.get('round')}, {text_ev}")
     text = "\n".join(lines)
     errors: list[str] = []
     _check_story_dates("world episode digest", [text], errors)

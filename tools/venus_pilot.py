@@ -117,15 +117,16 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
     return handoff
 
 
-def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool) -> dict:
+def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
-    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story)
+    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     out.mkdir(parents=True, exist_ok=True)
     (out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding="utf-8")
     (out / diviner.ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
     _write(out / "manifest.json", assembled.manifest)
+    _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode})
     if dry_run:
         return {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
     response = currents.call_ollama("gemma4:26b", messages, 65536, 0.8, False,
@@ -133,7 +134,7 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
-    _write(out / "checks.json", diviner.check(reading, result, response, 65536, terms))
+    _write(out / "checks.json", {**diviner.check(reading, result, response, 65536, terms), **diviner.prompt_size(messages)})
     _write(out / diviner.HANDOFF_FILE, result)
     return result
 
@@ -166,7 +167,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
         _write(out / "currents" / currents.HANDOFF_FILE, reading)
     packet = json.loads((out / "currents" / "input.json").read_text(encoding="utf-8"))
-    div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run)
+    div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run, perspective_mode=perspective_mode)
     ep_dir = out / "episode"
     caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
     result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,

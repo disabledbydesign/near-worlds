@@ -737,7 +737,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     # 1. Next episode number auto-increments to 2
     assert vchron.next_episode_number(story) == 2
 
-    # 2. Diviner picks up world.md (zero duplicated seed.md seedling/Venus premise blocks, keeps unnoticed forest spores & Anglerfish deep_signal)
+    # 2. Diviner picks up ledger state; Narrator still reads world.md without themes.
     world_md = (story / "state" / "world.md").read_text(encoding="utf-8")
     assert "small potted seedling that washed onto The Dock" not in world_md
     assert "Three slow cyan-teal lure pulses" in world_md
@@ -747,6 +747,10 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
         world_md + "\n### Emerging themes\n\n- Listening through glass barriers.\n",
         encoding="utf-8",
     )
+    ledger_path = story / "state" / "ledger.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    ledger["world_state"]["emerging_themes"] = [{"text": "Listening through glass barriers."}]
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
 
     div_ep2 = vd.assemble_diviner_system(worldbuilding=wb, story_dir=story, handle="Tester")
     assert "pale teal spores drifted through the damp twilight" not in div_ep2.verbatim

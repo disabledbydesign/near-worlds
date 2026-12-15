@@ -53,6 +53,12 @@ source = "roles/diviner-job.md"
 visibility = ["diviner"]
 description = "Diviner instructions, hooks-not-plots guardrails, and JSON output specification"
 
+[blocks.diviner_multinatural]
+kind = "file"
+source = "roles/diviner-multinatural.md"
+visibility = ["diviner"]
+description = "Diviner instructions for multinatural conditions"
+
 [blocks.seed_full_diviner]
 kind = "generator"
 source = "seed_full_diviner"
@@ -481,7 +487,10 @@ blocks = [
   { id = "seed_full_diviner" },
   { id = "places_reach_diviner" },
   { id = "diviner_story_so_far" },
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "diviner_job" },
+  { id = "diviner_multinatural", mode = "multinatural" },
 ]
 
 [contexts."resident.system"]

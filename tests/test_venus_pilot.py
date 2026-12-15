@@ -43,7 +43,7 @@ def stub_steps(monkeypatch, root, mode='applied'):
         pilot._write(out / 'input.json', {})
         return {}
     monkeypatch.setattr(pilot, 'run_currents', current)
-    def divine(reading, packet, out, wb, story, dry):
+    def divine(reading, packet, out, wb, story, dry, *, perspective_mode):
         assert wb.is_relative_to(root) and story.is_relative_to(root)
         called.append('diviner')
         return {}
@@ -82,7 +82,7 @@ def test_hold_and_failure_stop(setup_pilot, monkeypatch):
         pilot.run('test', '2026-01-01')
     assert calls[-1] == 'chronicler'
     assert json.loads((root / 'pilot.json').read_text())['episodes'] == []
-    monkeypatch.setattr(pilot, 'run_diviner', lambda *args: (_ for _ in ()).throw(ValueError('invalid JSON')))
+    monkeypatch.setattr(pilot, 'run_diviner', lambda *args, **kwargs: (_ for _ in ()).throw(ValueError('invalid JSON')))
     calls.clear()
     with pytest.raises(ValueError, match='invalid JSON'):
         pilot.run('test', '2026-01-02')
@@ -138,7 +138,7 @@ def test_diviner_reads_copied_seed_places_and_story(tmp_path, monkeypatch):
     seed.write_text(text.replace('## 1.', '## 1.', 1).replace('\n', '\nPILOT_SEED_MARKER\n', 1), encoding='utf-8')
     story = tmp_path / 'copy' / 'story'
     (story / 'state').mkdir(parents=True)
-    (story / 'state' / 'world.md').write_text('PILOT_STORY_MARKER', encoding='utf-8')
+    (story / 'state' / 'ledger.json').write_text(json.dumps({'continuity_format': 'stage2-v1', 'world_state': {'world_entries': [{'text': 'PILOT_STORY_MARKER', 'where': []}]}, 'continuity': {'world': {'episodes': [{'text': 'A ripple.'}]}}}), encoding='utf-8')
     seen = []
     original = diviner.vctx.load_places
     def places(path):

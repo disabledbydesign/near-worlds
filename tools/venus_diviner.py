@@ -29,6 +29,7 @@ import config  # noqa: E402
 import venus_activity as va  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
+import venus_chronicler as chronicler  # noqa: E402
 
 REPO = va.REPO
 PROMPT = REPO / "prompts" / "diviner.md"  # legacy flat prompt kept for before/after diffing
@@ -99,8 +100,7 @@ def assemble_diviner_system(
 ) -> vctx.AssembledPrompt:
     """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
 
-    When `story_so_far` is None, automatically loads `world/story/state/world.md` if present,
-    falling back to `story_start.diviner` on Episode 1.
+    When `story_so_far` is None, uses the world ledger, or the agreed start before episode 1.
     """
     resolved_handle = handle if handle is not None else va.load_settings()["handle"]
     return vctx.assemble_context(
@@ -120,6 +120,11 @@ def build_messages(reading: dict, seed: str | None = None, story_so_far: str | N
                                         worldbuilding=worldbuilding, story_dir=story_dir)
     return [{"role": "system", "content": assembled.verbatim.strip()},
             {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+
+
+def prompt_size(messages: list[dict]) -> dict:
+    chars = sum(len(message["content"]) for message in messages)
+    return {"prompt_chars": chars, "prompt_tokens_approx": round(chars / 4)}
 
 
 # ---------- checks ----------
@@ -215,7 +220,11 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     parser.add_argument("--think", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="build and save the input, call no model")
     parser.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing this day's folder in place")
+    parser.add_argument("--confirm-mode-change", action="store_true")
     args = parser.parse_args(argv)
+
+    story_dir = Path(story_dir) if story_dir is not None else config.story_paths()["story"]
+    perspective_mode = chronicler.check_mode_change(story_dir, confirm_mode_change=args.confirm_mode_change)
 
     step2_packet = None
     if args.quiet:
@@ -228,7 +237,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         source_name, label = str(run.relative_to(REPO)), run.name.split("_")[0]
 
     seed = seed_text(Path(worldbuilding) / "seed.md" if worldbuilding is not None else None)
-    assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir)
+    assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir, perspective_mode=perspective_mode)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
@@ -246,7 +255,8 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     (run_dir / ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
     (data / "manifest.json").write_text(json.dumps(assembled.manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (data / "run.json").write_text(json.dumps({"currents": source_name, "model": args.model, "num_ctx": args.num_ctx,
-                                               "temperature": args.temperature, "think": args.think, "messages": messages},
+                                               "temperature": args.temperature, "think": args.think, "messages": messages,
+                                               **prompt_size(messages)},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"reading: {source_name}; {len(reading.get('venus_currents', []))} currents -> {run_dir}")
     if args.dry_run:
@@ -263,6 +273,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         return 1
     terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
     checks = check(reading, output, response, args.num_ctx, terms)
+    checks.update(prompt_size(messages))
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
     # the reply as it came, laid out with line breaks for reading (same data, as in step 2)
     (run_dir / HANDOFF_FILE).write_text(json.dumps(output, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
