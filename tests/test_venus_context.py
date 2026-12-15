@@ -385,3 +385,60 @@ def test_all_six_characters_follow_audience_and_relationship_contracts(tmp_path)
             in_world = "\n".join(b.text for b in sys_p.blocks if b.block_id != "seed_tone_guardrails")
             assert "The Deep" not in in_world
             assert "reeds sway peacefully" not in in_world
+
+@pytest.mark.parametrize("mode", ["multinatural", "situated_knowledge"])
+def test_stage4a_mode_wiring_and_chronicler_prompts(mode):
+    import venus_chronicler as chronicler
+    resident = vctx.assemble_context("resident.system", resident_id="cat", perspective_mode=mode)
+    ids = [b.block_id for b in resident.blocks]
+    expected = "resident_mode_" + mode
+    assert ids[ids.index("resident_part") + 1] == expected
+    assert [i for i in ids if i.startswith("resident_mode_")] == [expected]
+    assert not any(i.startswith(("ontology_", "continuity_", "narrator_")) for i in ids)
+    narrator = vctx.assemble_context("narrator.system", active_residents=["cat"], perspective_mode=mode, divination=vn.sample_divination())
+    ids = [b.block_id for b in narrator.blocks]
+    following = (["ontology_multinatural", "continuity_multinatural", "narrator_multinatural"]
+                 if mode == "multinatural" else ["ontology_situated_knowledge", "narrator_situated_knowledge"])
+    assert ids[ids.index("narrator_job") + 1:][:len(following)] == following
+    journal = vctx.assemble_context("resident.journal", resident_id="cat", perspective_mode=mode)
+    assert journal.verbatim.count("Notice how others seemed to meet the moment—what they acted as if they were seeing, hearing, or moving through.") == 1
+    assembled = vctx.assemble_context("chronicler.resident", resident_id="cat", perspective_mode=mode)
+    name = vctx.display_name(CAST["cat"]["name"])
+    line = f"What was real in {name}'s encounter belongs to {name}'s world—record it faithfully as theirs without correcting it against what another creature might have experienced."
+    role_dir = Path(__file__).resolve().parents[1] / "prompts" / "roles"
+    for kind in ("record", "growth"):
+        job = chronicler._format_resident_record_job((role_dir / f"chronicler-{kind}-resident.md").read_text(encoding="utf-8"), name)
+        render = chronicler._resident_record_prompt if kind == "record" else chronicler._resident_growth_prompt
+        prompt = render(assembled, job, {})
+        assert prompt.count(line) == (1 if mode == "multinatural" else 0)
+        assert "{name}" not in prompt
+
+
+def test_narrator_story_filters_world_and_never_uses_private_records(monkeypatch):
+    import venus_chronicler as chronicler
+    real_places = vctx.load_places(WB)
+    places = [p for p in real_places if not p.startswith("_")]
+    here, elsewhere = places[:2]
+    real_places["_reaches"]["test_reach"] = "test sky"
+    real_places[here]["reaches"] = [{"id": "test_reach", "quality": "through_window"}]
+    entry = lambda text, anchors: {"text": text, "where": anchors}
+    ledger = {"world_state": {"world_entries": [
+        entry("HERE_MARK", [{"type": "place", "id": here}]),
+        entry("AWAY_MARK", [{"type": "place", "id": elsewhere}]),
+        entry("UNANCHORED_MARK", []),
+        entry("REACH_MARK", [{"type": "reach", "id": "test_reach"}]),
+        entry("CARRIED_MARK", [{"type": "resident", "id": "cat"}]),
+        entry("ABSENT_MARK", [{"type": "resident", "id": "octopus"}]),
+    ], "open_mysteries": ["MYSTERY_MARK"], "emerging_themes": ["THEME_SECRET"]},
+        "active_deep_signal": "SIGNAL_MARK", "residents": {"cat": {"arc": "PRIVATE_SECRET"}}}
+    monkeypatch.setattr(chronicler, "load_ledger", lambda story: ledger)
+    monkeypatch.setattr(vctx, "load_places", lambda wb: real_places)
+    p = vctx.assemble_context("narrator.system", active_residents=["cat"],
+        resident_places={"cat": here, "octopus": here}, divination={"sky_and_weather": "Test weather", "happenings": []})
+    story = next(b.text for b in p.blocks if b.block_id == "narrator_story_so_far")
+    for text in ("HERE_MARK", "REACH_MARK", "through window", "CARRIED_MARK", "MYSTERY_MARK", "SIGNAL_MARK"):
+        assert text in story
+    for text in ("AWAY_MARK", "UNANCHORED_MARK", "ABSENT_MARK", "THEME_SECRET", "PRIVATE_SECRET"):
+        assert text not in p.verbatim
+    p2 = vctx.assemble_context("narrator.system", active_residents=["cat"], divination={"sky_and_weather": "Test weather", "happenings": [{"where": elsewhere}]})
+    assert "AWAY_MARK" in p2.verbatim

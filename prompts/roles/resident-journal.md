@@ -10,4 +10,6 @@ Return JSON with:
   - `who`: the resident's name.
   - `what_happened`: what occurred, from your perspective.
   - `impression`: how you felt about them in this episode or what shifted.
+
+  Notice how others seemed to meet the moment—what they acted as if they were seeing, hearing, or moving through.
 - `what_lingers`: any quiet want, odd detail you are fixated on, private theory (even a mistaken one), or unease that stays with you into the next episode. One or two sentences.

@@ -524,6 +524,31 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     return raw, source, meta
 
 
+def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
+    # Import here because the chronicler imports this assembler.
+    import venus_chronicler as chronicler
+    ledger = chronicler.load_ledger(ctx["story_dir"])
+    state = ledger.get("world_state") or {}
+    if state.get("emerging_themes"):
+        ctx["withheld"].append("Macro emerging_themes withheld from Narrator (Diviner and Chronicler only)")
+    resident_places = ctx["resident_places"]
+    active_places = {h.get("where") for h in ctx["divination"].get("happenings") or [] if h.get("where")}
+    active_places.update(place for place in resident_places.values() if place)
+    entries = chronicler.render_world_entries_prose(
+        state.get("world_entries") or [], ctx["places_toml"], audience="narrator",
+        active_places=active_places, resident_places=resident_places)
+    sections = []
+    if entries:
+        sections.append(_t(ctx, "narrator_story.world_entries") + "\n\n" + entries)
+    items = [item if isinstance(item, str) else item.get("text", "") for item in state.get("open_mysteries") or []]
+    items = [item.strip() for item in items if item and item.strip()]
+    if items:
+        sections.append(_t(ctx, "narrator_story.open_mysteries") + "\n\n" + "\n".join("- " + item for item in items))
+    if ledger.get("active_deep_signal"):
+        sections.append(_t(ctx, "narrator_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
+    return "\n\n".join(sections) or _t(ctx, "narrator_story.empty"), "world ledger (scene-relevant standing state)", {}
+
+
 def _subset_layout_prose(known: list[str], places_toml: dict[str, dict]) -> str:
     """Build concise natural-language layout prose strictly among the resident's known places."""
     known_set = set(known)
@@ -1622,6 +1647,7 @@ GENERATORS = {
     "seed_full_diviner": _gen_seed_full_diviner,
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
+    "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
     "places_for_anglerfish": _gen_places_for_anglerfish,
     "character_world_knowledge": _gen_character_world_knowledge,
@@ -1702,6 +1728,7 @@ def assemble_context(
     journal_data: dict | None = None,
     memory_result: vm.RetrievalResult | None = None,
     active_residents: list[str] | None = None,
+    resident_places: dict[str, str] | None = None,
     narrator_data: dict | None = None,
     chronicler_data: dict | None = None,
     perspective_mode: str | None = None,
@@ -1780,6 +1807,7 @@ def assemble_context(
         "journal_data": journal_data or {},
         "memory_result": memory_result,
         "active_residents": active_residents,
+        "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},
         "narrator_data": narrator_data or {},
         "chronicler_data": chronicler_data or {},
         "context_name": context_name,

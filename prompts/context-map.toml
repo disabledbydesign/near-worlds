@@ -79,6 +79,13 @@ heading = "## Where the story stands"
 visibility = ["diviner", "narrator", "chronicler"]
 description = "World-level standing state (including emerging themes) from the chronicler, or agreed starting state"
 
+[blocks.narrator_story_so_far]
+kind = "generator"
+source = "narrator_story_so_far"
+heading = "## Where the story stands"
+visibility = ["narrator"]
+description = "Scene-relevant world entries, open mysteries, and active deep signal"
+
 # ---- Resident-safe slices pulled verbatim from world/worldbuilding/seed.md ----
 
 [blocks.seed_vibe_tone]
@@ -413,6 +420,36 @@ source = "roles/chronicler-growth-world.md"
 visibility = ["chronicler"]
 description = "chronicler_growth_world_job"
 
+[blocks.resident_mode_multinatural]
+kind = "file"
+source = "shared/resident-mode-multinatural.md"
+visibility = ["resident"]
+description = "resident_mode_multinatural"
+
+[blocks.resident_mode_situated_knowledge]
+kind = "file"
+source = "shared/resident-mode-situated-knowledge.md"
+visibility = ["resident"]
+description = "resident_mode_situated_knowledge"
+
+[blocks.narrator_multinatural]
+kind = "file"
+source = "roles/narrator-multinatural.md"
+visibility = ["narrator"]
+description = "narrator_multinatural"
+
+[blocks.narrator_situated_knowledge]
+kind = "file"
+source = "roles/narrator-situated-knowledge.md"
+visibility = ["narrator"]
+description = "narrator_situated_knowledge"
+
+[blocks.chronicler_resident_multinatural]
+kind = "file"
+source = "shared/chronicler-resident-multinatural.md"
+visibility = ["resident_chronicler"]
+description = "chronicler_resident_multinatural"
+
 [blocks.ontology_multinatural]
 kind = "file"
 source = "shared/ontology-multinatural.md"
@@ -500,6 +537,8 @@ blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
   { id = "resident_part" },
+  { id = "resident_mode_multinatural", mode = "multinatural" },
+  { id = "resident_mode_situated_knowledge", mode = "situated_knowledge" },
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },
@@ -568,13 +607,18 @@ blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
   { id = "narrator_job" },
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "continuity_multinatural", mode = "multinatural" },
+  { id = "narrator_multinatural", mode = "multinatural" },
+  { id = "narrator_situated_knowledge", mode = "situated_knowledge" },
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment" },
   { id = "seed_seedling" },
   { id = "seed_sky_deep_conversation" },
   { id = "seed_tone_guardrails" },
   { id = "places_reach_diviner" },
-  { id = "diviner_story_so_far" },
+  { id = "narrator_story_so_far" },
   { id = "explain_character_sheets" },
   { id = "explain_dice" },
   { id = "narrator_cast_dossier" },
@@ -613,6 +657,7 @@ blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
   { id = "chronicler_resident_growth_job" },
+  { id = "chronicler_resident_multinatural", mode = "multinatural" },
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },

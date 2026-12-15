@@ -199,3 +199,9 @@ themes_closed = "This is Episode {episode}: leave `emerging_themes` empty. Motif
 item_episodes = "   Episodes: {citations}"
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
+
+[narrator_story]
+empty = "No standing world entries, open mysteries, or active deep signal are available for this episode."
+world_entries = "### What the world holds here"
+open_mysteries = "### Open mysteries"
+deep_signal = "### Unanswered signal from The Deep"

@@ -534,7 +534,8 @@ def run_episode(
                 "holding_reaction": None, "messages": [], "opening": None, "journal": None,
             }
         active_ids = opening_order + list(sup_places)
-        narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div)
+        narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div,
+                                         resident_places={rid: resident_state[rid]["place"] for rid in active_ids})
         if out_dir:
             vn._prepare_dir(out_dir)
             (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
@@ -640,7 +641,8 @@ def run_episode(
         print(f"  [Whereabouts] Sitting this episode out (away): {', '.join(away_ids)}")
 
     # Assemble Narrator system prompt once for the episode
-    narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div)
+    narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div,
+                                         resident_places={rid: resident_state[rid]["place"] for rid in active_ids})
     narrator_base_msg = {"role": "system", "content": narr_sys.verbatim.strip()}
 
     # Track live happenings, visible room events, and generated memory records
