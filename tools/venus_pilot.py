@@ -16,6 +16,7 @@ import venus_currents as currents
 import venus_diviner as diviner
 import venus_narrator as narrator
 import venus_chronicler as chronicler
+import venus_continuity_checks as continuity_checks
 
 PILOTS = config.REPO / "private" / "pilot"
 
@@ -128,7 +129,9 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     _write(out / "manifest.json", assembled.manifest)
     _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode})
     if dry_run:
-        return {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
+        result = {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
+        diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True)
+        return result
     response = currents.call_ollama("gemma4:26b", messages, 65536, 0.8, False,
                                     schema=diviner.build_schema(diviner.seed_places(seed)))
     _write(out / "raw-response.json", response)
@@ -136,6 +139,7 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
     _write(out / "checks.json", {**diviner.check(reading, result, response, 65536, terms), **diviner.prompt_size(messages)})
     _write(out / diviner.HANDOFF_FILE, result)
+    diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode)
     return result
 
 
@@ -168,22 +172,26 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         _write(out / "currents" / currents.HANDOFF_FILE, reading)
     packet = json.loads((out / "currents" / "input.json").read_text(encoding="utf-8"))
     div = run_diviner(reading, packet, out / "diviner", wb, story, dry_run, perspective_mode=perspective_mode)
+    check_path = continuity_checks.diagnostic_path(story, episode, "diviner")
+    div_check = json.loads(check_path.read_text(encoding="utf-8")) if check_path.exists() else None
     ep_dir = out / "episode"
     caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
     result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
                                   worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
                                   no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller,
-                                  confirm_mode_change=confirm_mode_change)
+                                  confirm_mode_change=confirm_mode_change, diviner_check=div_check,
+                                  continuity_caller=None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False))
     if dry_run:
         # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
         _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
-                                         "residents": {resident: {} for resident in result["active"]}, "rounds": []})
+                                         "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"]})
     elif not isinstance(result, dict) or result.get("episode") != episode:
         raise RuntimeError("Narrator did not complete the episode")
     caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
     result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
                                        apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
                                        confirm_mode_change=confirm_mode_change)
+    report(name)
     if dry_run:
         print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
     elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
@@ -194,10 +202,36 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         print(f"Completed episode {episode} for {day}: {out}")
 
 
+def report(name: str) -> None:
+    root = _pilot(name)
+    if not (root / "pilot.json").is_file():
+        raise ValueError("Pilot does not exist")
+    folder = config.REPO / "private" / "diagnostics" / "continuity" / name
+    episodes = {}
+    for path in sorted(folder.glob("episode-*-*.json")):
+        match = re.fullmatch(r"episode-(\d+)-(diviner|narrator)\.json", path.name)
+        if match:
+            episodes.setdefault(int(match[1]), {})[match[2]] = json.loads(path.read_text(encoding="utf-8"))
+    totals = {"diviner": 0, "narrator": 0}
+    for number, checks in sorted(episodes.items()):
+        for kind in totals:
+            totals[kind] += checks.get(kind, {}).get("count", 0)
+        mode = next(iter(checks.values())).get("mode", "unknown")
+        print(f"Episode {number:03d} ({mode}): Diviner {checks.get('diviner', {}).get('count', 0)}, Narrator {checks.get('narrator', {}).get('count', 0)} candidates")
+    print(f"Totals: Diviner {totals['diviner']}, Narrator {totals['narrator']} candidates ({len(episodes)} episodes)")
+    for kind in ("diviner", "narrator"):
+        completed = [c[kind] for c in episodes.values() if c.get(kind, {}).get("status") == "ok"]
+        flags = sum(c.get("count", 0) for c in completed)
+        rate = f"{flags / len(completed):.2f}" if completed else "n/a"
+        print(f"  {kind.title()} rate: {rate} candidates per completed check ({len(completed)} completed)")
+    for number, checks in sorted(episodes.items()):
+        print(f"  Episode {number:03d} status: Diviner {checks.get('diviner', {}).get('status', 'missing')}, Narrator {checks.get('narrator', {}).get('status', 'missing')}")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for cmd in ("new", "status"):
+    for cmd in ("new", "status", "report"):
         sub.add_parser(cmd).add_argument("name")
     p = sub.add_parser("run")
     p.add_argument("name")
@@ -210,6 +244,8 @@ def main(argv=None) -> int:
             run(args.name, args.day, args.dry_run, confirm_mode_change=args.confirm_mode_change)
         elif args.command == "new":
             new(args.name)
+        elif args.command == "report":
+            report(args.name)
         else:
             status(args.name)
     except (Exception, SystemExit) as exc:

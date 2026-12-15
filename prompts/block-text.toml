@@ -6,6 +6,28 @@
 # back here. Text in {braces} is filled in by code (a place, a name, a mood); keep those as they are.
 # Line breaks inside a value are written as \n.
 
+[continuity_check]
+# User messages of the two log-only continuity checks (tools/venus_continuity_checks.py).
+draft_heading = "## The draft's happenings"
+happening = "### {name} ({where})"
+what = "Full: {text}"
+edge = "Edge: {text}"
+sensed = "Sensed from {place}: {text}"
+round_heading = "## Round {round}"
+scene = "### World entries in this round's scene"
+resident_heading = "### {resident}"
+established = "Established for this resident:"
+established_memories = "Recalled memories:"
+established_knowledge = "Knowledge:"
+established_views = "Continuing views:"
+outcome = "Resolved outcome:"
+room_events = "### Room events"
+room_event = "{place}: {event}"
+views = "### Continuing views after this round"
+view = "{resident} — {happening}: {experience}"
+none = "none"
+no_rounds = "No rounds were resolved."
+
 [first_contact]
 # The narrator's first-contact input (narrator.first_contact): one entry per catch this round.
 heading = "## Catches to translate"

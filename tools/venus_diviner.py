@@ -30,6 +30,7 @@ import venus_activity as va  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_chronicler as chronicler  # noqa: E402
+import venus_continuity_checks as continuity_checks  # noqa: E402
 
 REPO = va.REPO
 PROMPT = REPO / "prompts" / "diviner.md"  # legacy flat prompt kept for before/after diffing
@@ -112,6 +113,21 @@ def assemble_diviner_system(
         seed_override=seed_override,
         perspective_mode=perspective_mode,
     )
+
+
+def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None):
+    record = next(b.text for b in assembled.blocks if b.block_id == "diviner_story_so_far")
+    ledger = chronicler.load_ledger(story_dir)
+    episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
+    draft = [{k: h[k] for k in ("name", "where", "what_begins", "what_it_leaves_open", "how_it_can_be_sensed") if k in h}
+             for h in divination.get("happenings", [])]
+    if caller is None and not dry_run and episodes:
+        import venus_narrator as narrator
+        caller = narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False)
+    return continuity_checks.run_check("diviner", worldbuilding=worldbuilding, story_dir=story_dir,
+        episode=chronicler.next_episode_number(story_dir), mode=mode, out_dir=out_dir, caller=caller,
+        record=record, draft=draft, dry_run=dry_run,
+        skip_reason=None if episodes else "No world record yet (first episode)")
 
 
 def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None, *,
@@ -260,6 +276,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
                                               ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"reading: {source_name}; {len(reading.get('venus_currents', []))} currents -> {run_dir}")
     if args.dry_run:
+        check_divination(assembled, {}, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode, dry_run=True)
         return 0
 
     response = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think,
@@ -277,6 +294,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
     # the reply as it came, laid out with line breaks for reading (same data, as in step 2)
     (run_dir / HANDOFF_FILE).write_text(json.dumps(output, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    check_divination(assembled, output, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode)
     print_checks(checks)
     return 0
 

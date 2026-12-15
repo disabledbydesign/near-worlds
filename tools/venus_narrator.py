@@ -31,6 +31,7 @@ from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
+import venus_continuity_checks as continuity_checks
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_dice as vdice  # noqa: E402
@@ -503,7 +504,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         try:
             parsed = json.loads(content)
         except ValueError as exc:
-            if label.startswith("narrator.first_contact."):
+            if label.startswith(("narrator.first_contact.", "continuity_check.")):
                 return {"parsed": None, "raw": resp, "seconds": sec}
             raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
         return {"parsed": parsed, "raw": resp, "seconds": sec}
@@ -538,6 +539,8 @@ def run_episode(
     dry_run: bool = False,
     verbose: bool = True,
     confirm_mode_change: bool = False,
+    continuity_caller: ModelCaller | None = None,
+    diviner_check: dict | None = None,
 ) -> dict[str, Any]:
     """Run a full multi-resident episode with Narrator, Exchanges, Dice, and Journals."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
@@ -551,6 +554,10 @@ def run_episode(
     perspective_mode = vchron.check_mode_change(story_dir, confirm_mode_change=confirm_mode_change)
     if episode_num is None:
         episode_num = vchron.next_episode_number(story_dir)
+    if diviner_check is None:
+        check_path = continuity_checks.diagnostic_path(story_dir, episode_num, "diviner")
+        if check_path.exists():
+            diviner_check = json.loads(check_path.read_text(encoding="utf-8"))
     shared, characters = vctx.load_characters(wb)
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
     cast = vctx.extract_cast_entries(seed_text)
@@ -689,7 +696,8 @@ def run_episode(
             print(f"  Narrator system prompt: {len(narr_sys.verbatim):,} chars (~{round(len(narr_sys.verbatim)/4):,} tok)")
             if out_dir:
                 print(f"  Output: {out_dir}")
-        return {"dry_run": True, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim)}
+        check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=None, rounds=[], residents=active_ids, dry_run=True)
+        return {"dry_run": True, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim), "continuity_checks": {"diviner": diviner_check, "narrator": check}}
 
     assert caller is not None, "caller is required when dry_run=False"
     if out_dir:
@@ -1376,6 +1384,8 @@ def run_episode(
         if h_name and h_name not in caught_happening_names:
             unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or dice.turn(h_name)
 
+    narrator_check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=continuity_caller or caller, rounds=continuity_checks.narrator_rounds(rounds_log, perspective_mode), residents=active_ids)
+
     # ---- Phase 3: Sealed Private Journals ----
     if verbose:
         print("\n--- Private Journals ---")
@@ -1463,6 +1473,7 @@ def run_episode(
         "first_contact_fallbacks": first_contact_fallbacks,
         "unengaged_closing_turns": unengaged_closing_turns,
         "memory_record_count": len(candidate_memories),
+        "continuity_checks": {"diviner": diviner_check, "narrator": narrator_check},
     }
 
     if out_dir:
@@ -2345,6 +2356,7 @@ def main(argv=None) -> int:
         max_exchange_beats=args.max_exchange_beats,
         no_embed=args.no_embed,
         caller=caller,
+        continuity_caller=None if args.dry_run else _default_ollama_caller("gemma4:26b", 65536, 0.2, False),
         out_dir=out_dir,
         dry_run=args.dry_run,
         confirm_mode_change=args.confirm_mode_change,

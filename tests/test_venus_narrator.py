@@ -98,6 +98,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         calls.append(label)
         prompts_by_label[label] = messages[-1]["content"]
         systems_by_label[label] = messages[0]["content"]
+        if label == "continuity_check.narrator":
+            return {"parsed": {"candidates": [{"round": 1, "resident": "world", "outcome_passage": "CHECK_PRIVATE_MARKER", "established": "CHECK_PRIVATE_MARKER", "reason": "CHECK_PRIVATE_MARKER"}]}, "raw": {}, "seconds": 0}
         if label.startswith("narrator.first_contact"):
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
@@ -313,6 +315,13 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     else:
         assert "resident_happening_views" not in ep and all("resident_happening_views" not in r for r in ep["rounds"])
     assert "PRIVATE_VIEW_MARKER" not in json.dumps([r["resolved"]["room_events"] for r in ep["rounds"]])
+    assert calls.count("continuity_check.narrator") == 1
+    assert "CHECK_PRIVATE_MARKER" in json.dumps(ep["continuity_checks"])
+    assert "CHECK_PRIVATE_MARKER" not in json.dumps(world_slice)
+    story_slice = vnarr.vchron.build_story_chronicler_slice(ep, vn.sample_divination(), vctx.extract_cast_entries(seed), set(vctx.seed_places_list(seed)))
+    assert "CHECK_PRIVATE_MARKER" not in json.dumps(story_slice)
+    assert "CHECK_PRIVATE_MARKER" not in vctx.assemble_context("diviner.system", story_dir=story, perspective_mode=mode).verbatim
+    assert all("CHECK_PRIVATE_MARKER" not in text for label, text in prompts_by_label.items() if label != "continuity_check.narrator")
     assert "PRIVATE_VIEW_MARKER" not in json.dumps(world_slice)
     assert "TRANSLATION_" not in json.dumps(world_slice)
     assert "CAT_OLD_PRIVATE" not in json.dumps(world_slice)

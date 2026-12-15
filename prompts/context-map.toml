@@ -757,3 +757,33 @@ blocks = [
   { id = "diviner_story_so_far" },
   { id = "chronicler_story_episode" },
 ]
+
+[blocks.continuity_check_diviner_job]
+kind = "file"
+source = "roles/continuity-check-diviner.md"
+visibility = ["diviner"]
+description = "Diviner continuity check"
+
+[blocks.continuity_check_narrator_job]
+kind = "file"
+source = "roles/continuity-check-narrator.md"
+visibility = ["narrator"]
+description = "Narrator continuity check"
+
+[contexts."continuity_check.diviner"]
+role = "diviner"
+blocks = [
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "continuity_multinatural", mode = "multinatural" },
+  { id = "continuity_check_diviner_job" },
+]
+
+[contexts."continuity_check.narrator"]
+role = "narrator"
+blocks = [
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "continuity_multinatural", mode = "multinatural" },
+  { id = "continuity_check_narrator_job" },
+]
