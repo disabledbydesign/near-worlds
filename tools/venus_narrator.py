@@ -49,9 +49,42 @@ STATS = ["perception", "nimbleness", "wits", "rapport", "nerve"]
 DIFFICULTIES = list(vdice.load_rules()["attempt"]["ladder"])
 
 
-def _active_continuing_views_at_contact(resident_id: str) -> list:
-    """Stage 4c-ii will supply the resident's active continuing views here."""
-    return []
+def _active_continuing_views_at_contact(resident_id: str, views: dict) -> list:
+    """Return only this resident's live encounters, detached from mutable state."""
+    return copy.deepcopy([view for (resident, _), view in views.items() if resident == resident_id])
+
+
+def _apply_happening_views(items: Any, views: dict, active_ids: list[str], happenings: list[dict], encountered: set) -> tuple[list, list]:
+    """Validate untrusted deltas and apply the first valid occurrence of each pair."""
+    names = {h["name"]: h["id"] for h in happenings}
+    accepted, rejected, seen = [], [], set()
+    if not isinstance(items, list):
+        return [], [items] if items is not None else []
+    for item in items:
+        if not isinstance(item, dict):
+            rejected.append(item)
+            continue
+        resident, name = item.get("resident"), item.get("happening")
+        if not isinstance(resident, str) or not isinstance(name, str):
+            rejected.append(item)
+            continue
+        pair = (resident, name)
+        duplicate = pair in seen
+        seen.add(pair)
+        status, experience, question = item.get("status"), item.get("experience"), item.get("what_remains_open")
+        valid_value = (status == "continue" and isinstance(experience, str) and bool(experience.strip())
+                       and (question is None or isinstance(question, str))) or (status == "end" and experience is None and question is None)
+        if duplicate or resident not in active_ids or name not in names or (resident, names.get(name)) not in encountered or not valid_value or "experience" not in item or "what_remains_open" not in item:
+            rejected.append(copy.deepcopy(item))
+            continue
+        key = (resident, names[name])
+        view = {**item, "happening_id": names[name]}
+        accepted.append(copy.deepcopy(view))
+        if status == "continue":
+            views[key] = view
+        else:
+            views.pop(key, None)
+    return accepted, rejected
 
 
 # ============================================================================
@@ -211,12 +244,12 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
     }
 
 
-def resolve_schema(active_residents: list[str], valid_places: list[str], active_happenings: list[str] | None = None) -> dict:
+def resolve_schema(active_residents: list[str], valid_places: list[str], active_happenings: list[str] | None = None, perspective_mode: str = "situated_knowledge", eligible_residents: list[str] | None = None) -> dict:
     res_enum = list(active_residents)
     # Constrain update names to the active happenings so a name slip cannot reach the ID resolver.
     happening_name = {"type": "string", "enum": list(active_happenings)} if active_happenings else {"type": "string"}
     updates_bound = {} if active_happenings else {"maxItems": 0}
-    return {
+    schema = {
         "type": "object",
         "properties": {
             "outcomes": {
@@ -290,6 +323,21 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
         },
         "required": ["outcomes", "happening_updates", "room_events", "scene_summary", "episode_settled", "settled_reason"],
     }
+    if perspective_mode == "multinatural":
+        eligible = eligible_residents if eligible_residents is not None else res_enum
+        schema["properties"]["resident_happening_views"] = {
+            "type": "array", **({} if eligible and active_happenings else {"maxItems": 0}),
+            "items": {"type": "object", "properties": {
+                "resident": {"type": "string", "enum": eligible},
+                "happening": happening_name,
+                "status": {"type": "string", "enum": ["continue", "end"]},
+                "experience": {"type": ["string", "null"]},
+                "what_remains_open": {"type": ["string", "null"]},
+            }, "required": ["resident", "happening", "status", "experience", "what_remains_open"]},
+        }
+        schema["required"].append("resident_happening_views")
+    return schema
+
 
 
 def exchange_mediation_schema() -> dict:
@@ -743,6 +791,8 @@ def run_episode(
 
     # Track live happenings, visible room events, and generated memory records
     active_happenings = copy.deepcopy(div.get("happenings") or [])
+    continuing_views: dict[tuple[str, str], dict] = {}
+    encountered: set[tuple[str, str]] = set()
     keen_map: dict[tuple[str, str], str] = {}
     room_events_by_place: dict[str, list[str]] = {}
     rounds_log: list[dict[str, Any]] = []
@@ -787,6 +837,7 @@ def run_episode(
             round_notices[res_id] = notices
             round_catch_details[res_id] = details
 
+        encountered.update((rid, n["happening_id"]) for rid, notices in round_notices.items() for n in notices)
         catches = [{"resident": rid, "place": resident_state[rid]["place"], "happening": n["happening"],
                     "strength": n["caught"], "text": n["text"]}
                    for rid, notices in round_notices.items() for n in notices]
@@ -814,6 +865,7 @@ def run_episode(
             place_events = list(room_events_by_place.get(place, []))
             rd_data = {
                 "place": place,
+                "continuing_views": _active_continuing_views_at_contact(res_id, continuing_views),
                 "neighbours": neighbours,
                 "others_here": others_here,
                 "previous_outcome": st["last_outcome"],
@@ -831,7 +883,7 @@ def run_episode(
             established_by_resident[res_id] = {
                 "memories": [memory.record["text"] for memory in mem_rnd.memories],
                 "knowledge": copy.deepcopy(characters[res_id].get("world", {}).get("knowledge") or []),
-                "views": _active_continuing_views_at_contact(res_id),
+                **({"views": _active_continuing_views_at_contact(res_id, continuing_views)} if perspective_mode == "multinatural" else {}),
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
             rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
@@ -1186,11 +1238,19 @@ def run_episode(
         res_call = caller(
             f"narrator.resolve.r{round_num}",
             [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}],
-            resolve_schema(active_ids, all_places, [h["name"] for h in active_happenings]),
+            resolve_schema(active_ids, all_places, [h["name"] for h in active_happenings], perspective_mode,
+                           [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)]),
         )
         resolved = res_call["parsed"]
         if verbose:
             print(f"  [Narrator Resolve] ({res_call['seconds']}s): settled={resolved['episode_settled']} — {resolved['settled_reason']}")
+
+        rejected_views = []
+        if perspective_mode == "multinatural":
+            accepted_views, rejected_views = _apply_happening_views(resolved.get("resident_happening_views", []), continuing_views, active_ids, active_happenings, encountered)
+            resolved["resident_happening_views"] = accepted_views
+        else:
+            resolved.pop("resident_happening_views", None)
 
         # Collect visible room_events for next round and end-of-episode journals
         next_room_events: dict[str, list[str]] = {}
@@ -1292,6 +1352,7 @@ def run_episode(
             "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
             "duplicate_happening_updates": duplicate_updates,
             "rejected_happening_updates": rejected_updates,
+            **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
         })
 
@@ -1334,6 +1395,7 @@ def run_episode(
                 "holding_reaction": st["holding_reaction"],
                 "room_events": list(room_events_by_place.get(st["place"], [])),
                 "others_here": others_here_end,
+                "continuing_views": _active_continuing_views_at_contact(res_id, continuing_views),
                 "episode_notes": _journal_episode_notes(candidate_memories, res_id),
             },
         )
@@ -1352,6 +1414,18 @@ def run_episode(
         candidate_memories.append(vm.journal_record(
             episode_num, res_id, j_reply, place=st["place"], characters=mentioned
         ))
+
+    for (res_id, happening_id), view in continuing_views.items():
+        text = view["experience"]
+        if view.get("what_remains_open"):
+            text += " " + view["what_remains_open"]
+        candidate_memories.append({
+            "id": f"ep{episode_num:03d}-continuing-{happening_id.rsplit('/', 1)[-1]}-{res_id}",
+            "episode": episode_num, "kind": "continuing", "perspective": res_id,
+            "visible_to": [res_id], "places": [resident_state[res_id]["place"]],
+            "characters": [res_id], "tags": [vctx.slug(view["happening"]), happening_id],
+            "happening_id": happening_id, "source": view["happening"], "text": text,
+        })
 
     # ---- Phase 4: Save Readable Transcript & Artifacts ----
     episode_data = {
@@ -1385,6 +1459,7 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
+        **({"resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
         "first_contact_fallbacks": first_contact_fallbacks,
         "unengaged_closing_turns": unengaged_closing_turns,
         "memory_record_count": len(candidate_memories),

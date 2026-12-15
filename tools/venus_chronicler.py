@@ -649,6 +649,7 @@ def _source_for_history(episode_slice: dict[str, Any], *, world: bool) -> dict[s
         transcript = episode_slice.get("resident_episode_transcript")
         data = {"episode": episode_slice.get("episode"), "resident_id": episode_slice.get("resident_id"),
                 "journal": copy.deepcopy(episode_slice.get("journal") or {})}
+        data["resident_happening_views"] = copy.deepcopy(episode_slice.get("resident_happening_views") or [])
         if isinstance(transcript, list):
             data["resident_episode_transcript"] = copy.deepcopy(transcript)
         else:
@@ -903,6 +904,7 @@ def build_resident_chronicler_slice(
         "ending_conditions": list(res_info.get("ending_conditions") or []),
         "journal": res_info.get("journal") or {},
         "resident_episode_transcript": copy.deepcopy(res_info.get("resident_episode_transcript")),
+        "resident_happening_views": copy.deepcopy([v for v in ep.get("resident_happening_views", []) if v.get("resident") == res_id]),
         "recalled_memories": [{k: copy.deepcopy(memory.get(k)) for k in ("id", "episode", "kind", "text")}
                               for memory in (res_info.get("recalled_memories") or [])
                               if isinstance(memory, dict) and res_id in (memory.get("visible_to") or [])],
@@ -937,7 +939,8 @@ def _resident_history_record(record: dict[str, Any]) -> dict[str, Any]:
         if isinstance(transcript, list):
             result["details"] = {"episode": details.get("episode"), "resident_id": details.get("resident_id"),
                                  "resident_episode_transcript": copy.deepcopy(transcript),
-                                 "journal": copy.deepcopy(details.get("journal") or {})}
+                                 "journal": copy.deepcopy(details.get("journal") or {}),
+                                 "resident_happening_views": copy.deepcopy(details.get("resident_happening_views") or [])}
         else:
             legacy = details.get("legacy_resident_episode") or details
             result["details"] = {"legacy_resident_episode": _legacy_resident_episode(legacy)}
@@ -949,7 +952,7 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     transcript = resident_slice.get("resident_episode_transcript")
     heading = f"## Current episode {resident_slice['episode']}: resident-scoped transcript\n"
     if isinstance(transcript, list):
-        return heading + json.dumps(transcript, ensure_ascii=False, indent=1)
+        return heading + json.dumps({"resident_episode_transcript": transcript, "resident_happening_views": resident_slice.get("resident_happening_views") or []}, ensure_ascii=False, indent=1)
     legacy = _legacy_resident_episode(resident_slice)
     return (heading + "This older episode predates turn-level recall capture; exact memory "
             "presentation order is unavailable; recalled memories below are an unordered set. The following resident-scoped record is not "

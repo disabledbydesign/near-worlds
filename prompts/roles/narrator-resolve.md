@@ -25,6 +25,6 @@ For example, if `condition-cat-01` is already active for the resident, the condi
   - `name`: exact happening name.
   - `still_active`: `false` if its rolled turn settled/faded it out for this episode, otherwise `true`.
   - `sensed_by_place`: array of `{ "from": place, "what": full_text, "edge": edge_text }` reflecting how the happening evolved this round (may stay unchanged if it waited).
-- `scene_summary`: 2–3 sentences of quiet, atmospheric narrative summarizing this round for the episode transcript.
+{resident_happening_views_clause}- `scene_summary`: 2–3 sentences of quiet, atmospheric narrative summarizing this round for the episode transcript.
 - `episode_settled`: `true` if the episode's rhythms have naturally settled into a quiet resting point (and at least 2 rounds have played), otherwise `false`.
 - `settled_reason`: brief 1-sentence note on why the episode continues or settles.

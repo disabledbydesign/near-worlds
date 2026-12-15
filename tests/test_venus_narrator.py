@@ -61,6 +61,7 @@ def test_narrator_system_assembles_cast_dossier_and_withholds_host_pc_meta():
 def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(vnarr.config, "perspective_mode", lambda: mode)
     calls: list[str] = []
+    view_holder = {}
     prompts_by_label: dict[str, str] = {}
     systems_by_label: dict[str, str] = {}
     original_assemble = vctx.assemble_context
@@ -179,8 +180,18 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             }
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
+            views = []
+            if mode == "multinatural" and label.endswith(".r1"):
+                props = schema["properties"]["resident_happening_views"]["items"]["properties"]
+                eligible = props["resident"]["enum"]
+                if eligible:
+                    view_holder["resident"] = eligible[0]
+                    view_holder["happening"] = props["happening"]["enum"][0]
+                    views = [{"resident": eligible[0], "happening": view_holder["happening"], "status": "continue", "experience": "PRIVATE_VIEW_MARKER", "what_remains_open": "What remains?"}]
+                    views += [views[0].copy(), {**views[0], "resident": "unknown"}, {**views[0], "happening": "unknown"}, {**views[0], "experience": None}]
             return {
                 "parsed": {
+                    "resident_happening_views": views,
                     "outcomes": [
                         {
                             "resident": r,
@@ -234,7 +245,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     _, characters = vctx.load_characters(worldbuilding)
     for rnd in ep["rounds"]:
         established = rnd["established_by_resident"]
-        assert established["cat"] == {"memories": ["CAT_OLD_PRIVATE"], "knowledge": characters["cat"]["world"]["knowledge"], "views": []}
+        assert established["cat"]["memories"] == ["CAT_OLD_PRIVATE"]
+        assert established["cat"]["knowledge"] == characters["cat"]["world"]["knowledge"]
         assert established["octopus"]["memories"] == ["OCTOPUS_OLD_PRIVATE"]
         assert established["octopus"]["knowledge"] == characters["octopus"]["world"]["knowledge"]
         assert "CAT_OLD_PRIVATE" in prompts_by_label[f"narrator.resolve.r{rnd['round']}"]
@@ -281,10 +293,32 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         assert f"TRANSLATION_{memory['perspective'].upper()}" in memory["text"]
     seed = (vnarr.config.story_paths()["worldbuilding"] / "seed.md").read_text(encoding="utf-8")
     world_slice = vnarr.vchron.build_world_chronicler_slice(ep, vn.sample_divination(), vctx.extract_cast_entries(seed), set(vctx.seed_places_list(seed)), {})
+    if mode == "multinatural":
+        assert view_holder
+        assert len(ep["rounds"][0]["rejected_happening_views"]) == 4
+        holder = view_holder["resident"]
+        assert ep["rounds"][0]["resident_happening_views"] == ep["rounds"][1]["resident_happening_views"] == ep["resident_happening_views"]
+        assert "PRIVATE_VIEW_MARKER" in prompts_by_label[f"{holder}.round2"]
+        assert "PRIVATE_VIEW_MARKER" in prompts_by_label[f"{holder}.journal"]
+        assert "PRIVATE_VIEW_MARKER" in json.dumps(ep["rounds"][1]["established_by_resident"][holder]["views"])
+        assert all("PRIVATE_VIEW_MARKER" not in text for label, text in prompts_by_label.items() if any(label.startswith(r + ".") for r in ep["active_residents"] if r != holder))
+        continuing = [m for m in memories if m["kind"] == "continuing"]
+        assert len(continuing) == 1 and continuing[0]["visible_to"] == [holder]
+        assert continuing[0]["happening_id"] in continuing[0]["tags"]
+        assert vctx.slug(view_holder["happening"]) in continuing[0]["tags"]
+        resident_slice = vnarr.vchron.build_resident_chronicler_slice(ep, holder, characters, vctx.extract_cast_entries(seed), {}, valid_places=set(vctx.seed_places_list(seed)))
+        details = vnarr.vchron._source_for_history(resident_slice, world=False)
+        assert "PRIVATE_VIEW_MARKER" in json.dumps(details["resident_happening_views"])
+        assert "PRIVATE_VIEW_MARKER" in vnarr.vchron._resident_episode_context(resident_slice)
+    else:
+        assert "resident_happening_views" not in ep and all("resident_happening_views" not in r for r in ep["rounds"])
+    assert "PRIVATE_VIEW_MARKER" not in json.dumps([r["resolved"]["room_events"] for r in ep["rounds"]])
+    assert "PRIVATE_VIEW_MARKER" not in json.dumps(world_slice)
     assert "TRANSLATION_" not in json.dumps(world_slice)
     assert "CAT_OLD_PRIVATE" not in json.dumps(world_slice)
     for context in ("chronicler.record.world", "chronicler.growth.world"):
         rendered = vctx.assemble_context(context, story_dir=story, chronicler_data={"episode_slice": world_slice}).verbatim
+        assert "PRIVATE_VIEW_MARKER" not in rendered
         assert "TRANSLATION_" not in rendered
         assert "CAT_OLD_PRIVATE" not in rendered
     assert "CAT_OLD_PRIVATE" not in vctx.assemble_context("diviner.system", story_dir=story, handle="Tester").verbatim
@@ -388,6 +422,26 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert not any(label.startswith("narrator.first_contact") for label in calls)
     assert all(not any(rnd["notices"].values()) for rnd in no_catches["rounds"])
 
+    if mode == "multinatural":
+        # Persist the first episode's private continuing memory, then switch modes.
+        record = next(m for m in mem_lines if m["kind"] == "continuing")
+        (story / "memories" / "episode-002.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+        ledger["continuity"] = {"world": {"episodes": []}, "residents": {}}
+        ledger["continuity"]["world"]["episodes"] = [{"id": "episode-002", "episode": 2, "perspective_mode": "multinatural"}]
+        (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+        mode = "situated_knowledge"
+        monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "both", "recent_count": 3})
+        recalled = vm.recall(vm.load_memory_store(story), resident_id=record["perspective"], mode="search", query_text=record["text"], min_score=0)
+        assert record["id"] in [m.record["id"] for m in recalled.memories]
+        other = next(r for r in ep["active_residents"] if r != record["perspective"])
+        assert record["id"] not in [m.record["id"] for m in vm.recall(vm.load_memory_store(story), resident_id=other, mode="search", query_text=record["text"], min_score=0).memories]
+        switched = vnarr.run_episode(divination=quiet, source_label="sample", episode_num=2, seed=7, min_rounds=2, max_rounds=2, no_embed=True, caller=mock_caller, story_dir=story, verbose=False, confirm_mode_change=True)
+        assert switched["perspective_mode"] == "situated_knowledge"
+        assert "resident_happening_views" not in switched
+        assert all("resident_happening_views" not in r and all("views" not in e for e in r["established_by_resident"].values()) for r in switched["rounds"])
+        assert "resident_happening_views" not in prompts_by_label["narrator.resolve.r1"]
+        assert vm.load_memory_store(story)[-1] == record
+
 
 @pytest.mark.parametrize("failure", ["missing", "extra", "strength", "duplicate", "empty"])
 def test_first_contact_retries_and_records_fallback(tmp_path, failure):
@@ -445,3 +499,39 @@ def test_resolve_schema_blocks_updates_when_nothing_active():
     assert vnarr.resolve_schema(["cat"], ["The Study"], [])["properties"]["happening_updates"].get("maxItems") == 0
     named = vnarr.resolve_schema(["cat"], ["The Study"], ["A ripple"])["properties"]["happening_updates"]
     assert "maxItems" not in named and named["items"]["properties"]["name"]["enum"] == ["A ripple"]
+
+
+def test_continuing_view_deltas_reject_slips_and_preserve_omissions():
+    happenings = [{"name": "Ripple", "id": "episode-002/happening-1"}]
+    encountered = {("cat", happenings[0]["id"])}
+    views = {}
+    item = {"resident": "cat", "happening": "Ripple", "status": "continue", "experience": "You feel a ripple.", "what_remains_open": None}
+    accepted, rejected = vnarr._apply_happening_views([item, item, {**item, "resident": "ghost"}, {**item, "resident": "octopus"}, {**item, "happening": "Gone"}, {**item, "experience": "  "}, {**item, "status": "end", "experience": "wrong"}, {**item, "status": "end", "experience": None, "what_remains_open": "wrong"}, {**item, "status": "unknown"}, None], views, ["cat", "octopus"], happenings, encountered)
+    assert len(accepted) == 1 and len(rejected) == 9
+    for bad in [
+        {**item, "resident": "ghost"}, {**item, "resident": "octopus"},
+        {**item, "happening": "Gone"}, {**item, "experience": "  "},
+        {**item, "status": "end", "experience": "wrong"},
+        {**item, "status": "end", "experience": None, "what_remains_open": "wrong"},
+        {**item, "status": "unknown"},
+    ]:
+        untouched = {}
+        assert vnarr._apply_happening_views([bad], untouched, ["cat", "octopus"], happenings, encountered) == ([], [bad])
+        assert untouched == {}
+    assert vnarr._active_continuing_views_at_contact("octopus", views) == []
+    vnarr._apply_happening_views([], views, ["cat"], happenings, encountered)
+    assert vnarr._active_continuing_views_at_contact("cat", views)[0]["experience"] == item["experience"]
+    ended = {**item, "status": "end", "experience": None}
+    assert vnarr._apply_happening_views([ended], views, ["cat"], happenings, encountered)[1] == []
+    assert not views
+
+
+def test_continuing_view_prompt_and_schema_modes():
+    from pathlib import Path
+    addition = (Path(__file__).resolve().parents[1] / "prompts/shared/narrator-resolve-views-multinatural.md").read_text(encoding="utf-8").strip()
+    data = {"round_num": 1, "max_rounds": 2, "residents": {}, "roll_lines": [], "exchange_summaries": [], "happening_turns": {}, "scene_world_entries": {}}
+    for mode in ("multinatural", "situated_knowledge"):
+        schema = vnarr.resolve_schema(["cat"], ["The Study"], ["Ripple"], mode, ["cat"])
+        prompt = vctx.assemble_context("narrator.resolve", perspective_mode=mode, active_residents=["cat"], divination=vn.sample_divination(), narrator_data=data).verbatim
+        assert ("resident_happening_views" in schema["properties"]) == (mode == "multinatural")
+        assert prompt.count(addition) == (1 if mode == "multinatural" else 0)

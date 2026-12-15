@@ -1050,6 +1050,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_holding_line(ctx, holding))
 
+    _append_continuing_views(lines, ctx, "round", rd.get("continuing_views"))
     lines.append("")
     if notices:
         lines.append(_t(ctx, "round.caught_heading"))
@@ -1096,6 +1097,15 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     }
 
 
+def _append_continuing_views(lines: list[str], ctx: dict, section: str, views: list | None) -> None:
+    if views:
+        lines.extend(["", _t(ctx, f"{section}.views_heading")])
+        for view in views:
+            question = view.get("what_remains_open")
+            open_text = _t(ctx, f"{section}.views_open", question=question) if question else ""
+            lines.append(_t(ctx, f"{section}.views_item", happening=view["happening"], experience=view["experience"], open_text=open_text))
+
+
 def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     jd = ctx.get("journal_data") or {}
     place = _resident_place_label(ctx, jd["ending_place"]) if jd.get("ending_place") else _t(ctx, "journal.place_default")
@@ -1113,6 +1123,7 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
         if isinstance(ev, str) and ev.strip():
             lines.append("")
             lines.append(_t(ctx, "journal.room_event", event=ev.strip()))
+    _append_continuing_views(lines, ctx, "journal", jd.get("continuing_views"))
     notes = [note.strip() for note in (jd.get("episode_notes") or []) if isinstance(note, str) and note.strip()]
     if notes:
         lines += ["", _t(ctx, "journal.episode_notes_heading")]
@@ -1301,7 +1312,7 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
         established = state.get("established") or {}
-        for key in ("memories", "knowledge", "views"):
+        for key in (("memories", "knowledge", "views") if ctx["perspective_mode"] == "multinatural" else ("memories", "knowledge")):
             items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]
             lines.append(f"  - {_t(ctx, 'narrator_resolve.' + key)}:" + ("" if items else " " + _t(ctx, "narrator_resolve.none")))
             lines += [f"    - {i}" for i in items]
@@ -1801,6 +1812,7 @@ def assemble_context(
     block_text = load_block_text(pdir)
     home_places: list[str] = []
     fills: dict[str, str] = {
+        "{resident_happening_views_clause}": ((pdir / "shared/narrator-resolve-views-multinatural.md").read_text(encoding="utf-8").strip() + "\n" if perspective_mode == "multinatural" else ""),
         "{handle}": handle,
         "{n}": str(config.continuity_settings()["recent_episodes"]),
         "{multinatural_clause}": (
@@ -1824,6 +1836,7 @@ def assemble_context(
 
     gen_ctx: dict[str, Any] = {
         "worldbuilding": wb,
+        "perspective_mode": perspective_mode,
         "prompts_dir": pdir,
         "seed_text": seed_text,
         "places_toml": places_toml,
