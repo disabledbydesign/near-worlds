@@ -490,7 +490,8 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
             return _t(ctx, "story_start.diviner"), "default starting state", {}
         state = ledger.get("world_state") or {}
         sections = []
-        entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner")
+        entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner",
+            resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx)
         if entries:
             sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
         for key in ("open_mysteries", "emerging_themes"):
@@ -501,7 +502,11 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         if ledger.get("active_deep_signal"):
             sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
         recent = episodes[-config.continuity_settings()["recent_episodes"]:]
-        digests = [record.get("text", "").strip() for record in recent if record.get("text")]
+        digests = [
+            _t(ctx, "diviner_story.recent_episode", episode=record.get("episode") or record.get("id") or index)
+            + "\n" + record["text"].strip()
+            for index, record in enumerate(recent, start=len(episodes) - len(recent) + 1) if record.get("text")
+        ]
         if digests:
             sections.append(_t(ctx, "diviner_story.recent") + "\n\n" + "\n\n".join(digests))
         return "\n\n".join(sections), "world ledger (standing state and recent world digests)", {}
@@ -536,7 +541,8 @@ def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     active_places.update(place for place in resident_places.values() if place)
     entries = chronicler.render_world_entries_prose(
         state.get("world_entries") or [], ctx["places_toml"], audience="narrator",
-        active_places=active_places, resident_places=resident_places)
+        active_places=active_places, resident_places=resident_places,
+        resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx)
     sections = []
     if entries:
         sections.append(_t(ctx, "narrator_story.world_entries") + "\n\n" + entries)
@@ -1786,12 +1792,13 @@ def assemble_context(
     cast = extract_cast_entries(seed_text)
     all_places = seed_places_list(seed_text)
 
+    block_text = load_block_text(pdir)
     home_places: list[str] = []
     fills: dict[str, str] = {
         "{handle}": handle,
         "{n}": str(config.continuity_settings()["recent_episodes"]),
         "{multinatural_clause}": (
-            ", while also recognizing that the material world itself may vary across residents' embodied perspectives"
+            block_text["perspective"]["multinatural_clause"]
             if perspective_mode == "multinatural" else ""
         ),
     }
@@ -1842,7 +1849,7 @@ def assemble_context(
         "context_name": context_name,
         "role": role,
         "withheld": withheld,
-        "block_text": load_block_text(pdir),
+        "block_text": block_text,
         "block_text_used": set(),
         "block_def": {},
     }

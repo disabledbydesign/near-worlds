@@ -109,22 +109,26 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict) -> list[dict]:
     return result
 
 
-def render_numbered_world_entries(world_entries: list[dict]) -> str:
+def render_numbered_world_entries(world_entries: list[dict], block_text: dict | None = None) -> str:
+    import venus_context as vctx
+    ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(), "block_text_used": set()}
     lines = []
     for number, entry in enumerate(active_world_entries(world_entries), 1):
-        anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or "none"
-        citations = "; ".join(f"{e['episode_id']}: {e['experience']}" for e in entry.get("experiences", [])) or "none"
-        lines.append(f"{number}. {entry['text']}\n   Where: {anchors}\n   Episodes: {citations}")
+        anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or vctx._t(ctx, "world_entry_labels.none")
+        citations = "; ".join(f"{e['episode_id']}: {e['experience']}" for e in entry.get("experiences", [])) or vctx._t(ctx, "world_entry_labels.none")
+        lines.append(f"{number}. {entry['text']}\n" + vctx._t(ctx, "world_entry_labels.where", anchors=anchors) + "\n" + vctx._t(ctx, "world_entry_labels.episodes", citations=citations))
     return "\n".join(lines)
 
 
-def render_anchor_vocabulary(places: dict, residents: dict) -> str:
+def render_anchor_vocabulary(places: dict, residents: dict, block_text: dict | None = None) -> str:
     """Render places.toml and a mapping of resident slugs to display names."""
+    import venus_context as vctx
+    ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(), "block_text_used": set()}
     place_names = sorted(name for name in places if name != "_reaches" and not name.startswith("_"))
     reaches = places.get("_reaches", {})
-    lines = ["Places:", *(f"- {name}" for name in place_names), "Reaches:"]
+    lines = [vctx._t(ctx, "world_entry_labels.places"), *(f"- {name}" for name in place_names), vctx._t(ctx, "world_entry_labels.reaches")]
     lines.extend(f"- {key}: {value}" for key, value in sorted(reaches.items()))
-    lines.append("Residents:")
+    lines.append(vctx._t(ctx, "world_entry_labels.residents"))
     lines.extend(f"- {key}: {value}" for key, value in sorted(residents.items()))
-    lines.append("Unknown: unknown")
+    lines.append(vctx._t(ctx, "world_entry_labels.unknown"))
     return "\n".join(lines)

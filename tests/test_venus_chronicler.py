@@ -1018,3 +1018,10 @@ def test_anglerfish_away_pending_deep_reply_and_map_growth(tmp_path):
     assert "three slow rose-pink rings of starlight" in ang_state
     ang_next_sys = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="anglerfish")
     assert "three slow rose-pink rings of starlight" in ang_next_sys.verbatim
+
+
+def test_personal_path_check_catches_json_escaped_windows_paths():
+    import json as _json
+    errors: list[str] = []
+    vchron._check_story_dates("details", [_json.dumps({"note": "C:\\Users\\someone\\notes.txt"})], errors)
+    assert errors and "personal path" in errors[0]

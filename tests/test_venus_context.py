@@ -436,7 +436,7 @@ def test_narrator_story_filters_world_and_never_uses_private_records(monkeypatch
     p = vctx.assemble_context("narrator.system", active_residents=["cat"],
         resident_places={"cat": here, "octopus": here}, divination={"sky_and_weather": "Test weather", "happenings": []})
     story = next(b.text for b in p.blocks if b.block_id == "narrator_story_so_far")
-    for text in ("HERE_MARK", "REACH_MARK", "through window", "CARRIED_MARK", "MYSTERY_MARK", "SIGNAL_MARK"):
+    for text in ("HERE_MARK", "REACH_MARK", f"through the window at {here}", "CARRIED_MARK", "carried by The Cat", "MYSTERY_MARK", "SIGNAL_MARK"):
         assert text in story
     for text in ("AWAY_MARK", "UNANCHORED_MARK", "ABSENT_MARK", "THEME_SECRET", "PRIVATE_SECRET"):
         assert text not in p.verbatim

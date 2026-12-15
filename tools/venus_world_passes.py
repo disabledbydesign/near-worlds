@@ -297,6 +297,7 @@ class WorldPasses:
         self.places, self.residents = places, dict(residents)
         self.place_names = [name for name in places if not name.startswith("_")]
         self.reach_ids = list((places.get("_reaches") or {}).keys())
+        self.block_text = block_text
         self.labels, self.notes = block_text["world_passes"], block_text["chronicler"]
         self.check_story_dates = check_story_dates
         self.entries = copy.deepcopy(world_state.get("world_entries") or [])
@@ -352,11 +353,11 @@ class WorldPasses:
 
     def record_messages(self) -> list[dict]:
         active = active_world_entries(self.entries)
-        listing = render_numbered_world_entries(self.entries) if active else self.labels["none_yet"]
+        listing = render_numbered_world_entries(self.entries, self.block_text) if active else self.labels["none_yet"]
         system = "\n\n".join([
             self.record_prompt,
             self.labels["world_entries_heading"] + "\n\n" + listing + self._cue(len(active), SOFT_WORLD_ENTRIES),
-            self.labels["anchors_heading"] + "\n\n" + render_anchor_vocabulary(self.places, self.residents),
+            self.labels["anchors_heading"] + "\n\n" + render_anchor_vocabulary(self.places, self.residents, self.block_text),
             self._episodes_section(),
         ])
         return [{"role": "system", "content": system},

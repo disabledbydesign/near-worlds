@@ -210,6 +210,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
     res_enum = list(active_residents)
     # Constrain update names to the active happenings so a name slip cannot reach the ID resolver.
     happening_name = {"type": "string", "enum": list(active_happenings)} if active_happenings else {"type": "string"}
+    updates_bound = {} if active_happenings else {"maxItems": 0}
     return {
         "type": "object",
         "properties": {
@@ -245,6 +246,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
             },
             "happening_updates": {
                 "type": "array",
+                **updates_bound,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -1218,10 +1220,16 @@ def run_episode(
                 st["conditions"] = [c for c in st["conditions"] if c.get("id") not in to_clear]
 
         # Apply happening updates
+        # A local model may name an ended or unknown happening; keep it on record, never apply it.
+        rejected_updates: list[dict] = []
+        kept_updates: list[dict] = []
         for update in resolved.get("happening_updates") or []:
             if update.get("name") not in happening_ids or not any(h["name"] == update["name"] for h in active_happenings):
-                raise ValueError(f"Unknown or inactive happening in update: {update.get('name')!r}")
+                rejected_updates.append(update)
+                continue
             update["happening_id"] = happening_ids[update["name"]]
+            kept_updates.append(update)
+        resolved["happening_updates"] = kept_updates
         updates_by_name: dict[str, dict] = {}
         duplicate_updates: list[dict] = []
         for update in resolved.get("happening_updates") or []:
@@ -1256,6 +1264,7 @@ def run_episode(
             "happening_turns": happening_turns,
             "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
             "duplicate_happening_updates": duplicate_updates,
+            "rejected_happening_updates": rejected_updates,
             "resolved": resolved,
         })
 

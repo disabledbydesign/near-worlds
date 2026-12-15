@@ -136,13 +136,17 @@ def test_diviner_world_record_privacy_and_window(tmp_path, monkeypatch):
                                                  {'id': 'we-002', 'text': 'FADED_MARKER', 'active': False, 'where': []}],
                               'open_mysteries': [{'text': 'A question remains.'}], 'emerging_themes': [{'text': 'Slow echoes.'}]},
               'residents': {'cat': {'arc': marker}},
-              'continuity': {'world': {'episodes': [{'text': 'OLD_DIGEST'}, {'text': digest, 'details': {'resident_records': marker}}]},
+              'continuity': {'world': {'episodes': [{'episode': 1, 'text': 'OLD_DIGEST'}, {'episode': 2, 'text': digest, 'details': {'resident_records': marker}}]},
                              'residents': {'cat': {'episodes': [{'journal': marker, 'notices': marker, 'views': marker}]}}}}
     (story / 'state' / 'ledger.json').write_text(json.dumps(ledger), encoding='utf-8')
     monkeypatch.setattr(vd.config, 'continuity_settings', lambda: {'recent_episodes': 1})
     result = vd.assemble_diviner_system(story_dir=story, handle='the Human').verbatim
     for expected in ('A branch rests.', 'The Dock', 'A question remains.', 'Slow echoes.', 'A deep pulse.', 'A ripple begins.', 'The ripple thins.'):
         assert expected in result
+    assert 'Episode 2:\n' + digest in result
+    monkeypatch.setattr(vd.config, 'continuity_settings', lambda: {'recent_episodes': 2})
+    result_two = vd.assemble_diviner_system(story_dir=story, handle='the Human').verbatim
+    assert result_two.index('Episode 1:\nOLD_DIGEST') < result_two.index('Episode 2:\n' + digest)
     for forbidden in (marker, 'FADED_MARKER', 'we-001', 'OLD_DIGEST', 'INVENTED_OUTCOME', '"where":'):
         assert forbidden not in result
 

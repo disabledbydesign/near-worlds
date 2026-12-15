@@ -171,6 +171,8 @@ story_episode_intro = "**Episode {episode}** — complete dramatic record (atmos
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.
+# World state heading (tools/venus_chronicler.py render_world_state_md).
+world_entries_heading = "## World entries"
 world_heading = "### The story of the world so far (through Episode {episode})"
 traces_heading = "### Active threads and lingering traces"
 mysteries_heading = "### Open mysteries as glimpsed so far"
@@ -191,6 +193,8 @@ open_mysteries = "### Open mysteries"
 emerging_themes = "### Emerging themes"
 deep_signal = "### Unanswered signal from The Deep"
 recent = "### Recent happenings"
+# Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
+recent_episode = "Episode {episode}:"
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
@@ -220,3 +224,59 @@ empty = "No standing world entries, open mysteries, or active deep signal are av
 world_entries = "### What the world holds here"
 open_mysteries = "### Open mysteries"
 deep_signal = "### Unanswered signal from The Deep"
+
+[world_entry_prose]
+# Resident anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+carried = "carried by {name}"
+# Unknown anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+unresolved = "place unresolved"
+# Direct reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+direct = "open to it at {place}"
+# Window reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+through_window = "through the window at {place}"
+# Gaps reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+in_gaps = "in gaps overhead at {place}"
+# Distant reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+distant = "at a distance from {place}"
+# Looking-down reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+looking_down = "looking down from {place}"
+# Below reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+from_below = "from below at {place}"
+# Refracted reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
+refracted = "refracted down to {place}"
+
+[world_digest]
+# Happening line in stored world digest (tools/venus_chronicler.py world_history_digest).
+happening = "{name} — {where}: {what}"
+# Caught marker in stored world digest (tools/venus_chronicler.py world_history_digest).
+caught = "Caught."
+# Uncaught marker in stored world digest (tools/venus_chronicler.py world_history_digest).
+not_caught = "Not caught."
+# Happening turn in stored world digest (tools/venus_chronicler.py world_history_digest).
+round_turn = "Round {number}: {turn}"
+# Closing turn in stored world digest (tools/venus_chronicler.py world_history_digest).
+closing_turn = "Closing turn: {turn}"
+# Room event place and text in stored world digest (tools/venus_chronicler.py world_history_digest).
+event_at_place = "{where}: {event}"
+# Room event line in stored world digest (tools/venus_chronicler.py world_history_digest).
+room_event = "Round {number}, {event}"
+
+[world_entry_labels]
+# Empty anchors or citations (tools/venus_world_entries.py render_numbered_world_entries).
+none = "none"
+# Anchors in numbered world entries (tools/venus_world_entries.py render_numbered_world_entries).
+where = "   Where: {anchors}"
+# Citations in numbered world entries (tools/venus_world_entries.py render_numbered_world_entries).
+episodes = "   Episodes: {citations}"
+# Place vocabulary heading (tools/venus_world_entries.py render_anchor_vocabulary).
+places = "Places:"
+# Reach vocabulary heading (tools/venus_world_entries.py render_anchor_vocabulary).
+reaches = "Reaches:"
+# Resident vocabulary heading (tools/venus_world_entries.py render_anchor_vocabulary).
+residents = "Residents:"
+# Unknown vocabulary entry (tools/venus_world_entries.py render_anchor_vocabulary).
+unknown = "Unknown: unknown"
+
+[perspective]
+# World Record job clause in multinatural mode (tools/venus_context.py assemble_context).
+multinatural_clause = ", while also recognizing that the material world itself may vary across residents' embodied perspectives"

@@ -412,3 +412,9 @@ Senses well:
 - faint sounds
 Senses poorly:
 - distant smells""" in prompt
+
+
+def test_resolve_schema_blocks_updates_when_nothing_active():
+    assert vnarr.resolve_schema(["cat"], ["The Study"], [])["properties"]["happening_updates"].get("maxItems") == 0
+    named = vnarr.resolve_schema(["cat"], ["The Study"], ["A ripple"])["properties"]["happening_updates"]
+    assert "maxItems" not in named and named["items"]["properties"]["name"]["enum"] == ["A ripple"]

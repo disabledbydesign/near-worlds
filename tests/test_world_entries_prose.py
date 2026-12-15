@@ -16,13 +16,15 @@ def test_world_entries_audience_and_reach_quality():
         {"text": "A promise hangs.", "where": []},
         {"text": "A ribbon trails.", "where": [{"type": "resident", "id": "cat"}]},
     ]
-    diviner = render_world_entries_prose(entries, places)
+    diviner = render_world_entries_prose(entries, places, resident_names={"cat": "The Cat"})
     assert all(e["text"] in diviner for e in entries)
     assert "place unresolved" in diviner
+    assert "carried by The Cat" in diviner
     narrator = render_world_entries_prose(entries, places, audience="narrator",
-                                           active_places=["Study"], resident_places={"cat": "Study"})
-    assert "Light lingers." in narrator and "through window" in narrator
-    assert "A ribbon trails." in narrator
+                                           active_places=["Study"], resident_places={"cat": "Study"},
+                                           resident_names={"cat": "The Cat"})
+    assert "Light lingers." in narrator and "through the window at Study" in narrator
+    assert "A ribbon trails." in narrator and "carried by The Cat" in narrator
     assert "A mark remains." not in narrator and "A promise hangs." not in narrator
 
 

@@ -92,11 +92,15 @@ ModelCaller = Callable[[str, list[dict], dict], dict]
 def render_world_entries_prose(entries: list[dict], places: dict, *,
                                audience: str = "diviner",
                                active_places: Iterable[str] = (),
-                               resident_places: dict[str, str] | None = None) -> str:
+                               resident_places: dict[str, str] | None = None,
+                               resident_names: dict[str, str] | None = None,
+                               ctx: dict | None = None) -> str:
     """Render active world entries, selecting scene-relevant anchors for a narrator."""
     if audience not in {"diviner", "narrator"}:
         raise ValueError("audience must be diviner or narrator")
     resident_places = resident_places or {}
+    resident_names = resident_names or {}
+    ctx = ctx if ctx is not None else {"block_text": vctx.load_block_text(), "block_text_used": set()}
     active = set(active_places)
     lines = []
     for entry in active_world_entries(entries):
@@ -113,13 +117,13 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
             elif kind == "reach":
                 locations.append(str(places.get("_reaches", {}).get(ident, ident)))
             elif kind == "resident":
-                locations.append(f"carried by {ident}")
+                locations.append(vctx._t(ctx, "world_entry_prose.carried", name=resident_names.get(ident, ident)))
             elif kind == "unknown":
-                locations.append("place unresolved")
+                locations.append(vctx._t(ctx, "world_entry_prose.unresolved"))
         if audience == "narrator":
             for match in relevant:
                 if "reach" in match:
-                    locations.append(f"{match['place']}: {match['quality'].replace('_', ' ')}")
+                    locations.append(vctx._t(ctx, f"world_entry_prose.{match['quality']}", place=match["place"]))
         text = str(entry.get("text") or "").strip()
         if text:
             lines.append(f"{text} ({'; '.join(locations)})" if locations else text)
@@ -1048,30 +1052,31 @@ def build_world_chronicler_slice(
     }
 
 
-def world_history_digest(source: dict[str, Any]) -> str:
+def world_history_digest(source: dict[str, Any], block_text: dict | None = None) -> str:
     """Render only recorded world-facing events, without inventing outcomes."""
+    ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(), "block_text_used": set()}
     lines = []
     caught = set(source.get("caught_happenings") or [])
     closing = {h["name"]: h.get("closing_turn") for h in source.get("unnoticed_happenings") or []}
     rounds = source.get("round_summaries") or []
     for h in (source.get("divination") or {}).get("happenings") or []:
         name = h["name"]
-        lines.append(f"{name} — {h.get('where', '')}: {h.get('what_begins', '')}")
-        lines.append("Caught." if name in caught else "Not caught.")
+        lines.append(vctx._t(ctx, "world_digest.happening", name=name, where=h.get("where", ""), what=h.get("what_begins", "")))
+        lines.append(vctx._t(ctx, "world_digest.caught" if name in caught else "world_digest.not_caught"))
         turns = [(r.get("round"), (r.get("happening_turns") or {}).get(name)) for r in rounds]
         if name in caught:
-            lines.extend(f"Round {number}: {turn}" for number, turn in turns if turn)
+            lines.extend(vctx._t(ctx, "world_digest.round_turn", number=number, turn=turn) for number, turn in turns if turn)
         elif closing.get(name):
-            lines.append(f"Closing turn: {closing[name]}")
+            lines.append(vctx._t(ctx, "world_digest.closing_turn", turn=closing[name]))
     for r in rounds:
         for event in r.get("room_events") or []:
             if isinstance(event, dict):
                 where, said = str(event.get("place") or "").strip(), str(event.get("event") or "").strip()
-                text_ev = f"{where}: {said}" if where and said else said or where
+                text_ev = vctx._t(ctx, "world_digest.event_at_place", where=where, event=said) if where and said else said or where
             else:
                 text_ev = str(event).strip()
             if text_ev:
-                lines.append(f"Round {r.get('round')}, {text_ev}")
+                lines.append(vctx._t(ctx, "world_digest.room_event", number=r.get("round"), event=text_ev))
     text = "\n".join(lines)
     errors: list[str] = []
     _check_story_dates("world episode digest", [text], errors)
@@ -1331,7 +1336,8 @@ def _check_story_dates(where: str, texts: list[str], hard_errors: list[str]) -> 
         if m:
             hard_errors.append(f"{where}: contains date or clock time {m.group(0)!r} in {text[:120]!r}")
             return
-        if re.search(r"(?i)(?:[a-z]:[\\/](?:users|documents and settings)[\\/]|/(?:home|users)/)[^\s]+", text):
+        # [\\/]+ also matches the doubled backslashes of JSON-encoded Windows paths.
+        if re.search(r"(?i)(?:[a-z]:[\\/]+(?:users|documents and settings)[\\/]+|/(?:home|users)/)[^\s]+", text):
             hard_errors.append(f"{where}: contains a personal path")
             return
 
@@ -1362,7 +1368,7 @@ def render_world_state_md(
     lines = [
         vctx.fill_placeholders(sr["world_heading"], {"{episode}": str(episode_num)}),
         "",
-        "## World entries",
+        sr["world_entries_heading"],
         "",
     ]
     for entry in active_world_entries(world_entries):
@@ -2497,7 +2503,7 @@ def run_chronicler(
     world_details = _source_for_history(world_slice, world=True)
     continuity["world"] = {**{k: v for k, v in continuity["world"].items() if k != "arc"},
                            "episodes": prior_world_episodes + [{
-                               "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details),
+                               "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
                                "details": world_details, "perspective_mode": perspective_mode}]}
     world_passes = vworld.WorldPasses(
         record_prompt=world_prompts[vworld.RECORD_LABEL].verbatim,
