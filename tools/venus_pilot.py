@@ -166,6 +166,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     if not dry_run:
         data["days"].append(day)
         _write(root / "pilot.json", data)
+    narrated = False
     try:
         record = collect_day(date, out / "activity", strict=not dry_run)
         reading = run_currents(record, date, out / "currents", dry_run)
@@ -188,6 +189,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
                                              "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"]})
         elif not isinstance(result, dict) or result.get("episode") != episode:
             raise RuntimeError("Narrator did not complete the episode")
+        narrated = not dry_run
         caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
         result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
                                            apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
@@ -197,6 +199,11 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         if applied:
             if episode not in data["episodes"]:
                 data["episodes"].append(episode)
+            _write(root / "pilot.json", data)
+        elif narrated:
+            # The episode itself ran; a chronicler stop is a hold. Keep the day and the folder
+            # so the held episode can be reviewed and its chronicler finished, never rerun.
+            data.setdefault("held", []).append({"day": day, "episode": episode, "folder": str(out.relative_to(root)), "error": str(exc)})
             _write(root / "pilot.json", data)
         elif not dry_run:
             failed = out.with_name("failed-" + out.name)
@@ -210,6 +217,9 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     if dry_run:
         print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
     elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
+        data.setdefault("held", []).append({"day": day, "episode": episode, "folder": str(out.relative_to(root)),
+                                            "error": "Chronicler held the episode"})
+        _write(root / "pilot.json", data)
         raise RuntimeError("Chronicler held the episode; no further steps run")
     else:
         data["episodes"].append(episode)

@@ -140,6 +140,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     reviews = 0
     reviewing = False
     last_reply = None
+    confirmed_repeats: list[str] = []
 
     def items_of(obj):
         return _change_items(obj, record=not verify, fields=change_fields)
@@ -163,6 +164,15 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             elif p_op in ("remove", "ways_remove", "fade") and isinstance(p_val, dict) and type(p_val.get("index")) is int:
                 staged_indexes[(prev["field"], prev.get("who"), p_val["index"])] = prev["id"]
         for offset, (field, op, value, who) in enumerate(items_of(obj)):
+            # A word-for-word resend of a staged change carries nothing new: treat it as a
+            # confirmation of that change (logged), not as a conflicting repeat.
+            same = next((prev["id"] for prev in proposed if prev["field"] == field and prev["operation"] == op
+                         and prev["value"] == value and prev.get("who") == who), None)
+            if same is not None:
+                if same not in confirmed_repeats:
+                    confirmed_repeats.append(same)
+                    print(f"  [{label}] identical resend of {same} treated as confirmation")
+                continue
             if op in ("revise", "ways_revise") and isinstance(value, dict):
                 for idx in value.get("replace") or []:
                     if (field, who, idx) in staged_indexes:

@@ -811,3 +811,44 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
         assert result["validation"]["passed"]
         resident = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
         assert "CAT_PULL: You wonder about the lantern." not in resident
+
+
+def test_identical_resend_of_a_staged_change_counts_as_confirmation():
+    import venus_chronicler_drafts as drafts
+    edit = {"text": "same words", "replace": [5]}
+    replies = iter([
+        {"notes": {"append": [], "revise": [edit]}, "lookup": [], "withdraw_staged_changes": []},
+        {"notes": {"append": [], "revise": [dict(edit)]}, "lookup": [], "withdraw_staged_changes": []},
+    ])
+    calls = []
+
+    def call(label, messages, checker):
+        calls.append(label)
+        reply = next(replies)
+        return reply, 0.0, checker(reply)
+
+    combined, _, _ = drafts.run_incremental_loop(
+        label="chronicler.test", messages=[{"role": "system", "content": "S"}, {"role": "user", "content": "U"}],
+        call=call, check=lambda obj: [], input_check=lambda obj: [], lookup_fields=["lookup"],
+        resolve_lookups=lambda obj: {}, preview=lambda draft: draft, verify=True, change_fields=["notes"])
+    assert len(calls) == 2
+    assert combined["notes"]["revise"] == [edit]
+
+
+def test_changed_resend_of_a_staged_index_still_holds():
+    import pytest as _pytest
+    import venus_chronicler_drafts as drafts
+    replies = iter([
+        {"notes": {"append": [], "revise": [{"text": "first", "replace": [5]}]}, "lookup": [], "withdraw_staged_changes": []},
+        {"notes": {"append": [], "revise": [{"text": "different", "replace": [5]}]}, "lookup": [], "withdraw_staged_changes": []},
+    ])
+
+    def call(label, messages, checker):
+        reply = next(replies)
+        return reply, 0.0, checker(reply)
+
+    with _pytest.raises(drafts.DraftLoopError, match="already staged"):
+        drafts.run_incremental_loop(
+            label="chronicler.test", messages=[{"role": "system", "content": "S"}, {"role": "user", "content": "U"}],
+            call=call, check=lambda obj: [], input_check=lambda obj: [], lookup_fields=["lookup"],
+            resolve_lookups=lambda obj: {}, preview=lambda draft: draft, verify=True, change_fields=["notes"])

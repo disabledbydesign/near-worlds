@@ -168,3 +168,18 @@ def test_report_handles_unreadable_diagnostics(setup_pilot, tmp_path, capsys):
     path.write_text('{broken')
     pilot.report('test', diagnostics_root=tmp_path / 'diagnostics')
     assert 'unreadable' in capsys.readouterr().out
+
+
+def test_chronicler_exception_after_a_completed_episode_is_a_hold(setup_pilot, monkeypatch):
+    _, root = setup_pilot
+    stub_steps(monkeypatch, root)
+    monkeypatch.setattr(pilot.chronicler, 'run_chronicler',
+                        lambda **kwargs: (_ for _ in ()).throw(RuntimeError('draft failed validation')))
+    with pytest.raises(RuntimeError, match='draft failed validation'):
+        pilot.run('test', '2026-01-01')
+    data = json.loads((root / 'pilot.json').read_text())
+    assert data['days'] == ['2026-01-01'] and data['episodes'] == []
+    assert data['held'][0]['episode'] == 1 and 'failed_attempts' not in data
+    assert (root / data['held'][0]['folder']).is_dir() and not (root / data['held'][0]['folder']).name.startswith('failed-')
+    with pytest.raises(ValueError, match='already used'):
+        pilot.run('test', '2026-01-01')
