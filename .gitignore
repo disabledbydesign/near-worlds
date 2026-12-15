@@ -11,3 +11,7 @@ config.local.toml
 
 # private activity records from tools/venus_activity.py
 private/
+
+# temporary pytest folders some sandboxes cannot delete
+pytest-*temp*/
+.pytest-tmp*/

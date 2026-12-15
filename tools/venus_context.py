@@ -1454,23 +1454,8 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         lines.append(f"**Prior unanswered signal from The Deep:** {cd['prior_deep_signal']}")
         lines.append("")
 
-    prior_threads = cd.get("prior_threads_and_traces") or []
-    prior_mysteries = cd.get("prior_open_mysteries") or []
-    prior_themes = cd.get("prior_emerging_themes") or []
-
-    lines.append("### Current numbered `threads_and_traces` (soft consolidation threshold: 15)")
-    lines.extend(_numbered_chronicler_items(ctx, prior_threads, 15))
-    lines.append("")
-
-    lines.append("### Current numbered `open_mysteries` (soft consolidation threshold: 12; never fade)")
-    lines.extend(_numbered_chronicler_items(ctx, prior_mysteries, 12))
-    lines.append("")
-
-    if ep_num >= 3 or prior_themes:
-        lines.append("### Current numbered `emerging_themes` (soft consolidation threshold: 8; Episode 3+)")
-        lines.extend(_numbered_chronicler_items(ctx, prior_themes, 8))
-        lines.append("")
-
+    # The standing numbered lists each world pass tends are added by
+    # tools/venus_world_passes.py, so each appears once per input.
     lines.extend(_render_chronicler_divination_lines(div))
     lines.append("")
 
@@ -1722,7 +1707,14 @@ def assemble_context(
     all_places = seed_places_list(seed_text)
 
     home_places: list[str] = []
-    fills: dict[str, str] = {"{handle}": handle, "{n}": str(config.continuity_settings()["recent_episodes"])}
+    fills: dict[str, str] = {
+        "{handle}": handle,
+        "{n}": str(config.continuity_settings()["recent_episodes"]),
+        "{multinatural_clause}": (
+            ", while also recognizing that the material world itself may vary across residents' embodied perspectives"
+            if perspective_mode == "multinatural" else ""
+        ),
+    }
     if resident_id:
         if resident_id not in cast:
             raise ValueError(f"Unknown resident {resident_id!r}; available in seed.md: {sorted(cast)}")

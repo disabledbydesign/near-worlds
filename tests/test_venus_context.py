@@ -46,6 +46,25 @@ CAST = vctx.extract_cast_entries(SEED)
 PLACES = vctx.seed_places_list(SEED)
 
 
+@pytest.mark.parametrize("pass_name", ["record", "growth"])
+@pytest.mark.parametrize("mode", ["multinatural", "situated_knowledge"])
+def test_world_pass_mode_blocks_and_record_clause(pass_name, mode):
+    prompt = vctx.assemble_context(f"chronicler.{pass_name}.world", perspective_mode=mode)
+    blocks = [block.block_id for block in prompt.blocks]
+    job = blocks.index(f"chronicler_{pass_name}_world_job")
+    if mode == "multinatural":
+        assert blocks[job + 1:job + 3] == ["ontology_multinatural", "continuity_multinatural"]
+        assert "ontology_situated_knowledge" not in blocks
+    else:
+        assert blocks[job + 1] == "ontology_situated_knowledge"
+        assert "ontology_multinatural" not in blocks
+        assert "continuity_multinatural" not in blocks
+    assert "{multinatural_clause}" not in prompt.verbatim
+    if pass_name == "record":
+        clause = ", while also recognizing that the material world itself may vary across residents' embodied perspectives"
+        assert (clause in prompt.verbatim) == (mode == "multinatural")
+
+
 def _content_lines(text: str) -> list[str]:
     """Distinctive lines of a seed passage: bullets stripped, long enough not to match by accident."""
     out = []

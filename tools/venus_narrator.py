@@ -1679,8 +1679,12 @@ def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str
     raw_mysteries = ws.get("open_mysteries") if "open_mysteries" in ws else w_rep.get("open_mysteries")
     raw_themes = ws.get("emerging_themes") if "emerging_themes" in ws else w_rep.get("emerging_themes")
     traces = raw_traces if isinstance(raw_traces, list) else (raw_traces.get("append", []) if isinstance(raw_traces, dict) else [])
+    traces = [e.get("text", "") for e in ws.get("world_entries") or [] if isinstance(e, dict) and e.get("active", True)] + traces
     mysteries = raw_mysteries if isinstance(raw_mysteries, list) else (raw_mysteries.get("append", []) if isinstance(raw_mysteries, dict) else [])
     themes = raw_themes if isinstance(raw_themes, list) else (raw_themes.get("append", []) if isinstance(raw_themes, dict) else [])
+    # Stage 2 items are {"text", "experiences", "history"}; older summaries hold strings.
+    mysteries = [m.get("text", "") if isinstance(m, dict) else m for m in mysteries]
+    themes = [t.get("text", "") if isinstance(t, dict) else t for t in themes]
     dsu = w_rep.get("deep_signal_update") or {}
     out += ["### What Carries Forward in World & Files", ""]
     out.append(
@@ -1692,7 +1696,7 @@ def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str
     if ws.get("world_arc"):
         out.append(f"- **World arc so far:** {ws['world_arc']}")
     for t in traces:
-        out.append(f"- **World trace / thread:** {t}")
+        out.append(f"- **World entry:** {t}")
     for m in mysteries:
         out.append(f"- **Open mystery:** {m}")
     if dsu.get("active_signal_for_diviner"):
@@ -1737,7 +1741,7 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
         "## 6. Chronicler Verbatim Replies and File Diffs",
         "",
         f"> [!info] Author: Chronicler model (`{chronicler_summary.get('model', 'gemma4:26b')}`) + Python validation (`tools/venus_chronicler.py`)",
-        "> Complete verbatim JSON replies from each sealed `chronicler.resident` call and `chronicler.world`, followed by `chronicler-validation.json` and unified before/after diffs.",
+        "> Complete JSON replies from each sealed `chronicler.resident` call and the confirmed world passes (`chronicler.record.world`, `chronicler.growth.world`; every call's verbatim input and reply is saved in the run's `chronicler/` folder), followed by `chronicler-validation.json` and unified before/after diffs.",
         "",
         "### Episode Record Pass (Verbatim JSON)",
         "",
@@ -1745,7 +1749,7 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
     for res_id, rep in (chronicler_summary.get("resident_record_replies") or {}).items():
         out += [f"#### `{res_id}` record", "", *_json_block(rep), ""]
     if chronicler_summary.get("world_record_reply") is not None:
-        out += ["#### World record", "", *_json_block(chronicler_summary["world_record_reply"]), ""]
+        out += ["#### World record pass, confirmed (`chronicler-record-world-reply.json`)", "", *_json_block(chronicler_summary["world_record_reply"]), ""]
     out += [
         "### 6A. Per-Resident Chronicler Replies (Verbatim JSON)",
         "",
@@ -1758,7 +1762,7 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
             "",
         ]
     out += [
-        "### 6B. World Chronicler Reply (`chronicler-world-reply.json`)",
+        "### 6B. World Growth Pass, Confirmed (`chronicler-growth-world-reply.json`)",
         "",
         *_json_block(chronicler_summary.get("world_reply") or {}),
         "",

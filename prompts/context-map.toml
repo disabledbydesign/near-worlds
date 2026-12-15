@@ -394,12 +394,36 @@ heading = "## What {Name} lived in this episode"
 visibility = ["resident_chronicler"]
 description = "Strictly what this resident chose, perceived, experienced in rounds and exchanges, and wrote in their private journal (other residents' journals and missed happenings withheld)"
 
-[blocks.chronicler_world_job]
+
+[blocks.chronicler_record_world_job]
 kind = "file"
-source = "roles/chronicler-world-job.md"
-heading = "## Your part: the world chronicler"
+source = "roles/chronicler-record-world.md"
 visibility = ["chronicler"]
-description = "World Chronicler craft, mystery protection, unnoticed traces, external-only world.md rule, and JSON guidance"
+description = "chronicler_record_world_job"
+
+[blocks.chronicler_growth_world_job]
+kind = "file"
+source = "roles/chronicler-growth-world.md"
+visibility = ["chronicler"]
+description = "chronicler_growth_world_job"
+
+[blocks.ontology_multinatural]
+kind = "file"
+source = "shared/ontology-multinatural.md"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "ontology_multinatural"
+
+[blocks.ontology_situated_knowledge]
+kind = "file"
+source = "shared/ontology-situated-knowledge.md"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "ontology_situated_knowledge"
+
+[blocks.continuity_multinatural]
+kind = "file"
+source = "shared/continuity-multinatural.md"
+visibility = ["diviner", "narrator", "chronicler"]
+description = "continuity_multinatural"
 
 [blocks.seed_emergent_wants]
 kind = "seed_section"
@@ -595,13 +619,16 @@ blocks = [
   { id = "chronicler_resident_episode" },
 ]
 
-[contexts."chronicler.world"]
+[contexts."chronicler.record.world"]
 role = "chronicler"
-description = "World Chronicler call: maintains world.md continuity ledger (world_arc, threads_and_traces, open_mysteries, emerging_themes Ep 3+, Anglerfish deep_signal routing) from observable world events and Diviner thematic strands"
+description = "World Pass 1 (temperature 0.4): tends world_entries from the outward world only; tools/venus_world_passes.py adds the numbered entries, anchor IDs and world episode digests"
 blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
-  { id = "chronicler_world_job" },
+  { id = "chronicler_record_world_job" },
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "continuity_multinatural", mode = "multinatural" },
   { id = "seed_vibe_tone" },
   { id = "seed_themes" },
   { id = "seed_emergent_wants" },
@@ -612,7 +639,29 @@ blocks = [
   { id = "seed_tone_guardrails" },
   { id = "places_reach_diviner" },
   { id = "seed_cast_overview" },
-  { id = "diviner_story_so_far" },
+  { id = "chronicler_world_episode" },
+]
+
+[contexts."chronicler.growth.world"]
+role = "chronicler"
+description = "World Pass 2 (temperature 0.55), after Pass 1 confirms: tends open_mysteries, emerging_themes (Episode 3+), the deep signal and report-only world_proposals; tools/venus_world_passes.py adds Pass 1's staged entries, the numbered lists, signal values and world episode digests"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "chronicler_growth_world_job" },
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "continuity_multinatural", mode = "multinatural" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_themes" },
+  { id = "seed_emergent_wants" },
+  { id = "seed_lakeside_environment" },
+  { id = "seed_sky_weather_curios" },
+  { id = "seed_seedling" },
+  { id = "seed_sky_deep_conversation" },
+  { id = "seed_tone_guardrails" },
+  { id = "places_reach_diviner" },
+  { id = "seed_cast_overview" },
   { id = "chronicler_world_episode" },
 ]
 

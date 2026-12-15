@@ -23,11 +23,24 @@ import venus_night as vn  # noqa: E402
 def _with_continuity(caller):
     """Adapt legacy scenario content to the resident growth contract."""
     def wrapped(label, messages, schema):
+        if label.startswith("chronicler.record.world"):
+            return {"parsed": {"world_entries": {"append": [], "revise": [], "fade": []},
+                               "lookup_episodes": [], "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
+        if label.startswith("chronicler.growth.world"):
+            # Scenarios still describe the world in the old single-call shape;
+            # carry their mysteries, themes, signal and proposals into Pass 2.
+            legacy = caller("chronicler.world", messages, schema)["parsed"]
+            src = [{"episode_id": "episode-001", "experience": "This followed from the episode's events."}]
+            verify = label.endswith(".verify")
+            growth = {key: {"append": [] if verify else [{"text": x, "experiences": copy.deepcopy(src)}
+                                                         for x in (legacy.get(key) or {}).get("append", [])],
+                            "revise": []} for key in ("open_mysteries", "emerging_themes")}
+            growth.update({"deep_signal_update": copy.deepcopy(legacy["deep_signal_update"]),
+                           "world_proposals": [] if verify else [{**p, "experiences": copy.deepcopy(src)} for p in legacy.get("world_proposals") or []],
+                           "lookup_episodes": [], "withdraw_staged_changes": []})
+            return {"parsed": growth, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.record."):
-            result = {"arc": {"append": [], "revise": []}, "lookup_episodes": []}
-            if label.startswith("chronicler.record.world"):
-                result["episode_record"] = "A quiet evening unfolded by the lake."
-            return {"parsed": result,
+            return {"parsed": {"arc": {"append": [], "revise": []}, "lookup_episodes": []},
                     "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.resident.") and label.endswith(".verify"):
             return {"parsed": {"world_knowledge": {"append": [], "revise": [], "remove": []},
@@ -41,41 +54,30 @@ def _with_continuity(caller):
         # kept for retry assertions.
         scenario_label = label.removesuffix(".verify")
         result = caller(scenario_label, messages, schema)
-        if label.startswith("chronicler.resident.") or label == "chronicler.world":
+        if label.startswith("chronicler.resident."):
             obj = result["parsed"]
-            if label.startswith("chronicler.resident."):
-                source = [{"episode_id": "episode-001", "experience": "This followed from the episode's events."}]
-                nested = {}
-                for key in ("world_knowledge", "emergent_traits", "form_vocabulary"):
-                    old = obj.get(key) or {"append": [], "revise": []}
-                    nested[key] = {
-                        "append": [{"text": x, "experiences": copy.deepcopy(source)} if isinstance(x, str) else {**x, "experiences": copy.deepcopy(source)} for x in old.get("append", [])],
-                        "revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("revise", [])],
-                    }
-                    if key != "form_vocabulary":
-                        nested[key]["remove"] = []
-                rels = []
-                for old in obj.get("relationship_updates") or []:
-                    rels.append({"who": old["who"],
-                                 "regard": {"text": old["regard"], "experiences": copy.deepcopy(source)} if old.get("regard") else None,
-                                 "ways_append": [{"text": x, "experiences": copy.deepcopy(source)} for x in old.get("ways_append", [])],
-                                 "ways_revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("ways_revise", [])],
-                                 "ways_remove": [], "closeness_delta": None})
-                result["parsed"] = {**nested, "relationship_updates": rels,
-                                    "known_places": {"append": [], "revise": []},
-                                    "developing_notes": {"append": [], "revise": []},
-                                    "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
-                return result
-            evidence = []
-            for key in ("world_knowledge", "form_vocabulary", "emergent_traits", "threads_and_traces", "open_mysteries", "emerging_themes"):
-                for op in ("append", "revise", "fade"):
-                    for i, _ in enumerate((obj.get(key) or {}).get(op) or [], 1):
-                        evidence.append({"field": f"{key}.{op}", "item": i, "episodes": ["episode-001"], "experience": "This followed from the episode's events."})
-            for key in ("relationship_updates", "known_places_add", "conditions_set", "arc_proposals", "world_proposals"):
-                for i, _ in enumerate(obj.get(key) or [], 1):
-                    evidence.append({"field": key, "item": i, "episodes": ["episode-001"], "experience": "This followed from the episode's events."})
-            obj["evidence"] = evidence
-            obj["lookup_episodes"] = []
+            source = [{"episode_id": "episode-001", "experience": "This followed from the episode's events."}]
+            nested = {}
+            for key in ("world_knowledge", "emergent_traits", "form_vocabulary"):
+                old = obj.get(key) or {"append": [], "revise": []}
+                nested[key] = {
+                    "append": [{"text": x, "experiences": copy.deepcopy(source)} if isinstance(x, str) else {**x, "experiences": copy.deepcopy(source)} for x in old.get("append", [])],
+                    "revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("revise", [])],
+                }
+                if key != "form_vocabulary":
+                    nested[key]["remove"] = []
+            rels = []
+            for old in obj.get("relationship_updates") or []:
+                rels.append({"who": old["who"],
+                             "regard": {"text": old["regard"], "experiences": copy.deepcopy(source)} if old.get("regard") else None,
+                             "ways_append": [{"text": x, "experiences": copy.deepcopy(source)} for x in old.get("ways_append", [])],
+                             "ways_revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("ways_revise", [])],
+                             "ways_remove": [], "closeness_delta": None})
+            result["parsed"] = {**nested, "relationship_updates": rels,
+                                "known_places": {"append": [], "revise": []},
+                                "developing_notes": {"append": [], "revise": []},
+                                "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
+            return result
         return result
     return wrapped
 
@@ -343,7 +345,8 @@ def test_scrolling_uses_played_journals_not_episode_number(tmp_path):
     assert "return null for story_arc" not in episode_block
     schema = vchron.resident_chronicler_schema(resident_id="cat", eligible_relationship_targets=[], valid_places=[], addable_places=[], has_scrolling_journal=False)
     assert schema["properties"]["story_arc"]["type"] == "null"
-    assert vchron.world_chronicler_schema(has_prior_traces=False)["properties"]["threads_and_traces"]["properties"]["fade"]["maxItems"] == 0
+    import venus_world_passes as vworld
+    assert vworld.record_schema(["The Dock"], ["sky"], ["cat"], has_entries=False)["properties"]["world_entries"]["properties"]["fade"]["maxItems"] == 0
 
 
 def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(tmp_path):
@@ -363,7 +366,7 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
     cat_prompt = (chron_dir / "chronicler-resident-cat-prompt-verbatim.txt").read_text(encoding="utf-8")
     octo_prompt = (chron_dir / "chronicler-resident-octopus-prompt-verbatim.txt").read_text(encoding="utf-8")
     ang_prompt = (chron_dir / "chronicler-resident-anglerfish-prompt-verbatim.txt").read_text(encoding="utf-8")
-    world_prompt = (chron_dir / "chronicler-world-prompt-verbatim.txt").read_text(encoding="utf-8")
+    world_prompts = [(chron_dir / f"chronicler-{name}-world-prompt.txt").read_text(encoding="utf-8") for name in ("record", "growth")]
     story_prompt = (chron_dir / "chronicler-story-prompt-verbatim.txt").read_text(encoding="utf-8")
 
     # 1. Cat's chronicler sees Cat's journal & caught dock notice, NEVER other residents' private journals or uncaught forest happening
@@ -394,17 +397,18 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
 
     # 4. World chronicler sees unnoticed forest happening + Diviner soul strands + outward Anglerfish deep_signal,
     #    NEVER private resident journals or host-PC current labels!
-    assert "UNCAUGHT_FOREST_HAPPENING" in world_prompt
-    assert "## Narrative Themes" in world_prompt
-    assert "Threshold quiet." in world_prompt  # woven_into_the_soul preserved!
-    assert "Reaches dock and porch." in world_prompt  # woven_into_places_and_residents preserved!
-    assert "Three slow cyan-teal lure pulses" in world_prompt
-    assert "CAT_PRIVATE_JOURNAL_SECRET" not in world_prompt
-    assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in world_prompt
-    assert "AXOLOTL_PRIVATE_JOURNAL_SECRET" not in world_prompt
-    assert "AXOLOTL_EXCHANGE_PRIVATE_READ" not in world_prompt
-    assert "HOST_PC_SECRET_CURRENT_ALPHA" not in world_prompt
-    assert "HOST_PC_SECRET_WORK_NOTE" not in world_prompt
+    for world_prompt in world_prompts:
+        assert "UNCAUGHT_FOREST_HAPPENING" in world_prompt
+        assert "## Narrative Themes" in world_prompt
+        assert "Threshold quiet." in world_prompt  # woven_into_the_soul preserved!
+        assert "Reaches dock and porch." in world_prompt  # woven_into_places_and_residents preserved!
+        assert "Three slow cyan-teal lure pulses" in world_prompt
+        assert "CAT_PRIVATE_JOURNAL_SECRET" not in world_prompt
+        assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in world_prompt
+        assert "AXOLOTL_PRIVATE_JOURNAL_SECRET" not in world_prompt
+        assert "AXOLOTL_EXCHANGE_PRIVATE_READ" not in world_prompt
+        assert "HOST_PC_SECRET_CURRENT_ALPHA" not in world_prompt
+        assert "HOST_PC_SECRET_WORK_NOTE" not in world_prompt
 
     # 5. Story chronicler sees full dramatic play-by-play (openings, catches + inner reads, exchanges, outcomes, journals),
     #    NEVER host-PC current labels!
@@ -421,7 +425,7 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
     assert "HOST_PC_SECRET_WORK_NOTE" not in story_prompt
 
     # No unfilled {placeholders} in any prompt
-    for txt in (cat_prompt, octo_prompt, ang_prompt, world_prompt, story_prompt):
+    for txt in (cat_prompt, octo_prompt, ang_prompt, *world_prompts, story_prompt):
         assert not re.search(r"\{[A-Za-z_]+\}", txt)
 
 
@@ -629,8 +633,8 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
                     },
                     # Leave open_mysteries empty to verify world.md does NOT repeat static seed.md worldbuilding!
                     "open_mysteries": {"append": [], "revise": []},
-                    # Test soft adjustment: Episode 1 < 3 -> deferred automatically
-                    "emerging_themes": {"append": ["Premature Episode 1 theme that Python should defer"], "revise": []},
+                    # Episode 1-2 themes are refused by the growth pass (tests/test_world_passes.py).
+                    "emerging_themes": {"append": [], "revise": []},
                     "deep_signal_update": {
                         "active_signal_for_diviner": None,  # Python safeguard preserves Anglerfish journal deep_signal!
                         "pending_reply_for_away_anglerfish": None,
@@ -682,7 +686,6 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     # Check soft limit adjustments worked as designed
     adj_joined = "\n".join(summary["validation"]["soft_adjustments"])
     assert "Episode-1 emergent_traits" not in adj_joined
-    assert "Episode 1 < 3 — deferred" in adj_joined
     assert "preserved Anglerfish's journal deep_signal" in adj_joined
 
     # Check verbatim recent journal copy-paste into state/cat.md (and zero duplicated heading)
@@ -746,7 +749,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     )
 
     div_ep2 = vd.assemble_diviner_system(worldbuilding=wb, story_dir=story, handle="Tester")
-    assert "pale teal spores drifted through the damp twilight" in div_ep2.verbatim
+    assert "pale teal spores drifted through the damp twilight" not in div_ep2.verbatim
     assert "Three slow cyan-teal lure pulses" in div_ep2.verbatim
     assert "Listening through glass barriers." in div_ep2.verbatim
 
@@ -757,7 +760,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
         active_residents=["cat", "axolotl"],
         divination=div,
     )
-    assert "pale teal spores drifted through the damp twilight" in narr_ep2.verbatim
+    assert "pale teal spores drifted through the damp twilight" not in narr_ep2.verbatim
     assert "Listening through glass barriers." not in narr_ep2.verbatim
     assert any("emerging_themes withheld from Narrator" in w for w in narr_ep2.withheld)
 

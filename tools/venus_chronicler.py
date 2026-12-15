@@ -5,14 +5,14 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
      Reads strictly that resident's sheet, prior standing state, lived round/exchange perceptions,
      and private journal—never other residents' private journals or missed happenings.
      Proposes updates to `world/story/state/<char>.md`, `<char>.toml`, and cross-episode conditions.
-  2. World Chronicler (`chronicler.world`, 1 synthesis call for the episode):
-     Reads in-world seed themes, map, prior `world.md`, in-world divination (stripped of host-PC
-     currents), round outcomes, unnoticed happenings, and resident arcs/journals.
-     Produces the showrunner's `episode_digest`, updated `world/story/state/world.md`, Anglerfish
-     `deep_signal` routing, and any structural world proposals.
+  2. World Chroniclers (two sequential passes, `tools/venus_world_passes.py`):
+     `chronicler.record.world` tends `world_entries`; then `chronicler.growth.world` reads its
+     staged entries and tends `open_mysteries`, `emerging_themes`, the Anglerfish deep signal and
+     report-only `world_proposals`. Both read the outward world only (never journals, notices or
+     private readings). The world's episode history is a deterministic digest written by code.
   3. Deterministic Python Rule Checks:
      - Soft limit adjustments: first-meeting `closeness = 0`, subsequent `|Δcloseness| <= 1` in
-       `[-2, +3]`, list caps, and `emerging_themes` deferred until Episode 3.
+       `[-2, +3]`, and list caps. `emerging_themes` is refused on Episodes 1–2.
      - Hard errors (1 automatic retry on malformed JSON/enum; otherwise holds the run and blocks
        `--apply` so `world/` is never touched): invalid JSON, leaked calendar dates/clock times,
        unknown character/place/condition slugs, or TOML round-trip mismatch.
@@ -54,22 +54,27 @@ import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_reach as vreach  # noqa: E402
+import venus_world_passes as vworld  # noqa: E402
+from venus_world_entries import (active_world_entries, apply_world_entries_ops,
+    render_anchor_vocabulary, render_numbered_world_entries,
+    validate_world_entries_reply as _validate_world_entries_reply)  # noqa: E402
 
 REPO = config.REPO
 EPISODE_OUTPUT = REPO / "private" / "night" / "episode"
 
 HOUSEMATE_SET = frozenset({"cat", "octopus", "inkblob"})
 CROSS_EPISODE_CONDITIONS = ("emboldened", "uneasy")
-WORLD_PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening")
+WORLD_PROPOSAL_KINDS = vworld.PROPOSAL_KINDS
 
 # Soft consolidation thresholds (prompted in Chronicler dossiers; never hard-truncated by Python)
 SOFT_WORLD_KNOWLEDGE = 25
 SOFT_FORM_VOCABULARY = 25
 SOFT_WAYS = 15
 SOFT_EMERGENT_TRAITS = 15
-SOFT_WORLD_THREADS = 15
-SOFT_OPEN_MYSTERIES = 12
-SOFT_EMERGING_THEMES = 8
+SOFT_WORLD_ENTRIES = vworld.SOFT_WORLD_ENTRIES
+SOFT_OPEN_MYSTERIES = vworld.SOFT_OPEN_MYSTERIES
+SOFT_EMERGING_THEMES = vworld.SOFT_EMERGING_THEMES
 
 # Short-term lifespans & rolling windows
 MAX_LINGERING_PULLS = 4
@@ -82,6 +87,43 @@ DATE_OR_TIME_RE = re.compile(
 )
 
 ModelCaller = Callable[[str, list[dict], dict], dict]
+
+
+def render_world_entries_prose(entries: list[dict], places: dict, *,
+                               audience: str = "diviner",
+                               active_places: Iterable[str] = (),
+                               resident_places: dict[str, str] | None = None) -> str:
+    """Render active world entries, selecting scene-relevant anchors for a narrator."""
+    if audience not in {"diviner", "narrator"}:
+        raise ValueError("audience must be diviner or narrator")
+    resident_places = resident_places or {}
+    active = set(active_places)
+    lines = []
+    for entry in active_world_entries(entries):
+        anchors = entry.get("where") or []
+        matches, _ = vreach.expand_anchors(anchors, places, resident_places)
+        relevant = [m for m in matches if m["place"] in active]
+        if audience == "narrator" and not relevant:
+            continue
+        locations = []
+        for anchor in anchors:
+            kind, ident = anchor.get("type"), anchor.get("id")
+            if kind == "place":
+                locations.append(ident)
+            elif kind == "reach":
+                locations.append(str(places.get("_reaches", {}).get(ident, ident)))
+            elif kind == "resident":
+                locations.append(f"carried by {ident}")
+            elif kind == "unknown":
+                locations.append("place unresolved")
+        if audience == "narrator":
+            for match in relevant:
+                if "reach" in match:
+                    locations.append(f"{match['place']}: {match['quality'].replace('_', ' ')}")
+        text = str(entry.get("text") or "").strip()
+        if text:
+            lines.append(f"{text} ({'; '.join(locations)})" if locations else text)
+    return "\n\n".join(lines)
 
 
 def _recent_window() -> int:
@@ -118,8 +160,7 @@ def _write_json(path: Path, data: Any) -> None:
 
 def default_world_state() -> dict[str, Any]:
     return {
-        "world_arc": "",
-        "threads_and_traces": [],
+        "world_entries": [],
         "open_mysteries": [],
         "emerging_themes": [],
     }
@@ -127,7 +168,7 @@ def default_world_state() -> dict[str, Any]:
 
 def default_ledger() -> dict[str, Any]:
     return {
-        "continuity_format": "stage1-v1",
+        "continuity_format": "stage2-v1",
         "schema_version": 2,
         "last_episode": 0,
         "active_deep_signal": None,
@@ -142,8 +183,8 @@ def load_ledger(story_dir: Path) -> dict[str, Any]:
     if not path.exists():
         return default_ledger()
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("continuity_format") != "stage1-v1":
-        raise RuntimeError("Legacy ledger lacks the Stage 1 continuity format marker; preserve it and migrate explicitly before continuing.")
+    if data.get("continuity_format") != "stage2-v1":
+        raise RuntimeError("Legacy ledger lacks the Stage 2 continuity format marker (stage2-v1); preserve it and migrate explicitly before continuing.")
     base = default_ledger()
     base.update(data)
     ws = default_world_state()
@@ -375,7 +416,7 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
 
 
 # ============================================================================
-# Ollama Schemas for chronicler.resident and chronicler.world
+# Ollama Schemas for chronicler.resident and the Storyteller (world pass schemas: venus_world_passes.py)
 # ============================================================================
 
 def _revise_item_schema() -> dict[str, Any]:
@@ -476,50 +517,6 @@ def resident_chronicler_schema(
             "known_places_add",
             "form_vocabulary",
             "conditions_set",
-        ],
-    }
-
-
-def world_chronicler_schema(*, has_prior_traces: bool = True) -> dict[str, Any]:
-    traces = _numbered_edit_schema(allow_fade=True)
-    if not has_prior_traces:
-        traces["properties"]["fade"] = {"type": "array", "maxItems": 0}
-    return {
-        "type": "object",
-        "properties": {
-            "world_arc": {"type": "string"},
-            "threads_and_traces": traces,
-            "open_mysteries": _numbered_edit_schema(),
-            "emerging_themes": _numbered_edit_schema(),
-            "deep_signal_update": {
-                "type": "object",
-                "properties": {
-                    "active_signal_for_diviner": {"type": ["string", "null"]},
-                    "pending_reply_for_away_anglerfish": {"type": ["string", "null"]},
-                },
-                "required": ["active_signal_for_diviner", "pending_reply_for_away_anglerfish"],
-            },
-            "world_proposals": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "kind": {"type": "string", "enum": list(WORLD_PROPOSAL_KINDS)},
-                        "name": {"type": "string"},
-                        "proposal": {"type": "string"},
-                        "why": {"type": "string"},
-                    },
-                    "required": ["kind", "name", "proposal", "why"],
-                },
-            },
-        },
-        "required": [
-            "world_arc",
-            "threads_and_traces",
-            "open_mysteries",
-            "emerging_themes",
-            "deep_signal_update",
-            "world_proposals",
         ],
     }
 
@@ -631,25 +628,6 @@ def _history_prompt(scope: dict[str, Any], episode: int, *, journals_only: bool 
               "Arc entries show their supporting episode IDs; cite only records available to this perspective.")
 
 
-def _visual_world_direction(worldbuilding: Path) -> str:
-    """Load the catalog-selected art-direction introduction for the world view."""
-    kit = worldbuilding.parent / "visual-kit"
-    catalog = kit / "catalog.json"
-    if not catalog.exists():
-        return ""
-    data = json.loads(catalog.read_text(encoding="utf-8"))
-    rel = data.get("guides", {}).get("art_direction")
-    if not isinstance(rel, str):
-        return ""
-    source = (kit / rel).resolve()
-    if not source.is_relative_to(kit.resolve()) or not source.is_file():
-        raise RuntimeError("Visual-kit catalog has an invalid art-direction guide path")
-    text = source.read_text(encoding="utf-8")
-    introduction = text.split("## Places and props", 1)[0].removeprefix("# Art direction").strip()
-    return ("\n\n## Visual direction\n\nThese selected references give the world visual continuity; "
-            "light and weather may vary with the episode.\n\n" + introduction) if introduction else ""
-
-
 def _render_history(scope: dict[str, Any], *, resident: bool, include_recent: bool = True) -> str:
     lines = ["### Earlier and unfolding history", ""]
     for entry in scope.get("arc") or []:
@@ -716,27 +694,17 @@ def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[st
         schema["required"].extend(["developing_notes", "search_quiet_notes", "lookup_episodes"])
         schema["additionalProperties"] = False
         return schema
-    schema["properties"]["evidence"] = {"type": "array", "items": {"type": "object", "properties": {
-        "field": {"type": "string"}, "item": {"type": "integer"},
-        "episodes": {"type": "array", "items": {"type": "string"}},
-        "experience": {"type": "string"},
-    }, "required": ["field", "item", "episodes", "experience"]}}
-    schema["required"].append("evidence")
-    schema["properties"]["lookup_episodes"] = {"type": "array", "items": {"type": "string"}}
-    schema["required"].append("lookup_episodes")
-    return schema
+    raise ValueError("growth schemas are resident-only; the world passes use tools/venus_world_passes.py")
 
 
 def _check_growth_evidence(obj: dict[str, Any], allowed: set[str]) -> list[str]:
     """Require a source for each individual proposed growth item."""
     expected: set[tuple[str, int]] = set()
-    for key in ("world_knowledge", "form_vocabulary", "emergent_traits", "threads_and_traces", "open_mysteries", "emerging_themes"):
+    for key in ("world_knowledge", "form_vocabulary", "emergent_traits"):
         edits = obj.get(key) or {}
         if isinstance(edits, dict):
             for op in ("append", "revise", "fade"):
                 expected.update((f"{key}.{op}", i) for i, _ in enumerate(edits.get(op) or [], 1))
-    for key in ("world_proposals",):
-        expected.update((key, i) for i, _ in enumerate(obj.get(key) or [], 1))
     evidence = obj.get("evidence")
     if not isinstance(evidence, list):
         return ["evidence must be an array with an entry for every proposed change"]
@@ -750,11 +718,6 @@ def _check_growth_evidence(obj: dict[str, Any], allowed: set[str]) -> list[str]:
         if not isinstance(field, str) or not isinstance(item, int) or isinstance(item, bool):
             errors.append("invalid evidence field or item")
             continue
-        # Models sometimes spell top-level array additions as ``field.append``.
-        # This is unambiguous for these arrays; preserve the raw reply unchanged.
-        top_level = {"world_proposals"}
-        if field.endswith(".append") and field[:-7] in top_level:
-            field = field[:-7]
         key = (field, item)
         refs = proof.get("episodes")
         if key not in expected or not isinstance(refs, list) or not refs or any(r not in allowed for r in refs) or not str(proof.get("experience") or "").strip():
@@ -1072,8 +1035,6 @@ def build_world_chronicler_slice(
             traj["deep_signal"] = str(j["deep_signal"]).strip()
         resident_trajectories.append(traj)
 
-    ws = (ledger.get("world_state") or {}) if isinstance(ledger.get("world_state"), dict) else {}
-
     return {
         "episode": int(ep["episode"]),
         "divination": clean_div,
@@ -1084,9 +1045,6 @@ def build_world_chronicler_slice(
         "caught_happenings": sorted(caught_happenings),
         "resident_trajectories": resident_trajectories,
         "prior_deep_signal": ledger.get("active_deep_signal"),
-        "prior_threads_and_traces": list(ws.get("threads_and_traces") or []),
-        "prior_open_mysteries": list(ws.get("open_mysteries") or []),
-        "prior_emerging_themes": list(ws.get("emerging_themes") or []),
     }
 
 
@@ -1367,6 +1325,15 @@ def _check_story_dates(where: str, texts: list[str], hard_errors: list[str]) -> 
         if m:
             hard_errors.append(f"{where}: contains date or clock time {m.group(0)!r} in {text[:120]!r}")
             return
+        if re.search(r"(?i)(?:[a-z]:[\\/](?:users|documents and settings)[\\/]|/(?:home|users)/)[^\s]+", text):
+            hard_errors.append(f"{where}: contains a personal path")
+            return
+
+
+def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
+                                 authorized_episode_ids) -> list[str]:
+    return _validate_world_entries_reply(reply, world_entries, places, reaches, residents,
+                                         authorized_episode_ids, _check_story_dates)
 
 
 def _strip_leading_md_heading(text: str) -> str:
@@ -1380,32 +1347,30 @@ def render_world_state_md(
     block_text: dict[str, Any],
     *,
     episode_num: int,
-    world_arc: str,
-    traces: list[str],
-    mysteries: list[str],
+    world_entries: list[dict],
+    mysteries: list,
     active_deep_signal: str | None,
-    emerging_themes: list[str],
+    emerging_themes: list,
 ) -> str:
     sr = block_text["state_render"]
     lines = [
         vctx.fill_placeholders(sr["world_heading"], {"{episode}": str(episode_num)}),
         "",
-        _strip_leading_md_heading(world_arc),
-        "",
-        sr["traces_heading"],
+        "## World entries",
         "",
     ]
-    for t in traces:
-        lines.append(f"- {t.strip()}")
+    for entry in active_world_entries(world_entries):
+        anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", []))
+        lines.append(f"- {entry['text'].strip()}" + (f" ({anchors})" if anchors else ""))
     lines += ["", sr["mysteries_heading"], ""]
     for m in mysteries:
-        lines.append(f"- {m.strip()}")
+        lines.append(f"- {vworld.item_text(m).strip()}")
     if active_deep_signal:
         lines += ["", sr["deep_signal_heading"], "", f"- {active_deep_signal.strip()}"]
     if emerging_themes:
         lines += ["", sr["emerging_themes_heading"], ""]
         for th in emerging_themes:
-            lines.append(f"- {th.strip()}")
+            lines.append(f"- {vworld.item_text(th).strip()}")
     return "\n".join(lines).strip() + "\n"
 
 
@@ -1741,57 +1706,27 @@ def validate_and_prepare_updates(
         episode_digest = ""
 
     if not isinstance(world_reply, dict):
-        hard_errors.append("chronicler.world: missing JSON object reply")
+        hard_errors.append("world passes: missing confirmed world replies")
         world_md = ""
     else:
-        w_req = (
-            "world_arc", "threads_and_traces",
-            "open_mysteries", "emerging_themes", "deep_signal_update", "world_proposals",
-        )
+        # Both world passes confirmed and validated their own replies; apply them
+        # together here so nothing reaches the ledger before both confirm.
+        w_req = ("world_entries", "open_mysteries", "emerging_themes", "deep_signal_update", "world_proposals")
         w_missing = [k for k in w_req if k not in world_reply]
         if w_missing:
-            hard_errors.append(f"chronicler.world: missing required field(s) {w_missing}")
-        world_arc = _strip_leading_md_heading(str(world_reply.get("world_arc") or ""))
-        if not world_arc:
-            hard_errors.append("chronicler.world: empty world_arc")
-
-        tt_obj = world_reply.get("threads_and_traces") if isinstance(world_reply.get("threads_and_traces"), dict) else {}
-        om_obj = world_reply.get("open_mysteries") if isinstance(world_reply.get("open_mysteries"), dict) else {}
-        et_obj = world_reply.get("emerging_themes") if isinstance(world_reply.get("emerging_themes"), dict) else {}
-
-        traces, _ = apply_numbered_edits(
-            list(prior_ws.get("threads_and_traces") or []),
-            append=tt_obj.get("append"),
-            revise=tt_obj.get("revise"),
-            fade=tt_obj.get("fade"),
-            allow_fade=True,
-            label="world.threads_and_traces",
-            soft_adjustments=soft_adjustments,
-        )
-        mysteries, _ = apply_numbered_edits(
-            list(prior_ws.get("open_mysteries") or []),
-            append=om_obj.get("append"),
-            revise=om_obj.get("revise"),
-            allow_fade=False,
-            label="world.open_mysteries",
-            soft_adjustments=soft_adjustments,
-        )
-
-        et_texts = _extract_edit_texts(et_obj)
-        if episode_num < 3 and et_texts:
-            soft_adjustments.append(
-                f"world: Episode {episode_num} < 3 — deferred {len(et_texts)} emerging_theme edit(s) until >= 3 episodes"
-            )
-            themes = list(prior_ws.get("emerging_themes") or [])
-        else:
-            themes, _ = apply_numbered_edits(
-                list(prior_ws.get("emerging_themes") or []),
-                append=et_obj.get("append"),
-                revise=et_obj.get("revise"),
-                allow_fade=False,
-                label="world.emerging_themes",
-                soft_adjustments=soft_adjustments,
-            )
+            hard_errors.append(f"world passes: missing required field(s) {w_missing}")
+        entries = copy.deepcopy(prior_ws.get("world_entries") or [])
+        mysteries = vworld.normalize_items(prior_ws.get("open_mysteries"))
+        themes = vworld.normalize_items(prior_ws.get("emerging_themes"))
+        if not w_missing:
+            if episode_num < vworld.FIRST_THEME_EPISODE and any((world_reply.get("emerging_themes") or {}).values()):
+                hard_errors.append(f"world passes: emerging_themes must stay empty on Episode {episode_num}")
+            try:
+                entries = apply_world_entries_ops(entries, world_reply["world_entries"])
+                mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
+                themes = vworld.apply_growth_ops(themes, world_reply["emerging_themes"])
+            except (KeyError, TypeError, IndexError, ValueError) as exc:
+                hard_errors.append(f"world passes: cannot apply confirmed changes ({exc})")
 
         dsu = world_reply.get("deep_signal_update") or {}
         active_sig = (dsu.get("active_signal_for_diviner") or "").strip() or None
@@ -1814,22 +1749,24 @@ def validate_and_prepare_updates(
                 )
                 pending_rep = None
             next_ledger["pending_deep_reply"] = None
-        elif pending_rep:
+        else:
             next_ledger["pending_deep_reply"] = pending_rep
         next_ledger["active_deep_signal"] = active_sig
         next_ledger["world_state"] = {
-            "world_arc": world_arc,
-            "threads_and_traces": traces,
+            "world_entries": entries,
             "open_mysteries": mysteries,
             "emerging_themes": themes,
         }
 
         _check_story_dates(
-            "chronicler.world",
-            [world_arc, *traces, *mysteries, *themes, active_sig or "", pending_rep or ""],
+            "world passes",
+            [*(e.get("text", "") for e in active_world_entries(entries)), *(m["text"] for m in mysteries),
+             *(t["text"] for t in themes), active_sig or "", pending_rep or ""],
             hard_errors,
         )
 
+        # Structural proposals are report-only: listed in the episode report
+        # and the durable evolution log, never applied.
         for wp in world_reply.get("world_proposals") or []:
             if isinstance(wp, dict) and str(wp.get("proposal", "")).strip():
                 proposals.append({
@@ -1838,13 +1775,13 @@ def validate_and_prepare_updates(
                     "name": str(wp.get("name", "")).strip(),
                     "proposal": str(wp["proposal"]).strip(),
                     "why": str(wp.get("why", "")).strip(),
+                    "experiences": copy.deepcopy(wp.get("experiences") or []),
                 })
 
         world_md = render_world_state_md(
             block_text,
             episode_num=episode_num,
-            world_arc=world_arc,
-            traces=traces,
+            world_entries=entries,
             mysteries=mysteries,
             active_deep_signal=active_sig,
             emerging_themes=themes,
@@ -1997,7 +1934,8 @@ def _apply_to_world(
         for ev in prepared["evolution_events"]:
             evo_text += json.dumps(ev, ensure_ascii=False) + "\n"
         for prop in prepared["proposals"]:
-            evo_text += json.dumps({"episode": episode_num, "kind": "proposal_flagged", **prop}, ensure_ascii=False) + "\n"
+            # The proposal keeps its own kind; the event is named separately so it is not overwritten.
+            evo_text += json.dumps({"episode": episode_num, "event": "proposal_flagged", **prop}, ensure_ascii=False) + "\n"
         targets.append(("story", "archive/evolution-log.jsonl", evo_text))
 
     roots = {"story": story_dir, "worldbuilding": worldbuilding_dir}
@@ -2050,7 +1988,7 @@ def _apply_to_world(
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool) -> ModelCaller:
     def call(label: str, messages: list[dict], schema: dict) -> dict:
-        resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
+        resp = vc.call_ollama(model, messages, num_ctx, vworld.temperature_for(label, temperature), think, schema=schema)
         content = resp.get("message", {}).get("content", "")
         sec = round((resp.get("total_duration") or 0) / 1e9, 1)
         try:
@@ -2525,16 +2463,11 @@ def run_chronicler(
         _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt-verbatim.txt", p.verbatim)
 
     world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger)
-    world_prompt = vctx.assemble_context(
-        "chronicler.world",
-        worldbuilding=wb,
-        story_dir=sdir,
-        characters_override=characters,
-        chronicler_data=world_slice,
-        perspective_mode=perspective_mode,
-    )
-    _atomic_write_text(chron_dir / "chronicler-world-prompt.md", world_prompt.render_annotated(base_dir=chron_dir))
-    _atomic_write_text(chron_dir / "chronicler-world-prompt-verbatim.txt", world_prompt.verbatim)
+    world_prompts = {
+        label: vctx.assemble_context(label, worldbuilding=wb, story_dir=sdir, characters_override=characters,
+                                     chronicler_data=world_slice, perspective_mode=perspective_mode)
+        for label in (vworld.RECORD_LABEL, vworld.GROWTH_LABEL)
+    }
 
     story_slice = build_story_chronicler_slice(ep, div, cast, valid_places)
     story_prompt = vctx.assemble_context(
@@ -2548,16 +2481,30 @@ def run_chronicler(
     _atomic_write_text(chron_dir / "chronicler-story-prompt.md", story_prompt.render_annotated(base_dir=chron_dir))
     _atomic_write_text(chron_dir / "chronicler-story-prompt-verbatim.txt", story_prompt.verbatim)
 
-    continuity = copy.deepcopy(prior_ledger.get("continuity") or {"world": {"episodes": [], "arc": []}, "residents": {}})
-    continuity.setdefault("world", {"episodes": [], "arc": []})
+    continuity = copy.deepcopy(prior_ledger.get("continuity") or {"world": {"episodes": []}, "residents": {}})
+    continuity.setdefault("world", {"episodes": []})
     continuity.setdefault("residents", {})
+    # The world's history is the deterministic digest of the outward slice
+    # (plan §2.1); the retired world arc is no longer kept.
+    ep_id = f"episode-{episode_num:03d}"
+    prior_world_episodes = [r for r in continuity["world"].get("episodes") or [] if r.get("id") != ep_id]
+    world_details = _source_for_history(world_slice, world=True)
+    continuity["world"] = {**{k: v for k, v in continuity["world"].items() if k != "arc"},
+                           "episodes": prior_world_episodes + [{
+                               "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details),
+                               "details": world_details, "perspective_mode": perspective_mode}]}
+    world_passes = vworld.WorldPasses(
+        record_prompt=world_prompts[vworld.RECORD_LABEL].verbatim,
+        growth_prompt=world_prompts[vworld.GROWTH_LABEL].verbatim,
+        episode=episode_num, world_episodes=prior_world_episodes,
+        world_state=prior_ledger.get("world_state") or default_world_state(),
+        signal={"active_signal_for_diviner": prior_ledger.get("active_deep_signal"),
+                "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
+        places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
+        recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates)
     role_dir = REPO / "prompts" / "roles"
     record_resident_job = (role_dir / "chronicler-record-resident.md").read_text(encoding="utf-8")
-    visual_direction = _visual_world_direction(wb)
-    record_world_job = (role_dir / "chronicler-record-world.md").read_text(encoding="utf-8") + visual_direction
-    growth_addendum = (role_dir / "chronicler-growth-addendum.md").read_text(encoding="utf-8")
     growth_resident_job = (role_dir / "chronicler-growth-resident.md").read_text(encoding="utf-8")
-    growth_world_job = (role_dir / "chronicler-growth-world.md").read_text(encoding="utf-8")
     record_prompts = {}
     for res_id in active_ids:
         name = cast[res_id]["name"]
@@ -2565,21 +2512,21 @@ def run_chronicler(
         record_prompts[res_id] = (_resident_record_prompt(resident_prompts[res_id], job, resident_slices[res_id].get("journal") or {})
                                   + "\n\n" + _resident_episode_context(resident_slices[res_id]))
         _atomic_write_text(chron_dir / f"chronicler-record-resident-{res_id}-prompt.txt", record_prompts[res_id] + _history_prompt(continuity["residents"].get(res_id) or {}, episode_num, journals_only=True))
-    world_record_prompt = _strip_recorded_history(_replace_chronicler_job(world_prompt.verbatim, record_world_job))
-    _atomic_write_text(chron_dir / "chronicler-record-world-prompt.txt", world_record_prompt + _history_prompt(continuity["world"], episode_num))
-
     if dry_run:
+        world_passes.write_inputs(chron_dir)
         if verbose:
             print(f"Chronicler dry-run ready for Episode {episode_num} -> {chron_dir}")
             for res_id, p in resident_prompts.items():
                 print(f"  chronicler.resident.{res_id:11}: {len(p.verbatim):,} chars (~{round(len(p.verbatim)/4):,} tok)")
-            print(f"  chronicler.world              : {len(world_prompt.verbatim):,} chars (~{round(len(world_prompt.verbatim)/4):,} tok)")
+            for label in (vworld.RECORD_LABEL, vworld.GROWTH_LABEL):
+                size = len((chron_dir / f"{label.replace('.', '-')}-prompt.txt").read_text(encoding="utf-8"))
+                print(f"  {label:29}: {size:,} chars (~{round(size/4):,} tok)")
             print(f"  chronicler.story              : {len(story_prompt.verbatim):,} chars (~{round(len(story_prompt.verbatim)/4):,} tok)")
         return {
             "dry_run": True,
             "episode": episode_num,
             "resident_prompt_chars": {r: len(p.verbatim) for r, p in resident_prompts.items()},
-            "world_prompt_chars": len(world_prompt.verbatim),
+            "world_prompt_chars": {label: len(world_prompts[label].verbatim) for label in world_prompts},
             "story_prompt_chars": len(story_prompt.verbatim),
         }
 
@@ -2611,16 +2558,6 @@ def run_chronicler(
         _write_json(chron_dir / f"chronicler-record-resident-{res_id}-reply.json", rep)
         if verbose:
             print(f"  [Resident record] {cast[res_id]['name']} ({seconds}s)")
-    continuity["world"], world_record_reply, seconds, actual_prompt = _record_continuity(caller, "chronicler.record.world", world_record_prompt, continuity["world"], episode_num, failure_path=chron_dir / "chronicler-record-world-held.json")
-    continuity["world"]["episodes"][-1]["details"] = _source_for_history(world_slice, world=True)
-    continuity["world"]["episodes"][-1]["text"] = world_history_digest(continuity["world"]["episodes"][-1]["details"])
-    continuity["world"]["episodes"][-1]["perspective_mode"] = perspective_mode
-    call_timings["chronicler.record.world"] = seconds
-    _atomic_write_text(chron_dir / "chronicler-record-world-prompt.txt", actual_prompt)
-    _write_json(chron_dir / "chronicler-record-world-reply.json", world_record_reply)
-    if verbose:
-        print(f"  [World record] ({seconds}s)")
-
     for res_id in active_ids:
         r_slice = resident_slices[res_id]
         private_notes = copy.deepcopy(continuity["residents"][res_id].get("developing_notes") or [])
@@ -2748,43 +2685,14 @@ def run_chronicler(
         if verbose:
             print(f"  [Resident Chronicler] {cast[res_id]['name']:14} ({sec}s)")
 
-    # ---- Step B: World Chronicler call (`world.md` continuity ledger) ----
-    world_growth = _strip_recorded_history(_replace_chronicler_job(world_prompt.verbatim.strip(), growth_world_job))
-    visible_world_ids = [r["id"] for r in recent_history(continuity["world"].get("episodes") or [], limit=_recent_window())]
-    world_growth += visual_direction + "\n\n" + growth_addendum + "\n\nThe historical arc is already recorded separately; return world_arc as recorded. For every proposed item, evidence must name its field (e.g. threads_and_traces.append), its 1-based item index, supporting episode IDs, and a concrete experience. Return evidence: [] if there are no changes. Available episode IDs in chronological order: " + json.dumps(visible_world_ids) + "\n\n" + _render_history(continuity["world"], resident=False)
-    _atomic_write_text(chron_dir / "chronicler-growth-world-prompt.txt", world_growth)
-    w_msgs = [
-        {"role": "system", "content": world_growth},
-        {"role": "user", "content": f"Write the post-episode world chronicler JSON update for Episode {episode_num}."},
-    ]
-
-    def _quick_world_check(obj: dict[str, Any], allowed: set[str]) -> list[str]:
-        errs: list[str] = []
-        _check_story_dates(
-            "chronicler.world",
-            [
-                obj.get("world_arc", ""),
-                *_extract_edit_texts(obj.get("threads_and_traces")),
-                *_extract_edit_texts(obj.get("open_mysteries")),
-                *_extract_edit_texts(obj.get("emerging_themes")),
-                *(p.get("experience", "") for p in (obj.get("evidence") or []) if isinstance(p, dict)),
-                *(str(v) for p in (obj.get("world_proposals") or []) if isinstance(p, dict) for v in p.values()),
-                *[str(v or "") for v in (obj.get("deep_signal_update") if isinstance(obj.get("deep_signal_update"), dict) else {}).values()],
-            ],
-            errs,
-        )
-        if not str(obj.get("world_arc") or "").strip():
-            errs.append("world_arc must not be empty")
-        errs.extend(_check_growth_evidence(obj, allowed))
-        return errs
-
-    world_reply, w_sec, actual_growth_prompt = _growth_with_history(caller, "chronicler.world", w_msgs, _growth_schema(world_chronicler_schema(has_prior_traces=bool(world_slice.get("prior_threads_and_traces")))), continuity["world"], _quick_world_check, chron_dir / "chronicler-growth-world-held.json")
-    _atomic_write_text(chron_dir / "chronicler-growth-world-prompt.txt", actual_growth_prompt)
-    call_timings["chronicler.world"] = w_sec
-    if world_reply is not None:
-        _write_json(chron_dir / "chronicler-world-reply.json", world_reply)
+    # ---- Step B: the two world passes (record, then growth); held unless both confirm ----
+    world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
+                                 max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
+    world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
+    call_timings.update(world_run["timings"])
     if verbose:
-        print(f"  [World Chronicler]    world.md ledger ({w_sec}s)")
+        for label, sec in world_run["timings"].items():
+            print(f"  [World] {label:24} ({sec}s)")
 
     # ---- Step C: Story Chronicler call (dedicated multi-paragraph episode story) ----
     s_msgs = [
@@ -2817,8 +2725,7 @@ def run_chronicler(
     }
     existing_world_md = (sdir / "state" / "world.md").read_text(encoding="utf-8") if (sdir / "state" / "world.md").exists() else ""
 
-    prepared_world_reply = copy.deepcopy(world_reply)
-    prepared_world_reply["world_arc"] = "\n\n".join(item["text"] for item in continuity["world"].get("arc") or []) or continuity["world"]["episodes"][-1]["text"]
+    prepared_world_reply = {**copy.deepcopy(world_reply), "world_entries": copy.deepcopy(world_record_reply["world_entries"])}
     prepared = validate_and_prepare_updates(
         ep=ep,
         resident_replies=resident_replies,
@@ -2837,10 +2744,6 @@ def run_chronicler(
     # Keep all source records for lookup; render only the recent window plus arc.
     prepared["next_ledger"]["continuity"] = continuity
     prepared["next_ledger"]["schema_version"] = 3
-    traces_heading = block_text["state_render"]["traces_heading"]
-    if prepared["world_md"] and traces_heading in prepared["world_md"]:
-        standing = prepared["world_md"][prepared["world_md"].index(traces_heading):]
-        prepared["world_md"] = _render_history(continuity["world"], resident=False) + "\n" + standing
     for res_id in list(prepared["resident_states_md"]):
         scope = continuity["residents"].get(res_id) or {"episodes": [], "arc": []}
         led = prepared["next_ledger"]["residents"].get(res_id) or {}

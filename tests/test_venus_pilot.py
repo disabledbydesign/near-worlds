@@ -124,7 +124,8 @@ def test_dry_run_assembles_without_models_or_consuming_day(tmp_path, monkeypatch
     assert (run / 'currents' / 'model-input.txt').exists()
     assert (run / 'diviner' / 'model-input.txt').exists()
     assert (run / 'episode' / 'narrator-system-verbatim.txt').exists()
-    assert (run / 'episode' / 'chronicler' / 'chronicler-world-prompt-verbatim.txt').exists()
+    assert (run / 'episode' / 'chronicler' / 'chronicler-record-world-prompt.txt').exists()
+    assert (run / 'episode' / 'chronicler' / 'chronicler-growth-world-prompt.txt').exists()
 
 
 def test_diviner_reads_copied_seed_places_and_story(tmp_path, monkeypatch):

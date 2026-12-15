@@ -142,7 +142,7 @@ checklist = "- Write in {name}'s own sentence rhythm and imagery above rather th
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]
-# Labels used when assembling chronicler.resident and chronicler.world inputs.
+# Labels used when assembling chronicler.resident and the world Chronicler pass inputs.
 resident_dossier_intro = "Current character sheet and numbered continuity lists for **{name}** (`{resident_id}.toml`):"
 soft_consolidate_note = "*(Consolidation cue: this list now holds {count} items, above its soft threshold of {threshold}. Nothing is cut automatically—where numbered entries overlap or belong to one evolving thread, weave them together with `revise` (`replace: [i, j]`) so standing entries stay vivid while specific past moments live in the memory archive.)*"
 active_pulls_heading = "### Unfinished pulls from prior episodes"
@@ -151,7 +151,7 @@ active_pull_item = "- {text}"
 active_conditions_heading = "### Cross-episode conditions entering this episode"
 active_conditions_none = "None."
 resident_episode_intro = "**Episode {episode}** — strictly what **{name}** chose, perceived, and wrote:"
-world_episode_intro = "**Episode {episode}** — current numbered world ledger, Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
+world_episode_intro = "**Episode {episode}** — Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
 
 [state_render]
@@ -167,3 +167,26 @@ resident_recent_heading = "### Your recent journals"
 resident_recent_item = "- **Episode {episode} (ending at {place}):**\n  {entry}\n  *What lingered with you:* {what_lingers}"
 resident_recent_item_no_lingers = "- **Episode {episode} (ending at {place}):**\n  {entry}"
 resident_deep_reply_heading = "### Waiting for you in The Deep"
+
+[world_passes]
+# Labels around the generated inputs of the two world Chronicler passes
+# (chronicler.record.world, then chronicler.growth.world). tools/venus_world_passes.py
+record_request = "Tend `world_entries` for Episode {episode} and return JSON."
+growth_request = "Tend the world's open mysteries, emerging themes, signals and proposals for Episode {episode} and return JSON."
+world_entries_heading = "## What the world holds now (numbered `world_entries`)"
+none_yet = "None yet."
+anchors_heading = "## Exact IDs for `where`"
+episodes_heading = "## World-authorized episode IDs"
+episodes_intro = "Cite only these episode IDs in `experiences`: {authorized}. Earlier world episodes you may request in `lookup_episodes`: {lookup}. A requested episode can be cited once it has been supplied."
+recent_heading = "## Recent world episodes"
+recent_item = "### {episode_id} (Episode {episode})\n\n{text}"
+leaving_heading = "## The episode about to leave the Diviner's recent view"
+lookup_heading = "Requested world episode records"
+staged_entries_heading = "## World Record pass: staged `world_entries` (read-only)"
+staged_entries_intro = "What the world holds after this episode once the World Record pass's staged changes apply, and any entries those changes faded or wove together:"
+mysteries_heading = "## Current numbered `open_mysteries`"
+themes_heading = "## Current numbered `emerging_themes`"
+themes_closed = "This is Episode {episode}: leave `emerging_themes` empty. Motifs need three or more episodes."
+item_episodes = "   Episodes: {citations}"
+signal_heading = "## Current signal values"
+signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"

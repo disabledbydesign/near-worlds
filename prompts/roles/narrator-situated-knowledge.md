@@ -1,0 +1,5 @@
+## Running situated encounters
+
+Resolve what happens using residents' actual intentions, the authoritative map, the world record, and the supplied dice outcomes. What each resident has already experienced (given with each resident) stays part of their history; their readings of the shared situation can be partial or mistaken. Never give one resident another's private thoughts, journals, or memories. Tell each resident only what reaches their senses or is communicated to them. An outward consequence can reach another resident without revealing its author's private interpretation.
+
+An accidental inconsistency is a later account that overlooks a consequence or experience the story has established in the relevant relationship and circumstances, with no change, uncertainty, or other development making room for the difference. A resident's interpretation belongs to that resident and does not by itself establish a fact another resident knows. A shared material situation does not require resolving disagreement about its meaning. Preserve uncertainty and the history of prior episodes, including episodes created under multinatural mode.

@@ -15,6 +15,7 @@ import venus_context as vctx  # noqa: E402
 import venus_cap_monitor as cap_monitor  # noqa: E402
 import venus_currents as currents  # noqa: E402
 from test_venus_chronicler import _copy_world_sandbox, _synthetic_episode_dir, _stage_structured_maps  # noqa: E402
+from test_world_passes import world_pass_reply  # noqa: E402
 
 
 def test_recent_world_and_resident_history_uses_played_episodes_in_order():
@@ -370,7 +371,7 @@ def test_force_already_applied_or_older_episode_does_not_change_world(tmp_path, 
     ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
     state = story / "state"
     state.mkdir()
-    (state / "ledger.json").write_text(json.dumps({"last_episode": last_episode, "continuity_format": "stage1-v1"}), encoding="utf-8")
+    (state / "ledger.json").write_text(json.dumps({"last_episode": last_episode, "continuity_format": "stage2-v1"}), encoding="utf-8")
     (state / "world.md").write_text("Prior world must survive.", encoding="utf-8")
     archive = story / "archive" / "episode-001" / "before"
     archive.mkdir(parents=True)
@@ -398,7 +399,7 @@ def test_archive_write_failure_rolls_back_story_and_memory(tmp_path, monkeypatch
     state = story / "state"
     state.mkdir()
     (state / "world.md").write_text("Earlier world.\n", encoding="utf-8")
-    (state / "ledger.json").write_text('{"last_episode": 0, "continuity_format": "stage1-v1"}\n', encoding="utf-8")
+    (state / "ledger.json").write_text('{"last_episode": 0, "continuity_format": "stage2-v1"}\n', encoding="utf-8")
     archive = story / "archive" / "episode-001"
     archive.mkdir(parents=True)
     summary = archive / "chronicler-summary.json"
@@ -491,19 +492,6 @@ def test_soft_cap_tracks_persistent_excess_without_cutting_content():
     assert eased["peak"] == 5
 
 
-def test_each_world_growth_proposal_requires_visible_specific_evidence():
-    proposal = {
-        "threads_and_traces": {"append": ["A light trembled by the dock."], "revise": [], "fade": []},
-        "world_proposals": [{"kind": "new_place", "name": "The Creek"}],
-        "evidence": [{"field": "threads_and_traces.append", "item": 1, "episodes": ["episode-001"], "experience": "The lantern trembled at the dock."}],
-    }
-    assert engine._check_growth_evidence(proposal, {"episode-001"})
-    proposal["evidence"].append({"field": "world_proposals", "item": 1, "episodes": ["episode-002"], "experience": "A creek appeared near the dock."})
-    assert engine._check_growth_evidence(proposal, {"episode-001"})
-    proposal["evidence"][1]["episodes"] = ["episode-001"]
-    assert engine._check_growth_evidence(proposal, {"episode-001"}) == []
-
-
 def test_resident_growth_schema_omits_reflection_and_separate_arc():
     schema = engine._growth_schema(engine.resident_chronicler_schema(
         resident_id="cat", eligible_relationship_targets=[], valid_places=[], addable_places=[],
@@ -519,22 +507,16 @@ def test_storyteller_can_use_ordinary_word_matching_a_current_label(tmp_path):
     calls = []
     def mock(label, messages, schema):
         calls.append(label)
-        if label.startswith("chronicler.record."):
+        if world_pass_reply(label) is not None:
+            parsed = world_pass_reply(label)
+        elif label.startswith("chronicler.record."):
             parsed = {"arc": {"append": [], "revise": []}, "lookup_episodes": []}
-            if label == "chronicler.record.world":
-                parsed["episode_record"] = "An evening passed by the lake."
         elif label.startswith("chronicler.resident."):
             parsed = {"emergent_traits": {"append": [], "revise": [], "remove": []},
                       "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                       "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
                       "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
                       "lookup_episodes": [], "lookup_map_history": []}
-        elif label == "chronicler.world":
-            parsed = {"world_arc": "An evening passed by the lake.",
-                      "threads_and_traces": {"append": [], "revise": [], "fade": []},
-                      "open_mysteries": {"append": [], "revise": []}, "emerging_themes": {"append": [], "revise": []},
-                      "deep_signal_update": {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfish": None},
-                      "world_proposals": [], "evidence": [], "lookup_episodes": []}
         elif label.startswith("chronicler.story"):
             parsed = {"episode_story": "The light had a gentle weight across the lake."}
         else:
@@ -594,8 +576,8 @@ def test_full_pipeline_keeps_mixed_draft_and_quiet_note_private_through_review(t
         seen[label] = messages[0]["content"]
         if label.startswith("chronicler.record.resident."):
             parsed = {"arc": {"append": [], "revise": []}, "lookup_episodes": []}
-        elif label == "chronicler.record.world":
-            parsed = {"episode_record": "The lake was quiet.", "arc": {"append": [], "revise": []}, "lookup_episodes": []}
+        elif world_pass_reply(label) is not None:
+            parsed = world_pass_reply(label)
         elif label in {"chronicler.resident.cat", "chronicler.resident.cat.verify"} and current_episode[0] == 3:
             parsed = third
         elif label == "chronicler.resident.cat":
@@ -604,13 +586,6 @@ def test_full_pipeline_keeps_mixed_draft_and_quiet_note_private_through_review(t
             parsed = final
         elif label.startswith("chronicler.resident."):
             parsed = blank
-        elif label == "chronicler.world":
-            parsed = {"world_arc": "The lake was quiet.",
-                      "threads_and_traces": {"append": [], "revise": [], "fade": []},
-                      "open_mysteries": {"append": [], "revise": []},
-                      "emerging_themes": {"append": [], "revise": []},
-                      "deep_signal_update": {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfish": None},
-                      "world_proposals": [], "evidence": [], "lookup_episodes": []}
         elif label == "chronicler.story":
             parsed = {"episode_story": "The lake was quiet."}
         else:
@@ -724,12 +699,8 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
                 "arc": {"append": [{"text": f"{name.upper()}_PRIVATE_ARC_{current_episode[0]}: You heard the lantern.", "evidence": [f"episode-{current_episode[0]:03d}"]}], "revise": []},
                 "lookup_episodes": [],
             }
-        elif label == "chronicler.record.world":
-            parsed = {
-                "episode_record": f"WORLD_RECORD_{current_episode[0]}: A lantern hummed at the dock.",
-                "arc": {"append": [{"text": f"WORLD_ARC_{current_episode[0]}: A lantern hummed at the dock.", "evidence": [f"episode-{current_episode[0]:03d}"]}], "revise": []},
-                "lookup_episodes": [],
-            }
+        elif world_pass_reply(label) is not None:
+            parsed = world_pass_reply(label)
         elif label.startswith("chronicler.resident."):
             assert "lingering_pulls" not in schema["properties"]
             parsed = {
@@ -739,15 +710,6 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
                 "form_vocabulary": {"append": [], "revise": []},
                 "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": [],
-            }
-        elif label == "chronicler.world":
-            parsed = {
-                "world_arc": "The lantern hummed at the dock.",
-                "threads_and_traces": {"append": [], "revise": [], "fade": []},
-                "open_mysteries": {"append": [], "revise": []},
-                "emerging_themes": {"append": [], "revise": []},
-                "deep_signal_update": {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfish": None},
-                "world_proposals": [], "evidence": [], "lookup_episodes": [],
             }
         elif label == "chronicler.story":
             parsed = {"episode_story": "A lantern hummed near the water."}
@@ -775,7 +737,7 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
         assert "### Current stats" in growth_prompt
         assert "## How to read your stats" in growth_prompt
     assert "chronicler.record.resident.jellyfish" not in calls
-    assert calls.index("chronicler.record.world") < calls.index("chronicler.world")
+    assert calls.index("chronicler.record.world") < calls.index("chronicler.growth.world")
 
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     continuity = ledger["continuity"]
@@ -787,14 +749,15 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
     diviner = vctx.assemble_context("diviner.system", worldbuilding=wb, story_dir=story).verbatim
     cat = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
     octopus = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="octopus").verbatim
-    assert "The Lantern Hum" in diviner and "WORLD_ARC" in diviner
+    assert "WORLD_ARC" not in diviner
     assert "CAT_PRIVATE_JOURNAL_SECRET" not in diviner and "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in diviner
     assert "CAT_PRIVATE_JOURNAL_SECRET" in cat and "CAT_PRIVATE_ARC" in cat
     assert "CAT_PULL: You wonder about the lantern." not in cat
     assert "CAT_PULL: You wonder about the lantern." not in seen["chronicler.resident.cat"]
     assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in cat and "WORLD_RECORD" not in cat
     assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" in octopus and "CAT_PRIVATE_JOURNAL_SECRET" not in octopus
-    assert "CAT_PRIVATE_JOURNAL_SECRET" not in seen["chronicler.world"]
+    assert "CAT_PRIVATE_JOURNAL_SECRET" not in seen["chronicler.record.world"]
+    assert "CAT_PRIVATE_JOURNAL_SECRET" not in seen["chronicler.growth.world"]
 
     # A second applied episode must consume the first saved records, then
     # carry both forward into the actual Diviner and resident prompts.
@@ -825,10 +788,11 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
     assert "OCTOPUS_RECALLED_PRIVATE" not in seen["chronicler.resident.cat"]
     assert "CAT_RECALLED_PRIVATE" not in seen["chronicler.resident.octopus"]
     assert "CAT_RECALLED_PRIVATE" in seen["chronicler.record.resident.cat"]
-    assert "CAT_RECALLED_PRIVATE" not in seen["chronicler.world"]
+    assert "CAT_RECALLED_PRIVATE" not in seen["chronicler.record.world"]
+    assert "CAT_RECALLED_PRIVATE" not in seen["chronicler.growth.world"]
     diviner2 = vctx.assemble_context("diviner.system", worldbuilding=wb, story_dir=story).verbatim
     cat2 = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
-    assert diviner2.count("The Lantern Hum") >= 2
+    assert "WORLD_ARC" not in diviner2
     assert "CAT_PRIVATE_JOURNAL_SECRET" in cat2 and "EPISODE_TWO_PRIVATE" in cat2
     assert cat2.count("EPISODE_TWO_PRIVATE") == 1
     assert "CAT_PRIVATE_RECORD" not in cat2

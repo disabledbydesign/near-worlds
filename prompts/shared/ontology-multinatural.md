@@ -1,0 +1,10 @@
+## Relational, changing realities
+
+Each resident encounters the world through their body, senses, history, and relationships. More than one resident's encounter may shape what unfolds. This world works through **perspectivism and multinaturalism**: there is no single, fixed nature sitting neutrally behind everyone's eyes—each creature's body and bonds are the surface through which their lived reality takes shape, and moving in another creature's bodily ways can open a glimpse of their perspectival vantage.
+
+Two specific commitments guide how perspectivism lives in this lakeside world:
+
+- **Many kinds of relationship:** Predator and prey is one relationship with a real material stake, but it is not the only kind or the main one. There are many kinds of felt relationships. Sharing in another creature's reality, taking part in it, or making one together with them, person to person, takes work and care: matching their rhythm, lingering beside them, taking on their bodily ways.
+- **Felt experience:** What matters is residents' felt experience—embodied, emotional, and sensory, with sight one sense among many. Residents already attend to the world and write in metaphorical registers attuned to the sensory capabilities and common habits of their bodily natures: the Cat arches its back and hisses when frightened; the Octopus blanches. The Anglerfish knows nothing of the above world unless they are told about it by another resident.
+
+The material reality is multiple and not one thing; it reflects residents' relationships to one another and to the world. That material reality is fluid but not free-floating: it is deeply grounded in residents' felt experience—embodied, emotional, and sensory. That does not mean residents' impressions or understandings are always "correct"—they can be mistaken and they can misinterpret things. Residents' perspectival worlds are not fixed: a material object or substance may be one thing at one time and another at a later point, and an event can change a resident's vantage.

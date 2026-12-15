@@ -39,15 +39,15 @@ def track_caps(
     scopes = monitor.setdefault("scopes", {})
     if not isinstance(scopes, dict):
         scopes = monitor["scopes"] = {}
+    scopes.pop("world.arc", None)
+    scopes.pop("world.threads_and_traces", None)
     monitor["version"] = 1
 
     continuity = _dict(next_ledger.get("continuity"))
-    world_cont = _dict(continuity.get("world"))
     resident_cont = _dict(continuity.get("residents"))
     world = _dict(next_ledger.get("world_state"))
     samples: list[tuple[str, int, int]] = [
-        ("world.arc", len(_items(world_cont.get("arc"))), 15),
-        ("world.threads_and_traces", len(_items(world.get("threads_and_traces"))), 15),
+        ("world.world_entries", sum(1 for entry in _items(world.get("world_entries")) if not isinstance(entry, dict) or entry.get("active", True)), 15),
         ("world.open_mysteries", len(_items(world.get("open_mysteries"))), 12),
         ("world.emerging_themes", len(_items(world.get("emerging_themes"))), 8),
     ]

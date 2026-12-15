@@ -1,7 +1,7 @@
-"""Staging and verification loops for resident Chroniclers.
+"""Staging and verification loops for resident and world Chroniclers.
 
 The loop does not apply or persist anything. The caller supplies validation,
-resident-scoped lookup, and preview functions against the original pass state.
+scoped lookup, and preview functions against the original pass state.
 The incremental loop preserves earlier proposed changes across lookups; lookup
 results are supplied only after the combined proposal passes validation.
 """
@@ -25,9 +25,24 @@ class DraftLoopError(RuntimeError):
         self.errors = list(errors or [])
 
 
-def _change_items(response: dict, *, record: bool) -> list[tuple[str, str, Any, str | None]]:
-    """Split a response into separately withdrawable changes."""
+def _change_items(response: dict, *, record: bool,
+                  fields: Sequence[str] | None = None) -> list[tuple[str, str, Any, str | None]]:
+    """Split a response into separately withdrawable changes.
+
+    ``fields`` names the change fields explicitly (world passes). An operations
+    object stages each item under its operation; a plain list stages each item
+    as ``append``. Without ``fields`` the resident record/growth fields apply.
+    """
     out = []
+    if fields is not None:
+        for field in fields:
+            value = response[field]
+            if isinstance(value, dict):
+                for operation, items in value.items():
+                    out.extend((field, operation, copy.deepcopy(item), None) for item in items)
+            else:
+                out.extend((field, "append", copy.deepcopy(item), None) for item in value)
+        return out
     fields = ("arc",) if record else ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes")
     for field in fields:
         for operation, items in response[field].items():
@@ -47,13 +62,14 @@ def _change_items(response: dict, *, record: bool) -> list[tuple[str, str, Any, 
     return out
 
 
-def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence[str]) -> dict:
+def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence[str],
+                     whole_fields: Sequence[str] = ()) -> dict:
     result = copy.deepcopy(template)
     result["withdraw_staged_changes"] = []
     for field in lookup_fields:
         result[field] = []
     for field, value in list(result.items()):
-        if field in lookup_fields or field == "withdraw_staged_changes":
+        if field in lookup_fields or field in whole_fields or field == "withdraw_staged_changes":
             continue
         if isinstance(value, dict):
             result[field] = {key: [] for key in value}
@@ -74,6 +90,8 @@ def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence
                 rel[op] = value
             else:
                 rel[op].append(value)
+        elif isinstance(result[field], list):
+            result[field].append(value)
         else:
             result[field][op].append(value)
     if "relationship_updates" in result:
@@ -81,11 +99,32 @@ def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence
     return result
 
 
+RESIDENT_MATERIAL_HEADING = "Requested resident-scoped material"
+RESIDENT_VERIFY_INSTRUCTION = (
+    "Look over your staged changes and the preview to check that each update landed as you meant it to. "
+    "Check that every entry stays true to what the resident actually lived and keeps their own voice, cadence, and honest misreadings intact—"
+    "withdraw or adjust anything that slipped into an outside summary, invented an unexperienced detail, or turned a single occasion into a permanent rule. "
+    "Never repeat edits already listed in staged_changes: they are already kept unless you list their ID in withdraw_staged_changes (to replace a staged item, withdraw its ID in the same reply). "
+    "Return only new changes or withdrawals and any lookups, or return all empty lists to confirm. Use the originally supplied numbered lists.")
+LOOKUP_INSTRUCTION = ("The requested material is supplied. Never repeat edits already listed in staged_changes—return only new changes or withdrawals and any further lookups; earlier changes stay staged."
+                      " Use the originally supplied numbered lists.")
+
+
 def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
                          check: Callable, input_check: Callable, lookup_fields: Sequence[str],
                          resolve_lookups: Callable, preview: Callable, verify: bool,
-                         max_verifications: int = 3) -> tuple[dict, float, list[dict]]:
-    """Stage only new changes each round; no state is persisted before confirmation."""
+                         max_verifications: int = 3,
+                         change_fields: Sequence[str] | None = None,
+                         whole_fields: Sequence[str] = (),
+                         verify_instruction: str = RESIDENT_VERIFY_INSTRUCTION,
+                         material_heading: str = RESIDENT_MATERIAL_HEADING) -> tuple[dict, float, list[dict]]:
+    """Stage only new changes each round; no state is persisted before confirmation.
+
+    ``change_fields`` lists the staged change fields explicitly (world passes);
+    ``whole_fields`` are complete values taken from the latest reply (such as
+    the deep signal) and count as a change whenever they differ from the
+    previous reply. ``verify_instruction`` is sent verbatim on each preview check.
+    """
     if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
         raise ValueError("draft loop needs a system message")
     if verify and (type(max_verifications) is not int or max_verifications < 1):
@@ -101,6 +140,9 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     reviews = 0
     reviewing = False
     last_reply = None
+
+    def items_of(obj):
+        return _change_items(obj, record=not verify, fields=change_fields)
 
     def candidate(obj):
         withdrawals = obj.get("withdraw_staged_changes", [])
@@ -118,22 +160,22 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
                 for idx in p_val.get("replace") or []:
                     if type(idx) is int:
                         staged_indexes[(prev["field"], prev.get("who"), idx)] = prev["id"]
-            elif p_op in ("remove", "ways_remove") and isinstance(p_val, dict) and type(p_val.get("index")) is int:
+            elif p_op in ("remove", "ways_remove", "fade") and isinstance(p_val, dict) and type(p_val.get("index")) is int:
                 staged_indexes[(prev["field"], prev.get("who"), p_val["index"])] = prev["id"]
-        for offset, (field, op, value, who) in enumerate(_change_items(obj, record=not verify)):
+        for offset, (field, op, value, who) in enumerate(items_of(obj)):
             if op in ("revise", "ways_revise") and isinstance(value, dict):
                 for idx in value.get("replace") or []:
                     if (field, who, idx) in staged_indexes:
                         cid = staged_indexes[(field, who, idx)]
                         raise ValueError(f"{field} entry {idx} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
-            elif op in ("remove", "ways_remove") and isinstance(value, dict) and (field, who, value.get("index")) in staged_indexes:
+            elif op in ("remove", "ways_remove", "fade") and isinstance(value, dict) and (field, who, value.get("index")) in staged_indexes:
                 cid = staged_indexes[(field, who, value["index"])]
                 raise ValueError(f"{field} entry {value['index']} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
             item = {"id": f"change-{next_id + offset:03d}", "field": field, "operation": op, "value": value}
             if who is not None:
                 item["who"] = who
             proposed.append(item)
-        combined = _assemble_staged(obj, proposed, lookup_fields)
+        combined = _assemble_staged(obj, proposed, lookup_fields, whole_fields)
         for field in lookup_fields:
             combined[field] = copy.deepcopy(obj[field])
         return proposed, combined
@@ -163,8 +205,9 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         if errors:
             raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors), reply=parsed, messages=current, errors=errors)
         proposed, combined = candidate(parsed)
-        changed = proposed != staged
-        next_id += len(_change_items(parsed, record=not verify))
+        changed = proposed != staged or (last_reply is not None and any(
+            parsed[field] != last_reply.get(field) for field in whole_fields))
+        next_id += len(items_of(parsed))
         staged = proposed
         last_reply = copy.deepcopy(parsed)
         has_requests = any(parsed[field] for field in lookup_fields)
@@ -190,15 +233,9 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}", reply=parsed, messages=current) from exc
         current = copy.deepcopy(base)
         if results:
-            current[0]["content"] += "\n\n## Requested resident-scoped material\n" + material
+            current[0]["content"] += f"\n\n## {material_heading}\n" + material
         current[0]["content"] += "\n\n## Staged changes and resulting preview\n" + payload
-        instruction = ("Look over your staged changes and the preview to check that each update landed as you meant it to. "
-                       "Check that every entry stays true to what the resident actually lived and keeps their own voice, cadence, and honest misreadings intact—"
-                       "withdraw or adjust anything that slipped into an outside summary, invented an unexperienced detail, or turned a single occasion into a permanent rule. "
-                       "Never repeat edits already listed in staged_changes: they are already kept unless you list their ID in withdraw_staged_changes (to replace a staged item, withdraw its ID in the same reply). "
-                       "Return only new changes or withdrawals and any lookups, or return all empty lists to confirm." if reviewing else
-                       "The requested material is supplied. Never repeat edits already listed in staged_changes—return only new changes or withdrawals and any further lookups; earlier changes stay staged.")
-        current.append({"role": "user", "content": instruction + " Use the originally supplied numbered lists."})
+        current.append({"role": "user", "content": verify_instruction if reviewing else LOOKUP_INSTRUCTION})
 
 
 def _draft_without_requests(response: dict[str, Any], lookup_fields: Sequence[str]) -> dict[str, Any]:

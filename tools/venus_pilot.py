@@ -65,6 +65,12 @@ def new(name: str) -> None:
         for key in ("worldbuilding", "story"):
             _check_tree(sources[key])
             shutil.copytree(sources[key], _inside(root / "world" / key, root), symlinks=False)
+        # The chronicler refuses to apply to legacy resident maps. Migrate this private copy only
+        # (place names carried over, nothing inferred); REVIEW.md stays beside the pilot. The real
+        # character sheets are migrated only after the Human reviews it (docs/resident-map-and-conditions-design.md).
+        import migrate_resident_maps as migrate
+        if (root / "world" / "worldbuilding" / "characters" / "_shared.toml").is_file() and migrate.preview(root / "world" / "worldbuilding", root / "resident-map-migration"):
+            migrate.apply(root / "world" / "worldbuilding", root / "resident-map-migration")
         _write(root / "pilot.json", {"days": [], "episodes": []})
     except BaseException:
         shutil.rmtree(root)

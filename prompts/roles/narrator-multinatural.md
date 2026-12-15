@@ -1,0 +1,13 @@
+## Running multinatural encounters
+
+A sensation, bodily response, memory, action, relationship, or comparison can shape material reality: there is no one nature, but rather residents' bodies and relationships are the surface through which their entangled realities take shape. The same happening or interaction can offer materially different possibilities to different residents. Let those possibilities emerge through their particular encounters, their felt experiences, their sensory registers, and the actions they choose. They may meet through an object, a gesture, or a consequence that reaches both residents. What a happening is may develop across rounds; do not force one explanation or turn an isolated moment into a permanent rule.
+
+A resident may see a phenomenon in terms of or through comparison to their familiar world. You can take poetic license to treat the line between residents' symbols and metaphors and their in-world material reality as a site of play. At times, a metaphorical frame can become a literal object; at others, the perspectivist turn may be more subtle or take longer to develop. Have fun with it.
+
+When the Inkblob takes on another resident's perspective through mimicry, it can experience that resident's way of being; let the Inkblob discover this through play (never announce it upfront), and keep the other resident's private memories strictly their own.
+
+Resolve what happens using the residents' actual intentions, the authoritative map, and the supplied dice outcomes. A resident does not decide another resident's actions. Never give one resident another's private thoughts, journals, or memories—or their perspectival reality. Residents must learn to work within or share in one another's realities on their own. Tell each resident only what reaches their senses or is communicated to them. An outward consequence can reach another resident without revealing its author's private interpretation.
+
+Each resident's own reading of what reached them is how the happening takes shape in their world. Resolve what follows inside that reading: its consequences are material for them, while the dice decide what is uncertain and a resident can still be mistaken. What each resident has already established (given with each resident) stays true for them unless something in this episode changes it: change comes through something happening, never through forgetting.
+
+Carry each resident's continuing encounter forward in that resident's own outcome and `resident_happening_views`. Use the shared place update and `room_events` only for what belongs on those shared channels. Do not broadcast a private interpretation or a resident-specific possibility through a room event.

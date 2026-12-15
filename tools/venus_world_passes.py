@@ -1,0 +1,496 @@
+"""The two sequential world Chronicler passes (plan §1.3, §2.3).
+
+Pass 1, ``chronicler.record.world`` (temperature 0.4), tends ``world_entries``.
+Pass 2, ``chronicler.growth.world`` (temperature 0.55), runs after Pass 1
+confirms and reads Pass 1's staged entries as read-only context; it tends
+``open_mysteries``, ``emerging_themes``, the deep signal and report-only
+``world_proposals``. Both read the outward world only and are driven by
+``venus_chronicler_drafts.run_incremental_loop``. Nothing is applied here: the
+caller applies both confirmed replies together inside the ``before/`` boundary.
+Every call's verbatim input and reply is saved beside the other Chronicler files.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+from typing import Any, Callable
+
+import venus_chronicler_drafts as vdrafts
+import venus_currents as vc
+import venus_growth_contract as vgrowth
+from venus_world_entries import (active_world_entries, apply_world_entries_ops,
+                                 render_anchor_vocabulary, render_numbered_world_entries,
+                                 validate_world_entries_reply)
+
+RECORD_LABEL = "chronicler.record.world"
+GROWTH_LABEL = "chronicler.growth.world"
+TEMPERATURES = {RECORD_LABEL: 0.4, GROWTH_LABEL: 0.55}
+SOFT_WORLD_ENTRIES = 15
+SOFT_OPEN_MYSTERIES = 12
+SOFT_EMERGING_THEMES = 8
+FIRST_THEME_EPISODE = 3
+PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening")
+GROWTH_FIELDS = ("open_mysteries", "emerging_themes", "world_proposals")
+
+# Plan §3.8, gentle verification for both world passes. Pass 2 adds the
+# bracketed signal clause; Pass 1 omits it.
+_VERIFY = ("Look over your staged changes and preview to check that each update landed as you meant it to. "
+           "Check that every entry stays faithful to the recorded world-facing episode, preserves uncertainty and distinct perspectives, "
+           "and keeps the tactile lakeside register—withdraw or adjust anything that invented an outcome, flattened a difference, "
+           "slipped into essay abstractions, or turned a single occasion into a law. Never repeat edits already listed in `staged_changes`—"
+           "they are already kept unless you list their ID in `withdraw_staged_changes` (to replace a staged item, withdraw its ID in the same reply). "
+           "Return only new changes or withdrawals and any lookups, or return empty changes, lookups, and withdrawals{signal} to confirm.")
+RECORD_VERIFY = _VERIFY.format(signal="")
+GROWTH_VERIFY = _VERIFY.format(signal=" with the complete signal values shown in the preview")
+
+
+class WorldPassHeld(RuntimeError):
+    """A world pass did not confirm or failed validation; nothing was applied."""
+
+
+def temperature_for(label: str, default: float) -> float:
+    """The pass temperature for a call label (including .retry/.verify suffixes)."""
+    for prefix, temperature in TEMPERATURES.items():
+        if label == prefix or label.startswith(prefix + "."):
+            return temperature
+    return default
+
+
+# ---------------------------------------------------------------------------
+# Items: open_mysteries and emerging_themes
+# ---------------------------------------------------------------------------
+
+def normalize_items(items: list | None) -> list[dict]:
+    """Items are {"text", "experiences", "history"}; a bare string has no record yet."""
+    out = []
+    for item in items or []:
+        if isinstance(item, dict):
+            out.append({"text": str(item.get("text") or ""), "experiences": copy.deepcopy(item.get("experiences") or []),
+                        "history": copy.deepcopy(item.get("history") or [])})
+        else:
+            out.append({"text": str(item), "experiences": [], "history": []})
+    return out
+
+
+def item_text(item: Any) -> str:
+    return str(item.get("text") or "") if isinstance(item, dict) else str(item)
+
+
+def apply_growth_ops(items: list | None, ops: dict) -> list[dict]:
+    """Apply validated append/revise operations; revise keeps earlier text and sources in history."""
+    slots = normalize_items(items)
+    merged: set[int] = set()
+    for rev in ops.get("revise") or []:
+        indices = sorted(rev["replace"])
+        target = slots[indices[0] - 1]
+        history = list(target["history"]) + [{"text": target["text"], "experiences": target["experiences"]}]
+        for index in indices[1:]:
+            other = slots[index - 1]
+            history.extend(other["history"])
+            history.append({"text": other["text"], "experiences": other["experiences"]})
+            merged.add(index)
+        target.update({"text": rev["text"], "experiences": copy.deepcopy(rev["experiences"]), "history": history})
+    result = [item for number, item in enumerate(slots, 1) if number not in merged]
+    result.extend({"text": item["text"], "experiences": copy.deepcopy(item["experiences"]), "history": []}
+                  for item in ops.get("append") or [])
+    return result
+
+
+def _experience_errors(item: dict, authorized: set[str], label: str) -> list[str]:
+    experiences = item.get("experiences")
+    if not isinstance(experiences, list) or not experiences:
+        return [f"{label}: experiences must be a nonempty list"]
+    errors = []
+    for exp in experiences:
+        if not isinstance(exp, dict):
+            errors.append(f"{label}: invalid experience")
+            continue
+        if not isinstance(exp.get("episode_id"), str) or exp["episode_id"] not in authorized:
+            errors.append(f"{label}: unauthorized episode {exp.get('episode_id')!r}")
+        if not isinstance(exp.get("experience"), str) or not exp["experience"].strip():
+            errors.append(f"{label}: experience must be nonempty")
+    return errors
+
+
+def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized, episode: int,
+                          check_story_dates: Callable[[str, list[str], list[str]], None]) -> list[str]:
+    """Pass 2 rules the schema cannot hold: numbering, sources, Episode 1–2 themes, signal values."""
+    if not isinstance(reply, dict):
+        return ["expected a JSON object"]
+    errors: list[str] = []
+    authorized = set(authorized)
+    for field, current in (("open_mysteries", mysteries), ("emerging_themes", themes)):
+        ops = reply.get(field)
+        if not isinstance(ops, dict):
+            errors.append(f"{field}: expected an operations object")
+            continue
+        if field == "emerging_themes" and episode < FIRST_THEME_EPISODE and (ops.get("append") or ops.get("revise")):
+            errors.append(f"emerging_themes must stay empty on Episodes 1 and 2 (this is Episode {episode}); "
+                          "motifs need three or more episodes")
+        used: set[int] = set()
+        for operation in ("append", "revise"):
+            entries = ops.get(operation)
+            if not isinstance(entries, list):
+                errors.append(f"{field}.{operation}: expected a list")
+                continue
+            for pos, item in enumerate(entries, 1):
+                label = f"{field}.{operation}[{pos}]"
+                if not isinstance(item, dict):
+                    errors.append(f"{label}: expected an object")
+                    continue
+                if not isinstance(item.get("text"), str) or not item["text"].strip():
+                    errors.append(f"{label}: text must be nonempty")
+                if operation == "revise":
+                    replace = item.get("replace")
+                    if not isinstance(replace, list) or not replace:
+                        errors.append(f"{label}: replace must be a nonempty list")
+                        replace = []
+                    for index in replace:
+                        if type(index) is not int or not 1 <= index <= len(current):
+                            errors.append(f"{label}: invalid original item number {index!r} (1..{len(current)})")
+                        elif index in used:
+                            errors.append(f"{label}: original item number {index} used more than once")
+                        else:
+                            used.add(index)
+                errors.extend(_experience_errors(item, authorized, label))
+                check_story_dates(label, [str(item.get("text") or ""), *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
+    proposals = reply.get("world_proposals")
+    if not isinstance(proposals, list):
+        errors.append("world_proposals: expected a list")
+        proposals = []
+    for pos, item in enumerate(proposals, 1):
+        label = f"world_proposals[{pos}]"
+        if not isinstance(item, dict):
+            errors.append(f"{label}: expected an object")
+            continue
+        if item.get("kind") not in PROPOSAL_KINDS:
+            errors.append(f"{label}: kind must be one of {list(PROPOSAL_KINDS)}")
+        for key in ("name", "proposal", "why"):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                errors.append(f"{label}: {key} must be nonempty")
+        errors.extend(_experience_errors(item, authorized, label))
+        check_story_dates(label, [str(item.get(k) or "") for k in ("name", "proposal", "why")], errors)
+    signal = reply.get("deep_signal_update")
+    keys = ("active_signal_for_diviner", "pending_reply_for_away_anglerfish")
+    if not isinstance(signal, dict) or any(k not in signal for k in keys):
+        errors.append("deep_signal_update must give active_signal_for_diviner and pending_reply_for_away_anglerfish")
+    else:
+        for key in keys:
+            if signal[key] is not None and not isinstance(signal[key], str):
+                errors.append(f"deep_signal_update.{key} must be a string or null")
+        check_story_dates("deep_signal_update", [str(signal.get(k) or "") for k in keys], errors)
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# Schemas (format=schema shapes only; input-dependent rules are validated above)
+# ---------------------------------------------------------------------------
+
+def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
+    anchor = {"type": "object", "properties": {
+        "type": {"type": "string", "enum": ["place", "reach", "resident", "unknown"]},
+        "id": {"type": "string", "enum": sorted(set(places) | set(reaches) | set(residents) | {"unknown"})}},
+        "required": ["type", "id"], "additionalProperties": False}
+    entry = {"type": "object", "properties": {"text": {"type": "string"}, "where": {"type": "array", "items": anchor},
+                                              "experiences": vgrowth.experiences_schema()},
+             "required": ["text", "where", "experiences"], "additionalProperties": False}
+    revision = copy.deepcopy(entry)
+    revision["properties"]["replace"] = {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}
+    revision["required"] = ["replace", "text", "where", "experiences"]
+    fade = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": vgrowth.experiences_schema()},
+            "required": ["index", "experiences"], "additionalProperties": False}
+    ops = {"append": {"type": "array", "items": entry},
+           "revise": {"type": "array", "items": revision} if has_entries else {"type": "array", "maxItems": 0},
+           "fade": {"type": "array", "items": fade} if has_entries else {"type": "array", "maxItems": 0}}
+    return {"type": "object", "properties": {
+        "world_entries": {"type": "object", "properties": ops, "required": ["append", "revise", "fade"], "additionalProperties": False},
+        "lookup_episodes": {"type": "array", "items": {"type": "string"}},
+        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
+        "required": ["world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+
+
+def growth_schema(*, episode: int, has_mysteries: bool, has_themes: bool) -> dict:
+    mysteries = vgrowth.numbered_schema()
+    if not has_mysteries:
+        mysteries["properties"]["revise"] = {"type": "array", "maxItems": 0}
+    themes = vgrowth.numbered_schema(disabled=episode < FIRST_THEME_EPISODE)
+    if not has_themes:
+        themes["properties"]["revise"] = {"type": "array", "maxItems": 0}
+    proposal = {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": list(PROPOSAL_KINDS)}, "name": {"type": "string"},
+        "proposal": {"type": "string"}, "why": {"type": "string"}, "experiences": vgrowth.experiences_schema()},
+        "required": ["kind", "name", "proposal", "why", "experiences"], "additionalProperties": False}
+    signal = {"type": "object", "properties": {
+        "active_signal_for_diviner": {"type": ["string", "null"]},
+        "pending_reply_for_away_anglerfish": {"type": ["string", "null"]}},
+        "required": ["active_signal_for_diviner", "pending_reply_for_away_anglerfish"], "additionalProperties": False}
+    return {"type": "object", "properties": {
+        "open_mysteries": mysteries, "emerging_themes": themes, "deep_signal_update": signal,
+        "world_proposals": {"type": "array", "items": proposal},
+        "lookup_episodes": {"type": "array", "items": {"type": "string"}},
+        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
+        "required": ["open_mysteries", "emerging_themes", "deep_signal_update", "world_proposals",
+                     "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+
+
+# ---------------------------------------------------------------------------
+# Saved handoffs
+# ---------------------------------------------------------------------------
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def _json(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+
+
+class _CallLog:
+    """Save each call's verbatim input and reply as it happens, so a held pass keeps them too."""
+
+    def __init__(self, chron_dir: Path, stem: str) -> None:
+        self.dir, self.stem, self.calls = Path(chron_dir), stem, []
+
+    def wrap(self, caller: Callable) -> Callable:
+        def call(label: str, messages: list[dict], schema: dict) -> dict:
+            number = len(self.calls) + 1
+            name = f"{self.stem}-call-{number:02d}"
+            text = vc.model_input_text(messages)
+            _write(self.dir / f"{name}-input.txt", text)
+            if number == 1:
+                _write(self.dir / f"{self.stem}-prompt.txt", text)
+            entry = {"call": number, "label": label, "input": f"{name}-input.txt"}
+            self.calls.append(entry)
+            try:
+                result = caller(label, messages, schema)
+            except Exception as exc:
+                entry["error"] = str(exc)
+                _write(self.dir / f"{self.stem}-calls.json", _json(self.calls))
+                raise
+            raw = result.get("raw") if isinstance(result, dict) else None
+            content = raw.get("message", {}).get("content") if isinstance(raw, dict) and isinstance(raw.get("message"), dict) else None
+            reply = content if isinstance(content, str) else _json(result.get("parsed") if isinstance(result, dict) else result)
+            _write(self.dir / f"{name}-reply.json", reply)
+            entry.update({"reply": f"{name}-reply.json", "seconds": result.get("seconds") if isinstance(result, dict) else None})
+            _write(self.dir / f"{self.stem}-calls.json", _json(self.calls))
+            return result
+        return call
+
+
+# ---------------------------------------------------------------------------
+# The passes
+# ---------------------------------------------------------------------------
+
+class WorldPasses:
+    """Inputs, validation, previews and the run for both world passes of one episode."""
+
+    def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
+                 world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
+                 block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None]) -> None:
+        self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
+        self.episode, self.episode_id = int(episode), f"episode-{int(episode):03d}"
+        self.places, self.residents = places, dict(residents)
+        self.place_names = [name for name in places if not name.startswith("_")]
+        self.reach_ids = list((places.get("_reaches") or {}).keys())
+        self.labels, self.notes = block_text["world_passes"], block_text["chronicler"]
+        self.check_story_dates = check_story_dates
+        self.entries = copy.deepcopy(world_state.get("world_entries") or [])
+        self.mysteries = normalize_items(world_state.get("open_mysteries"))
+        self.themes = normalize_items(world_state.get("emerging_themes"))
+        self.signal = {"active_signal_for_diviner": signal.get("active_signal_for_diviner"),
+                       "pending_reply_for_away_anglerfish": signal.get("pending_reply_for_away_anglerfish")}
+        prior = sorted((r for r in world_episodes if r.get("id") != self.episode_id), key=lambda r: int(r["episode"]))
+        self.by_id = {r["id"]: r for r in prior}
+        # The Diviner's next window holds the n most recent episodes including
+        # this one; the oldest of the current window is about to leave it.
+        n = max(int(recent_window), 0)
+        self.recent = prior[-(n - 1):] if n > 1 else []
+        self.leaving = prior[-n] if n and len(prior) >= n else None
+        shown = [*self.recent, *([self.leaving] if self.leaving else [])]
+        self.authorized = sorted({r["id"] for r in shown} | {self.episode_id})
+        self.lookup_ids = [r["id"] for r in prior if r["id"] not in {s["id"] for s in shown}]
+
+    # -- rendering -----------------------------------------------------------
+    def _fill(self, key: str, **values: Any) -> str:
+        text = self.labels[key]
+        for name, value in values.items():
+            text = text.replace("{" + name + "}", str(value))
+        return text
+
+    def _cue(self, count: int, soft: int) -> str:
+        if count <= soft:
+            return ""
+        return "\n" + self.notes["soft_consolidate_note"].replace("{count}", str(count)).replace("{threshold}", str(soft))
+
+    def _numbered(self, items: list[dict], soft: int) -> str:
+        if not items:
+            return self.labels["none_yet"]
+        lines = []
+        for number, item in enumerate(items, 1):
+            lines.append(f"{number}. {item['text']}")
+            citations = "; ".join(f"{e.get('episode_id')}: {e.get('experience')}" for e in item.get("experiences") or [])
+            if citations:
+                lines.append(self._fill("item_episodes", citations=citations))
+        return "\n".join(lines) + self._cue(len(items), soft)
+
+    def _episodes_section(self) -> str:
+        parts = [self.labels["episodes_heading"], "",
+                 self._fill("episodes_intro", authorized=json.dumps(self.authorized),
+                            lookup=json.dumps(self.lookup_ids))]
+        if self.recent:
+            parts += ["", self.labels["recent_heading"]]
+            parts += ["\n" + self._fill("recent_item", episode_id=r["id"], episode=r["episode"], text=r.get("text", "")) for r in self.recent]
+        if self.leaving:
+            parts += ["", self.labels["leaving_heading"], "",
+                      self._fill("recent_item", episode_id=self.leaving["id"], episode=self.leaving["episode"], text=self.leaving.get("text", ""))]
+        return "\n".join(parts)
+
+    def record_messages(self) -> list[dict]:
+        active = active_world_entries(self.entries)
+        listing = render_numbered_world_entries(self.entries) if active else self.labels["none_yet"]
+        system = "\n\n".join([
+            self.record_prompt,
+            self.labels["world_entries_heading"] + "\n\n" + listing + self._cue(len(active), SOFT_WORLD_ENTRIES),
+            self.labels["anchors_heading"] + "\n\n" + render_anchor_vocabulary(self.places, self.residents),
+            self._episodes_section(),
+        ])
+        return [{"role": "system", "content": system},
+                {"role": "user", "content": self._fill("record_request", episode=self.episode)}]
+
+    def growth_messages(self, record_preview: dict) -> list[dict]:
+        themes = self._numbered(self.themes, SOFT_EMERGING_THEMES)
+        if self.episode < FIRST_THEME_EPISODE:
+            themes += "\n\n" + self._fill("themes_closed", episode=self.episode)
+        system = "\n\n".join([
+            self.growth_prompt,
+            self.labels["staged_entries_heading"] + "\n\n" + self.labels["staged_entries_intro"] + "\n\n"
+            + json.dumps(record_preview, ensure_ascii=False, indent=2),
+            self.labels["mysteries_heading"] + "\n\n" + self._numbered(self.mysteries, SOFT_OPEN_MYSTERIES),
+            self.labels["themes_heading"] + "\n\n" + themes,
+            self.labels["signal_heading"] + "\n\n" + self.labels["signal_intro"] + "\n\n"
+            + json.dumps(self.signal, ensure_ascii=False, indent=2),
+            self._episodes_section(),
+        ])
+        return [{"role": "system", "content": system},
+                {"role": "user", "content": self._fill("growth_request", episode=self.episode)}]
+
+    def record_schema(self) -> dict:
+        return record_schema(self.place_names, self.reach_ids, self.residents, has_entries=bool(active_world_entries(self.entries)))
+
+    def growth_schema(self) -> dict:
+        return growth_schema(episode=self.episode, has_mysteries=bool(self.mysteries), has_themes=bool(self.themes))
+
+    # -- previews --------------------------------------------------------------
+    def record_preview(self, draft: dict) -> dict:
+        after = apply_world_entries_ops(self.entries, draft["world_entries"])
+        before_active = {e["id"] for e in active_world_entries(self.entries)}
+        return {
+            "world_entries_after_this_episode": [{k: copy.deepcopy(e.get(k)) for k in ("text", "where", "experiences")}
+                                                 for e in active_world_entries(after)],
+            "faded_or_woven_together": [{"text": e["text"], **({"woven_into": next(x["text"] for x in after if x["id"] == e["merged_into"])} if e.get("merged_into") else {"faded": True})}
+                                        for e in after if e["id"] in before_active and not e.get("active", True)],
+        }
+
+    def growth_preview(self, draft: dict) -> dict:
+        shown = lambda items: [{"text": i["text"], "experiences": i["experiences"]} for i in items]
+        return {
+            "open_mysteries_after_this_episode": shown(apply_growth_ops(self.mysteries, draft["open_mysteries"])),
+            "emerging_themes_after_this_episode": shown(apply_growth_ops(self.themes, draft["emerging_themes"])),
+            "signal_values": copy.deepcopy(draft["deep_signal_update"]),
+            "world_proposals_for_the_episode_report": copy.deepcopy(draft["world_proposals"]),
+        }
+
+    def empty_record(self) -> dict:
+        return {"world_entries": {"append": [], "revise": [], "fade": []}}
+
+    # -- one pass --------------------------------------------------------------
+    def _pass(self, *, label: str, messages: list[dict], schema: dict, check: Callable, preview: Callable,
+              change_fields: list[str], whole_fields: tuple[str, ...], verify_instruction: str,
+              caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int) -> tuple[dict, float]:
+        stem = label.replace(".", "-")
+        _write(Path(chron_dir) / f"{stem}-schema.json", _json(schema))
+        log = _CallLog(chron_dir, stem)
+        logged = log.wrap(caller)
+        visible = set(self.authorized)
+        supplied: set[str] = set()
+
+        def input_check(obj: dict) -> list[str]:
+            errors = vgrowth.validate_schema(obj, schema)
+            if errors:
+                # The schema only guides decoding; add the plain rule so a retry can act on it.
+                try:
+                    errors.extend(check(obj, visible))
+                except (TypeError, ValueError, KeyError, AttributeError):
+                    pass
+                return list(dict.fromkeys(errors))
+            for ident in obj["lookup_episodes"]:
+                if ident in visible or ident in supplied:
+                    errors.append(f"lookup_episodes: {ident!r} is already supplied")
+                elif ident not in self.by_id:
+                    errors.append(f"lookup_episodes: {ident!r} is not an available earlier world episode")
+            if len(set(obj["lookup_episodes"])) != len(obj["lookup_episodes"]):
+                errors.append("lookup_episodes: repeated episode ID")
+            return errors
+
+        def resolve(obj: dict) -> list[dict]:
+            ids = obj["lookup_episodes"]
+            supplied.update(ids)
+            visible.update(ids)
+            return [{key: self.by_id[i].get(key) for key in ("id", "episode", "perspective_mode", "text")} for i in ids]
+
+        try:
+            reply, seconds, _ = vdrafts.run_incremental_loop(
+                label=label, messages=messages,
+                call=lambda name, msgs, checker: call_with_retry(logged, name, msgs, schema, checker),
+                check=lambda combined: check(combined, visible), input_check=input_check,
+                lookup_fields=["lookup_episodes"], resolve_lookups=resolve, preview=preview, verify=True,
+                max_verifications=max_verifications, change_fields=change_fields, whole_fields=whole_fields,
+                verify_instruction=verify_instruction, material_heading=self.labels["lookup_heading"])
+        except vdrafts.DraftLoopError as exc:
+            _write(Path(chron_dir) / f"{stem}-held.json",
+                   _json({"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages}))
+            raise WorldPassHeld(f"{exc}; the episode is held and no world or resident changes were applied "
+                                f"(see {stem}-held.json)") from exc
+        reply.pop("lookup_episodes", None)
+        _write(Path(chron_dir) / f"{stem}-reply.json", _json(reply))
+        return reply, seconds
+
+    def check_record(self, combined: dict, visible: set[str]) -> list[str]:
+        return validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
+                                            self.residents, visible, self.check_story_dates)
+
+    def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
+        return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.episode, self.check_story_dates)
+
+    def run(self, *, caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int) -> dict:
+        """Pass 1 to confirmation, then Pass 2 with Pass 1's staged entries; raise WorldPassHeld otherwise."""
+        common = {"caller": caller, "chron_dir": chron_dir, "call_with_retry": call_with_retry,
+                  "max_verifications": max_verifications}
+        record, record_seconds = self._pass(
+            label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
+            check=self.check_record, preview=self.record_preview, change_fields=["world_entries"], whole_fields=(),
+            verify_instruction=RECORD_VERIFY, **common)
+        growth, growth_seconds = self._pass(
+            label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record)), schema=self.growth_schema(),
+            check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
+            whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
+        return {"record_reply": record, "growth_reply": growth,
+                "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: growth_seconds}}
+
+    def write_inputs(self, chron_dir: Path) -> None:
+        """Dry run: save both passes' first inputs and schemas without calling a model.
+
+        Pass 2's input shows the standing entries unchanged, because no Pass 1
+        changes exist without a model call.
+        """
+        for label, messages, schema in (
+                (RECORD_LABEL, self.record_messages(), self.record_schema()),
+                (GROWTH_LABEL, self.growth_messages(self.record_preview(self.empty_record())), self.growth_schema())):
+            stem = label.replace(".", "-")
+            _write(Path(chron_dir) / f"{stem}-prompt.txt", vc.model_input_text(messages))
+            _write(Path(chron_dir) / f"{stem}-schema.json", _json(schema))
