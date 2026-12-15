@@ -576,3 +576,15 @@ def test_private_spans_are_withheld_from_shared_cues():
     own = {"room_events": [{"event": private}]}
     assert not vnarr._withhold_private_shared_cues(own, {"cat": {"memories": [private]}}, {}, {"cat": {"what_i_do": private}})
     assert own['room_events']
+
+
+def test_shared_cue_repeating_public_happening_text_is_not_withheld():
+    public = "A constellation of small colored lights floating just beneath the surface ripples"
+    resolved = {"room_events": [], "happening_updates": [{"name": "Drift", "sensed_by_place": [{"from": "The Water's Surface", "what": public, "edge": "a tapping"}]}]}
+    notices = {"jellyfish": [{"text": public, "source_text": public}]}
+    withheld = vnarr._withhold_private_shared_cues(resolved, {"jellyfish": {}}, notices, {}, public=[public])
+    assert withheld == [] and resolved["happening_updates"][0]["sensed_by_place"]
+    private = "you feel the lights are a promise kept by someone long ago in the dark"
+    resolved = {"room_events": [{"place": "The Deep", "event": private}], "happening_updates": []}
+    withheld = vnarr._withhold_private_shared_cues(resolved, {"jellyfish": {"memories": [private]}}, {}, {}, public=[public])
+    assert withheld and resolved["room_events"] == []

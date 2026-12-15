@@ -467,8 +467,11 @@ def validate_first_contact(reply: Any, catches: list[dict]) -> tuple[bool, dict[
     return not errors and set(valid) == set(expected), valid
 
 
-def _withhold_private_shared_cues(resolved, established, notices, replies):
-    """Remove shared text containing an eight-word private span before delivery."""
+def _withhold_private_shared_cues(resolved, established, notices, replies, public=()):
+    """Remove shared text containing an eight-word private span before delivery.
+
+    Spans that also occur in public material (the happenings' own outward text, which a
+    translation may repeat) are not private and never cause a cue to be withheld."""
     def words(text):
         return re.findall(r"[^\W_]+", str(text).casefold(), flags=re.UNICODE)
     def strings(value):
@@ -480,12 +483,13 @@ def _withhold_private_shared_cues(resolved, established, notices, replies):
         elif isinstance(value, list):
             for item in value:
                 yield from strings(item)
+    public_spans = {tuple(w[i:i+8]) for text in strings(list(public)) for w in [words(text)] for i in range(max(0, len(w)-7))}
     private = {}
     for resident, records in established.items():
         texts = list(strings(records)) + [n.get("text", "") for n in notices.get(resident, [])]
         texts += [n.get("how_i_read_it", "") for n in replies.get(resident, {}).get("notices", []) if isinstance(n, dict)]
         outward = set(tuple(words(replies.get(resident, {}).get("what_i_do", ""))[i:i+8]) for i in range(max(0, len(words(replies.get(resident, {}).get("what_i_do", ""))) - 7)))
-        private[resident] = {tuple(w[i:i+8]) for text in texts for w in [words(text)] for i in range(max(0, len(w)-7))} - outward
+        private[resident] = {tuple(w[i:i+8]) for text in texts for w in [words(text)] for i in range(max(0, len(w)-7))} - outward - public_spans
     withheld = []
     def allowed(text, kind, cue):
         w = words(text)
@@ -1287,7 +1291,9 @@ def run_episode(
                            [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)]),
         )
         resolved = res_call["parsed"]
-        withheld_shared_cues = _withhold_private_shared_cues(resolved, established_by_resident, round_notices, round_replies)
+        public_texts = [[h.get("what_begins"), h.get("how_it_can_be_sensed")] for h in active_happenings]
+        public_texts += [n.get("source_text") for ns in round_notices.values() for n in ns if isinstance(n, dict)]
+        withheld_shared_cues = _withhold_private_shared_cues(resolved, established_by_resident, round_notices, round_replies, public=public_texts)
         if verbose:
             print(f"  [Narrator Resolve] ({res_call['seconds']}s): settled={resolved['episode_settled']} — {resolved['settled_reason']}")
 
