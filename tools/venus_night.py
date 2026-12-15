@@ -621,7 +621,7 @@ def roll_catching_for_place(
 
     Returns (notices_for_resident, detailed_roll_summary). Missed happenings are omitted from notices.
     """
-    valid = set(places_toml)
+    valid = {name for name in places_toml if not name.startswith("_")}
     neighbours = set(places_toml.get(place, {}).get("neighbours", []))
     notices: list[dict] = []
     details: list[dict] = []

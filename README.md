@@ -1,6 +1,8 @@
 # ak980-pet
 
-A pet whose story unfolds in episodes, for the 240×135 screen of an AJAZZ AK980 V2 keyboard.
+A perspectival story engine: a pet whose story unfolds in episodes, for the 240×135 screen of an AJAZZ AK980 V2 keyboard.
+
+The residents' worlds draw on Donna Haraway's *Situated Knowledges* and Eduardo Viveiros de Castro's *Cosmological Deixis and Amerindian Perspectivism*, adapted freely as art: many kinds of felt relationship, not predation alone, and felt, multisensory experience, with sight one sense among many. `config.toml` `[story] perspective_mode` chooses `multinatural` (the default: each resident's body and relationships shape a reality that is materially theirs) or `situated_knowledge` (residents read one shared material situation from their own vantage). Switching happens only between episodes, going forward. See [docs/diviner-continuity-and-multinaturalism-plan.md](docs/diviner-continuity-and-multinaturalism-plan.md).
 
 **Stage.** Cable upload works ([docs/protocol.md](docs/protocol.md)). The private world repository has a seed, selected visual references, and a reviewed desktop pilot. The [episode workflow](docs/story-machinery.md#episode-workflow) is agreed. The runner remains to build.
 

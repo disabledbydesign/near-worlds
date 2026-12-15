@@ -127,6 +127,7 @@ def default_world_state() -> dict[str, Any]:
 
 def default_ledger() -> dict[str, Any]:
     return {
+        "continuity_format": "stage1-v1",
         "schema_version": 2,
         "last_episode": 0,
         "active_deep_signal": None,
@@ -141,6 +142,8 @@ def load_ledger(story_dir: Path) -> dict[str, Any]:
     if not path.exists():
         return default_ledger()
     data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("continuity_format") != "stage1-v1":
+        raise RuntimeError("Legacy ledger lacks the Stage 1 continuity format marker; preserve it and migrate explicitly before continuing.")
     base = default_ledger()
     base.update(data)
     ws = default_world_state()
@@ -148,6 +151,22 @@ def load_ledger(story_dir: Path) -> dict[str, Any]:
         ws.update(data["world_state"])
     base["world_state"] = ws
     return base
+
+
+def check_mode_change(story_dir: Path, *, confirm_mode_change: bool = False) -> str:
+    mode = config.perspective_mode()
+    records = ((load_ledger(story_dir).get("continuity") or {}).get("world") or {}).get("episodes") or []
+    if records:
+        previous = config.validate_perspective_mode(records[-1].get("perspective_mode"))
+        if previous != mode:
+            message = (f"Perspective mode changed from {previous} to {mode}. Prior history and consequences are kept; "
+                       "the switch applies from the next episode on. An in-progress episode keeps its captured mode until completion. "
+                       "Open multinatural continuing views carry forward as that resident's personal experience. "
+                       "Use --confirm-mode-change to continue.")
+            if not confirm_mode_change:
+                raise RuntimeError(message)
+            print(message)
+    return mode
 
 
 def next_episode_number(story_dir: Path) -> int:
@@ -979,6 +998,10 @@ def build_world_chronicler_slice(
 ) -> dict[str, Any]:
     """Build strictly observable world continuity input (withholding private resident journals except outward deep_signal)."""
     clean_div = _sanitize_divination_for_world_chronicler(divination, valid_places)
+    ids = {h.get("name"): h.get("id") for h in ep.get("happenings") or []}
+    for happening in clean_div.get("happenings") or []:
+        if ids.get(happening["name"]):
+            happening["happening_id"] = ids[happening["name"]]
     caught_happenings: set[str] = set()
     round_summaries: list[dict[str, Any]] = []
 
@@ -1014,6 +1037,7 @@ def build_world_chronicler_slice(
         round_summaries.append({
             "round": rlog["round"],
             "happening_turns": dict(rlog.get("happening_turns") or {}),
+            "happening_turn_ids": dict(rlog.get("happening_turn_ids") or {}),
             "happening_updates": list(resolved.get("happening_updates") or []),
             "public_exchanges": public_exchanges,
             "room_events": list(resolved.get("room_events") or []),
@@ -1024,6 +1048,7 @@ def build_world_chronicler_slice(
     unnoticed = [
         {
             "name": h["name"],
+            "happening_id": h.get("happening_id"),
             "where": h.get("where", "?"),
             "what_begins": h.get("what_begins", ""),
             "closing_turn": closing_turns.get(h["name"]),
@@ -1056,12 +1081,39 @@ def build_world_chronicler_slice(
         "away_residents": [cast[r]["name"] if r in cast else r for r in (ep.get("away_residents") or [])],
         "round_summaries": round_summaries,
         "unnoticed_happenings": unnoticed,
+        "caught_happenings": sorted(caught_happenings),
         "resident_trajectories": resident_trajectories,
         "prior_deep_signal": ledger.get("active_deep_signal"),
         "prior_threads_and_traces": list(ws.get("threads_and_traces") or []),
         "prior_open_mysteries": list(ws.get("open_mysteries") or []),
         "prior_emerging_themes": list(ws.get("emerging_themes") or []),
     }
+
+
+def world_history_digest(source: dict[str, Any]) -> str:
+    """Render only recorded world-facing events, without inventing outcomes."""
+    lines = []
+    caught = set(source.get("caught_happenings") or [])
+    closing = {h["name"]: h.get("closing_turn") for h in source.get("unnoticed_happenings") or []}
+    rounds = source.get("round_summaries") or []
+    for h in (source.get("divination") or {}).get("happenings") or []:
+        name = h["name"]
+        lines.append(f"{name} — {h.get('where', '')}: {h.get('what_begins', '')}")
+        lines.append("Caught." if name in caught else "Not caught.")
+        turns = [(r.get("round"), (r.get("happening_turns") or {}).get(name)) for r in rounds]
+        if name in caught:
+            lines.extend(f"Round {number}: {turn}" for number, turn in turns if turn)
+        elif closing.get(name):
+            lines.append(f"Closing turn: {closing[name]}")
+    for r in rounds:
+        for event in r.get("room_events") or []:
+            lines.append(f"Round {r.get('round')} room event: " + (event if isinstance(event, str) else json.dumps(event, ensure_ascii=False, sort_keys=True)))
+    text = "\n".join(lines)
+    errors: list[str] = []
+    _check_story_dates("world episode digest", [text], errors)
+    if errors:
+        raise RuntimeError("World episode digest cannot be safely saved: " + "; ".join(errors))
+    return text
 
 
 def build_story_chronicler_slice(
@@ -1180,6 +1232,7 @@ def build_story_chronicler_slice(
     unnoticed = [
         {
             "name": h["name"],
+            "happening_id": h.get("happening_id"),
             "where": h.get("where", "?"),
             "what_begins": h.get("what_begins", ""),
             "closing_turn": closing_turns.get(h["name"]),
@@ -2382,6 +2435,7 @@ def run_chronicler(
     model_name: str = "gemma4:26b",
     rerender_transcript: bool = True,
     verbose: bool = True,
+    confirm_mode_change: bool = False,
 ) -> dict[str, Any]:
     """Run the two-part Chronicler on a saved episode directory (rehearsal by default; `--apply` writes to `world/`)."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
@@ -2396,6 +2450,8 @@ def run_chronicler(
     ep_dir = Path(ep_dir)
 
     ep = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
+    check_mode_change(sdir, confirm_mode_change=confirm_mode_change)
+    perspective_mode = config.validate_perspective_mode(ep.get("perspective_mode"))
     episode_num = int(ep["episode"])
     if apply and not dry_run:
         cur_led = load_ledger(sdir)
@@ -2462,6 +2518,7 @@ def run_chronicler(
             resident_id=res_id,
             characters_override=characters,
             chronicler_data=r_slice,
+            perspective_mode=perspective_mode,
         )
         resident_prompts[res_id] = p
         _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt.md", p.render_annotated(base_dir=chron_dir))
@@ -2474,6 +2531,7 @@ def run_chronicler(
         story_dir=sdir,
         characters_override=characters,
         chronicler_data=world_slice,
+        perspective_mode=perspective_mode,
     )
     _atomic_write_text(chron_dir / "chronicler-world-prompt.md", world_prompt.render_annotated(base_dir=chron_dir))
     _atomic_write_text(chron_dir / "chronicler-world-prompt-verbatim.txt", world_prompt.verbatim)
@@ -2485,6 +2543,7 @@ def run_chronicler(
         story_dir=sdir,
         characters_override=characters,
         chronicler_data=story_slice,
+        perspective_mode=perspective_mode,
     )
     _atomic_write_text(chron_dir / "chronicler-story-prompt.md", story_prompt.render_annotated(base_dir=chron_dir))
     _atomic_write_text(chron_dir / "chronicler-story-prompt-verbatim.txt", story_prompt.verbatim)
@@ -2544,6 +2603,7 @@ def run_chronicler(
             resident_journal=str((resident_slices[res_id].get("journal") or {}).get("entry") or ""),
         )
         updated["episodes"][-1]["details"] = _source_for_history(resident_slices[res_id], world=False)
+        updated["episodes"][-1]["perspective_mode"] = perspective_mode
         continuity["residents"][res_id] = updated
         record_replies[res_id] = rep
         call_timings[f"chronicler.record.resident.{res_id}"] = seconds
@@ -2553,6 +2613,8 @@ def run_chronicler(
             print(f"  [Resident record] {cast[res_id]['name']} ({seconds}s)")
     continuity["world"], world_record_reply, seconds, actual_prompt = _record_continuity(caller, "chronicler.record.world", world_record_prompt, continuity["world"], episode_num, failure_path=chron_dir / "chronicler-record-world-held.json")
     continuity["world"]["episodes"][-1]["details"] = _source_for_history(world_slice, world=True)
+    continuity["world"]["episodes"][-1]["text"] = world_history_digest(continuity["world"]["episodes"][-1]["details"])
+    continuity["world"]["episodes"][-1]["perspective_mode"] = perspective_mode
     call_timings["chronicler.record.world"] = seconds
     _atomic_write_text(chron_dir / "chronicler-record-world-prompt.txt", actual_prompt)
     _write_json(chron_dir / "chronicler-record-world-reply.json", world_record_reply)
@@ -2986,6 +3048,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.5)
     parser.add_argument("--think", action="store_true")
+    parser.add_argument("--confirm-mode-change", action="store_true")
     args = parser.parse_args(argv)
 
     ep_dir = _resolve_episode_dir(args.episode_dir)
@@ -2999,6 +3062,7 @@ def main(argv: list[str] | None = None) -> int:
             no_embed=args.no_embed,
             caller=caller,
             model_name=args.model,
+            confirm_mode_change=args.confirm_mode_change,
         )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

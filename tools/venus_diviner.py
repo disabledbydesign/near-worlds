@@ -95,6 +95,7 @@ def assemble_diviner_system(
     handle: str | None = None,
     story_dir: Path | None = None,
     worldbuilding: Path | None = None,
+    perspective_mode: str | None = None,
 ) -> vctx.AssembledPrompt:
     """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
 
@@ -109,6 +110,7 @@ def assemble_diviner_system(
         handle=resolved_handle,
         story_so_far=story_so_far,
         seed_override=seed_override,
+        perspective_mode=perspective_mode,
     )
 
 

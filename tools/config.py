@@ -9,6 +9,17 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 FOLDERS = ("worldbuilding", "story", "episodes")
+PERSPECTIVE_MODES = frozenset(("multinatural", "situated_knowledge"))
+
+
+def validate_perspective_mode(mode: str) -> str:
+    if not isinstance(mode, str) or mode not in PERSPECTIVE_MODES:
+        raise ValueError(f"Invalid perspective_mode {mode!r}; expected multinatural or situated_knowledge")
+    return mode
+
+
+def perspective_mode() -> str:
+    return validate_perspective_mode(_merged_section("story").get("perspective_mode", "multinatural"))
 
 
 def _merged_section(section: str) -> dict:
@@ -55,7 +66,10 @@ def memory_settings() -> dict:
 
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window."""
-    settings = {"recent_episodes": 3, "growth_verification_calls": 3, **_merged_section("continuity")}
+    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only", **_merged_section("continuity")}
+    for key, allowed in (("diviner_conflict_policy", ("log_only", "reconsider")), ("narrator_conflict_policy", ("log_only",))):
+        if settings[key] not in allowed:
+            raise ValueError(f"[continuity].{key} must be one of {', '.join(allowed)}")
     count = settings["recent_episodes"]
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise ValueError("[continuity].recent_episodes must be a positive integer")

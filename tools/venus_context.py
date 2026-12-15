@@ -27,6 +27,7 @@ import config  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
+import venus_reach  # noqa: E402
 
 REPO = config.REPO
 PROMPTS = REPO / "prompts"
@@ -67,7 +68,15 @@ def load_context_map(path: Path | None = None) -> dict:
     data = tomllib.loads(p.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
         raise ValueError(f"Unsupported context-map schema_version in {p}")
+    _validate_context_modes(data)
     return data
+
+
+def _validate_context_modes(data: dict) -> None:
+    for context in data.get("contexts", {}).values():
+        for ref in context.get("blocks", []):
+            if "mode" in ref:
+                config.validate_perspective_mode(ref["mode"])
 
 
 def load_block_text(prompts_dir: Path | None = None) -> dict:
@@ -103,7 +112,7 @@ def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | No
 
 
 def load_places(worldbuilding: Path) -> dict[str, dict]:
-    return tomllib.loads((worldbuilding / "places.toml").read_text(encoding="utf-8"))
+    return venus_reach.load_reaches(worldbuilding)
 
 
 def load_characters(worldbuilding: Path) -> tuple[dict, dict[str, dict]]:
@@ -1686,6 +1695,7 @@ def assemble_context(
     active_residents: list[str] | None = None,
     narrator_data: dict | None = None,
     chronicler_data: dict | None = None,
+    perspective_mode: str | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -1693,6 +1703,8 @@ def assemble_context(
     sdir = story_dir or paths["story"]
     pdir = prompts_dir or PROMPTS
     cmap = context_map or load_context_map(pdir / "context-map.toml")
+    _validate_context_modes(cmap)
+    perspective_mode = config.validate_perspective_mode(perspective_mode if perspective_mode is not None else config.perspective_mode())
 
     if context_name not in cmap["contexts"]:
         raise KeyError(f"Unknown context {context_name!r} in context-map.toml")
@@ -1771,6 +1783,11 @@ def assemble_context(
         if block_id not in cmap["blocks"]:
             raise KeyError(f"Context {context_name!r} references undefined block {block_id!r}")
         bdef = cmap["blocks"][block_id]
+
+        if "mode" in ref and ref["mode"] != perspective_mode:
+            skipped_conditional.append({"id": block_id, "requires": ref["mode"]})
+            withheld.append(f"Mode block {block_id!r} skipped (requires {ref['mode']!r})")
+            continue
 
         # Conditional inclusion (e.g. when = "study_resident" or "anglerfish")
         when_tag = ref.get("when")

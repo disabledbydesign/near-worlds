@@ -80,14 +80,17 @@ def status(name: str) -> None:
     print("Episodes completed: " + (", ".join(str(x) for x in data["episodes"]) or "none"))
 
 
-def collect_day(day: dt.date, out: Path) -> dict:
+def collect_day(day: dt.date, out: Path, strict: bool = True) -> dict:
     start, end = currents.day_window(day)
     record = activity.collect(activity.load_settings(), start, end)
     record["window"]["basis"] = "pilot day"
     _write(out / "record.json", record)
     (out / "report.md").write_text(activity.render_report(record), encoding="utf-8")
     if record["status"] == "incomplete":
-        raise RuntimeError("Activity collection was incomplete")
+        failed = sorted(k for k, v in record.get("sources", {}).items() if v.get("status") == "failed")
+        if strict:
+            raise RuntimeError("Activity collection was incomplete (failed: " + ", ".join(failed) + ")")
+        print("Dry run: activity collection incomplete (failed: " + ", ".join(failed) + "); continuing the preview.")
     return record
 
 
@@ -129,7 +132,7 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     return result
 
 
-def run(name: str, day: str, dry_run: bool = False) -> None:
+def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool = False) -> None:
     date = dt.date.fromisoformat(day)
     if date.isoformat() != day:
         raise ValueError("Day must be YYYY-MM-DD")
@@ -141,6 +144,7 @@ def run(name: str, day: str, dry_run: bool = False) -> None:
         _inside(config.embedding_settings()["cache_dir"], config.REPO / "private")
     wb = _inside(root / "world" / "worldbuilding", root)
     story = _inside(root / "world" / "story", root)
+    perspective_mode = chronicler.check_mode_change(story, confirm_mode_change=confirm_mode_change)
     data = json.loads((root / "pilot.json").read_text(encoding="utf-8"))
     if day in data["days"]:
         raise ValueError(f"Day {day} was already used")
@@ -151,7 +155,7 @@ def run(name: str, day: str, dry_run: bool = False) -> None:
     if not dry_run:
         data["days"].append(day)
         _write(root / "pilot.json", data)
-    record = collect_day(date, out / "activity")
+    record = collect_day(date, out / "activity", strict=not dry_run)
     reading = run_currents(record, date, out / "currents", dry_run)
     if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
         _write(out / "currents" / currents.HANDOFF_FILE, reading)
@@ -161,16 +165,18 @@ def run(name: str, day: str, dry_run: bool = False) -> None:
     caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
     result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
                                   worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
-                                  no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller)
+                                  no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller,
+                                  confirm_mode_change=confirm_mode_change)
     if dry_run:
         # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
-        _write(ep_dir / "episode.json", {"episode": episode, "active_residents": result["active"],
+        _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
                                          "residents": {resident: {} for resident in result["active"]}, "rounds": []})
     elif not isinstance(result, dict) or result.get("episode") != episode:
         raise RuntimeError("Narrator did not complete the episode")
     caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
     result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
-                                       apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller)
+                                       apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
+                                       confirm_mode_change=confirm_mode_change)
     if dry_run:
         print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
     elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
@@ -190,10 +196,11 @@ def main(argv=None) -> int:
     p.add_argument("name")
     p.add_argument("--day", required=True)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--confirm-mode-change", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
-            run(args.name, args.day, args.dry_run)
+            run(args.name, args.day, args.dry_run, confirm_mode_change=args.confirm_mode_change)
         elif args.command == "new":
             new(args.name)
         else:

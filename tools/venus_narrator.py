@@ -206,8 +206,10 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
     }
 
 
-def resolve_schema(active_residents: list[str], valid_places: list[str]) -> dict:
+def resolve_schema(active_residents: list[str], valid_places: list[str], active_happenings: list[str] | None = None) -> dict:
     res_enum = list(active_residents)
+    # Constrain update names to the active happenings so a name slip cannot reach the ID resolver.
+    happening_name = {"type": "string", "enum": list(active_happenings)} if active_happenings else {"type": "string"}
     return {
         "type": "object",
         "properties": {
@@ -246,7 +248,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str]) -> dict
                 "items": {
                     "type": "object",
                     "properties": {
-                        "name": {"type": "string"},
+                        "name": happening_name,
                         "still_active": {"type": "boolean"},
                         "sensed_by_place": {
                             "type": "array",
@@ -405,6 +407,7 @@ def run_episode(
     story_dir: Path | None = None,
     dry_run: bool = False,
     verbose: bool = True,
+    confirm_mode_change: bool = False,
 ) -> dict[str, Any]:
     """Run a full multi-resident episode with Narrator, Exchanges, Dice, and Journals."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
@@ -415,6 +418,7 @@ def run_episode(
     paths = config.story_paths()
     wb = Path(worldbuilding or paths["worldbuilding"])
     story_dir = Path(story_dir or paths["story"])
+    perspective_mode = vchron.check_mode_change(story_dir, confirm_mode_change=confirm_mode_change)
     if episode_num is None:
         episode_num = vchron.next_episode_number(story_dir)
     shared, characters = vctx.load_characters(wb)
@@ -436,9 +440,16 @@ def run_episode(
                 existing.add(c["name"])
         return conds
 
-    ctx_paths = dict(worldbuilding=wb, story_dir=story_dir, characters_override=characters)
+    ctx_paths = dict(worldbuilding=wb, story_dir=story_dir, characters_override=characters, perspective_mode=perspective_mode)
 
     div = normalize_divination_places(divination, valid_places)
+    happening_ids = {}
+    for index, happening in enumerate(div.get("happenings") or [], 1):
+        name = happening.get("name")
+        if not isinstance(name, str) or not name.strip() or name.casefold() in {n.casefold() for n in happening_ids}:
+            raise ValueError(f"Happening names must be nonempty and unique: {name!r}")
+        happening["id"] = f"episode-{episode_num:03d}/happening-{index}"
+        happening_ids[name] = happening["id"]
     dice = vdice.Dice(seed=seed, characters=characters)
 
     # Determine core + supporting cast
@@ -662,18 +673,18 @@ def run_episode(
                 if place in sensed_by_place:
                     r = dice.catch(res_id, keen_on=keen, from_neighbour=False, conditions=st["conditions"], what=h_name)
                     entry = sensed_by_place[place]
-                    details.append({"happening": h_name, "from": place, "from_neighbour": False, "outcome": r.outcome, "total": r.total, "natural": r.natural})
+                    details.append({"happening": h_name, "happening_id": h["id"], "from": place, "from_neighbour": False, "outcome": r.outcome, "total": r.total, "natural": r.natural})
                     if r.outcome in ("full", "edge"):
                         txt = entry["what"] if r.outcome == "full" else entry["edge"]
-                        notices.append({"number": len(notices) + 1, "happening": h_name, "caught": r.outcome, "text": txt, "place": place})
+                        notices.append({"number": len(notices) + 1, "happening": h_name, "happening_id": h["id"], "caught": r.outcome, "text": txt, "place": place})
                 else:
                     adj = next((nb for nb in sorted(neighbours) if nb in sensed_by_place), None)
                     if adj:
                         r = dice.catch(res_id, keen_on=keen, from_neighbour=True, conditions=st["conditions"], what=f"{h_name} (from {adj})")
                         entry = sensed_by_place[adj]
-                        details.append({"happening": h_name, "from": adj, "from_neighbour": True, "outcome": r.outcome, "total": r.total, "natural": r.natural})
+                        details.append({"happening": h_name, "happening_id": h["id"], "from": adj, "from_neighbour": True, "outcome": r.outcome, "total": r.total, "natural": r.natural})
                         if r.outcome != "nothing":
-                            notices.append({"number": len(notices) + 1, "happening": h_name, "caught": "edge", "text": entry["edge"], "place": adj})
+                            notices.append({"number": len(notices) + 1, "happening": h_name, "happening_id": h["id"], "caught": "edge", "text": entry["edge"], "place": adj})
             round_notices[res_id] = notices
             round_catch_details[res_id] = details
 
@@ -737,7 +748,8 @@ def run_episode(
                     "visible_to": [res_id],
                     "places": [place],
                     "characters": sorted({res_id, *others_here_ids}),
-                    "tags": [f"caught:{n['caught']}", vctx.slug(n["happening"])],
+                    "tags": [f"caught:{n['caught']}", vctx.slug(n["happening"]), n["happening_id"]],
+                    "happening_id": n["happening_id"],
                     "caught": n["caught"],
                     "source": n["happening"],
                     "text": " ".join(mem_parts),
@@ -1041,7 +1053,7 @@ def run_episode(
         res_call = caller(
             f"narrator.resolve.r{round_num}",
             [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}],
-            resolve_schema(active_ids, all_places),
+            resolve_schema(active_ids, all_places, [h["name"] for h in active_happenings]),
         )
         resolved = res_call["parsed"]
         if verbose:
@@ -1100,7 +1112,18 @@ def run_episode(
                 st["conditions"] = [c for c in st["conditions"] if c.get("id") not in to_clear]
 
         # Apply happening updates
-        updates_by_name = {u["name"]: u for u in resolved.get("happening_updates") or []}
+        for update in resolved.get("happening_updates") or []:
+            if update.get("name") not in happening_ids or not any(h["name"] == update["name"] for h in active_happenings):
+                raise ValueError(f"Unknown or inactive happening in update: {update.get('name')!r}")
+            update["happening_id"] = happening_ids[update["name"]]
+        updates_by_name: dict[str, dict] = {}
+        duplicate_updates: list[dict] = []
+        for update in resolved.get("happening_updates") or []:
+            # Keep the first update for a happening; later ones are kept on record, not applied.
+            if update["name"] in updates_by_name:
+                duplicate_updates.append(update)
+            else:
+                updates_by_name[update["name"]] = update
         next_happenings = []
         for h in active_happenings:
             upd = updates_by_name.get(h["name"])
@@ -1125,6 +1148,8 @@ def run_episode(
             "roll_lines": roll_lines,
             "exchanges": round_exchanges_log,
             "happening_turns": happening_turns,
+            "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
+            "duplicate_happening_updates": duplicate_updates,
             "resolved": resolved,
         })
 
@@ -1189,6 +1214,8 @@ def run_episode(
     # ---- Phase 4: Save Readable Transcript & Artifacts ----
     episode_data = {
         "episode": episode_num,
+        "perspective_mode": perspective_mode,
+        "happenings": copy.deepcopy(div.get("happenings") or []),
         "source": source_label,
         "dice_seed": dice.seed,
         "active_residents": active_ids,
@@ -2060,6 +2087,7 @@ def main(argv=None) -> int:
     parser.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing in place")
     parser.add_argument("--chronicle", action="store_true", help="run venus_chronicler after the episode completes (rehearsal unless --apply)")
     parser.add_argument("--apply", action="store_true", help="when used with --chronicle, commit Chronicler updates to world/")
+    parser.add_argument("--confirm-mode-change", action="store_true")
     args = parser.parse_args(argv)
 
     if args.rerender:
@@ -2098,6 +2126,7 @@ def main(argv=None) -> int:
         caller=caller,
         out_dir=out_dir,
         dry_run=args.dry_run,
+        confirm_mode_change=args.confirm_mode_change,
     )
     if args.chronicle:
         chron_caller = None if args.dry_run else vchron._default_ollama_caller(args.model, args.num_ctx, 0.5, args.think)
@@ -2109,6 +2138,7 @@ def main(argv=None) -> int:
             no_embed=args.no_embed,
             caller=chron_caller,
             model_name=args.model,
+            confirm_mode_change=args.confirm_mode_change,
         )
     return 0
 

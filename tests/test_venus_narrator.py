@@ -177,7 +177,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                         }
                         for r in res_list
                     ],
-                    "happening_updates": [],
+                    "happening_updates": [{"name": vn.sample_divination()["happenings"][0]["name"], "still_active": True, "sensed_by_place": []}],
                     "room_events": [
                         {"place": "The Study", "event": "The Octopus flashed pale lavender for an instant before settling back to twilight rose."}
                     ],
@@ -215,6 +215,22 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     )
 
     assert len(ep["rounds"]) == 2
+    assert ep["perspective_mode"] == "multinatural"
+    ids = {h["name"]: h["id"] for h in ep["happenings"]}
+    assert list(ids.values()) == [f"episode-002/happening-{i}" for i in range(1, len(ids) + 1)]
+    for rnd in ep["rounds"]:
+        assert rnd["happening_turn_ids"] == {name: ids[name] for name in rnd["happening_turns"]}
+        assert all(update["happening_id"] == ids[update["name"]] for update in rnd["resolved"]["happening_updates"])
+        for group in (rnd["catching"], rnd["notices"]):
+            for entries in group.values():
+                assert all(item["happening_id"] == ids[item["happening"]] for item in entries)
+    memories = [json.loads(line) for line in (out_dir / "memory-records.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    for memory in (item for item in memories if item["kind"] == "perceived"):
+        assert memory["happening_id"] == ids[memory["source"]]
+        assert memory["happening_id"] in memory["tags"]
+    seed = (vnarr.config.story_paths()["worldbuilding"] / "seed.md").read_text(encoding="utf-8")
+    world_slice = vnarr.vchron.build_world_chronicler_slice(ep, vn.sample_divination(), vctx.extract_cast_entries(seed), set(vctx.seed_places_list(seed)), {})
+    assert all(h["happening_id"] == ids[h["name"]] for h in world_slice["divination"]["happenings"])
     assert "CAT_OLD_PRIVATE" in prompts_by_label["cat.opening"]
     assert [m["text"] for m in ep["residents"]["cat"]["recalled_memories"]] == ["CAT_OLD_PRIVATE"]
     assert [m["text"] for m in ep["residents"]["octopus"]["recalled_memories"]] == ["OCTOPUS_OLD_PRIVATE"]

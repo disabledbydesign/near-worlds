@@ -4,6 +4,7 @@
 
 [story]
 root = "../world"
+perspective_mode = "multinatural"
 
 # Folders inside the root. An absolute path here moves that one folder elsewhere.
 worldbuilding = "worldbuilding"
@@ -47,3 +48,6 @@ recent_count = 3
 [continuity]
 recent_episodes = 3
 growth_verification_calls = 3
+# Continuity checks are introduced in Stage 5.
+diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
+narrator_conflict_policy = "log_only"

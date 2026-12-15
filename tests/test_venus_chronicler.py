@@ -143,6 +143,7 @@ def _synthetic_episode_dir(tmp_path: Path, wb: Path) -> tuple[Path, dict]:
     }
 
     ep = {
+        "perspective_mode": "multinatural",
         "episode": 1,
         "source": "sample",
         "dice_seed": 7,

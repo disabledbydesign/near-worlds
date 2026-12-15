@@ -5,6 +5,7 @@
 # attempting to assemble a restricted block into an unauthorized context raises VisibilityError.
 
 schema_version = 1
+# A block reference may specify mode = "multinatural" or "situated_knowledge".
 
 # ============================================================================
 # AUDIENCES (extra visibility tags a resident earns)

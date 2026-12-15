@@ -370,7 +370,7 @@ def test_force_already_applied_or_older_episode_does_not_change_world(tmp_path, 
     ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
     state = story / "state"
     state.mkdir()
-    (state / "ledger.json").write_text(json.dumps({"last_episode": last_episode}), encoding="utf-8")
+    (state / "ledger.json").write_text(json.dumps({"last_episode": last_episode, "continuity_format": "stage1-v1"}), encoding="utf-8")
     (state / "world.md").write_text("Prior world must survive.", encoding="utf-8")
     archive = story / "archive" / "episode-001" / "before"
     archive.mkdir(parents=True)
@@ -398,7 +398,7 @@ def test_archive_write_failure_rolls_back_story_and_memory(tmp_path, monkeypatch
     state = story / "state"
     state.mkdir()
     (state / "world.md").write_text("Earlier world.\n", encoding="utf-8")
-    (state / "ledger.json").write_text('{"last_episode": 0}\n', encoding="utf-8")
+    (state / "ledger.json").write_text('{"last_episode": 0, "continuity_format": "stage1-v1"}\n', encoding="utf-8")
     archive = story / "archive" / "episode-001"
     archive.mkdir(parents=True)
     summary = archive / "chronicler-summary.json"
@@ -779,14 +779,15 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
 
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     continuity = ledger["continuity"]
-    assert continuity["world"]["episodes"][-1]["text"].startswith("WORLD_RECORD")
+    assert "The Lantern Hum" in continuity["world"]["episodes"][-1]["text"]
+    assert "WORLD_RECORD" not in continuity["world"]["episodes"][-1]["text"]
     assert continuity["residents"]["cat"]["episodes"][-1]["text"].startswith("CAT_PRIVATE_JOURNAL_SECRET")
     assert "jellyfish" not in continuity["residents"]
 
     diviner = vctx.assemble_context("diviner.system", worldbuilding=wb, story_dir=story).verbatim
     cat = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
     octopus = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="octopus").verbatim
-    assert "WORLD_RECORD" in diviner and "WORLD_ARC" in diviner
+    assert "The Lantern Hum" in diviner and "WORLD_ARC" in diviner
     assert "CAT_PRIVATE_JOURNAL_SECRET" not in diviner and "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in diviner
     assert "CAT_PRIVATE_JOURNAL_SECRET" in cat and "CAT_PRIVATE_ARC" in cat
     assert "CAT_PULL: You wonder about the lantern." not in cat
@@ -827,7 +828,7 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
     assert "CAT_RECALLED_PRIVATE" not in seen["chronicler.world"]
     diviner2 = vctx.assemble_context("diviner.system", worldbuilding=wb, story_dir=story).verbatim
     cat2 = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
-    assert "WORLD_RECORD_1" in diviner2 and "WORLD_RECORD_2" in diviner2
+    assert diviner2.count("The Lantern Hum") >= 2
     assert "CAT_PRIVATE_JOURNAL_SECRET" in cat2 and "EPISODE_TWO_PRIVATE" in cat2
     assert cat2.count("EPISODE_TWO_PRIVATE") == 1
     assert "CAT_PRIVATE_RECORD" not in cat2
