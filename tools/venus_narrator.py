@@ -367,6 +367,79 @@ def roll_supporting_cast(
 ModelCaller = Callable[[str, list[dict], dict], dict]
 
 
+def first_contact_schema(catches: list[dict]) -> dict:
+    fields = {"resident": {"type": "string", "enum": sorted({c["resident"] for c in catches})},
+              "happening": {"type": "string", "enum": sorted({c["happening"] for c in catches})},
+              "strength": {"type": "string", "enum": ["full", "edge"]},
+              "text": {"type": "string"}}
+    return {"type": "object", "properties": {"translations": {"type": "array", "items": {
+        "type": "object", "properties": fields, "required": list(fields)}}}, "required": ["translations"]}
+
+
+def validate_first_contact(reply: Any, catches: list[dict]) -> tuple[bool, dict[tuple[str, str], str]]:
+    expected = {(c["resident"], c["happening"]): c["strength"] for c in catches}
+    rows = reply.get("translations") if isinstance(reply, dict) else None
+    if not isinstance(rows, list):
+        return False, {}
+    valid: dict[tuple[str, str], str] = {}
+    invalid: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str]] = set()
+    errors = False
+    extras = False
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("resident"), str) or not isinstance(row.get("happening"), str):
+            errors = True
+            extras = True
+            continue
+        key = (row["resident"], row["happening"])
+        if key not in expected:
+            extras = True
+        if key in seen:
+            invalid.add(key)
+            errors = True
+        seen.add(key)
+        if key not in expected or row.get("strength") != expected.get(key) or not isinstance(row.get("text"), str) or not row["text"].strip():
+            invalid.add(key)
+            errors = True
+        elif key not in invalid:
+            valid[key] = row["text"]
+    for key in invalid:
+        valid.pop(key, None)
+    if extras:
+        valid.clear()
+    return not errors and set(valid) == set(expected), valid
+
+
+def translate_first_contact(catches: list[dict], *, round_num: int, caller: ModelCaller,
+                            system: dict, ctx_paths: dict, out_dir: Path | None) -> tuple[dict, list[dict]]:
+    prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches})
+    messages = [system, {"role": "user", "content": prompt.verbatim.strip()}]
+    valid = {}
+    for attempt in (1, 2):
+        stem = f"narrator-first-contact-r{round_num}" + ("-retry" if attempt == 2 else "")
+        if out_dir:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / f"{stem}-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
+        started = time.monotonic()
+        try:
+            result = caller(f"narrator.first_contact.r{round_num}", messages, first_contact_schema(catches))
+            reply = result.get("parsed")
+            seconds = result.get("seconds", time.monotonic() - started)
+            raw_content = (result.get("raw") or {}).get("message", {}).get("content")
+        except (ValueError, RuntimeError) as exc:
+            reply, raw_content, seconds = None, str(exc), time.monotonic() - started
+        if out_dir:
+            (out_dir / f"{stem}-reply.txt").write_text(raw_content if isinstance(raw_content, str) else json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
+            _write_json(out_dir / f"{stem}-timing.json", {"seconds": seconds})
+        ok, valid = validate_first_contact(reply, catches)
+        if ok:
+            break
+    fallbacks = [{"round": round_num, "resident": c["resident"], "happening": c["happening"],
+                  "strength": c["strength"], "source_text": c["text"]}
+                 for c in catches if (c["resident"], c["happening"]) not in valid]
+    return valid, fallbacks
+
+
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool) -> ModelCaller:
     def call(label: str, messages: list[dict], schema: dict) -> dict:
         resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
@@ -375,6 +448,8 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         try:
             parsed = json.loads(content)
         except ValueError as exc:
+            if label.startswith("narrator.first_contact."):
+                return {"parsed": None, "raw": resp, "seconds": sec}
             raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
         return {"parsed": parsed, "raw": resp, "seconds": sec}
     return call
@@ -536,10 +611,22 @@ def run_episode(
         active_ids = opening_order + list(sup_places)
         narr_sys = vctx.assemble_context("narrator.system", **ctx_paths, active_residents=active_ids, divination=div,
                                          resident_places={rid: resident_state[rid]["place"] for rid in active_ids})
+        sample_catches = []
+        if active_ids:
+            for h in div.get("happenings") or []:
+                senses = h.get("how_it_can_be_sensed") or []
+                if senses:
+                    sample_catches.append({"resident": active_ids[0], "place": senses[0]["from"], "happening": h["name"], "strength": "full", "text": senses[0]["what"]})
+                    break
+        if active_ids and not sample_catches:
+            sample_catches.append({"resident": active_ids[0], "place": "Example place", "happening": "Example happening",
+                                   "strength": "edge", "text": "A faint sound."})
+        first_contact = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": sample_catches})
         if out_dir:
             vn._prepare_dir(out_dir)
             (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
             (out_dir / "narrator-system-verbatim.txt").write_text(narr_sys.verbatim, encoding="utf-8")
+            (out_dir / "narrator-first-contact-r1-input.txt").write_text(vc.model_input_text([{"role": "system", "content": narr_sys.verbatim.strip()}, {"role": "user", "content": first_contact.verbatim.strip()}]), encoding="utf-8")
             dice.save(out_dir / "dice-rolls.json")
         if verbose:
             print(f"Dry-run ready ({source_label}); seed={dice.seed}")
@@ -550,6 +637,8 @@ def run_episode(
         return {"dry_run": True, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim)}
 
     assert caller is not None, "caller is required when dry_run=False"
+    if out_dir:
+        vn._prepare_dir(out_dir)
 
     if verbose:
         print(f"=== Episode {episode_num} ({source_label}) · seed={dice.seed} · RAG={embed_status} ===")
@@ -651,6 +740,7 @@ def run_episode(
     room_events_by_place: dict[str, list[str]] = {}
     rounds_log: list[dict[str, Any]] = []
     candidate_memories: list[dict] = []
+    first_contact_fallbacks: list[dict] = []
     exchange_counter = 0
 
     # ---- Phase 2: Rounds ----
@@ -690,6 +780,18 @@ def run_episode(
             round_notices[res_id] = notices
             round_catch_details[res_id] = details
 
+        catches = [{"resident": rid, "place": resident_state[rid]["place"], "happening": n["happening"],
+                    "strength": n["caught"], "text": n["text"]}
+                   for rid, notices in round_notices.items() for n in notices]
+        if catches:
+            translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
+                                                              system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir)
+            first_contact_fallbacks.extend(fallbacks)
+            for rid, notices in round_notices.items():
+                for notice in notices:
+                    notice["source_text"] = notice["text"]
+                    notice["text"] = translations.get((rid, notice["happening"]), notice["source_text"])
+
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
         for res_id in active_ids:
@@ -724,6 +826,7 @@ def run_episode(
             res = caller(f"{res_id}.round{round_num}", st["messages"], vn.round_schema(len(round_notices[res_id]), neighbours))
             reply = res["parsed"]
             record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd)
+            resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
             st["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
             st["holding_reaction"] = None  # consumed this round
             round_replies[res_id] = reply
@@ -754,6 +857,7 @@ def run_episode(
                     "happening_id": n["happening_id"],
                     "caught": n["caught"],
                     "source": n["happening"],
+                    "source_text": n["source_text"],
                     "text": " ".join(mem_parts),
                 })
 
@@ -1245,12 +1349,12 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
+        "first_contact_fallbacks": first_contact_fallbacks,
         "unengaged_closing_turns": unengaged_closing_turns,
         "memory_record_count": len(candidate_memories),
     }
 
     if out_dir:
-        vn._prepare_dir(out_dir)
         (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
         dice.save(out_dir / "dice-rolls.json")
         (out_dir / "memory-records.jsonl").write_text(

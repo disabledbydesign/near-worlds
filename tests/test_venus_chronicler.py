@@ -782,6 +782,9 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     ep2_system_prompts: dict[str, str] = {}
 
     def ep2_caller(label: str, messages: list[dict], schema: dict) -> dict:
+        if label.startswith("narrator.first_contact"):
+            from test_venus_narrator import first_contact_stub
+            return first_contact_stub(messages)
         ep2_system_prompts[label] = messages[0]["content"]
         ep2_prompts[label] = messages[-1]["content"]
         if label.startswith("narrator.navigation.opening."):

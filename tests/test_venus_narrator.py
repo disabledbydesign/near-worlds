@@ -1,5 +1,6 @@
 """Automated tests for tools/venus_narrator.py (Pieces 3, 4 & 7: Narrator, Exchanges, Supporting Cast)."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -10,6 +11,11 @@ import venus_context as vctx  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_narrator as vnarr  # noqa: E402
 import venus_night as vn  # noqa: E402
+
+
+def first_contact_stub(messages):
+    chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\nHappening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
+    return {"parsed": {"translations": [{"resident": r, "happening": h, "strength": s, "text": f"TRANSLATION_{r.upper()}"} for r, h, s in chunks]}, "raw": {}, "seconds": 0.1}
 
 
 def test_journal_notes_use_only_residents_own_visible_perceptions_and_exchanges():
@@ -83,6 +89,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         calls.append(label)
         prompts_by_label[label] = messages[-1]["content"]
         systems_by_label[label] = messages[0]["content"]
+        if label.startswith("narrator.first_contact"):
+            return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
             resident = label.rsplit(".", 1)[-1]
             place = "The Deep" if resident == "anglerfish" else ("The Water's Surface" if resident == "jellyfish" else "The Study")
@@ -215,6 +223,23 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     )
 
     assert len(ep["rounds"]) == 2
+    assert not ep["first_contact_fallbacks"]
+    for rnd in ep["rounds"]:
+        number = rnd["round"]
+        caught = any(rnd["notices"].values())
+        assert calls.count(f"narrator.first_contact.r{number}") == int(caught)
+        if caught:
+            for suffix in ("input.txt", "reply.txt", "timing.json"):
+                assert (out_dir / f"narrator-first-contact-r{number}-{suffix}").exists()
+            assert "CAT_OLD_PRIVATE" not in prompts_by_label[f"narrator.first_contact.r{number}"]
+            assert "OCTOPUS_OLD_PRIVATE" not in prompts_by_label[f"narrator.first_contact.r{number}"]
+        for rid, notices in rnd["notices"].items():
+            for notice in notices:
+                assert notice["source_text"] and notice["text"] == f"TRANSLATION_{rid.upper()}"
+                assert notice["text"] in prompts_by_label[f"{rid}.round{number}"]
+                for other in rnd["notices"]:
+                    if other != rid:
+                        assert f"TRANSLATION_{other.upper()}" not in prompts_by_label[f"{rid}.round{number}"]
     assert ep["perspective_mode"] == "multinatural"
     ids = {h["name"]: h["id"] for h in ep["happenings"]}
     assert list(ids.values()) == [f"episode-002/happening-{i}" for i in range(1, len(ids) + 1)]
@@ -228,8 +253,14 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     for memory in (item for item in memories if item["kind"] == "perceived"):
         assert memory["happening_id"] == ids[memory["source"]]
         assert memory["happening_id"] in memory["tags"]
+        assert memory["source_text"]
+        assert f"TRANSLATION_{memory['perspective'].upper()}" in memory["text"]
     seed = (vnarr.config.story_paths()["worldbuilding"] / "seed.md").read_text(encoding="utf-8")
     world_slice = vnarr.vchron.build_world_chronicler_slice(ep, vn.sample_divination(), vctx.extract_cast_entries(seed), set(vctx.seed_places_list(seed)), {})
+    assert "TRANSLATION_" not in json.dumps(world_slice)
+    for context in ("chronicler.record.world", "chronicler.growth.world"):
+        rendered = vctx.assemble_context(context, story_dir=story, chronicler_data={"episode_slice": world_slice}).verbatim
+        assert "TRANSLATION_" not in rendered
     assert all(h["happening_id"] == ids[h["name"]] for h in world_slice["divination"]["happenings"])
     assert "CAT_OLD_PRIVATE" in prompts_by_label["cat.opening"]
     assert [m["text"] for m in ep["residents"]["cat"]["recalled_memories"]] == ["CAT_OLD_PRIVATE"]
@@ -249,6 +280,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert cat_state.read_text(encoding="utf-8") == old_state
     assert "SYSTEM_ONLY_PRIVATE_OCTOPUS" not in json.dumps(cat_turns)
     assert cat_rounds[0]["input"] == prompts_by_label["cat.round1"]
+    assert cat_rounds[0]["notices"] == ep["rounds"][0]["notices"]["cat"]
     assert cat_opening["memories_presented"][0]["text"] == "CAT_OLD_PRIVATE"
     assert cat_rounds[0]["memories_presented"][0]["text"] == "CAT_OLD_PRIVATE"
     assert cat_opening["response"] == ep["residents"]["cat"]["opening"]
@@ -319,3 +351,64 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             assert "(full)" not in r["text"]
             assert "How I made sense of it:" in r["text"]
             assert "How it felt:" in r["text"]
+
+    calls.clear()
+    quiet = vn.sample_divination()
+    for happening in quiet["happenings"]:
+        happening["how_it_can_be_sensed"] = []
+    no_catches = vnarr.run_episode(divination=quiet, source_label="sample", episode_num=2, seed=7,
+        min_rounds=2, max_rounds=2, no_embed=True, caller=mock_caller, story_dir=story, verbose=False)
+    assert not any(label.startswith("narrator.first_contact") for label in calls)
+    assert all(not any(rnd["notices"].values()) for rnd in no_catches["rounds"])
+
+
+@pytest.mark.parametrize("failure", ["missing", "extra", "strength", "duplicate", "empty"])
+def test_first_contact_retries_and_records_fallback(tmp_path, failure):
+    catch = {"resident": "cat", "place": "The Study", "happening": "A ripple", "strength": "full", "text": "SOURCE_FIXTURE"}
+    good = {"resident": "cat", "happening": "A ripple", "strength": "full", "text": "translated"}
+    rows = {"missing": [], "extra": [good, {**good, "happening": "other"}],
+            "strength": [{**good, "strength": "edge"}], "duplicate": [good, good],
+            "empty": [{**good, "text": "  "}]}[failure]
+    calls = []
+    def caller(label, messages, schema):
+        calls.append(label)
+        return {"parsed": {"translations": rows}, "raw": {}, "seconds": 0.1}
+    translations, fallback = vnarr.translate_first_contact([catch], round_num=1, caller=caller,
+        system={"role": "system", "content": "system"}, ctx_paths={}, out_dir=tmp_path)
+    assert calls == ["narrator.first_contact.r1"] * 2
+    assert translations.get(("cat", "A ripple"), catch["text"]) == "SOURCE_FIXTURE"
+    assert fallback == [{"round": 1, "resident": "cat", "happening": "A ripple", "strength": "full", "source_text": "SOURCE_FIXTURE"}]
+    assert (tmp_path / "narrator-first-contact-r1-retry-reply.txt").exists()
+
+
+def test_first_contact_inkblob_vocabulary_and_no_private_material():
+    catch = {"resident": "inkblob", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars["inkblob"]["world"]["knowledge"].append("PRIVATE_MEMORY_MARKER")
+    prompt = vctx.assemble_context("narrator.first_contact", characters_override=chars,
+        narrator_data={"catches": [catch], "memories": ["SECRET_MEMORY"], "journals": ["SECRET_JOURNAL"]}).verbatim
+    assert "How this form moves and senses:" in prompt
+    assert chars["inkblob"]["body"]["form_vocabulary"][0] in prompt
+    assert all(marker not in prompt for marker in ("PRIVATE_MEMORY_MARKER", "SECRET_MEMORY", "SECRET_JOURNAL"))
+
+
+def test_first_contact_example_input():
+    catch = {"resident": "cat", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars["cat"]["body"]["physical_vocabulary"] = ["whiskers"]
+    chars["cat"]["stats"]["perception"]["good_at"] = ["faint sounds"]
+    chars["cat"]["stats"]["perception"]["poor_at"] = ["distant smells"]
+    prompt = vctx.assemble_context("narrator.first_contact", characters_override=chars, narrator_data={"catches": [catch]}).verbatim
+    assert """## Catches to translate
+
+### cat (The Cat)
+Place: The Study
+Happening: A ripple
+Strength: edge
+Caught text: A faint ripple.
+How this body moves and senses:
+- whiskers
+Senses well:
+- faint sounds
+Senses poorly:
+- distant smells""" in prompt

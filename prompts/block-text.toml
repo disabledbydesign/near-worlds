@@ -1,9 +1,24 @@
 # Wording that code places around generated content: labels, sub-headings and defaults.
+
 #
 # Everything here reaches a model. tools/venus_context.py reads this file each time it builds a
 # prompt, so edits take effect on the next run, and the annotated view links each generated block
 # back here. Text in {braces} is filled in by code (a place, a name, a mood); keep those as they are.
 # Line breaks inside a value are written as \n.
+
+[first_contact]
+# The narrator's first-contact input (narrator.first_contact): one entry per catch this round.
+heading = "## Catches to translate"
+resident = "### {resident} ({name})"
+place = "Place: {place}"
+happening = "Happening: {happening}"
+strength = "Strength: {strength}"
+caught_text = "Caught text: {text}"
+physical_vocabulary = "How this body moves and senses:\n{items}"
+form_vocabulary = "How this form moves and senses:\n{items}"
+good_at = "Senses well:\n{items}"
+poor_at = "Senses poorly:\n{items}"
+none = "- (nothing listed)"
 
 [story_start]
 # Until the chronicler keeps the story's state, each role is told the story stands at its agreed start.

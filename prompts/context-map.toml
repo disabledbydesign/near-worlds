@@ -349,6 +349,18 @@ heading = "## Round state and resident intentions"
 visibility = ["narrator"]
 description = "Current round number, active happenings, and every active resident's place, conditions, and turn JSON"
 
+[blocks.narrator_first_contact_job]
+kind = "file"
+source = "roles/narrator-first-contact.md"
+visibility = ["narrator"]
+description = "Translate caught sensations through each resident's body"
+
+[blocks.narrator_first_contact_input]
+kind = "generator"
+source = "narrator_first_contact_input"
+visibility = ["narrator"]
+description = "Only caught text and each catcher's sensory vocabulary"
+
 [blocks.turn_narrator_judge]
 kind = "file"
 source = "roles/narrator-judge.md"
@@ -631,6 +643,14 @@ description = "Narrator Step A: judge which actions need rolls, any Holding chec
 blocks = [
   { id = "narrator_round_input" },
   { id = "turn_narrator_judge" },
+]
+
+[contexts."narrator.first_contact"]
+role = "narrator"
+description = "Translate this round's catches"
+blocks = [
+  { id = "narrator_first_contact_job" },
+  { id = "narrator_first_contact_input" },
 ]
 
 [contexts."narrator.resolve"]

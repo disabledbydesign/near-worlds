@@ -1240,6 +1240,34 @@ def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), "episode divination.json (in-world fields only)", {"happening_count": len(happenings)}
 
 
+def _bullets(ctx: dict, items: Any) -> str:
+    if isinstance(items, str):
+        items = [items]
+    items = [str(i).strip() for i in items or [] if str(i).strip()]
+    return "\n".join("- " + i for i in items) if items else _t(ctx, "first_contact.none")
+
+
+def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
+    catches = (ctx.get("narrator_data") or {}).get("catches") or []
+    lines = [_t(ctx, "first_contact.heading")]
+    for catch in catches:
+        rid = catch["resident"]
+        character = ctx["characters"][rid]
+        body = character.get("body") or {}
+        kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
+        vocab = body.get(kind) or character.get(kind) or []
+        perception = (character.get("stats") or {}).get("perception") or {}
+        lines += ["", _t(ctx, "first_contact.resident", resident=rid, name=ctx["cast"][rid]["name"]),
+                  _t(ctx, "first_contact.place", place=catch["place"]),
+                  _t(ctx, "first_contact.happening", happening=catch["happening"]),
+                  _t(ctx, "first_contact.strength", strength=catch["strength"]),
+                  _t(ctx, "first_contact.caught_text", text=catch["text"]),
+                  _t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)),
+                  _t(ctx, "first_contact.good_at", items=_bullets(ctx, perception.get("good_at"))),
+                  _t(ctx, "first_contact.poor_at", items=_bullets(ctx, perception.get("poor_at")))]
+    return "\n".join(lines), "round catches and character sensory vocabulary", {"catch_count": len(catches)}
+
+
 def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
     nd = ctx.get("narrator_data") or {}
     lines = [f"**Round {nd.get('round_num', 1)} of {nd.get('max_rounds', 4)}**"]
@@ -1668,6 +1696,7 @@ GENERATORS = {
     "turn_recap": _gen_turn_recap,
     "narrator_cast_dossier": _gen_narrator_cast_dossier,
     "narrator_divination": _gen_narrator_divination,
+    "narrator_first_contact_input": _gen_narrator_first_contact_input,
     "narrator_round_input": _gen_narrator_round_input,
     "narrator_resolve_input": _gen_narrator_resolve_input,
     "narrator_exchange_input": _gen_narrator_exchange_input,
