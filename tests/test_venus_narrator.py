@@ -57,7 +57,9 @@ def test_narrator_system_assembles_cast_dossier_and_withholds_host_pc_meta():
     assert "{" not in text  # no unfilled placeholders
 
 
-def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["multinatural", "situated_knowledge"])
+def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr(vnarr.config, "perspective_mode", lambda: mode)
     calls: list[str] = []
     prompts_by_label: dict[str, str] = {}
     systems_by_label: dict[str, str] = {}
@@ -73,6 +75,12 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     story = tmp_path / "story"
     (story / "memories").mkdir(parents=True)
     (story / "state").mkdir(parents=True)
+    worldbuilding = vnarr.config.story_paths()["worldbuilding"]
+    places = vctx.load_places(worldbuilding)
+    destination = places["The Study"]["neighbours"][0]
+    ledger = vnarr.vchron.default_ledger()
+    ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}]}]
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
     cat_state = story / "state" / "cat.md"
     old_state = ("### Earlier in your story\n\nRemembered history.\n\n"
                  "### Unfinished pulls on your mind\n\nLEGACY_PRIVATE_PULL\n\n"
@@ -176,7 +184,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                     "outcomes": [
                         {
                             "resident": r,
-                            "new_place": "The Deep" if r == "anglerfish" else ("The Water's Surface" if r == "jellyfish" else "The Study"),
+                            "new_place": destination if r == "cat" else ("The Deep" if r == "anglerfish" else ("The Water's Surface" if r == "jellyfish" else "The Study")),
                             "outcome": "You settled back as the quiet moment held steady.",
                             "holding_reaction": None,
                             "visible_activity": "Resting attentively.",
@@ -223,6 +231,22 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     )
 
     assert len(ep["rounds"]) == 2
+    _, characters = vctx.load_characters(worldbuilding)
+    for rnd in ep["rounds"]:
+        established = rnd["established_by_resident"]
+        assert established["cat"] == {"memories": ["CAT_OLD_PRIVATE"], "knowledge": characters["cat"]["world"]["knowledge"], "views": []}
+        assert established["octopus"]["memories"] == ["OCTOPUS_OLD_PRIVATE"]
+        assert established["octopus"]["knowledge"] == characters["octopus"]["world"]["knowledge"]
+        assert "CAT_OLD_PRIVATE" in prompts_by_label[f"narrator.resolve.r{rnd['round']}"]
+    assert "NEW_PLACE_MARKER" not in prompts_by_label["narrator.resolve.r1"]
+    assert "NEW_PLACE_MARKER" in prompts_by_label["narrator.resolve.r2"]
+    assert ep["rounds"][0]["scene_world_entries"]["ids"] == []
+    assert ep["rounds"][1]["scene_world_entries"] == {"ids": ["we-001"], "text": f"NEW_PLACE_MARKER ({destination})"}
+    saved_rounds = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["rounds"]
+    for saved_round, rnd in zip(saved_rounds, ep["rounds"]):
+        assert saved_round["established_by_resident"] == rnd["established_by_resident"]
+        assert saved_round["scene_world_entries"] == rnd["scene_world_entries"]
+    assert all("CAT_OLD_PRIVATE" not in text for label, text in prompts_by_label.items() if label.startswith("octopus."))
     assert not ep["first_contact_fallbacks"]
     for rnd in ep["rounds"]:
         number = rnd["round"]
@@ -240,7 +264,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                 for other in rnd["notices"]:
                     if other != rid:
                         assert f"TRANSLATION_{other.upper()}" not in prompts_by_label[f"{rid}.round{number}"]
-    assert ep["perspective_mode"] == "multinatural"
+    assert ep["perspective_mode"] == mode
     ids = {h["name"]: h["id"] for h in ep["happenings"]}
     assert list(ids.values()) == [f"episode-002/happening-{i}" for i in range(1, len(ids) + 1)]
     for rnd in ep["rounds"]:
@@ -258,9 +282,12 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     seed = (vnarr.config.story_paths()["worldbuilding"] / "seed.md").read_text(encoding="utf-8")
     world_slice = vnarr.vchron.build_world_chronicler_slice(ep, vn.sample_divination(), vctx.extract_cast_entries(seed), set(vctx.seed_places_list(seed)), {})
     assert "TRANSLATION_" not in json.dumps(world_slice)
+    assert "CAT_OLD_PRIVATE" not in json.dumps(world_slice)
     for context in ("chronicler.record.world", "chronicler.growth.world"):
         rendered = vctx.assemble_context(context, story_dir=story, chronicler_data={"episode_slice": world_slice}).verbatim
         assert "TRANSLATION_" not in rendered
+        assert "CAT_OLD_PRIVATE" not in rendered
+    assert "CAT_OLD_PRIVATE" not in vctx.assemble_context("diviner.system", story_dir=story, handle="Tester").verbatim
     assert all(h["happening_id"] == ids[h["name"]] for h in world_slice["divination"]["happenings"])
     assert "CAT_OLD_PRIVATE" in prompts_by_label["cat.opening"]
     assert [m["text"] for m in ep["residents"]["cat"]["recalled_memories"]] == ["CAT_OLD_PRIVATE"]
@@ -312,11 +339,11 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert len(ex0["beats"]) == 3  # b1: cat->octopus, b2: octopus->inkblob (pulls away), b3: octopus->cat (pulls away)
 
     # Verify room_events reached Round 2 AND final-round outcomes + room_events reached 5-journal
-    assert "flashed pale lavender" in prompts_by_label["cat.round2"]
+    assert "flashed pale lavender" in prompts_by_label["octopus.round2"]
     assert "You feel steadier." in prompts_by_label["cat.round2"]
     assert "trying again" in prompts_by_label["cat.round2"] and "rushing" in prompts_by_label["cat.round2"]
     assert ep["residents"]["cat"]["condition_carryover"] == []
-    assert "flashed pale lavender" in prompts_by_label["cat.journal"]
+    assert "flashed pale lavender" in prompts_by_label["octopus.journal"]
     assert "You settled back as the quiet moment held steady." in prompts_by_label["cat.journal"]
     assert "What you are both (or all) looking at together" in prompts_by_label["octopus.exchange.ex1.b1"]
     assert "Also part of this moment here" in prompts_by_label["octopus.exchange.ex1.b1"]

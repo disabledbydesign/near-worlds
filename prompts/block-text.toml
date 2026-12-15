@@ -225,6 +225,15 @@ world_entries = "### What the world holds here"
 open_mysteries = "### Open mysteries"
 deep_signal = "### Unanswered signal from The Deep"
 
+[narrator_resolve]
+# What the narrator holds for each resident at contact, and the round's scene (narrator.resolve input).
+memories = "Recalled memories"
+knowledge = "Established knowledge"
+views = "Active continuing views"
+scene_world_entries = "### What the world holds in this round's scene"
+scene_empty = "No world entries reach this scene."
+none = "none"
+
 [world_entry_prose]
 # Resident anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
 carried = "carried by {name}"

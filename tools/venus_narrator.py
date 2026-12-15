@@ -49,6 +49,11 @@ STATS = ["perception", "nimbleness", "wits", "rapport", "nerve"]
 DIFFICULTIES = list(vdice.load_rules()["attempt"]["ladder"])
 
 
+def _active_continuing_views_at_contact(resident_id: str) -> list:
+    """Stage 4c-ii will supply the resident's active continuing views here."""
+    return []
+
+
 # ============================================================================
 # Helpers: divination normalization, dice prose, exception matching
 # ============================================================================
@@ -796,6 +801,7 @@ def run_episode(
 
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
+        established_by_resident: dict[str, dict] = {}
         for res_id in active_ids:
             st = resident_state[res_id]
             place = st["place"]
@@ -822,6 +828,11 @@ def run_episode(
                 + ([st["last_outcome"]] if st["last_outcome"] else [])
                 + place_events,
             )
+            established_by_resident[res_id] = {
+                "memories": [memory.record["text"] for memory in mem_rnd.memories],
+                "knowledge": copy.deepcopy(characters[res_id].get("world", {}).get("knowledge") or []),
+                "views": _active_continuing_views_at_contact(res_id),
+            }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
             rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
@@ -1142,6 +1153,18 @@ def run_episode(
             })
 
         # 2f. Narrator Step C — Resolve round
+        scene_places = {r: resident_state[r]["place"] for r in active_ids}
+        scene_ids, scene_texts = [], []
+        entries = (vchron.load_ledger(story_dir).get("world_state") or {}).get("world_entries") or []
+        for entry in entries:
+            rendered = vchron.render_world_entries_prose(
+                [entry], places_toml, audience="narrator", active_places=scene_places.values(),
+                resident_places=scene_places, resident_names={r: cast[r]["name"] for r in active_ids},
+            )
+            if rendered:
+                scene_ids.append(entry["id"])
+                scene_texts.append(rendered)
+        scene_world_entries = {"ids": scene_ids, "text": "\n\n".join(scene_texts)}
         resolve_data = {
             "round_num": round_num,
             "max_rounds": max_rounds,
@@ -1150,12 +1173,14 @@ def run_episode(
                     "place": resident_state[r]["place"],
                     "conditions": resident_state[r]["conditions"],
                     "reply": round_replies[r],
+                    "established": established_by_resident[r],
                 }
                 for r in active_ids
             },
             "roll_lines": roll_lines,
             "exchange_summaries": exchange_summaries,
             "happening_turns": happening_turns,
+            "scene_world_entries": scene_world_entries,
         }
         res_p = vctx.assemble_context("narrator.resolve", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=resolve_data)
         res_call = caller(
@@ -1253,6 +1278,8 @@ def run_episode(
 
         rounds_log.append({
             "round": round_num,
+            "established_by_resident": established_by_resident,
+            "scene_world_entries": scene_world_entries,
             "places_perceived": {r: _subjective_place(characters[r], resident_state[r]["place"])
                                  for r in active_ids},
             "catching": round_catch_details,

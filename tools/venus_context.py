@@ -1300,6 +1300,12 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     for res_id, state in (nd.get("residents") or {}).items():
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
+        established = state.get("established") or {}
+        for key in ("memories", "knowledge", "views"):
+            items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]
+            lines.append(f"  - {_t(ctx, 'narrator_resolve.' + key)}:" + ("" if items else " " + _t(ctx, "narrator_resolve.none")))
+            lines += [f"    - {i}" for i in items]
+    lines += ["", _t(ctx, "narrator_resolve.scene_world_entries"), "", (nd.get("scene_world_entries") or {}).get("text") or _t(ctx, "narrator_resolve.scene_empty")]
     lines += ["", "### Active conditions"]
     for res_id, state in (nd.get("residents") or {}).items():
         conditions = [{k: c.get(k) for k in ("id", "name", "frame", "good_at", "poor_at", "future_episodes")} for c in state.get("conditions") or []]
