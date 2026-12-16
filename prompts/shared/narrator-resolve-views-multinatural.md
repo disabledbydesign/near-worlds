@@ -4,4 +4,4 @@
   - `status`: `"continue"` to open or update this resident's live encounter, or `"end"` when it settles for them.
   - `experience`: when continuing, 1–3 sentences in second person describing their own continuing sensory and material encounter; `null` when ending.
   - `what_remains_open`: brief unresolved question or `null`.
-  A continuing view you leave out carries forward unchanged; use `"status": "end"` to close one. Never expose another resident's private thoughts or journal here, and keep shared outward cues in `room_events` / `happening_updates`.
+  A continuing view you leave out carries forward unchanged; use `"status": "end"` to close one. Stay strictly within what this resident actually caught and lived—never import uncaught Diviner details or prescribe how they feel. Never expose another resident's private thoughts or journal here, and keep shared outward cues in `room_events` / `happening_updates`.

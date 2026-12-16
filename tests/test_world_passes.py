@@ -408,3 +408,16 @@ def test_world_passes_read_the_outward_world_only(sandbox):
     for label, messages in world_inputs.items():
         assert marker not in json.dumps(messages), label
     assert marker in json.dumps(seen["chronicler.resident.cat"])  # the resident's own chronicler still sees it
+
+
+def test_world_proposals_experience_rejects_story_dates():
+    reply = empty_growth()
+    reply["world_proposals"] = [{
+        "kind": "new_place",
+        "name": "The Creek Mouth",
+        "proposal": "A shallow creek beside the dock.",
+        "why": "Spores drifted toward the shore.",
+        "experiences": [{"episode_id": "episode-001", "experience": "On 2026-12-01 spores reached the reeds."}],
+    }]
+    errors = vworld.validate_growth_reply(reply, [], [], {"episode-001"}, 1, vchron._check_story_dates)
+    assert any("world_proposals[1]" in e for e in errors)

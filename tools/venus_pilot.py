@@ -79,12 +79,36 @@ def new(name: str) -> None:
     print(f"Created pilot {name}")
 
 
+def _canonical_legacy_map_residents() -> list[str]:
+    """Return resident IDs in the canonical world/ still using legacy string known_places."""
+    wb = config.story_paths().get("worldbuilding")
+    if not wb or not (Path(wb) / "characters" / "_shared.toml").is_file():
+        return []
+    import venus_context as vctx
+    _, characters = vctx.load_characters(Path(wb))
+    return sorted(
+        rid for rid, ch in characters.items()
+        if any(isinstance(item, str) for item in ((ch.get("world") or {}).get("known_places") or []))
+    )
+
+
+def _print_migration_reminder() -> None:
+    legacy = _canonical_legacy_map_residents()
+    if not legacy:
+        return
+    print("Reminder: canonical world/ still uses legacy string resident maps (" + ", ".join(legacy) + ").")
+    print("  Pilots migrate only their isolated copy. Before running real --apply episodes on world/, preview and apply:")
+    print("    python tools/migrate_resident_maps.py --worldbuilding ../world/worldbuilding --preview-dir private/resident-map-migration")
+    print("    (review private/resident-map-migration/REVIEW.md, then re-run with --apply)")
+
+
 def status(name: str) -> None:
     root = _pilot(name)
     _check_tree(root)
     data = json.loads((root / "pilot.json").read_text(encoding="utf-8"))
     print("Days used: " + (", ".join(data["days"]) or "none"))
     print("Episodes completed: " + (", ".join(str(x) for x in data["episodes"]) or "none"))
+    _print_migration_reminder()
 
 
 def collect_day(day: dt.date, out: Path, strict: bool = True) -> dict:
@@ -261,6 +285,7 @@ def report(name: str, *, diagnostics_root: Path | None = None) -> None:
         for kind, check in checks.items():
             modes = check.get("record_modes", [])
             print(f"    {kind.title()} checked record modes: " + (", ".join(f"{m.get('episode')}: {m.get('mode') or 'unknown'}" for m in modes) or "none"))
+    _print_migration_reminder()
 
 
 def main(argv=None) -> int:

@@ -37,14 +37,14 @@ Existing numbered lists are preserved automatically by code—never retype untou
 
 - **`developing_notes`** (`append`, `revise`): Your private working notes for slow threads not yet ripe for the character sheet. Code preserves untouched active notes and supplies them next episode.
   - `append`: `{text, related_fields, related_residents, experiences_append}` in {name}'s voice and perspective. `related_fields` chooses from `world_knowledge`, `emergent_traits`, `relationship_updates`. Include at least one eligible slug in `related_residents` if and only if `relationship_updates` is listed (otherwise `[]`).
-  - `revise`: `{id, ...}` with only changed fields (`text`, `status`: `"active"` or `"quiet"`, `related_fields`, `related_residents`, `experiences_append`). Code keeps prior experiences; supply nonempty `experiences_append` whenever adding or changing `text`. For a status-only or category-only change (e.g., quieting a note), **omit `text`**—no new experience is required.
+  - `revise`: `{id, ...}` with only changed fields (`text`, `status`: `"active"` or `"quiet"`, `related_fields`, `related_residents`, `experiences_append`). **Only revise IDs actually listed under `## Your private active developing notes`** (or quiet notes you already read in full via `search_quiet_notes`); if no notes are listed, leave `developing_notes.revise` empty. Code keeps prior experiences; supply nonempty `experiences_append` whenever adding or changing `text`. For a status-only or category-only change (e.g., quieting a note), **omit `text`**—no new experience is required.
   - **Quieting & promoting:** When a note is promoted onto the sheet, quiet it unless something distinct is still unfolding. Soft guides are 8 `world_knowledge`, 8 `emergent_traits`, and 3 per resident; if a soft-guide notice appears, review for overlaps or notes ready to rest quietly.
 
 ## Lookups, staging, and preview check
 
 - **`search_quiet_notes`**: Request quiet notes using one shape per item:
   - `{"query": "...", "cursor": null}` (or reuse the returned cursor for the next page) for semantic search,
-  - `{"id": "note-001"}` to read a supplied quiet note in full before revising or reactivating it,
+  - `{"id": "<supplied-note-id>"}` to read a supplied quiet note in full before revising or reactivating it,
   - `{"recall_cursor": "..."}` to page through automatically supplied recall-linked previews.
   Code (using RAG) may show compact previews of quiet notes linked to recalled episodes. These previews are invitations, not obligations. Follow a thread when it belongs in this episode; a quiet episode or a new direction is also welcome. A preview may echo an earlier experience without belonging to the present moment. Let {name}'s own experience guide what you pursue, and leave a thread untouched when nothing has developed. Always read a quiet note in full by ID before revising or reactivating it.
 - **`lookup_episodes`**: Available resident-scoped episode IDs to revisit before revising, removing, or tracing a thread.
@@ -61,10 +61,10 @@ Empty no-change reply (complete and welcome on quiet episodes):
 
 Example fragments showing in-voice register and field shapes (combine with all required root fields):
 - Developing note (`append`): `{"text":"When the pale shimmer slows to a crawl, your body stills before you even wonder why—maybe something distant is listening back.","related_fields":["world_knowledge","emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The overhead glow stalled twice in the hush and you held motionless waiting for a third pulse."}]}`
-- Quieting a note (`revise`, status-only, `text` omitted): `{"id":"note-001","status":"quiet"}`
+- Quieting a note (`revise`, status-only, `text` omitted): `{"id":"<supplied-note-id>","status":"quiet"}`
 - Relationship `ways_append` & `regard`: `{"who":"other-resident","regard":null,"ways_append":[{"text":"Pausing a few lengths back and matching their slow rhythm usually lets them ease closer without darting off.","experiences":[{"episode_id":"episode-002","experience":"You held back at the edge of the shadows and matched their slow stillness until they drifted nearer."}]}],"ways_revise":[],"ways_remove":[],"closeness_delta":null}`
 - Place rename (`known_places.revise`): `{"replace":[1],"place":"the quiet hollow","experiences":[{"episode_id":"episode-002","experience":"Your companion lingered at the sheltered dip where the pale light pools."}],"knowledge":{"append":[],"revise":[]},"spatial_relationships":{"append":[],"revise":[]}}`
-- Lookups & withdrawal: `"search_quiet_notes":[{"query":"stalled shimmer","cursor":null},{"id":"note-002"}]`, `"lookup_episodes":["episode-001"]`, `"lookup_map_history":[{"id":"place-001","offset":0}]`, `"withdraw_staged_changes":["change-001"]`
+- Lookups & withdrawal: `"search_quiet_notes":[{"query":"stalled shimmer","cursor":null},{"id":"<supplied-quiet-note-id>"}]`, `"lookup_episodes":["episode-001"]`, `"lookup_map_history":[{"id":"<supplied-map-entry-id>","offset":0}]`, `"withdraw_staged_changes":["change-001"]`
 
 ---
 

@@ -135,3 +135,57 @@ def test_review_limit_and_lookup_failure_hold_with_diagnostics():
                               call=call, check=lambda obj: [], lookup_fields=["lookup_episodes", "search_quiet_notes"],
                               resolve_lookups=lambda obj: (_ for _ in ()).throw(ValueError("duplicate request")),
                               preview=lambda obj: obj)
+
+
+def test_identical_resend_logs_only_after_validation_and_keeps_ids_contiguous(capsys):
+    first = {"world_entries": {"append": [{"text": "A crack in the pane."}], "revise": [], "fade": []},
+             "lookup_episodes": [], "withdraw_staged_changes": []}
+    bad_with_repeat = {"world_entries": {"append": [{"text": "A crack in the pane."}], "revise": [], "fade": []},
+                       "lookup_episodes": ["BAD"], "withdraw_staged_changes": []}
+    confirm_repeat = {"world_entries": {"append": [{"text": "A crack in the pane."}], "revise": [], "fade": []},
+                      "lookup_episodes": [], "withdraw_staged_changes": []}
+    extra = {"world_entries": {"append": [{"text": "A second mark."}], "revise": [], "fade": []},
+             "lookup_episodes": [], "withdraw_staged_changes": []}
+    empty = {"world_entries": {"append": [], "revise": [], "fade": []},
+             "lookup_episodes": [], "withdraw_staged_changes": []}
+    script = iter([first, confirm_repeat])
+
+    def call(label, messages, check):
+        # Probe check_response with an invalid reply that also repeats a staged item;
+        # it must not emit a confirmation log on rejected candidates.
+        if label.endswith(".verify"):
+            assert check(bad_with_repeat) == ["bad lookup"]
+        reply = next(script)
+        return reply, 0.1, check(reply)
+
+    def check(combined):
+        return ["bad lookup"] if "BAD" in combined.get("lookup_episodes", []) else []
+
+    result, _, _ = drafts.run_incremental_loop(
+        label="world.record", messages=[{"role": "system", "content": "context"}], call=call,
+        check=check, input_check=lambda obj: [], lookup_fields=["lookup_episodes"],
+        resolve_lookups=lambda obj: {}, preview=lambda obj: obj, verify=True,
+        change_fields=("world_entries",))
+    out = capsys.readouterr().out
+    assert out.count("identical resend of change-001 treated as confirmation") == 1
+    assert result["world_entries"]["append"] == [{"text": "A crack in the pane."}]
+
+    # Repeating a staged item alongside a new item keeps staged IDs contiguous (change-002, not change-003).
+    repeat_plus_new = {"world_entries": {"append": [{"text": "A crack in the pane."}, {"text": "A second mark."}],
+                                         "revise": [], "fade": []},
+                       "lookup_episodes": [], "withdraw_staged_changes": []}
+    seen_msgs = []
+    script2 = iter([first, repeat_plus_new, empty])
+
+    def call2(label, messages, check):
+        seen_msgs.append(messages[0]["content"])
+        reply = next(script2)
+        return reply, 0.1, check(reply)
+
+    drafts.run_incremental_loop(
+        label="world.record", messages=[{"role": "system", "content": "context"}], call=call2,
+        check=lambda obj: [], input_check=lambda obj: [], lookup_fields=["lookup_episodes"],
+        resolve_lookups=lambda obj: {}, preview=lambda obj: obj, verify=True,
+        change_fields=("world_entries",))
+    assert '"id": "change-002"' in seen_msgs[2]
+    assert '"id": "change-003"' not in seen_msgs[2]

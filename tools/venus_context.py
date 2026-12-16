@@ -1272,7 +1272,8 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
         character = ctx["characters"][rid]
         body = character.get("body") or {}
         kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
-        vocab = body.get(kind) or character.get(kind) or []
+        vocab = [item for item in (body.get(kind) or character.get(kind) or [])
+                 if not str(item).lstrip().lower().startswith("look:")]
         perception = (character.get("stats") or {}).get("perception") or {}
         lines += ["", _t(ctx, "first_contact.resident", resident=rid, name=ctx["cast"][rid]["name"]),
                   _t(ctx, "first_contact.place", place=catch["place"]),

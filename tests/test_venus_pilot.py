@@ -183,3 +183,34 @@ def test_chronicler_exception_after_a_completed_episode_is_a_hold(setup_pilot, m
     assert (root / data['held'][0]['folder']).is_dir() and not (root / data['held'][0]['folder']).name.startswith('failed-')
     with pytest.raises(ValueError, match='already used'):
         pilot.run('test', '2026-01-01')
+
+
+def test_migration_reminder_prints_until_canonical_world_is_migrated(tmp_path, monkeypatch, capsys):
+    import shutil
+    import migrate_resident_maps as migrate
+    source = pilot.config.story_paths()['worldbuilding']
+    repo = tmp_path / 'machinery'
+    repo.mkdir()
+    real = tmp_path / 'world'
+    shutil.copytree(source, real / 'worldbuilding')
+    (real / 'story').mkdir()
+    monkeypatch.setattr(pilot.config, 'REPO', repo)
+    monkeypatch.setattr(pilot, 'PILOTS', repo / 'private' / 'pilot')
+    monkeypatch.setattr(pilot.config, 'story_paths', lambda: {'worldbuilding': real / 'worldbuilding', 'story': real / 'story'})
+    pilot.new('remind')
+    capsys.readouterr()
+
+    pilot.status('remind')
+    out_status = capsys.readouterr().out
+    assert 'canonical world/ still uses legacy string resident maps' in out_status
+    assert 'migrate_resident_maps.py' in out_status
+
+    pilot.report('remind', diagnostics_root=tmp_path / 'diagnostics')
+    assert 'canonical world/ still uses legacy string resident maps' in capsys.readouterr().out
+
+    # Once canonical world/ is migrated, the reminder disappears.
+    preview_dir = tmp_path / 'migration-preview'
+    migrate.preview(real / 'worldbuilding', preview_dir)
+    migrate.apply(real / 'worldbuilding', preview_dir)
+    pilot.status('remind')
+    assert 'legacy string resident maps' not in capsys.readouterr().out

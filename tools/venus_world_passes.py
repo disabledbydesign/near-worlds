@@ -171,7 +171,8 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
             if not isinstance(item.get(key), str) or not item[key].strip():
                 errors.append(f"{label}: {key} must be nonempty")
         errors.extend(_experience_errors(item, authorized, label))
-        check_story_dates(label, [str(item.get(k) or "") for k in ("name", "proposal", "why")], errors)
+        check_story_dates(label, [*(str(item.get(k) or "") for k in ("name", "proposal", "why")),
+                                  *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
     signal = reply.get("deep_signal_update")
     keys = ("active_signal_for_diviner", "pending_reply_for_away_anglerfish")
     if not isinstance(signal, dict) or any(k not in signal for k in keys):

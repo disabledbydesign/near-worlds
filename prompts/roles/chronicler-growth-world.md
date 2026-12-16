@@ -14,8 +14,8 @@ You see the world-facing archive of this episode, Pass 1's staged `world_entries
 The JSON schema is enforced automatically. Every change to `open_mysteries`, `emerging_themes`, and `world_proposals` carries its own nonempty `experiences` list of `{"episode_id", "experience"}` citing supplied world-authorized episode IDs. Code preserves untouched numbered items automatically—never retype them, and always use **originally supplied 1-based list numbers**.
 
 ### Standing world fields
-- **`open_mysteries`** (`append`, `revise`): Questions newly glimpsed or deepened, anchored in concrete clues without declaring answers. Do not restate concrete physical traces already held in `world_entries`.
-- **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more episodes**—leave both lists empty during Episodes 1 and 2.
+- **`open_mysteries`** (`append`, `revise`): Questions newly glimpsed or deepened, anchored in concrete clues without declaring answers. Do not copy or restate a concrete physical trace already held in `world_entries` unless a genuinely new question opened beyond what sits there, and avoid neat *"whether X or Y"* binaries. When an episode deepens or shifts an existing numbered mystery, use `revise` on that number—do not `append` a near-duplicate.
+- **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more episodes**—leave both lists empty during Episodes 1 and 2. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
 - **`deep_signal_update`**: Always return the **complete** values that should remain after this episode (`active_signal_for_diviner` and `pending_reply_for_away_anglerfish`, each a string or `null`). Carry forward any unanswered signal or waiting reply—never clear one merely to match an empty example. (Applied only on final confirmation.)
 - **`world_proposals`**: Rare structural proposals (`kind`: `new_place`, `newcomer_sheet`, or `rare_happening`, with `name`, `proposal`, `why`, and `experiences`) reported in the episode report; usually `[]`.
 
@@ -25,7 +25,7 @@ The JSON schema is enforced automatically. Every change to `open_mysteries`, `em
 
 Fictional illustration of voice and shape (never copy IDs or details):
 ```json
-{"open_mysteries":{"append":[{"text":"Light pulses beneath the dock planks only after the lantern above has dimmed; nothing yet says whether one answers the other.","experiences":[{"episode_id":"episode-002","experience":"The lantern dimmed over empty planks while light pulsed beneath the water."}]}],"revise":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+{"open_mysteries":{"append":[{"text":"Light pulses beneath the dock planks only after the lantern above has dimmed, leaving the rhythm between them unexplained.","experiences":[{"episode_id":"episode-002","experience":"The lantern dimmed over empty planks while light pulsed beneath the water."}]}],"revise":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
 ```
 
 **Before you write:** Stay in the Diviner's tactile lakeside register—concrete images, never essay abstractions or neat binaries. Do not repeat Pass 1's `world_entries`; preserve every active deep signal, and leave unchanged fields empty.

@@ -3,7 +3,7 @@ Code has rolled Catching for each active resident. Before residents answer this 
 ## Rules for every translation
 - **Keep the same event and the Diviner's quiet strangeness**, without replacing it with bland prose.
 - **Keep the exact catch strength:** a `full` catch gives a clear sensory encounter; an `edge` catch stays a brief, ambiguous fragment through one sense.
-- **Use only senses and references this creature's body actually has** (from their supplied body vocabulary and what they sense well or poorly). Never hand a creature human writing-desk similes or senses outside their body.
+- **Use only senses and references this creature's body actually has** (from their supplied body vocabulary and what they sense well or poorly). Never hand a creature human writing-desk similes or senses outside their body, and never turn a creature's own markings, coat, or eye color into ambient light or scenery.
 - **Do not say what it is.** Describe only what reaches the senses; what the thing is for this resident is theirs to find.
 - **Add no meaning, feeling, interpretation, or chosen action.** Those belong strictly to the resident.
 - **Keep horizons and privacy intact:** never reveal another resident's private reading or anything outside this resident's sensory reach.

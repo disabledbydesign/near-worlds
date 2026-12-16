@@ -2841,7 +2841,12 @@ def run_chronicler(
     if apply:
         legacy_maps = [rid for rid in active_ids if any(isinstance(item, str) for item in (characters[rid].get("world", {}).get("known_places") or []))]
         if legacy_maps:
-            raise RuntimeError("Structured resident maps require a reviewed migration before --apply; see docs/resident-map-and-conditions-design.md. Legacy maps: " + ", ".join(legacy_maps))
+            raise RuntimeError(
+                "Structured resident maps require a reviewed migration before --apply; "
+                "run `python tools/migrate_resident_maps.py --worldbuilding ../world/worldbuilding "
+                "--preview-dir private/resident-map-migration`, review REVIEW.md, then re-run with --apply "
+                "(see docs/resident-map-and-conditions-design.md). Legacy maps: " + ", ".join(legacy_maps)
+            )
         if not validation["passed"]:
             _write_json(ep_dir / "chronicler-summary.json", {
                 "episode": episode_num,

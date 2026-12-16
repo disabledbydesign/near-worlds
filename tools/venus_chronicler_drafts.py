@@ -163,15 +163,16 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
                         staged_indexes[(prev["field"], prev.get("who"), idx)] = prev["id"]
             elif p_op in ("remove", "ways_remove", "fade") and isinstance(p_val, dict) and type(p_val.get("index")) is int:
                 staged_indexes[(prev["field"], prev.get("who"), p_val["index"])] = prev["id"]
-        for offset, (field, op, value, who) in enumerate(items_of(obj)):
+        repeats: list[str] = []
+        added = 0
+        for field, op, value, who in items_of(obj):
             # A word-for-word resend of a staged change carries nothing new: treat it as a
-            # confirmation of that change (logged), not as a conflicting repeat.
+            # confirmation of that change (logged once validated), not as a conflicting repeat.
             same = next((prev["id"] for prev in proposed if prev["field"] == field and prev["operation"] == op
                          and prev["value"] == value and prev.get("who") == who), None)
             if same is not None:
-                if same not in confirmed_repeats:
-                    confirmed_repeats.append(same)
-                    print(f"  [{label}] identical resend of {same} treated as confirmation")
+                if same not in repeats:
+                    repeats.append(same)
                 continue
             if op in ("revise", "ways_revise") and isinstance(value, dict):
                 for idx in value.get("replace") or []:
@@ -181,21 +182,22 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             elif op in ("remove", "ways_remove", "fade") and isinstance(value, dict) and (field, who, value.get("index")) in staged_indexes:
                 cid = staged_indexes[(field, who, value["index"])]
                 raise ValueError(f"{field} entry {value['index']} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
-            item = {"id": f"change-{next_id + offset:03d}", "field": field, "operation": op, "value": value}
+            item = {"id": f"change-{next_id + added:03d}", "field": field, "operation": op, "value": value}
             if who is not None:
                 item["who"] = who
             proposed.append(item)
+            added += 1
         combined = _assemble_staged(obj, proposed, lookup_fields, whole_fields)
         for field in lookup_fields:
             combined[field] = copy.deepcopy(obj[field])
-        return proposed, combined
+        return proposed, combined, repeats, added
 
     def check_response(obj):
         errors = input_check(obj)
         if errors:
             return errors
         try:
-            _, combined = candidate(obj)
+            _, combined, _, _ = candidate(obj)
         except (TypeError, KeyError, ValueError) as exc:
             return [str(exc)]
         return check(combined)
@@ -214,10 +216,14 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         errors = check_response(parsed)
         if errors:
             raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors), reply=parsed, messages=current, errors=errors)
-        proposed, combined = candidate(parsed)
+        proposed, combined, repeats, added = candidate(parsed)
+        for same in repeats:
+            if same not in confirmed_repeats:
+                confirmed_repeats.append(same)
+                print(f"  [{label}] identical resend of {same} treated as confirmation")
         changed = proposed != staged or (last_reply is not None and any(
             parsed[field] != last_reply.get(field) for field in whole_fields))
-        next_id += len(items_of(parsed))
+        next_id += added
         staged = proposed
         last_reply = copy.deepcopy(parsed)
         has_requests = any(parsed[field] for field in lookup_fields)

@@ -485,7 +485,7 @@ def test_first_contact_inkblob_vocabulary_and_no_private_material():
 def test_first_contact_example_input():
     catch = {"resident": "cat", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
     _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
-    chars["cat"]["body"]["physical_vocabulary"] = ["whiskers"]
+    chars["cat"]["body"]["physical_vocabulary"] = ["look: solid near-black coat, pale cream-rose feline eyes", "whiskers"]
     chars["cat"]["stats"]["perception"]["good_at"] = ["faint sounds"]
     chars["cat"]["stats"]["perception"]["poor_at"] = ["distant smells"]
     prompt = vctx.assemble_context("narrator.first_contact", characters_override=chars, narrator_data={"catches": [catch]}).verbatim
