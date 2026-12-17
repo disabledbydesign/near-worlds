@@ -14,15 +14,21 @@ from typing import Any
 
 
 class DraftLoopError(RuntimeError):
-    """A held draft, with the response and context for diagnostics."""
+    """A held draft, with the response and context for diagnostics.
+
+    ``kind`` says why: ``invalid`` (a reply still failed its checks after the retry),
+    ``verification_limit`` (the draft never confirmed), ``lookup`` (a lookup request
+    could not be served) or ``preview`` (code could not build the preview: structural).
+    """
 
     def __init__(self, message: str, *, reply: Any = None,
                  messages: list[dict[str, str]] | None = None,
-                 errors: list[str] | None = None) -> None:
+                 errors: list[str] | None = None, kind: str = "invalid") -> None:
         super().__init__(message)
         self.reply = copy.deepcopy(reply)
         self.messages = copy.deepcopy(messages or [])
         self.errors = list(errors or [])
+        self.kind = kind
 
 
 def _change_items(response: dict, *, record: bool,
@@ -97,6 +103,25 @@ def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence
     if "relationship_updates" in result:
         result["relationship_updates"] = list(relationships.values())
     return result
+
+
+CONTAINABLE_KINDS = ("invalid", "verification_limit", "lookup")
+
+
+def containable(exc: BaseException) -> bool:
+    """True when a failed draft can be dropped on its own: the model's reply failed, not the code or connection.
+
+    A preview failure is a code fault, and a lookup that failed on a connection or file
+    error (for example the quiet-note embedder) is not the model's doing; both hold.
+    """
+    if not isinstance(exc, DraftLoopError) or exc.kind not in CONTAINABLE_KINDS:
+        return False
+    cause = exc.__cause__ or exc.__context__
+    while cause is not None:
+        if isinstance(cause, OSError):
+            return False
+        cause = cause.__cause__ or cause.__context__
+    return True
 
 
 RESIDENT_MATERIAL_HEADING = "Requested resident-scoped material"
@@ -205,7 +230,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     while True:
         if reviewing:
             if reviews >= max_verifications:
-                raise DraftLoopError(f"{label}: verification limit reached; run held", reply=last_reply, messages=current)
+                raise DraftLoopError(f"{label}: verification limit reached; run held", reply=last_reply, messages=current, kind="verification_limit")
             reviews += 1
         suffix = ".verify" if reviewing else (".with_history" if last_reply is not None else "")
         parsed, seconds, errors = call(label + suffix, copy.deepcopy(current), check_response)
@@ -234,7 +259,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             try:
                 results.append(copy.deepcopy(resolve_lookups(parsed)))
             except Exception as exc:
-                raise DraftLoopError(f"{label}: lookup failed: {exc}", reply=parsed, messages=current) from exc
+                raise DraftLoopError(f"{label}: lookup failed: {exc}", reply=parsed, messages=current, kind="lookup") from exc
         if not has_requests and not verify:
             combined.pop("withdraw_staged_changes", None)
             return combined, round(elapsed, 1), current
@@ -246,7 +271,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             payload = json.dumps({"staged_changes": staged, "preview": preview(draft)}, ensure_ascii=False, indent=2)
             material = json.dumps(results, ensure_ascii=False, indent=2)
         except Exception as exc:
-            raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}", reply=parsed, messages=current) from exc
+            raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}", reply=parsed, messages=current, kind="preview") from exc
         current = copy.deepcopy(base)
         if results:
             current[0]["content"] += f"\n\n## {material_heading}\n" + material

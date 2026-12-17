@@ -21,7 +21,9 @@ from typing import Any, Callable
 
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
+import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
+import venus_numbered_targets as vtargets
 from venus_world_entries import (active_world_entries, apply_world_entries_ops,
                                  render_anchor_vocabulary, render_numbered_world_entries,
                                  validate_world_entries_reply)
@@ -57,7 +59,17 @@ def current_happening_turns(rules: dict | None = None) -> list[str]:
 
 
 class WorldPassHeld(RuntimeError):
-    """A world pass did not confirm or failed validation; nothing was applied."""
+    """A world pass did not confirm or failed validation; nothing was applied.
+
+    ``label``, ``kind``, ``contained``, ``errors`` and ``attempts`` describe the failed
+    call (see ``venus_chronicler_drafts.containable``); ``dossier`` is its failure report.
+    """
+
+    def __init__(self, message: str, *, label: str = "", kind: str = "invalid", contained: bool = False,
+                 errors: list[str] | None = None, attempts: list[dict] | None = None, dossier: Path | None = None) -> None:
+        super().__init__(message)
+        self.label, self.kind, self.contained = label, kind, contained
+        self.errors, self.attempts, self.dossier = list(errors or []), list(attempts or []), dossier
 
 
 def temperature_for(label: str, default: float) -> float:
@@ -239,7 +251,7 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
             errors.append(f"{field}: expected an operations object")
             continue
         count = len(active_items(current))
-        used: set[int] = set()
+        used: dict[int, str] = {}
         for operation in ("append", "revise", "fade") if field == "open_mysteries" else ("append", "revise"):
             entries = ops.get(operation)
             if not isinstance(entries, list):
@@ -252,18 +264,12 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                     continue
                 if operation != "fade" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
                     errors.append(f"{label}: text must be nonempty")
-                if operation in ("revise", "fade"):
-                    replace = item.get("replace") if operation == "revise" else [item.get("index")]
-                    if not isinstance(replace, list) or not replace:
-                        errors.append(f"{label}: replace must be a nonempty list")
-                        replace = []
-                    for index in replace:
-                        if type(index) is not int or not 1 <= index <= count:
-                            errors.append(f"{label}: invalid original item number {index!r} (1..{count})")
-                        elif index in used:
-                            errors.append(f"{label}: original item number {index} used more than once")
-                        else:
-                            used.add(index)
+                if operation == "revise":
+                    errors.extend(vtargets.check_targets(label, "replace", item.get("replace"), count, used,
+                                                         list_name=f"The numbered `{field}` list"))
+                elif operation == "fade":
+                    errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
+                                                         list_name=f"The numbered `{field}` list", single=True))
                 errors.extend(_experience_errors(item, authorized, label))
                 if field == "emerging_themes" and operation in ("append", "revise"):
                     cited = {e.get("episode_id") for e in item.get("experiences") or []
@@ -610,10 +616,11 @@ class WorldPasses:
             visible.update(ids)
             return [{key: self.by_id[i].get(key) for key in ("id", "episode", "perspective_mode", "text")} for i in ids]
 
+        attempts: list[dict] = []
         try:
             reply, seconds, _ = vdrafts.run_incremental_loop(
                 label=label, messages=messages,
-                call=lambda name, msgs, checker: call_with_retry(logged, name, msgs, schema, checker),
+                call=lambda name, msgs, checker: call_with_retry(logged, name, msgs, schema, checker, attempts=attempts),
                 check=lambda combined: check(combined, visible), input_check=input_check,
                 lookup_fields=["lookup_episodes"], resolve_lookups=resolve, preview=preview, verify=True,
                 max_verifications=max_verifications, change_fields=change_fields, whole_fields=whole_fields,
@@ -622,7 +629,9 @@ class WorldPasses:
             _write(Path(chron_dir) / f"{stem}-held.json",
                    _json({"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages}))
             raise WorldPassHeld(f"{exc}; the episode is held and no world or resident changes were applied "
-                                f"(see {stem}-held.json)") from exc
+                                f"(see {stem}-held.json)", label=label, kind=exc.kind,
+                                contained=vdrafts.containable(exc), errors=exc.errors or [str(exc)],
+                                attempts=attempts) from exc
         reply.pop("lookup_episodes", None)
         _write(Path(chron_dir) / f"{stem}-reply.json", _json(reply))
         return reply, seconds
@@ -634,18 +643,60 @@ class WorldPasses:
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
         return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.check_story_dates, notes=self.dev_notes)
 
+    def _dossier(self, exc: WorldPassHeld, chron_dir: Path, outcome: str) -> Path:
+        stem = exc.label.replace(".", "-")
+        exc.dossier = vdossier.write_dossier(
+            chron_dir, stem, label=exc.label, episode=self.episode, outcome=outcome, reason=str(exc).split("; the episode is held")[0],
+            attempts=exc.attempts, block_text=self.block_text,
+            extra_files=[f"{stem}-held.json", f"{stem}-calls.json", f"{stem}-schema.json"])
+        return exc.dossier
+
+    def empty_growth(self) -> dict:
+        """Pass 2 with no changes: every list unchanged and the signal values as they stood."""
+        return {"open_mysteries": {"append": [], "revise": [], "fade": []},
+                "world_developing_notes": {op: [] for op in NOTE_OPERATIONS},
+                "emerging_themes": {"append": [], "revise": []},
+                "deep_signal_update": copy.deepcopy(self.signal), "world_proposals": []}
+
     def run(self, *, caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int) -> dict:
-        """Pass 1 to confirmation, then Pass 2 with Pass 1's staged entries; raise WorldPassHeld otherwise."""
+        """Pass 1 to confirmation, then Pass 2 with Pass 1's staged entries.
+
+        A failed Pass 1 raises WorldPassHeld: Pass 2 reads Pass 1's staged entries, and the
+        world record is what later episodes' Diviner, narrator and world passes build on.
+        A Pass 2 whose reply stayed invalid is contained: its changes are dropped, the result
+        carries ``growth_failure`` and ``growth_reply`` is None. A structural Pass 2 failure
+        still raises. Each failure writes ``<stem>-failure.md``.
+        """
         common = {"caller": caller, "chron_dir": chron_dir, "call_with_retry": call_with_retry,
                   "max_verifications": max_verifications}
-        record, record_seconds = self._pass(
-            label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
-            check=self.check_record, preview=self.record_preview, change_fields=["world_entries"], whole_fields=(),
-            verify_instruction=RECORD_VERIFY, **common)
-        growth, growth_seconds = self._pass(
-            label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record)), schema=self.growth_schema(),
-            check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
-            whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
+        try:
+            record, record_seconds = self._pass(
+                label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
+                check=self.check_record, preview=self.record_preview, change_fields=["world_entries"], whole_fields=(),
+                verify_instruction=RECORD_VERIFY, **common)
+        except WorldPassHeld as exc:
+            self._dossier(exc, chron_dir, "Held. The world record pass (Pass 1) failed, so nothing from this episode was applied: "
+                                          "no world, resident or story changes, and the ledger is unchanged.")
+            raise
+        try:
+            growth, growth_seconds = self._pass(
+                label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record)), schema=self.growth_schema(),
+                check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
+                whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
+        except WorldPassHeld as exc:
+            if not exc.contained:
+                self._dossier(exc, chron_dir, "Held. The world growth pass (Pass 2) failed structurally, so nothing from "
+                                              "this episode was applied.")
+                raise
+            path = self._dossier(exc, chron_dir, "Contained. The world growth pass (Pass 2) changes for this episode were dropped: "
+                                                 "open_mysteries, emerging_themes, world_developing_notes and world_proposals are "
+                                                 "unchanged, and the deep-signal values stay as they stood (an active Anglerfish's "
+                                                 "journal deep_signal still reaches the Diviner through code). Pass 1's world_entries, "
+                                                 "the residents and the story applied.")
+            return {"record_reply": record, "growth_reply": None,
+                    "growth_failure": {"label": exc.label, "kind": exc.kind, "errors": exc.errors, "dossier": path.name,
+                                       "dropped": "world growth pass (Pass 2) changes"},
+                    "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: None}}
         return {"record_reply": record, "growth_reply": growth,
                 "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: growth_seconds}}
 

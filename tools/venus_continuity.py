@@ -4,6 +4,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Iterable, Mapping, Sequence
 
+from venus_numbered_targets import check_targets
+
 
 def recent_resident_journals(ledger: Mapping[str, Any], resident_id: str, *, limit: int,
                              current: Mapping[str, Any] | None = None,
@@ -71,7 +73,7 @@ def apply_history_edits(
     original = deepcopy(list(current))
     allowed = list(allowed_evidence)
     errors: list[str] = []
-    used: set[int] = set()
+    used: dict[int, str] = {}
     revisions: list[tuple[list[int], str, list[Any]]] = []
     additions: list[tuple[str, list[Any]]] = []
 
@@ -93,24 +95,18 @@ def apply_history_edits(
         return text.strip(), list(evidence)
 
     for number, item in enumerate(revise or [], 1):
-        label = f"revise[{number}]"
+        label = f"arc.revise[{number}]"
         edit = read_edit(item, label)
         targets = item.get("replace") if isinstance(item, dict) else None
-        if not isinstance(targets, list) or not targets:
-            errors.append(f"{label}: replace must be a nonempty list of 1-based indices")
+        target_errors = check_targets(label, "replace", targets, len(original), used, list_name="The numbered arc list")
+        if target_errors:
+            errors.extend(target_errors)
             continue
-        if any(not isinstance(index, int) or isinstance(index, bool) or index < 1 or index > len(original) for index in targets):
-            errors.append(f"{label}: replacement index out of range")
-            continue
-        if len(set(targets)) != len(targets) or used.intersection(targets):
-            errors.append(f"{label}: repeated or overlapping replacement indices")
-            continue
-        used.update(targets)
         if edit is not None:
             revisions.append((sorted(targets), edit[0], edit[1]))
 
     for number, item in enumerate(append or [], 1):
-        edit = read_edit(item, f"append[{number}]")
+        edit = read_edit(item, f"arc.append[{number}]")
         if edit is not None:
             additions.append(edit)
 

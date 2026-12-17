@@ -44,6 +44,37 @@ def test_exchange_focus_hides_happening_titles(focus, mode, with_view, show_view
         assert focus in prompt
 
 
+@pytest.mark.parametrize("parting", [False, True])
+def test_narrator_exchange_input_parting_label_and_roll_line(parting):
+    data = {"place": "The Study", "speaker": "cat", "speaker_name": "The Cat", "listener": "octopus",
+            "listener_name": "The Octopus", "focus": "each other", "relationship_summary": "friends",
+            "speaker_action": "ACTION_MARKER", **({"parting": True} if parting else {"roll_summary": "ROLL_MARKER"})}
+    text, _, _ = vctx._gen_narrator_exchange_input({"narrator_data": data})
+    if parting:
+        assert "**Communication roll:**" not in text
+        assert "Speaker's outward intention" not in text
+        assert "**Opening parting gesture (`parting_gesture`, as they leave):** ACTION_MARKER" in text
+    else:
+        assert "**Communication roll:** ROLL_MARKER" in text
+        assert "**Speaker's outward intention (`what_i_do`):** ACTION_MARKER" in text
+        assert "parting" not in text
+
+
+def test_narrator_resolve_input_marks_only_carried_conditions():
+    residents = {"cat": {"place": "The Study", "reply": {}, "established": {}, "conditions": [
+        {"id": "c-old", "name": "old", "frame": "f", "good_at": None, "poor_at": "x", "future_episodes": 2, "_carried": True},
+        {"id": "c-new", "name": "new", "frame": "f", "good_at": "y", "poor_at": None, "future_episodes": 0, "_carried": False},
+    ]}}
+    text, _, _ = vctx._gen_narrator_resolve_input({"narrator_data": {"residents": residents}, "perspective_mode": "situated_knowledge",
+                                                    "block_text": vctx.load_block_text(), "block_text_used": set()})
+    line = next(l for l in text.splitlines() if l.startswith("- **`cat`:** ["))
+    import json as _json
+    conds = {c["id"]: c for c in _json.loads(line.split(":** ", 1)[1])}
+    assert conds["c-old"]["carried_from_earlier_episode"] is True
+    assert "carried_from_earlier_episode" not in conds["c-new"]
+    assert "_carried" not in line
+
+
 def test_round_context_includes_condition_frame_and_modifier():
     shaken = vctx.load_conditions()["shaken"]
     prompt = vctx.assemble_context(
