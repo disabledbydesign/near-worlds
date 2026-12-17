@@ -349,8 +349,7 @@ def _inspect_one_resident(
             query_tags=tags,
             embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
-            max_items=ecfg["max_items"],
-            max_chars=ecfg["max_chars"],
+            **vm.recall_limits(memory_records, resident_id, ecfg),
         )
 
     divination = sample_divination()
@@ -705,7 +704,7 @@ def cmd_try(args) -> int:
             records, resident_id=resident_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=q_tags, embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
-            max_items=ecfg["max_items"], max_chars=ecfg["max_chars"],
+            **vm.recall_limits(records, resident_id, ecfg),
         )
 
     mem_eve = run_recall(None, [], [divination.get("venus_message", ""), divination.get("sky_and_weather", "")])

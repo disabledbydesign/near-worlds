@@ -291,6 +291,20 @@ from_below = "from below at {place}"
 # Refracted reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
 refracted = "refracted down to {place}"
 
+[world_entry_age]
+# Code-computed recency appended to world entries for the Diviner and Narrator (G2),
+# and to resident sheet lines when rendering frequency/recency (G7a).
+last_night = "last night"
+nights_ago = "{n} nights ago"
+long_ago = "long ago"
+
+# Default wrapper (pre-G6, or for phenomena once G6 lands):
+last_seen = "last seen {age}"
+# Lasting-change wrapper (once G6 separates lasting changes from phenomena):
+lasting_change = "recorded {age}"
+# Full suffix placed after an entry line:
+suffix = " ({label})"
+
 [world_digest]
 # Happening line in stored world digest (tools/venus_chronicler.py world_history_digest).
 happening = "{name} — {where}: {what}"

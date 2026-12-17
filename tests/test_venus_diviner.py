@@ -185,3 +185,23 @@ def test_ollama_request_disables_context_loss(monkeypatch):
     monkeypatch.setattr(vd.vc.urllib.request, 'urlopen', open_request)
     vd.vc.call_ollama('model', [], 128, 0.8, False)
     assert captured['truncate'] is False and captured['shift'] is False
+
+
+def test_diviner_world_entries_carry_their_age(tmp_path):
+    import json
+    story = tmp_path / 'story'
+    (story / 'state').mkdir(parents=True)
+    episodes = [{'id': f'episode-{n:03d}', 'episode': n, 'text': f'Digest {n}.', 'perspective_mode': 'multinatural'} for n in (1, 2, 3)]
+    ledger = {'continuity_format': 'stage2-v1',
+              'world_state': {'world_entries': [
+                  {'id': 'we-001', 'text': 'A branch rests.', 'where': [{'type': 'place', 'id': 'The Dock'}],
+                   'experiences': [{'episode_id': 'episode-001', 'experience': 'It drifted in.'}]},
+                  {'id': 'we-002', 'text': 'Mist hangs.', 'where': [],
+                   'experiences': [{'episode_id': 'episode-003', 'experience': 'It rose.'}]},
+                  {'id': 'we-003', 'text': 'An old mark.', 'where': []}]},
+              'continuity': {'world': {'episodes': episodes}, 'residents': {}}}
+    (story / 'state' / 'ledger.json').write_text(json.dumps(ledger), encoding='utf-8')
+    result = vd.assemble_diviner_system(story_dir=story, handle='the Human', perspective_mode='multinatural').verbatim
+    assert 'A branch rests. (The Dock) (last seen 3 nights ago)' in result
+    assert 'Mist hangs. (last seen last night)' in result
+    assert 'An old mark.' in result and 'An old mark. (' not in result

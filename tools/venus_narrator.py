@@ -824,7 +824,7 @@ def run_episode(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=q_tags, embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
-            max_items=ecfg["max_items"], max_chars=ecfg["max_chars"],
+            **vm.recall_limits(stored_memories, res_id, ecfg),
         )
         for memory in result.memories:
             record = memory.record
@@ -1431,11 +1431,14 @@ def run_episode(
         # 2f. Narrator Step C — Resolve round
         scene_places = {r: resident_state[r]["place"] for r in active_ids}
         scene_ids, scene_texts = [], []
-        entries = (vchron.load_ledger(story_dir).get("world_state") or {}).get("world_entries") or []
+        scene_ledger = vchron.load_ledger(story_dir)
+        entries = (scene_ledger.get("world_state") or {}).get("world_entries") or []
+        world_episodes = ((scene_ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
         for entry in entries:
             rendered = vchron.render_world_entries_prose(
                 [entry], places_toml, audience="narrator", active_places=scene_places.values(),
                 resident_places=scene_places, resident_names={r: cast[r]["name"] for r in active_ids},
+                world_episodes=world_episodes,
             )
             if rendered:
                 scene_ids.append(entry["id"])

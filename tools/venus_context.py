@@ -491,7 +491,7 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         state = ledger.get("world_state") or {}
         sections = []
         entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner",
-            resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx)
+            resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx, world_episodes=episodes)
         if entries:
             sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
         # World Pass 2's own developing notes are never rendered for the Diviner;
@@ -545,7 +545,8 @@ def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     entries = chronicler.render_world_entries_prose(
         state.get("world_entries") or [], ctx["places_toml"], audience="narrator",
         active_places=active_places, resident_places=resident_places,
-        resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx)
+        resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx,
+        world_episodes=((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or [])
     sections = []
     if entries:
         sections.append(_t(ctx, "narrator_story.world_entries") + "\n\n" + entries)
