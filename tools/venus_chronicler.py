@@ -1755,7 +1755,8 @@ def validate_and_prepare_updates(
             # Pass 2 already enforced the three-episode rule on new theme changes;
             # standing themes from earlier episodes are carried as they are.
             try:
-                entries = apply_world_entries_ops(entries, world_reply["world_entries"])
+                entries = apply_world_entries_ops(entries, world_reply["world_entries"], world_reply.get("entry_checks"),
+                                                  f"episode-{episode_num:03d}")
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
                 world_notes = vworld.apply_notes_ops(world_notes, world_reply.get("world_developing_notes"))
                 themes = vworld.apply_growth_ops(themes, world_reply["emerging_themes"])
@@ -2537,7 +2538,8 @@ def run_chronicler(
         signal={"active_signal_for_diviner": prior_ledger.get("active_deep_signal"),
                 "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
         places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
-        recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates)
+        recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
+        tonight_slice=next(b.text for b in world_prompts[vworld.RECORD_LABEL].blocks if b.block_id == "chronicler_world_episode"))
     role_dir = REPO / "prompts" / "roles"
     record_resident_job = (role_dir / "chronicler-record-resident.md").read_text(encoding="utf-8")
     growth_resident_job = (role_dir / "chronicler-growth-resident.md").read_text(encoding="utf-8")
@@ -2761,7 +2763,8 @@ def run_chronicler(
     }
     existing_world_md = (sdir / "state" / "world.md").read_text(encoding="utf-8") if (sdir / "state" / "world.md").exists() else ""
 
-    prepared_world_reply = {**copy.deepcopy(world_reply), "world_entries": copy.deepcopy(world_record_reply["world_entries"])}
+    prepared_world_reply = {**copy.deepcopy(world_reply), "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
+                            "entry_checks": copy.deepcopy(world_record_reply.get("entry_checks") or [])}
     prepared = validate_and_prepare_updates(
         ep=ep,
         resident_replies=resident_replies,
@@ -2872,6 +2875,7 @@ def run_chronicler(
                 "resident_replies": resident_replies,
                 "resident_record_replies": record_replies,
                 "world_record_reply": world_record_reply,
+                "world_entry_checks": world_run["entry_checks"],
                 "world_reply": world_reply,
                 "story_reply": story_reply,
                 "proposals": prepared["proposals"],
@@ -2893,6 +2897,7 @@ def run_chronicler(
             "resident_replies": resident_replies,
             "resident_record_replies": record_replies,
             "world_record_reply": world_record_reply,
+            "world_entry_checks": world_run["entry_checks"],
             "world_reply": world_reply,
             "story_reply": story_reply,
             "proposals": prepared["proposals"],
@@ -2933,6 +2938,7 @@ def run_chronicler(
         "resident_replies": resident_replies,
         "resident_record_replies": record_replies,
         "world_record_reply": world_record_reply,
+        "world_entry_checks": world_run["entry_checks"],
         "world_reply": world_reply,
         "story_reply": story_reply,
         "proposals": prepared["proposals"],

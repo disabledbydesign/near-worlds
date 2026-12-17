@@ -2247,6 +2247,9 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
         out += [f"#### `{res_id}` record", "", *_json_block(rep), ""]
     if chronicler_summary.get("world_record_reply") is not None:
         out += ["#### World record pass, confirmed (`chronicler-record-world-reply.json`)", "", *_json_block(chronicler_summary["world_record_reply"]), ""]
+    if chronicler_summary.get("world_entry_checks") is not None:
+        out += ["#### World entry checks: confirmed, counts and every attempt (`chronicler-record-world-entry-checks.json`)", "",
+                *_json_block(chronicler_summary["world_entry_checks"]), ""]
     out += [
         "### 6A. Per-Resident Chronicler Replies (Verbatim JSON)",
         "",

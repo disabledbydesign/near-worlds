@@ -15,6 +15,10 @@ Ask: what, if anything, happened that would cause an accidental inconsistency in
 - **Revise rather than duplicate.** When this episode continues, deepens, or shifts something already in the numbered list, use `revise` on that number—do not `append` a second entry for the same phenomenon or thread. Fade an entry only when it has genuinely spent itself. Never drop or contradict an entry merely because this episode did not mention it.
 - **When the episode and an entry disagree.** If this episode's events seem to contradict an entry, do not erase either. A repair or cause that fits the story can explain the change; or it can become an open question or mystery for residents' consideration. Revise the entry to carry whichever fits.
 - **Your part on the team:** A second World Growth pass runs right after you (reading your staged list) to tend `open_mysteries`, `emerging_themes`, `deep_signal_update` and `world_proposals`. Do not duplicate their work. No calendar dates, clock times, or computer/project words.
+- **Show the line for active phenomena and arrangements.** For each currently numbered entry describing a phenomenon or temporary arrangement, check tonight's outward episode record:
+  - If tonight's record still shows it, return `"status": "shown"` with an **exact verbatim quote** copied from tonight's episode slice in `evidence_quote`.
+  - If that quoted line shows the phenomenon or arrangement has shifted into a new state, also use `world_entries.revise` on that number so the entry's text reflects the newest state (code keeps the earlier wording in history).
+  - If tonight's episode did not show it, return `"status": "not_shown"` with `"evidence_quote": null`. Marking an entry `not_shown` does **not** delete it—it simply leaves its last-seen age where it is.
 
 ## Output rules (JSON)
 
@@ -23,6 +27,7 @@ The JSON schema is enforced automatically. Return `world_entries` (`append`, `re
 - **`world_entries.append`:** `{"text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}`.
 - **`world_entries.revise`:** Same fields plus `"replace": [1]` (or `[1, 3]` to weave overlapping entries together, especially when a soft consolidation cue appears).
 - **`world_entries.fade`:** `{"index": 2, "experiences": [...]}` **only** when a trace or condition has genuinely spent itself (fading never erases its source episode).
+- **`entry_checks`**: One object per numbered active phenomenon or arrangement entry: `{"index": 1, "status": "shown" | "not_shown", "evidence_quote": "<exact verbatim line from tonight's episode slice, or null>"}`. Code verifies every `evidence_quote` word for word against tonight's slice.
 - **`lookup_episodes` & `withdraw_staged_changes`:** Request earlier world-authorized episode IDs as needed; submit changes and lookups together. Cite only episode IDs currently supplied under authorized episodes; request any scrolled-out earlier episode in `lookup_episodes` first before citing it. Code stages changes with IDs (`change-001`) and shows a preview. Never repeat already-staged edits; return empty lookup lists to review the preview, and all empty lists to confirm.
 
 Fictional illustration of voice and shape (never copy IDs or details):

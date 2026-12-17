@@ -22,7 +22,7 @@ from typing import Any, Callable
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
 import venus_growth_contract as vgrowth
-from venus_world_entries import (active_world_entries, apply_world_entries_ops,
+from venus_world_entries import (active_world_entries, apply_world_entries_ops, check_entry_checks,
                                  render_anchor_vocabulary, render_numbered_world_entries,
                                  validate_world_entries_reply)
 
@@ -307,7 +307,19 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
 # Schemas (format=schema shapes only; input-dependent rules are validated above)
 # ---------------------------------------------------------------------------
 
-def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
+def entry_checks_schema(active_count: int) -> dict:
+    """``entry_checks`` (G5): one check per numbered active entry the model chooses to check."""
+    if active_count < 1:
+        return {"type": "array", "maxItems": 0}
+    check = {"type": "object", "properties": {
+        "index": {"type": "integer", "enum": list(range(1, active_count + 1))},
+        "status": {"type": "string", "enum": ["shown", "not_shown"]},
+        "evidence_quote": {"type": ["string", "null"]}},
+        "required": ["index", "status", "evidence_quote"], "additionalProperties": False}
+    return {"type": "array", "items": check}
+
+
+def record_schema(places, reaches, residents, *, has_entries: bool, active_count: int = 0) -> dict:
     anchor = {"type": "object", "properties": {
         "type": {"type": "string", "enum": ["place", "reach", "resident", "unknown"]},
         "id": {"type": "string", "enum": sorted(set(places) | set(reaches) | set(residents) | {"unknown"})}},
@@ -323,11 +335,14 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
     ops = {"append": {"type": "array", "items": entry},
            "revise": {"type": "array", "items": revision} if has_entries else {"type": "array", "maxItems": 0},
            "fade": {"type": "array", "items": fade} if has_entries else {"type": "array", "maxItems": 0}}
+    # entry_checks comes first, so each kept entry is checked against tonight's
+    # slice before any revise that a changed state calls for (G5).
     return {"type": "object", "properties": {
+        "entry_checks": entry_checks_schema(active_count),
         "world_entries": {"type": "object", "properties": ops, "required": ["append", "revise", "fade"], "additionalProperties": False},
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-        "required": ["world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+        "required": ["entry_checks", "world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
 
 
 def notes_schema(note_ids: list[str]) -> dict:
@@ -432,8 +447,13 @@ class WorldPasses:
     def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
-                 happening_turns: list[str] | None = None) -> None:
+                 happening_turns: list[str] | None = None, tonight_slice: str | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
+        # Tonight's outward episode slice exactly as Pass 1 receives it (the
+        # assembled "This episode across the world" block); entry_checks quotes
+        # are verified against it (G5).
+        self.tonight_slice = tonight_slice
+        self.entry_check_attempts: list[dict] = []
         self.episode, self.episode_id = int(episode), f"episode-{int(episode):03d}"
         self.places, self.residents = places, dict(residents)
         self.place_names = [name for name in places if not name.startswith("_")]
@@ -542,7 +562,8 @@ class WorldPasses:
                 {"role": "user", "content": self._fill("growth_request", episode=self.episode)}]
 
     def record_schema(self) -> dict:
-        return record_schema(self.place_names, self.reach_ids, self.residents, has_entries=bool(active_world_entries(self.entries)))
+        count = len(active_world_entries(self.entries))
+        return record_schema(self.place_names, self.reach_ids, self.residents, has_entries=bool(count), active_count=count)
 
     def growth_schema(self) -> dict:
         return growth_schema(has_mysteries=bool(active_items(self.mysteries)), has_themes=bool(active_items(self.themes)),
@@ -550,7 +571,7 @@ class WorldPasses:
 
     # -- previews --------------------------------------------------------------
     def record_preview(self, draft: dict) -> dict:
-        after = apply_world_entries_ops(self.entries, draft["world_entries"])
+        after = apply_world_entries_ops(self.entries, draft["world_entries"], draft.get("entry_checks"), self.episode_id)
         before_active = {e["id"] for e in active_world_entries(self.entries)}
         return {
             "world_entries_after_this_episode": [{k: copy.deepcopy(e.get(k)) for k in ("text", "where", "experiences")}
@@ -573,7 +594,7 @@ class WorldPasses:
         }
 
     def empty_record(self) -> dict:
-        return {"world_entries": {"append": [], "revise": [], "fade": []}}
+        return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}}
 
     # -- one pass --------------------------------------------------------------
     def _pass(self, *, label: str, messages: list[dict], schema: dict, check: Callable, preview: Callable,
@@ -628,8 +649,35 @@ class WorldPasses:
         return reply, seconds
 
     def check_record(self, combined: dict, visible: set[str]) -> list[str]:
-        return validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
-                                            self.residents, visible, self.check_story_dates)
+        errors = validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
+                                              self.residents, visible, self.check_story_dates)
+        check_errors, outcomes = check_entry_checks(combined.get("entry_checks"), len(active_world_entries(self.entries)),
+                                                    self.tonight_slice)
+        # Every distinct check the model offered, verified or not, for the episode report.
+        for outcome in outcomes:
+            if outcome not in self.entry_check_attempts:
+                self.entry_check_attempts.append(outcome)
+        return errors + check_errors
+
+    def entry_checks_report(self, record: dict | None) -> dict:
+        """What the reviewer counts: confirmed checks by status, and every attempt including failed quotes."""
+        active = active_world_entries(self.entries)
+        confirmed = []
+        for check in (record or {}).get("entry_checks") or []:
+            entry = active[check["index"] - 1]
+            confirmed.append({**check, "entry_id": entry.get("id"), "entry_text": entry.get("text")})
+        failed = [a for a in self.entry_check_attempts if a["outcome"] not in ("verified", "not_shown")]
+        return {
+            "episode_id": self.episode_id,
+            "active_entries_checked_against": len(active),
+            "confirmed": confirmed,
+            "counts": {"shown": sum(c["status"] == "shown" for c in confirmed),
+                       "not_shown": sum(c["status"] == "not_shown" for c in confirmed),
+                       "unchecked": len(active) - len(confirmed),
+                       "failed_attempts": len(failed),
+                       "failed_quotes": sum(a["outcome"] == "quote_not_found" for a in failed)},
+            "attempts": copy.deepcopy(self.entry_check_attempts),
+        }
 
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
         return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.check_story_dates, notes=self.dev_notes)
@@ -638,15 +686,20 @@ class WorldPasses:
         """Pass 1 to confirmation, then Pass 2 with Pass 1's staged entries; raise WorldPassHeld otherwise."""
         common = {"caller": caller, "chron_dir": chron_dir, "call_with_retry": call_with_retry,
                   "max_verifications": max_verifications}
-        record, record_seconds = self._pass(
-            label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
-            check=self.check_record, preview=self.record_preview, change_fields=["world_entries"], whole_fields=(),
-            verify_instruction=RECORD_VERIFY, **common)
+        record = None
+        try:
+            record, record_seconds = self._pass(
+                label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
+                check=self.check_record, preview=self.record_preview, change_fields=["entry_checks", "world_entries"],
+                whole_fields=(), verify_instruction=RECORD_VERIFY, **common)
+        finally:
+            _write(Path(chron_dir) / f"{RECORD_LABEL.replace('.', '-')}-entry-checks.json",
+                   _json(self.entry_checks_report(record)))
         growth, growth_seconds = self._pass(
             label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record)), schema=self.growth_schema(),
             check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
             whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
-        return {"record_reply": record, "growth_reply": growth,
+        return {"record_reply": record, "growth_reply": growth, "entry_checks": self.entry_checks_report(record),
                 "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: growth_seconds}}
 
     def write_inputs(self, chron_dir: Path) -> None:

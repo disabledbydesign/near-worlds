@@ -5,8 +5,74 @@ import copy
 import re
 
 
+ENTRY_CHECK_STATUSES = ("shown", "not_shown")
+# Straight and curly quote marks compare equal when a quote is checked against
+# tonight's slice; nothing else but whitespace is normalised.
+_QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
+                              "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"', "\u2033": '"'})
+
+
 def active_world_entries(entries: list[dict]) -> list[dict]:
     return [entry for entry in entries if entry.get("active", True)]
+
+
+def normalize_quote_text(text: str) -> str:
+    """Whitespace runs become one space and curly quotes become straight; case is kept."""
+    return re.sub(r"\s+", " ", str(text).translate(_QUOTE_MARKS)).strip()
+
+
+def quote_in_slice(quote: str, tonight_slice: str) -> bool:
+    """Whether a quote appears word for word in tonight's episode slice."""
+    needle = normalize_quote_text(quote)
+    return bool(needle) and needle in normalize_quote_text(tonight_slice)
+
+
+def check_entry_checks(checks, active_count: int, tonight_slice: str | None) -> tuple[list[str], list[dict]]:
+    """Validate ``entry_checks`` (G5, show the line) and say what each check came to.
+
+    Returns ``(errors, outcomes)``. Each outcome is the check as given plus an
+    ``outcome``: ``verified`` (shown, quote found), ``not_shown``, or the reason it
+    failed. Entries left unchecked are allowed.
+    """
+    if not isinstance(checks, list):
+        return ["entry_checks: expected a list"], []
+    errors: list[str] = []
+    outcomes: list[dict] = []
+    used: set[int] = set()
+    for pos, check in enumerate(checks, 1):
+        label = f"entry_checks[{pos}]"
+        if not isinstance(check, dict):
+            errors.append(f"{label}: expected an object")
+            outcomes.append({"check": check, "outcome": "invalid"})
+            continue
+        index, status, quote = check.get("index"), check.get("status"), check.get("evidence_quote")
+        failed = None
+        if type(index) is not int or not 1 <= index <= active_count:
+            failed = "unknown_index"
+            errors.append(f"{label}: index {index!r} is not a numbered active entry"
+                          + (f" (1..{active_count})" if active_count else " (there are no numbered active entries)"))
+        elif index in used:
+            failed = "duplicate_index"
+            errors.append(f"{label}: entry {index} is checked more than once; give one check per entry")
+        else:
+            used.add(index)
+        if status not in ENTRY_CHECK_STATUSES:
+            failed = failed or "invalid_status"
+            errors.append(f"{label}: status must be one of {list(ENTRY_CHECK_STATUSES)}")
+        elif status == "not_shown":
+            if quote is not None:
+                failed = failed or "not_shown_with_quote"
+                errors.append(f"{label}: a not_shown check must have evidence_quote null")
+        elif not isinstance(quote, str) or not quote.strip():
+            failed = failed or "missing_quote"
+            errors.append(f"{label}: a shown check needs an evidence_quote copied word for word from tonight's episode slice")
+        elif tonight_slice is None or not quote_in_slice(quote, tonight_slice):
+            failed = failed or "quote_not_found"
+            errors.append(f"{label}: evidence_quote {quote[:160]!r} does not appear word for word in tonight's episode slice; "
+                          "copy the words exactly as they stand there, or mark the entry not_shown with evidence_quote null")
+        outcomes.append({"index": index, "status": status, "evidence_quote": quote,
+                         "outcome": failed or ("verified" if status == "shown" else "not_shown")})
+    return errors, outcomes
 
 
 def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
@@ -83,8 +149,14 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
     return errors
 
 
-def apply_world_entries_ops(world_entries: list[dict], ops: dict) -> list[dict]:
-    """Apply previously validated operations without mutating inputs or reusing IDs."""
+def apply_world_entries_ops(world_entries: list[dict], ops: dict, checks: list[dict] | None = None,
+                            episode_id: str | None = None) -> list[dict]:
+    """Apply previously validated operations without mutating inputs or reusing IDs.
+
+    A verified ``shown`` entry check (G5) adds tonight's quote to that entry's
+    experiences, after any revise in the same reply, so a revised or woven-together
+    entry receives it; an identical experience is not added twice.
+    """
     result = copy.deepcopy(world_entries)
     active = active_world_entries(result)
     for item in ops["revise"]:
@@ -102,6 +174,16 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict) -> list[dict]:
         target = active[item["index"] - 1]
         target.setdefault("history", []).append({"fade": copy.deepcopy(item["experiences"])})
         target["active"] = False
+    by_id = {entry.get("id"): entry for entry in result}
+    for check in checks or []:
+        if check.get("status") != "shown":
+            continue
+        target = active[check["index"] - 1]
+        if target.get("merged_into") in by_id:
+            target = by_id[target["merged_into"]]
+        experience = {"episode_id": episode_id, "experience": check["evidence_quote"]}
+        if experience not in target.setdefault("experiences", []):
+            target["experiences"].append(experience)
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1

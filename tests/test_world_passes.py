@@ -18,7 +18,7 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"world_entries": {"append": [], "revise": [], "fade": []}, "lookup_episodes": [], "withdraw_staged_changes": []}
+    return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}, "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def empty_growth(signal: dict | None = None) -> dict:
