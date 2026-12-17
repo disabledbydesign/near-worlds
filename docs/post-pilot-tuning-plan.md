@@ -416,3 +416,23 @@ Added after Claude's build-readiness review. Nothing above is replaced; where a 
 - **Measures libraries:** spaCy (MIT, with `en_core_web_sm`, MIT), `wordfreq` (Apache-2.0 code; word lists CC BY-SA 4.0, used locally only) and `lexicalrichness` (MIT) are installed for the D-v and D5 measures. No third-party code is copied into the repository.
 - **Schema shape:** `world_developing_notes.start` uses `experiences_append`, matching the resident `developing_notes` code (the Track B harness used `experiences`; the B+C replay checks the change).
 - **Replay harness:** the Track B harness moves into the repository as a shared replay tool (world passes and resident growth), writing verbatim inputs and outputs under `private/replays/`.
+
+### 4.6 Track A live checks (Wave 1, 2026-12-17)
+
+One sample per check, `gemma4:26b`, against `pilot5`. A1, A2 and A4 resend the exact saved input with only the Track A lines changed (`venus_replay.py swap`). A3 and A5 rerun the narrator for Episodes 1–2 with the saved divination and dice seed (`venus_replay.py narrate`). Verbatim inputs and replies are under `private/replays/`. These are counts and Claude's read; the Human's read of the texts decides.
+
+| Item | Measure | pilot5 | After Track A |
+|---|---|---|---|
+| A1 Storyteller pronouns | it/its vs they/them/their, Ep 1 | 37 vs 2 | 5 vs 20 (the 5 are things) |
+| | same, Ep 4 | 16 vs 0 | 2 vs 21 |
+| A2 Diviner emotion | feeling words in what residents can sense (`what_begins`, `how_it_can_be_sensed`), Ep 1–5 | 6 | 6 ("frantic", "tension") |
+| | feeling words per 1000 words, whole divination | 4.3 | 3.8 |
+| A2/D1a kinds (prompt line only) | happenings about silt; Ep 5 names | 4 of 5 nights | 4 of 5 nights; Ep 5 names identical |
+| A3 Judge holding checks | Ep 1 + Ep 2 | 17 (8 + 9) | 10 (5 + 5) |
+| A4 First contact | emotion adjectives, Ep 5 R1 and Ep 2 R1 | "frantic" in both | none ("jagged", "sharp" remain, physical) |
+| A5 Diviner-question leakage | `what_remains_open` sharing 5+ words with `what_it_leaves_open` | Ep 1: 0, Ep 2: 9 | 0, 0 |
+| A5 copied views | narrator-written views identical to the previous round | Ep 1: 6 of 9, Ep 2: 5 of 13 | 2 of 8, 6 of 11 |
+
+- **Worked:** A1, A4, A5 leakage.
+- **Partly worked:** A3, with about 40% fewer holding checks; whether the remaining ones are genuine startles is the Human's read. A5 copying improved in Ep 1 but not in Ep 2.
+- **Did not move:** A2. The Diviner's lines about leaving emotion to residents and varying the kind of happening had no measurable effect on the same day readings. D1a's code (the `kind` field and the list of recent kinds) is still to come in Wave 6.
