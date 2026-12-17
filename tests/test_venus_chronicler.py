@@ -876,6 +876,25 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     assert "CAT_PRIVATE_JOURNAL_SECRET" in ep2_prompts["cat.round1"]
 
 
+def test_numbered_revision_rejects_duplicate_survivor():
+    initial = ["First entry", "Shyness or vulnerability", "A familiar shape"]
+    adjustments = []
+    result, counts = vchron.apply_numbered_edits(
+        initial, revise=[{"replace": [2], "text": "  a   FAMILIAR shape  "}],
+        label="traits", soft_adjustments=adjustments,
+    )
+    assert result == initial
+    assert counts["revised"] == 0
+    assert "duplicates item(s) [3]" in adjustments[0]
+    # A merge may reproduce a targeted entry; only surviving entries conflict.
+    result, counts = vchron.apply_numbered_edits(
+        initial, revise=[{"replace": [2, 3], "text": "A familiar shape"}],
+        label="traits", soft_adjustments=[],
+    )
+    assert result == ["First entry", "A familiar shape"]
+    assert counts["revised"] == 1
+
+
 def test_numbered_revise_merge_fade_and_soft_consolidation_without_truncation(tmp_path):
     wb, story = _copy_world_sandbox(tmp_path)
     soft_adj: list[str] = []

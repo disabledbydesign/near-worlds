@@ -398,6 +398,16 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert "### Catching Rolls (Perception)" in transcript
     assert "### Attempting, Holding & Communication Rolls" in transcript
     assert "### Happening Turns" in transcript
+    supporting = next(r for r in ep["active_residents"] if r not in ep["opening_order"])
+    info = ep["residents"][supporting]
+    original = info["opening"]["where_i_go"]
+    info["opening_resolved_place"] = "Canonical place"
+    info["opening"]["where_i_go"] = "A personal description of the place"
+    rendered = vnarr.render_transcript(ep, vn.sample_divination())
+    assert f"(`{supporting}.opening`) — `{info['starting_mood']}` → **Canonical place**" in rendered
+    assert "Supporting resident's opening resolved to **Canonical place**" in rendered
+    assert '"where_i_go": "A personal description of the place"' in rendered
+    info["opening"]["where_i_go"] = original
     assert (out_dir / "narrator-system.md").exists()
     assert (out_dir / "dice-rolls.json").exists()
     assert (out_dir / "memory-records.jsonl").exists()

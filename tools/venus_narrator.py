@@ -1666,7 +1666,7 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
 
     # Build lookup helpers for narrative impact
     opening_places = {
-        r: (ep["residents"][r].get("opening") or {}).get("where_i_go", "?")
+        r: ep["residents"][r].get("opening_resolved_place") or (ep["residents"][r].get("opening") or {}).get("where_i_go", "?")
         for r in ep.get("active_residents") or []
     }
 
@@ -2138,6 +2138,7 @@ def render_transcript(
     for idx, r in enumerate(ep["active_residents"]):
         info = ep["residents"][r]
         op = info["opening"] or {}
+        place = info.get("opening_resolved_place") or op.get("where_i_go", "?")
         if r in ep["opening_order"]:
             pos = ep["opening_order"].index(r)
             saw = ep["opening_order"][:pos]
@@ -2146,9 +2147,9 @@ def render_transcript(
                 if saw else "Chose first before any other housemate left."
             )
         else:
-            note = f"Supporting resident placed by whereabouts roll at **{op.get('where_i_go', '?')}**."
+            note = f"Supporting resident's opening resolved to **{place}**."
         lines += [
-            f"### {info['name']} (`{r}.opening`) — `{info['starting_mood']}` → **{op.get('where_i_go', '?')}**",
+            f"### {info['name']} (`{r}.opening`) — `{info['starting_mood']}` → **{place}**",
             "",
             f"> [!tip] Author: Resident model — **{info['name']}** (`{r}.opening`, sealed thread)",
             f"> {note} Literal verbatim JSON returned by the model:",

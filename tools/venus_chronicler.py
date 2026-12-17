@@ -1295,12 +1295,18 @@ def apply_numbered_edits(
                 f"{label}: held revision with invalid or repeated targets {raw_replace} (1..{len(slots)})"
             )
             continue
-        else:
-            slots[valid_idxs[0] - 1] = txt
-            for merged_idx in valid_idxs[1:]:
-                slots[merged_idx - 1] = None
-            revised_indices.update(valid_idxs)
-            counts["revised"] += 1
+        normalized = " ".join(txt.split()).casefold()
+        duplicates = [i for i, item in enumerate(slots, 1)
+                      if i not in valid_idxs and item is not None
+                      and " ".join(item.split()).casefold() == normalized]
+        if duplicates:
+            soft_adjustments.append(f"{label}: held revision because it duplicates item(s) {duplicates}")
+            continue
+        slots[valid_idxs[0] - 1] = txt
+        for merged_idx in valid_idxs[1:]:
+            slots[merged_idx - 1] = None
+        revised_indices.update(valid_idxs)
+        counts["revised"] += 1
 
     if allow_fade and fade:
         for raw_idx in fade:
@@ -2820,7 +2826,7 @@ def run_chronicler(
             "id": res_id,
             "name": info.get("name") or cast[res_id]["name"],
             "starting_mood": info.get("starting_mood", "calm"),
-            "opening_place": op.get("where_i_go", "?"),
+            "opening_place": info.get("opening_resolved_place") or op.get("where_i_go", "?"),
             "ending_place": info.get("ending_place", "?"),
             "story_arc": _strip_leading_md_heading(str(rep.get("story_arc") or "")),
             "episode_experience": str(j_obj.get("entry") or "").strip(),

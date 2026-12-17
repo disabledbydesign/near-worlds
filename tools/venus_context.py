@@ -1103,7 +1103,7 @@ def _append_continuing_views(lines: list[str], ctx: dict, section: str, views: l
         for view in views:
             question = view.get("what_remains_open")
             open_text = _t(ctx, f"{section}.views_open", question=question) if question else ""
-            lines.append(_t(ctx, f"{section}.views_item", happening=view["happening"], experience=view["experience"], open_text=open_text))
+            lines.append(_t(ctx, f"{section}.views_item", experience=view["experience"], open_text=open_text))
 
 
 def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:

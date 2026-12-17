@@ -11,6 +11,18 @@ import venus_context as vctx  # noqa: E402
 import venus_night as vn  # noqa: E402
 
 
+@pytest.mark.parametrize("section", ["round", "journal"])
+def test_continuing_views_hide_happening_title(section):
+    view = {"happening": "SECRET_HAPPENING_TITLE", "experience": "A familiar ripple returns.",
+            "what_remains_open": "Will it return?"}
+    data = {"place": "The Study", "notices": [], "continuing_views": [view]} if section == "round" else {
+        "ending_place": "The Study", "continuing_views": [view]}
+    prompt = vctx.assemble_context(f"resident.{section}", resident_id="cat", **{f"{section}_data": data}).verbatim
+    assert "SECRET_HAPPENING_TITLE" not in prompt
+    assert "A familiar ripple returns." in prompt
+    assert "Will it return?" in prompt
+
+
 def test_round_context_includes_condition_frame_and_modifier():
     shaken = vctx.load_conditions()["shaken"]
     prompt = vctx.assemble_context(
