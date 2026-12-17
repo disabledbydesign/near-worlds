@@ -90,8 +90,10 @@ def test_unknown_and_duplicate_ids_are_rejected():
         apply(active, ops(append=[{"id": "note-009", "experiences_append": EP2}]))
     with pytest.raises(ValueError, match="unknown"):
         apply(active, ops(status=[{"id": "note-009", "status": "quiet"}]))
-    with pytest.raises(ValueError, match="more than once"):
-        apply(active, ops(append=[{"id": "note-001", "experiences_append": EP2}] * 2))
+    # Repeated append_experience items on one note merge in order.
+    twice = apply(active, ops(append=[{"id": "note-001", "experiences_append": EP2}] * 2))
+    assert len(twice[0]["experiences"]) == len(active[0]["experiences"]) + 2 * len(EP2)
+    assert twice[0]["text"] == active[0]["text"]
     with pytest.raises(ValueError, match="more than once"):
         apply(active, ops(status=[{"id": "note-001", "status": "quiet"}] * 2))
     # Different notes, or one append_experience plus one set_status on the same note, are fine.

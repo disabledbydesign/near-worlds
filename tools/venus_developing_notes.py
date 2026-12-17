@@ -111,8 +111,9 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
     ``start`` adds a note with the next code-assigned ID. ``append_experience`` adds
     experiences (and may extend related tags) without changing a note's text.
     ``set_status`` quiets or reactivates a note. A quiet note must already have been
-    read in full (``visible_quiet_ids``), not just matched by a preview. One note may
-    take one append_experience and one set_status in the same draft, nothing more.
+    read in full (``visible_quiet_ids``), not just matched by a preview. Repeated
+    append_experience items on one note are merged in order; one note takes at most
+    one set_status per draft.
     Notes tagged ``world_knowledge`` before D-ii.5 keep that tag and stay usable.
     """
     if not isinstance(notes, list) or not isinstance(edits, dict) or set(edits) != set(OPERATIONS):
@@ -126,23 +127,24 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
             raise ValueError("stored note has a missing or duplicate ID")
         by_id[note["id"]] = note
 
-    def target(change: Any, operation: str, keys: set[str], seen: set[str]) -> dict:
+    def target(change: Any, operation: str, keys: set[str], seen: set[str] | None) -> dict:
         if not isinstance(change, dict) or not set(change) <= keys or "id" not in change:
             raise ValueError(f"invalid developing_notes.{operation} item")
         ident = _check_text(change.get("id"), "note id")
         if ident not in by_id:
             raise ValueError(f"unknown developing note ID {ident!r}")
-        if ident in seen:
+        if seen is not None and ident in seen:
             raise ValueError(f"developing note ID {ident!r} appears more than once in {operation}")
-        seen.add(ident)
+        if seen is not None:
+            seen.add(ident)
         note = by_id[ident]
         if note.get("status") == "quiet" and ident not in visible_quiet_ids:
             raise ValueError(f"quiet note {ident!r} must be read in full with search_quiet_notes before {operation}")
         return note
 
-    appended: set[str] = set()
+    # Repeated append_experience items on one note are merged in order.
     for change in edits["append_experience"]:
-        note = target(change, "append_experience", {"id", "experiences_append", "related_fields", "related_residents"}, appended)
+        note = target(change, "append_experience", {"id", "experiences_append", "related_fields", "related_residents"}, None)
         additions = _check_experiences(change.get("experiences_append"), allowed_episodes)
         if not isinstance(note.get("experiences"), list):
             raise ValueError("stored note has invalid experiences")

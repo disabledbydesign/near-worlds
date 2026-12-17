@@ -339,8 +339,13 @@ def test_world_developing_notes_validation():
         "world_developing_notes.append_experience[1]: experiences_append must be a nonempty list"]
     assert errors(start=[{"text": " ", "experiences_append": source()}]) == ["world_developing_notes.start[1]: text must be nonempty"]
     twice = [{"id": "wnote-001", "experiences_append": source()}, {"id": "wnote-001", "experiences_append": source("episode-002")}]
-    assert errors(append_experience=twice) == [
-        "world_developing_notes.append_experience[2]: note ID 'wnote-001' used more than once in append_experience"]
+    # Two append_experience items on one note merge (gemma did this in the B+C replay).
+    assert errors(append_experience=twice) == []
+    merged = vworld.apply_notes_ops(notes, {"start": [], "append_experience": twice, "set_status": []})
+    assert [e["episode_id"] for e in merged[0]["experiences"]][-2:] == ["episode-001", "episode-002"]
+    assert merged[0]["text"] == notes[0]["text"]
+    assert errors(set_status=[{"id": "wnote-001", "status": "quiet"}, {"id": "wnote-001", "status": "active"}]) == [
+        "world_developing_notes.set_status[2]: note ID 'wnote-001' used more than once in set_status"]
     assert errors(set_status=[{"id": "wnote-001", "status": "gone"}]) == [
         "world_developing_notes.set_status[1]: status must be one of ['active', 'quiet']"]
     # One append and one status change on the same note in one reply is fine.

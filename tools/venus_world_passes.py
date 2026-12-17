@@ -166,7 +166,7 @@ def apply_notes_ops(notes: list | None, ops: dict | None) -> list[dict]:
 
 def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
                        check_story_dates: Callable[[str, list[str], list[str]], None]) -> list[str]:
-    """Only supplied (active) note IDs, authorized episodes, one operation of a kind per note."""
+    """Only supplied (active) note IDs and authorized episodes; one status change per note (repeated appends merge)."""
     field = "world_developing_notes"
     if not isinstance(ops, dict):
         return [f"{field}: expected an operations object"]
@@ -193,7 +193,9 @@ def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
                 ident = item.get("id")
                 if not isinstance(ident, str) or ident not in supplied:
                     errors.append(f"{label}: unknown note ID {ident!r}; use only the supplied active note IDs ({sorted(supplied)})")
-                elif ident in used:
+                elif ident in used and operation == "set_status":
+                    # Repeated append_experience items on one note are merged in order;
+                    # two status changes for one note are ambiguous.
                     errors.append(f"{label}: note ID {ident!r} used more than once in {operation}")
                 else:
                     used.add(ident)
