@@ -2260,6 +2260,9 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
     if chronicler_summary.get("world_entry_checks") is not None:
         out += ["#### World entry checks: confirmed, counts and every attempt (`chronicler-record-world-entry-checks.json`)", "",
                 *_json_block(chronicler_summary["world_entry_checks"]), ""]
+    if chronicler_summary.get("world_code_fades") is not None:
+        out += ["#### Unseen phenomena faded by code (`chronicler-world-code-fades.json`)", "",
+                *_json_block(chronicler_summary["world_code_fades"]), ""]
     out += [
         "### 6A. Per-Resident Chronicler Replies (Verbatim JSON)",
         "",

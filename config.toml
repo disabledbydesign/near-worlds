@@ -51,3 +51,10 @@ growth_verification_calls = 3
 # Continuity checks are introduced in Stage 5.
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"
+
+# Standing world entries (G6). Code fades a `phenomenon` entry once it has gone
+# this many episodes in a row without being seen; an entry's own
+# `fade_after_unseen = 1` shortens it. Lasting changes are never faded by code.
+# The environment variable VENUS_PHENOMENON_FADE overrides this for one run.
+[world_entries]
+phenomenon_fade_after_unseen = 2

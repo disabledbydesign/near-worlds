@@ -19,14 +19,15 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+import config
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
-from venus_world_entries import (active_world_entries, apply_world_entries_ops, check_entry_checks,
-                                 render_anchor_vocabulary, render_numbered_world_entries,
-                                 validate_world_entries_reply)
+from venus_world_entries import (ENTRY_KINDS, active_world_entries, apply_code_fades, apply_world_entries_ops,
+                                 check_entry_checks, render_anchor_vocabulary, render_numbered_world_entries,
+                                 unseen_phenomena, validate_world_entries_reply)
 
 RECORD_LABEL = "chronicler.record.world"
 GROWTH_LABEL = "chronicler.growth.world"
@@ -330,12 +331,17 @@ def record_schema(places, reaches, residents, *, has_entries: bool, active_count
         "type": {"type": "string", "enum": ["place", "reach", "resident", "unknown"]},
         "id": {"type": "string", "enum": sorted(set(places) | set(reaches) | set(residents) | {"unknown"})}},
         "required": ["type", "id"], "additionalProperties": False}
-    entry = {"type": "object", "properties": {"text": {"type": "string"}, "where": {"type": "array", "items": anchor},
+    # G6: kind comes first, then the optional shorter span, then the text, so the
+    # chronicler decides what sort of thing it records before describing it
+    # (Ollama fills properties in schema order).
+    entry = {"type": "object", "properties": {"kind": {"type": "string", "enum": list(ENTRY_KINDS)},
+                                              "fade_after_unseen": {"type": ["integer", "null"], "enum": [1, None]},
+                                              "text": {"type": "string"}, "where": {"type": "array", "items": anchor},
                                               "experiences": vgrowth.experiences_schema()},
-             "required": ["text", "where", "experiences"], "additionalProperties": False}
+             "required": ["kind", "fade_after_unseen", "text", "where", "experiences"], "additionalProperties": False}
     revision = copy.deepcopy(entry)
     revision["properties"]["replace"] = {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}
-    revision["required"] = ["replace", "text", "where", "experiences"]
+    revision["required"] = ["replace", "kind", "fade_after_unseen", "text", "where", "experiences"]
     fade = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": vgrowth.experiences_schema()},
             "required": ["index", "experiences"], "additionalProperties": False}
     ops = {"append": {"type": "array", "items": entry},
@@ -453,13 +459,19 @@ class WorldPasses:
     def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
-                 happening_turns: list[str] | None = None, tonight_slice: str | None = None) -> None:
+                 happening_turns: list[str] | None = None, tonight_slice: str | None = None,
+                 phenomenon_fade_after_unseen: int | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
         # Tonight's outward episode slice exactly as Pass 1 receives it (the
         # assembled "This episode across the world" block); entry_checks quotes
         # are verified against it (G5).
         self.tonight_slice = tonight_slice
         self.entry_check_attempts: list[dict] = []
+        # G6: code fades a phenomenon unseen for this many episodes (config default,
+        # overridable by VENUS_PHENOMENON_FADE) unless the entry set a shorter span.
+        if phenomenon_fade_after_unseen is None:
+            phenomenon_fade_after_unseen = config.world_entries_settings()["phenomenon_fade_after_unseen"]
+        self.phenomenon_fade = int(phenomenon_fade_after_unseen)
         self.episode, self.episode_id = int(episode), f"episode-{int(episode):03d}"
         self.places, self.residents = places, dict(residents)
         self.place_names = [name for name in places if not name.startswith("_")]
@@ -485,6 +497,8 @@ class WorldPasses:
         shown = [*self.recent, *([self.leaving] if self.leaving else [])]
         self.authorized = sorted({r["id"] for r in shown} | {self.episode_id})
         self.lookup_ids = [r["id"] for r in prior if r["id"] not in {s["id"] for s in shown}]
+        # The episode sequence that unseen nights are counted over (G6).
+        self.episode_numbers = sorted({int(r["episode"]) for r in prior} | {self.episode})
 
     # -- rendering -----------------------------------------------------------
     def _fill(self, key: str, **values: Any) -> str:
@@ -576,11 +590,25 @@ class WorldPasses:
                              note_ids=[note["id"] for note in active_notes(self.dev_notes)])
 
     # -- previews --------------------------------------------------------------
-    def record_preview(self, draft: dict) -> dict:
-        after = apply_world_entries_ops(self.entries, draft["world_entries"], draft.get("entry_checks"), self.episode_id)
+    def entries_after(self, draft: dict) -> list[dict]:
+        """Pass 1's changes and verified entry checks applied, before code fading."""
+        return apply_world_entries_ops(self.entries, draft["world_entries"], draft.get("entry_checks"), self.episode_id)
+
+    def code_fades(self, draft: dict) -> list[dict]:
+        """Phenomena that code fades once this draft applies (G6)."""
+        return unseen_phenomena(self.entries_after(draft), episode_numbers=self.episode_numbers, tonight=self.episode,
+                                default_span=self.phenomenon_fade)
+
+    def record_preview(self, draft: dict, *, with_code_fades: bool = False) -> dict:
+        """The world record after this draft. Pass 1's own preview shows its changes only;
+        Pass 2 reads the record after code fading too, which is what the world holds."""
+        after = self.entries_after(draft)
+        if with_code_fades:
+            after = apply_code_fades(after, self.code_fades(draft), self.episode_id)
         before_active = {e["id"] for e in active_world_entries(self.entries)}
         return {
-            "world_entries_after_this_episode": [{k: copy.deepcopy(e.get(k)) for k in ("text", "where", "experiences")}
+            "world_entries_after_this_episode": [{k: copy.deepcopy(e.get(k)) for k in
+                                                  [*(k for k in ("kind", "fade_after_unseen") if k in e), "text", "where", "experiences"]}
                                                  for e in active_world_entries(after)],
             "faded_or_woven_together": [{"text": e["text"], **({"woven_into": next(x["text"] for x in after if x["id"] == e["merged_into"])} if e.get("merged_into") else {"faded": True})}
                                         for e in after if e["id"] in before_active and not e.get("active", True)],
@@ -730,10 +758,13 @@ class WorldPasses:
         finally:
             _write(Path(chron_dir) / f"{RECORD_LABEL.replace('.', '-')}-entry-checks.json",
                    _json(self.entry_checks_report(record)))
+        code_fades = self.code_fades(record)
+        _write(Path(chron_dir) / "chronicler-world-code-fades.json",
+               _json({"episode_id": self.episode_id, "phenomenon_fade_after_unseen": self.phenomenon_fade, "fades": code_fades}))
         try:
             growth, growth_seconds = self._pass(
-                label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record)), schema=self.growth_schema(),
-                check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
+                label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record, with_code_fades=True)),
+                schema=self.growth_schema(), check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
                 whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
         except WorldPassHeld as exc:
             if not exc.contained:
@@ -746,21 +777,24 @@ class WorldPasses:
                                                  "journal deep_signal still reaches the Diviner through code). Pass 1's world_entries, "
                                                  "the residents and the story applied.")
             return {"record_reply": record, "growth_reply": None, "entry_checks": self.entry_checks_report(record),
+                    "code_fades": code_fades, "phenomenon_fade_after_unseen": self.phenomenon_fade,
                     "growth_failure": {"label": exc.label, "kind": exc.kind, "errors": exc.errors, "dossier": path.name,
                                        "dropped": "world growth pass (Pass 2) changes"},
                     "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: None}}
         return {"record_reply": record, "growth_reply": growth, "entry_checks": self.entry_checks_report(record),
+                "code_fades": code_fades, "phenomenon_fade_after_unseen": self.phenomenon_fade,
                 "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: growth_seconds}}
 
     def write_inputs(self, chron_dir: Path) -> None:
         """Dry run: save both passes' first inputs and schemas without calling a model.
 
-        Pass 2's input shows the standing entries unchanged, because no Pass 1
-        changes exist without a model call.
+        Pass 2's input shows the standing entries without Pass 1 changes, because
+        none exist without a model call; code fading of unseen phenomena still applies.
         """
         for label, messages, schema in (
                 (RECORD_LABEL, self.record_messages(), self.record_schema()),
-                (GROWTH_LABEL, self.growth_messages(self.record_preview(self.empty_record())), self.growth_schema())):
+                (GROWTH_LABEL, self.growth_messages(self.record_preview(self.empty_record(), with_code_fades=True)),
+                 self.growth_schema())):
             stem = label.replace(".", "-")
             _write(Path(chron_dir) / f"{stem}-prompt.txt", vc.model_input_text(messages))
             _write(Path(chron_dir) / f"{stem}-schema.json", _json(schema))

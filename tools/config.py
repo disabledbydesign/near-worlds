@@ -4,6 +4,7 @@
 
 Reads config.toml, then config.local.toml on top of it. Needs Python 3.11+.
 """
+import os
 import tomllib
 from pathlib import Path
 
@@ -76,6 +77,25 @@ def continuity_settings() -> dict:
     reviews = settings["growth_verification_calls"]
     if not isinstance(reviews, int) or isinstance(reviews, bool) or reviews < 1:
         raise ValueError("[continuity].growth_verification_calls must be a positive integer")
+    return settings
+
+
+PHENOMENON_FADE_ENV = "VENUS_PHENOMENON_FADE"
+
+
+def world_entries_settings() -> dict:
+    """Merged [world_entries] config (G6). ``VENUS_PHENOMENON_FADE`` overrides the
+    phenomenon fade span for one run, so replays can compare spans from one commit."""
+    settings = {"phenomenon_fade_after_unseen": 2, **_merged_section("world_entries")}
+    override = os.environ.get(PHENOMENON_FADE_ENV)
+    if override is not None and override.strip():
+        try:
+            settings["phenomenon_fade_after_unseen"] = int(override)
+        except ValueError:
+            raise ValueError(f"{PHENOMENON_FADE_ENV} must be a positive integer, not {override!r}") from None
+    span = settings["phenomenon_fade_after_unseen"]
+    if not isinstance(span, int) or isinstance(span, bool) or span < 1:
+        raise ValueError("[world_entries].phenomenon_fade_after_unseen must be a positive integer")
     return settings
 
 

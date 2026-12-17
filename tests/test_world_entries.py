@@ -12,7 +12,7 @@ EPISODES = {"episode-001", "episode-002"}
 
 
 def item(text="A mark.", where=None, episode="episode-001"):
-    return {"text": text, "where": where if where is not None else [],
+    return {"kind": "lasting_change", "fade_after_unseen": None, "text": text, "where": where if where is not None else [],
             "experiences": [{"episode_id": episode, "experience": "A mark appeared."}]}
 
 

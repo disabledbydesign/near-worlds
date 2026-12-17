@@ -8,6 +8,11 @@ import venus_numbered_targets as vtargets
 
 
 ENTRY_CHECK_STATUSES = ("shown", "not_shown")
+# G6: the kind of a world entry decides how long it lasts. Code fades an unseen
+# phenomenon; a lasting change stays until an event changes it. An entry stored
+# before kinds existed has no kind and is never faded by code.
+ENTRY_KINDS = ("lasting_change", "phenomenon")
+ENTRY_FIELDS = ("kind", "fade_after_unseen", "text", "where", "experiences")
 # Straight and curly quote marks compare equal when a quote is checked against
 # tonight's slice; nothing else but whitespace is normalised.
 _QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
@@ -106,6 +111,14 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                                                      list_name="The numbered `world_entries` list", single=True))
             texts = []
             if operation != "fade":
+                kind = item.get("kind")
+                if kind not in ENTRY_KINDS:
+                    errors.append(f"{label}: kind must be one of {list(ENTRY_KINDS)}")
+                span = item.get("fade_after_unseen", "missing")
+                if span is not None and not (type(span) is int and span == 1):
+                    errors.append(f"{label}: fade_after_unseen must be 1 or null")
+                elif kind == "lasting_change" and span is not None:
+                    errors.append(f"{label}: fade_after_unseen must be null for a lasting_change (code never fades lasting changes)")
                 value = item.get("text")
                 if not isinstance(value, str) or not value.strip():
                     errors.append(f"{label}: text must be nonempty")
@@ -161,12 +174,14 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, checks: list[d
         target = min(targets, key=lambda entry: int(entry["id"].split("-")[1]))
         for old in targets:
             snapshot = {key: copy.deepcopy(old.get(key, [] if key != "text" else "")) for key in ("text", "where", "experiences")}
+            snapshot.update({key: old[key] for key in ("kind", "fade_after_unseen") if key in old})
             old.setdefault("history", []).append(snapshot)
             if old is not target:
                 old["active"] = False
                 old["merged_into"] = target["id"]
-        for key in ("text", "where", "experiences"):
-            target[key] = copy.deepcopy(item[key])
+        for key in ENTRY_FIELDS:
+            if key in item:
+                target[key] = copy.deepcopy(item[key])
     for item in ops["fade"]:
         target = active[item["index"] - 1]
         target.setdefault("history", []).append({"fade": copy.deepcopy(item["experiences"])})
@@ -184,7 +199,56 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, checks: list[d
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1
-        result.append({"id": f"we-{max_id:03d}", **{key: copy.deepcopy(item[key]) for key in ("text", "where", "experiences")}, "history": [], "active": True})
+        result.append({"id": f"we-{max_id:03d}", **{key: copy.deepcopy(item[key]) for key in ENTRY_FIELDS if key in item},
+                       "history": [], "active": True})
+    return result
+
+
+def last_seen_episode(entry: dict) -> int | None:
+    """The newest episode number among an entry's experiences (its last-seen night), if any."""
+    numbers = [int(m.group(1)) for exp in entry.get("experiences") or []
+               if isinstance(exp, dict) and (m := re.fullmatch(r"episode-(\d+)", str(exp.get("episode_id") or "")))]
+    return max(numbers, default=None)
+
+
+def unseen_phenomena(world_entries: list[dict], *, episode_numbers, tonight: int, default_span: int) -> list[dict]:
+    """Active phenomena that code fades tonight (G6), without changing anything.
+
+    An entry's unseen nights are the episodes in the sequence after its newest
+    experience, up to and including tonight. A phenomenon fades once those reach
+    its span: its own ``fade_after_unseen`` when set, otherwise ``default_span``.
+    Lasting changes and entries without a kind are never faded here.
+    """
+    sequence = sorted({int(n) for n in episode_numbers} | {int(tonight)})
+    fades = []
+    for entry in active_world_entries(world_entries):
+        if entry.get("kind") != "phenomenon":
+            continue
+        last = last_seen_episode(entry)
+        if last is None:
+            continue
+        unseen = sum(1 for n in sequence if last < n <= tonight)
+        own = entry.get("fade_after_unseen")
+        span = own if type(own) is int and own >= 1 else int(default_span)
+        if unseen >= span:
+            fades.append({"id": entry["id"], "text": entry.get("text"), "last_seen_episode": f"episode-{last:03d}",
+                          "unseen_nights": unseen, "fade_after_unseen": span,
+                          "span_from": "entry" if span == own else "default"})
+    return fades
+
+
+def apply_code_fades(world_entries: list[dict], fades: list[dict] | None, episode_id: str) -> list[dict]:
+    """Fade the listed entries the usual way (inactive, history kept) with a code-authored marker."""
+    result = copy.deepcopy(world_entries)
+    by_id = {entry.get("id"): entry for entry in result}
+    for fade in fades or []:
+        target = by_id.get(fade["id"])
+        if target is None or not target.get("active", True):
+            continue
+        target.setdefault("history", []).append({
+            "fade": [], "faded_by": "code", "episode_id": episode_id, "last_seen_episode": fade["last_seen_episode"],
+            "unseen_nights": fade["unseen_nights"], "fade_after_unseen": fade["fade_after_unseen"]})
+        target["active"] = False
     return result
 
 

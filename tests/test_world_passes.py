@@ -86,7 +86,7 @@ def run(sandbox, caller, **kw):
                                  apply=True, no_embed=True, caller=caller, verbose=False, **kw)
 
 
-DOCK_ENTRY = {"text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
+DOCK_ENTRY = {"kind": "lasting_change", "fade_after_unseen": None, "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
 MYSTERY = {"text": "Why the lantern glass answers the mist is not yet known.", "experiences": source()}
 
