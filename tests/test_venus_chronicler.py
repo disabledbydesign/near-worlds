@@ -35,6 +35,8 @@ def _with_continuity(caller):
             growth = {key: {"append": [] if verify else [{"text": x, "experiences": copy.deepcopy(src)}
                                                          for x in (legacy.get(key) or {}).get("append", [])],
                             "revise": []} for key in ("open_mysteries", "emerging_themes")}
+            growth["open_mysteries"]["fade"] = []
+            growth["world_developing_notes"] = {"start": [], "append_experience": [], "set_status": []}
             growth.update({"deep_signal_update": copy.deepcopy(legacy["deep_signal_update"]),
                            "world_proposals": [] if verify else [{**p, "experiences": copy.deepcopy(src)} for p in legacy.get("world_proposals") or []],
                            "lookup_episodes": [], "withdraw_staged_changes": []})
@@ -47,7 +49,7 @@ def _with_continuity(caller):
                                "emergent_traits": {"append": [], "revise": [], "remove": []},
                                "form_vocabulary": {"append": [], "revise": []},
                                "relationship_updates": [], "known_places": {"append": [], "revise": []},
-                               "developing_notes": {"append": [], "revise": []},
+                               "developing_notes": {"start": [], "append_experience": [], "set_status": []},
                                "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
                                "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
         # Scenario responders are keyed by their base role. Retry labels are
@@ -75,7 +77,7 @@ def _with_continuity(caller):
                              "ways_remove": [], "closeness_delta": None})
             result["parsed"] = {**nested, "relationship_updates": rels,
                                 "known_places": {"append": [], "revise": []},
-                                "developing_notes": {"append": [], "revise": []},
+                                "developing_notes": {"start": [], "append_experience": [], "set_status": []},
                                 "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
             return result
         return result
@@ -633,7 +635,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
                     },
                     # Leave open_mysteries empty to verify world.md does NOT repeat static seed.md worldbuilding!
                     "open_mysteries": {"append": [], "revise": []},
-                    # Episode 1-2 themes are refused by the growth pass (tests/test_world_passes.py).
+                    # New themes must cite three distinct episodes (tests/test_world_passes.py).
                     "emerging_themes": {"append": [], "revise": []},
                     "deep_signal_update": {
                         "active_signal_for_diviner": None,  # Python safeguard preserves Anglerfish journal deep_signal!
@@ -1053,3 +1055,32 @@ def test_resident_chronicler_context_omits_original_notices():
         assert "SECRET_ORIGINAL" not in prompt, pass_name
         assert "TRANSLATED_NOTICE" in prompt
     assert item['resident_episode_transcript'][0]['notices'][0]['source_text'] == 'SECRET_ORIGINAL'
+
+
+def test_ledger_without_world_developing_notes_migrates_and_keeps_older_themes(tmp_path):
+    """An older ledger has no world_developing_notes and may hold a theme citing fewer
+    than three episodes; neither holds the episode, and a note can start."""
+    from test_world_passes import empty_growth, scripted, source
+
+    wb, story = _copy_world_sandbox(tmp_path)
+    _stage_structured_maps(wb)
+    ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
+    old_theme = {"text": "OLD_THEME glass and water.", "experiences": source(), "history": []}
+    old = vchron.default_ledger()
+    old["world_state"] = {"world_entries": [], "open_mysteries": [], "emerging_themes": [old_theme]}
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(old), encoding="utf-8")
+    loaded = vchron.load_ledger(story)
+    assert loaded["world_state"]["world_developing_notes"] == []
+
+    growth = empty_growth()
+    growth["world_developing_notes"]["start"] = [{"text": "Reeds leaned shoreward.", "experiences_append": source()}]
+    seen = {}
+    summary = vchron.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story, apply=True,
+                                    no_embed=True, caller=scripted(growth=growth, seen=seen), verbose=False)
+    assert summary["mode"] == "applied" and summary["validation"]["passed"]
+    assert "1. OLD_THEME glass and water." in seen["chronicler.growth.world"][0]["content"]
+    ws = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))["world_state"]
+    assert ws["emerging_themes"] == [old_theme]
+    assert ws["world_developing_notes"] == [{"id": "wnote-001", "status": "active", "text": "Reeds leaned shoreward.",
+                                             "experiences": source()}]

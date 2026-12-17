@@ -23,7 +23,7 @@ The JSON schema is enforced automatically. Return `world_entries` (`append`, `re
 - **`world_entries.append`:** `{"text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}`.
 - **`world_entries.revise`:** Same fields plus `"replace": [1]` (or `[1, 3]` to weave overlapping entries together, especially when a soft consolidation cue appears).
 - **`world_entries.fade`:** `{"index": 2, "experiences": [...]}` **only** when a trace or condition has genuinely spent itself (fading never erases its source episode).
-- **`lookup_episodes` & `withdraw_staged_changes`:** Request earlier world-authorized episode IDs as needed; submit changes and lookups together. Code stages changes with IDs (`change-001`) and shows a preview. Never repeat already-staged edits; return empty lookup lists to review the preview, and all empty lists to confirm.
+- **`lookup_episodes` & `withdraw_staged_changes`:** Request earlier world-authorized episode IDs as needed; submit changes and lookups together. Cite only episode IDs currently supplied under authorized episodes; request any scrolled-out earlier episode in `lookup_episodes` first before citing it. Code stages changes with IDs (`change-001`) and shows a preview. Never repeat already-staged edits; return empty lookup lists to review the preview, and all empty lists to confirm.
 
 Fictional illustration of voice and shape (never copy IDs or details):
 ```json

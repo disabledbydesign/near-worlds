@@ -515,7 +515,7 @@ def test_storyteller_can_use_ordinary_word_matching_a_current_label(tmp_path):
             parsed = {"emergent_traits": {"append": [], "revise": [], "remove": []},
                       "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                       "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                      "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
+                      "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
                       "lookup_episodes": [], "lookup_map_history": []}
         elif label.startswith("chronicler.story"):
             parsed = {"episode_story": "The light had a gentle weight across the lake."}
@@ -557,19 +557,19 @@ def test_full_pipeline_keeps_mixed_draft_and_quiet_note_private_through_review(t
              "known_places": {"append": [], "revise": []}, "relationship_updates": [],
              "emergent_traits": {"append": [], "revise": [], "remove": []},
              "form_vocabulary": {"append": [], "revise": []},
-             "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
+             "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
              "lookup_episodes": [], "lookup_map_history": []}
     first = copy.deepcopy(blank)
     first["emergent_traits"]["append"] = [{"text": "You approach water with curiosity.", "experiences": source}]
     first["search_quiet_notes"] = [{"query": "water", "cursor": None}]
     final = copy.deepcopy(first)
     final["search_quiet_notes"] = []
-    final["developing_notes"]["revise"] = [{"id": "note-001", "status": "active"}]
+    final["developing_notes"]["set_status"] = [{"id": "note-001", "status": "active"}]
     calls = []
     seen = {}
     current_episode = [2]
     third = copy.deepcopy(blank)
-    third["developing_notes"]["revise"] = [{"id": "note-001", "status": "quiet"}]
+    third["developing_notes"]["set_status"] = [{"id": "note-001", "status": "quiet"}]
 
     def caller(label, messages, schema):
         calls.append(label)
@@ -745,7 +745,7 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
                 "world_knowledge": {"append": [], "revise": [], "remove": []},
                 "relationship_updates": [], "known_places": {"append": [], "revise": []},
                 "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": [],
             }
         elif label == "chronicler.story":

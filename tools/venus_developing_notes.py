@@ -14,7 +14,11 @@ from typing import Any, Iterable
 
 import venus_memory as memory
 
-FIELDS = frozenset({"world_knowledge", "emergent_traits", "relationship_updates"})
+# Fields a new note may tag. `world_knowledge` no longer uses developing notes
+# (tuning plan D-ii.5); notes already tagged with it stay readable and usable.
+FIELDS = frozenset({"emergent_traits", "relationship_updates"})
+OPERATIONS = ("start", "append_experience", "set_status")
+STATUSES = ("active", "quiet")
 PAGE_SIZE = 5
 PREVIEW_LENGTH = 240
 
@@ -25,25 +29,23 @@ def _experience_schema() -> dict:
 
 
 def edit_schema() -> dict:
-    """Schema for model-proposed additions and partial revisions."""
+    """Schema for the three note operations: start, append_experience and set_status."""
     fields = {"type": "array", "items": {"type": "string", "enum": sorted(FIELDS)}, "minItems": 1, "uniqueItems": True}
     residents = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
-    experiences = {"type": "array", "items": _experience_schema()}
-    props = {"text": {"type": "string"}, "related_fields": fields,
-             "related_residents": residents, "experiences_append": experiences}
-    added_props = {**props, "experiences_append": {**experiences, "minItems": 1}}
-    added = {"type": "object", "properties": added_props,
+    experiences = {"type": "array", "items": _experience_schema(), "minItems": 1}
+    start = {"type": "object", "properties": {"text": {"type": "string"}, "related_fields": fields,
+                                              "related_residents": residents, "experiences_append": experiences},
              "required": ["text", "related_fields", "related_residents", "experiences_append"],
              "additionalProperties": False}
-    revision_props = {**props, "id": {"type": "string"}, "status": {"type": "string", "enum": ["active", "quiet"]}}
-    text_revision = {"type": "object", "properties": {**revision_props, "experiences_append": {**experiences, "minItems": 1}},
-                     "required": ["id", "text", "experiences_append"], "additionalProperties": False}
-    metadata_revision = {"type": "object", "properties": {key: value for key, value in revision_props.items() if key != "text"},
-                         "required": ["id"], "additionalProperties": False}
-    revised = {"anyOf": [text_revision, metadata_revision]}
-    return {"type": "object", "properties": {"append": {"type": "array", "items": added},
-                                                "revise": {"type": "array", "items": revised}},
-            "required": ["append", "revise"], "additionalProperties": False}
+    append = {"type": "object", "properties": {"id": {"type": "string"}, "experiences_append": experiences,
+                                               "related_fields": fields, "related_residents": residents},
+              "required": ["id", "experiences_append"], "additionalProperties": False}
+    status = {"type": "object", "properties": {"id": {"type": "string"}, "status": {"type": "string", "enum": list(STATUSES)}},
+              "required": ["id", "status"], "additionalProperties": False}
+    return {"type": "object", "properties": {"start": {"type": "array", "items": start},
+                                                "append_experience": {"type": "array", "items": append},
+                                                "set_status": {"type": "array", "items": status}},
+            "required": list(OPERATIONS), "additionalProperties": False}
 
 
 def search_schema() -> dict:
@@ -64,19 +66,28 @@ def _check_text(value: Any, name: str) -> str:
     return value.strip()
 
 
-def _check_tags(fields: Any, residents: Any, eligible: set[str]) -> tuple[list[str], list[str]]:
+def _check_fields(fields: Any) -> list[str]:
     if not isinstance(fields, list) or not fields or any(not isinstance(x, str) or x not in FIELDS for x in fields) or len(set(fields)) != len(fields):
-        raise ValueError("related_fields must be a nonempty distinct list of supported fields")
+        raise ValueError(f"related_fields must be a nonempty distinct list chosen from {sorted(FIELDS)}")
+    return list(fields)
+
+
+def _check_residents(residents: Any, eligible: set[str]) -> list[str]:
     if not isinstance(residents, list) or any(not isinstance(x, str) or x not in eligible for x in residents) or len(set(residents)) != len(residents):
         raise ValueError("related_residents must contain distinct eligible resident slugs")
+    return list(residents)
+
+
+def _check_pairing(fields: list[str], residents: list[str]) -> None:
     if "relationship_updates" in fields and not residents:
         raise ValueError("relationship notes require at least one related resident")
-    return list(fields), list(residents)
+    if residents and "relationship_updates" not in fields:
+        raise ValueError("related_residents must be [] unless related_fields lists relationship_updates")
 
 
-def _check_experiences(items: Any, allowed: set[str], *, required: bool) -> list[dict]:
-    if not isinstance(items, list) or (required and not items):
-        raise ValueError("experiences_append must be a nonempty list for a new note or text change" if required else "experiences_append must be a list")
+def _check_experiences(items: Any, allowed: set[str]) -> list[dict]:
+    if not isinstance(items, list) or not items:
+        raise ValueError("experiences_append must be a nonempty list")
     clean = []
     for item in items:
         if not isinstance(item, dict) or set(item) != {"episode_id", "experience"}:
@@ -88,57 +99,81 @@ def _check_experiences(items: Any, allowed: set[str], *, required: bool) -> list
     return clean
 
 
+def _union(old: Any, new: list[str]) -> list[str]:
+    kept = [x for x in old if isinstance(x, str)] if isinstance(old, list) else []
+    return kept + [x for x in new if x not in kept]
+
+
 def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
                 eligible_residents: set[str], visible_quiet_ids: set[str]) -> list[dict]:
-    """Apply a complete draft against its original note collection; never mutates inputs.
+    """Apply one complete draft of note operations to a copy of the original collection.
 
-    A quiet note must already have been shown in full, not just matched by a preview.
-    IDs for appended notes are deterministic for this original collection.
+    ``start`` adds a note with the next code-assigned ID. ``append_experience`` adds
+    experiences (and may extend related tags) without changing a note's text.
+    ``set_status`` quiets or reactivates a note. A quiet note must already have been
+    read in full (``visible_quiet_ids``), not just matched by a preview. One note may
+    take one append_experience and one set_status in the same draft, nothing more.
+    Notes tagged ``world_knowledge`` before D-ii.5 keep that tag and stay usable.
     """
-    if not isinstance(notes, list) or not isinstance(edits, dict) or set(edits) != {"append", "revise"}:
-        raise ValueError("developing_notes requires append and revise arrays")
-    if not isinstance(edits["append"], list) or not isinstance(edits["revise"], list):
-        raise ValueError("developing_notes requires append and revise arrays")
+    if not isinstance(notes, list) or not isinstance(edits, dict) or set(edits) != set(OPERATIONS):
+        raise ValueError("developing_notes requires start, append_experience and set_status arrays")
+    if any(not isinstance(edits[op], list) for op in OPERATIONS):
+        raise ValueError("developing_notes requires start, append_experience and set_status arrays")
     result = copy.deepcopy(notes)
     by_id = {}
     for note in result:
         if not isinstance(note, dict) or not isinstance(note.get("id"), str) or note["id"] in by_id:
             raise ValueError("stored note has a missing or duplicate ID")
         by_id[note["id"]] = note
-    seen: set[str] = set()
-    for change in edits["revise"]:
-        if not isinstance(change, dict) or not set(change) <= {"id", "text", "status", "related_fields", "related_residents", "experiences_append"}:
-            raise ValueError("invalid developing note revision")
+
+    def target(change: Any, operation: str, keys: set[str], seen: set[str]) -> dict:
+        if not isinstance(change, dict) or not set(change) <= keys or "id" not in change:
+            raise ValueError(f"invalid developing_notes.{operation} item")
         ident = _check_text(change.get("id"), "note id")
-        if ident not in by_id or ident in seen:
-            raise ValueError(f"unknown or repeated developing note ID {ident!r}")
+        if ident not in by_id:
+            raise ValueError(f"unknown developing note ID {ident!r}")
+        if ident in seen:
+            raise ValueError(f"developing note ID {ident!r} appears more than once in {operation}")
         seen.add(ident)
         note = by_id[ident]
         if note.get("status") == "quiet" and ident not in visible_quiet_ids:
-            raise ValueError(f"quiet note {ident!r} must be shown in full before revision")
-        if len(change) == 1:
-            raise ValueError("note revision must change at least one field")
-        status = change.get("status", note.get("status"))
-        if status not in ("active", "quiet"):
-            raise ValueError("note status must be active or quiet")
-        fields, residents = _check_tags(change.get("related_fields", note.get("related_fields")),
-                                        change.get("related_residents", note.get("related_residents")), eligible_residents)
-        old_text = _check_text(note.get("text"), "stored note text")
-        text = _check_text(change.get("text", old_text), "note text")
-        if "text" in change and not change.get("experiences_append"):
-            raise ValueError("a revision containing text needs experiences_append; omit text for a status-only or category-only change")
-        additions = _check_experiences(change.get("experiences_append", []), allowed_episodes, required=text != old_text)
+            raise ValueError(f"quiet note {ident!r} must be read in full with search_quiet_notes before {operation}")
+        return note
+
+    appended: set[str] = set()
+    for change in edits["append_experience"]:
+        note = target(change, "append_experience", {"id", "experiences_append", "related_fields", "related_residents"}, appended)
+        additions = _check_experiences(change.get("experiences_append"), allowed_episodes)
         if not isinstance(note.get("experiences"), list):
             raise ValueError("stored note has invalid experiences")
-        note.update({"text": text, "status": status, "related_fields": fields, "related_residents": residents})
+        if "related_fields" in change or "related_residents" in change:
+            fields = _union(note.get("related_fields"), _check_fields(change["related_fields"])) if "related_fields" in change else list(note.get("related_fields") or [])
+            residents = _union(note.get("related_residents"), _check_residents(change["related_residents"], eligible_residents)) if "related_residents" in change else list(note.get("related_residents") or [])
+            if "relationship_updates" in fields and not residents:
+                raise ValueError("relationship notes require at least one related resident")
+            # Only the residents named now must pair with relationship_updates, so an
+            # older note whose tags predate this rule can still be extended.
+            if change.get("related_residents") and "relationship_updates" not in fields:
+                raise ValueError("related_residents must be [] unless related_fields lists relationship_updates")
+            note["related_fields"], note["related_residents"] = fields, residents
         note["experiences"].extend(additions)
+    statused: set[str] = set()
+    for change in edits["set_status"]:
+        note = target(change, "set_status", {"id", "status"}, statused)
+        if change.get("status") not in STATUSES:
+            raise ValueError("set_status requires id and a status of active or quiet")
+        if note.get("status") == change["status"]:
+            raise ValueError(f"developing note {note['id']!r} is already {change['status']}")
+        note["status"] = change["status"]
     number = max((int(m.group(1)) for ident in by_id if (m := re.fullmatch(r"note-(\d+)", ident))), default=0)
-    for addition in edits["append"]:
+    for addition in edits["start"]:
         if not isinstance(addition, dict) or set(addition) != {"text", "related_fields", "related_residents", "experiences_append"}:
-            raise ValueError("new note requires text, related_fields, related_residents and experiences_append")
+            raise ValueError("start requires text, related_fields, related_residents and experiences_append")
         text = _check_text(addition["text"], "note text")
-        fields, residents = _check_tags(addition["related_fields"], addition["related_residents"], eligible_residents)
-        experiences = _check_experiences(addition["experiences_append"], allowed_episodes, required=True)
+        fields = _check_fields(addition["related_fields"])
+        residents = _check_residents(addition["related_residents"], eligible_residents)
+        _check_pairing(fields, residents)
+        experiences = _check_experiences(addition["experiences_append"], allowed_episodes)
         number += 1
         result.append({"id": f"note-{number:03d}", "status": "active", "text": text,
                        "related_fields": fields, "related_residents": residents, "experiences": experiences})
@@ -151,15 +186,13 @@ def active_notes(notes: list[dict]) -> list[dict]:
 
 def soft_guides(notes: list[dict]) -> dict:
     active = active_notes(notes)
-    knowledge = sum("world_knowledge" in n.get("related_fields", []) for n in active)
     traits = sum("emergent_traits" in n.get("related_fields", []) for n in active)
     relationships: dict[str, int] = {}
     for note in active:
         if "relationship_updates" in note.get("related_fields", []):
             for resident in note.get("related_residents", []):
                 relationships[resident] = relationships.get(resident, 0) + 1
-    return {"world_knowledge": {"count": knowledge, "guide": 8},
-            "emergent_traits": {"count": traits, "guide": 8},
+    return {"emergent_traits": {"count": traits, "guide": 8},
             "relationships": {who: {"count": count, "guide": 3} for who, count in sorted(relationships.items())}}
 
 

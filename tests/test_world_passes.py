@@ -22,7 +22,9 @@ def empty_record() -> dict:
 
 
 def empty_growth(signal: dict | None = None) -> dict:
-    return {"open_mysteries": {"append": [], "revise": []}, "emerging_themes": {"append": [], "revise": []},
+    return {"open_mysteries": {"append": [], "revise": [], "fade": []},
+            "world_developing_notes": {"start": [], "append_experience": [], "set_status": []},
+            "emerging_themes": {"append": [], "revise": []},
             "deep_signal_update": copy.deepcopy(signal or NO_SIGNAL), "world_proposals": [],
             "lookup_episodes": [], "withdraw_staged_changes": []}
 
@@ -44,7 +46,7 @@ def resident_and_story_reply(label: str) -> dict:
         return {"emergent_traits": {"append": [], "revise": [], "remove": []},
                 "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                 "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"append": [], "revise": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": []}
     if label.startswith("chronicler.story"):
         return {"episode_story": "Mist lay over the dock."}
@@ -224,24 +226,241 @@ def test_pass2_hold_applies_nothing_from_pass1_and_signal_waits_for_confirmation
     assert [e["text"] for e in ledger["world_state"]["world_entries"]] == [DOCK_ENTRY["text"]]
 
 
-def test_emerging_themes_refused_on_episodes_one_and_two(sandbox):
-    theme = {"text": "Glass answering water.", "experiences": source()}
-    reply = empty_growth()
-    reply["emerging_themes"]["append"] = [theme]
-    check = vchron._check_story_dates
-    errors = vworld.validate_growth_reply(reply, [], [], {"episode-001", "episode-002"}, 2, check)
-    assert any("emerging_themes must stay empty on Episodes 1 and 2" in e for e in errors)
-    assert vworld.validate_growth_reply(reply, [], [], {"episode-001"}, 3, check) == []
-    assert vworld.growth_schema(episode=2, has_mysteries=False, has_themes=False)["properties"]["emerging_themes"]["properties"]["append"]["maxItems"] == 0
-    assert "maxItems" not in vworld.growth_schema(episode=3, has_mysteries=False, has_themes=False)["properties"]["emerging_themes"]["properties"]["append"]
+def three_sources(*numbers: int) -> list[dict]:
+    return [e for n in numbers for e in source(f"episode-{n:03d}", f"Glass fogged over the water in episode {n}.")]
 
+
+def test_emerging_themes_need_three_distinct_episodes_in_any_episode(sandbox):
+    check = vchron._check_story_dates
+    visible = {"episode-001", "episode-002", "episode-003"}
+    two = empty_growth()
+    two["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": three_sources(1, 2, 2)}]
+    errors = vworld.validate_growth_reply(two, [], [], visible, check)
+    assert errors == ["emerging_themes.append[1]: a theme must cite 3 or more distinct episode IDs in experiences (found 2); "
+                      "request a scrolled-out episode in lookup_episodes before citing it, or keep the thread in world_developing_notes"]
+    three = empty_growth()
+    three["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": three_sources(1, 2, 3)}]
+    assert vworld.validate_growth_reply(three, [], [], visible, check) == []
+    # A revise needs three as well.
+    themes = [{"text": "Old motif.", "experiences": three_sources(1, 2, 3), "history": []}]
+    revise = empty_growth()
+    revise["emerging_themes"]["revise"] = [{"replace": [1], "text": "Deeper motif.", "experiences": three_sources(2, 3)}]
+    assert any("found 2" in e for e in vworld.validate_growth_reply(revise, [], themes, visible, check))
+    # Themes are open on every episode schema-wise: no Episode 1-2 ban.
+    schema = vworld.growth_schema(has_mysteries=False, has_themes=False)
+    assert "maxItems" not in schema["properties"]["emerging_themes"]["properties"]["append"]
+    assert not hasattr(vworld, "FIRST_THEME_EPISODE")
+    assert "themes_closed" not in vctx.load_block_text()["world_passes"]
+
+    # Episode 1 in a full run: the rule is shown and a one-episode theme is held after one retry.
     _, story, ep_dir, _ = sandbox
+    one = empty_growth()
+    one["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": source()}]
     calls, seen = [], {}
-    with pytest.raises(RuntimeError, match="emerging_themes must stay empty"):
-        run(sandbox, scripted(growth=reply, calls=calls, seen=seen))
+    with pytest.raises(RuntimeError, match="a theme must cite 3 or more distinct episode IDs"):
+        run(sandbox, scripted(growth=one, calls=calls, seen=seen))
     assert "chronicler.growth.world.retry" in calls
-    assert "This is Episode 1: leave `emerging_themes` empty." in seen["chronicler.growth.world"][0]["content"]
+    rule = vctx.load_block_text()["world_passes"]["themes_rule"]
+    growth_input = seen["chronicler.growth.world"][0]["content"]
+    assert "## Current numbered `emerging_themes`\n\nNone yet.\n\n" + rule in growth_input
     assert not (story / "state" / "ledger.json").exists()
+
+
+def test_theme_may_cite_a_looked_up_scrolled_out_episode(tmp_path):
+    passes = make_passes(episode=5)  # episode-001 has scrolled out of the window
+    assert "episode-001" not in passes.authorized and "episode-001" in passes.lookup_ids
+    lookup = empty_growth()
+    lookup["lookup_episodes"] = ["episode-001"]
+    theme = empty_growth()
+    theme["emerging_themes"]["append"] = [{"text": "Glass and water keep answering.", "experiences": three_sources(1, 4, 5)}]
+    replies = {"chronicler.growth.world": lookup, "chronicler.growth.world.with_history": theme}
+    calls = []
+
+    def caller(label, messages, schema):
+        calls.append(label)
+        parsed = replies.get(label) or world_pass_reply(label)
+        return {"parsed": copy.deepcopy(parsed), "raw": {}, "seconds": 0.0}
+
+    result = passes.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert "chronicler.growth.world.retry" not in calls
+    assert result["growth_reply"]["emerging_themes"]["append"][0]["experiences"] == three_sources(1, 4, 5)
+    # Without the lookup the same citation is unauthorized.
+    errors = vworld.validate_growth_reply(theme, [], [], set(passes.authorized), vchron._check_story_dates)
+    assert "emerging_themes.append[1]: unauthorized episode 'episode-001'" in errors
+
+
+NOTE = {"id": "wnote-001", "status": "active", "text": "Reeds bent shoreward on still evenings.",
+        "experiences": source("episode-001", "Reeds bent shoreward while the air was flat.")}
+QUIET_NOTE = {"id": "wnote-002", "status": "quiet", "text": "A tapping came from the boathouse.",
+              "experiences": source("episode-001", "Something tapped inside the boathouse.")}
+
+
+def notes_reply(**ops) -> dict:
+    reply = empty_growth()
+    reply["world_developing_notes"].update(ops)
+    return reply
+
+
+def test_world_developing_notes_start_append_and_set_status_apply():
+    notes = [NOTE, QUIET_NOTE]
+    ops = {"start": [{"text": "Mist pooled in the porch corners.", "experiences_append": source("episode-002", "Mist pooled by the rail.")}],
+           "append_experience": [{"id": "wnote-001", "experiences_append": source("episode-002", "The reeds leaned again at dusk.")}],
+           "set_status": [{"id": "wnote-001", "status": "quiet"}]}
+    after = vworld.apply_notes_ops(notes, ops)
+    assert notes[0]["experiences"] == NOTE["experiences"]  # inputs untouched
+    first = after[0]
+    assert first["text"] == NOTE["text"]  # appending never changes the note's text
+    assert first["experiences"] == NOTE["experiences"] + source("episode-002", "The reeds leaned again at dusk.")
+    assert first["status"] == "quiet"
+    assert after[1] == QUIET_NOTE  # untouched notes are kept
+    assert after[2] == {"id": "wnote-003", "status": "active", "text": "Mist pooled in the porch corners.",
+                        "experiences": source("episode-002", "Mist pooled by the rail.")}
+    assert vworld.apply_notes_ops([], {"start": ops["start"], "append_experience": [], "set_status": []})[0]["id"] == "wnote-001"
+    assert vworld.apply_notes_ops(None, None) == []
+
+
+def test_world_developing_notes_validation():
+    check = vchron._check_story_dates
+    notes = [NOTE, QUIET_NOTE]
+    visible = {"episode-001", "episode-002"}
+    def errors(**ops):
+        return vworld.validate_growth_reply(notes_reply(**ops), [], [], visible, check, notes=notes)
+    assert errors(start=[{"text": "A thread.", "experiences_append": source("episode-002")}]) == []
+    assert errors(append_experience=[{"id": "wnote-009", "experiences_append": source()}]) == [
+        "world_developing_notes.append_experience[1]: unknown note ID 'wnote-009'; use only the supplied active note IDs (['wnote-001'])"]
+    # A quiet note was not supplied, so it cannot be touched.
+    assert errors(set_status=[{"id": "wnote-002", "status": "active"}])[0].startswith(
+        "world_developing_notes.set_status[1]: unknown note ID 'wnote-002'")
+    assert errors(append_experience=[{"id": "wnote-001", "experiences_append": source("episode-007")}]) == [
+        "world_developing_notes.append_experience[1]: unauthorized episode 'episode-007'"]
+    assert errors(start=[{"text": "A thread.", "experiences_append": []}]) == [
+        "world_developing_notes.start[1]: experiences_append must be a nonempty list"]
+    assert errors(append_experience=[{"id": "wnote-001", "experiences_append": []}]) == [
+        "world_developing_notes.append_experience[1]: experiences_append must be a nonempty list"]
+    assert errors(start=[{"text": " ", "experiences_append": source()}]) == ["world_developing_notes.start[1]: text must be nonempty"]
+    twice = [{"id": "wnote-001", "experiences_append": source()}, {"id": "wnote-001", "experiences_append": source("episode-002")}]
+    assert errors(append_experience=twice) == [
+        "world_developing_notes.append_experience[2]: note ID 'wnote-001' used more than once in append_experience"]
+    assert errors(set_status=[{"id": "wnote-001", "status": "gone"}]) == [
+        "world_developing_notes.set_status[1]: status must be one of ['active', 'quiet']"]
+    # One append and one status change on the same note in one reply is fine.
+    assert errors(append_experience=[{"id": "wnote-001", "experiences_append": source("episode-002")}],
+                  set_status=[{"id": "wnote-001", "status": "quiet"}]) == []
+    assert any("contains date or clock time" in e for e in errors(start=[{"text": "On 2026-12-01 mist came.", "experiences_append": source()}]))
+    # The schema offers only supplied IDs, and closes append/status when there are no active notes.
+    schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-001"])["properties"]["world_developing_notes"]
+    assert schema["properties"]["append_experience"]["items"]["properties"]["id"]["enum"] == ["wnote-001"]
+    assert schema["properties"]["start"]["items"]["required"] == ["text", "experiences_append"]
+    closed = vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["world_developing_notes"]
+    assert closed["properties"]["append_experience"] == {"type": "array", "maxItems": 0}
+    assert closed["properties"]["set_status"] == {"type": "array", "maxItems": 0}
+
+
+def test_growth_input_shows_active_notes_rule_turns_and_new_labels():
+    labels = vctx.load_block_text()["world_passes"]
+    passes = make_passes(episode=2, world_state={"world_developing_notes": [NOTE, QUIET_NOTE]})
+    system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
+    user = passes.growth_messages(passes.record_preview(passes.empty_record()))[1]["content"]
+    assert user == labels["growth_request"].replace("{episode}", "2")
+    assert labels["world_developing_notes_heading"] in system
+    assert "- wnote-001: Reeds bent shoreward on still evenings.\n   Episodes: episode-001: Reeds bent shoreward while the air was flat." in system
+    assert "wnote-002" not in system and QUIET_NOTE["text"] not in system
+    assert labels["themes_rule"] in system
+    turns = list(vchron.vworld.current_happening_turns())
+    assert turns and "lingers past dawn" in turns
+    assert labels["turns_heading"] + "\n\n" + labels["turns_intro"] + "\n\n" + "\n".join(f"- {turn}" for turn in turns) in system
+    order = [system.index(labels[k]) for k in ("mysteries_heading", "world_developing_notes_heading", "themes_heading",
+                                                 "signal_heading", "turns_heading", "episodes_heading")]
+    assert order == sorted(order)
+    # Pass 1 never sees the notes or the turns.
+    record = passes.record_messages()[0]["content"]
+    assert NOTE["text"] not in record and labels["turns_heading"] not in record
+    # An older ledger without the key shows none yet.
+    old = make_passes(episode=2, world_state={"world_entries": [], "open_mysteries": [], "emerging_themes": []})
+    assert old.dev_notes == []
+    old_system = old.growth_messages(old.record_preview(old.empty_record()))[0]["content"]
+    assert labels["world_developing_notes_heading"] + "\n\n" + labels["none_yet"] in old_system
+
+
+def test_mystery_fade_keeps_the_item_inactive():
+    check = vchron._check_story_dates
+    mysteries = [{"text": "Why the dock hums.", "experiences": source(), "history": []},
+                 {"text": "What taps the boathouse.", "experiences": source(), "history": []}]
+    fade = empty_growth()
+    fade["open_mysteries"]["fade"] = [{"index": 1, "experiences": source("episode-002", "The hum was gone two nights running.")}]
+    assert vworld.validate_growth_reply(fade, mysteries, [], {"episode-001", "episode-002"}, check) == []
+    after = vworld.apply_growth_ops(mysteries, fade["open_mysteries"])
+    assert after[0] == {"text": "Why the dock hums.", "experiences": source(), "active": False,
+                        "history": [{"fade": source("episode-002", "The hum was gone two nights running.")}]}
+    assert after[1] == mysteries[1]
+    assert vworld.active_items(after) == [mysteries[1]]
+    assert vworld.normalize_items(after)[0]["active"] is False
+    # Numbers count active items only: the faded one is gone from the list and from the next numbering.
+    bad = empty_growth()
+    bad["open_mysteries"]["fade"] = [{"index": 2, "experiences": source()}]
+    assert vworld.validate_growth_reply(bad, after, [], {"episode-001"}, check) == [
+        "open_mysteries.fade[1]: invalid original item number 2 (1..1)"]
+    both = empty_growth()
+    both["open_mysteries"]["fade"] = [{"index": 1, "experiences": source()}]
+    both["open_mysteries"]["revise"] = [{"replace": [1], "text": "Deeper.", "experiences": source()}]
+    assert vworld.validate_growth_reply(both, mysteries, [], {"episode-001"}, check) == [
+        "open_mysteries.fade[1]: original item number 1 used more than once"]
+    revised = vworld.apply_growth_ops(after, {"append": [], "revise": [{"replace": [1], "text": "Deeper tapping.", "experiences": source()}], "fade": []})
+    assert revised[0]["active"] is False and revised[1]["text"] == "Deeper tapping."
+    passes = make_passes(world_state={"open_mysteries": after})
+    system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
+    assert "1. What taps the boathouse." in system and "Why the dock hums." not in system
+    schema = vworld.growth_schema(has_mysteries=True, has_themes=False)["properties"]["open_mysteries"]
+    assert schema["required"] == ["append", "revise", "fade"]
+    assert schema["properties"]["fade"]["items"]["required"] == ["index", "experiences"]
+    assert vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["open_mysteries"]["properties"]["fade"]["maxItems"] == 0
+
+
+def test_notes_fade_and_theme_apply_through_a_full_run(sandbox):
+    wb, story, ep_dir, _ = sandbox
+    growth = empty_growth()
+    growth["open_mysteries"]["append"] = [MYSTERY]
+    growth["world_developing_notes"]["start"] = [{"text": "WORLD_NOTE_MARKER reeds leaned shoreward.",
+                                                  "experiences_append": source()}]
+    seen = {}
+    summary = run(sandbox, scripted(growth=growth, seen=seen))
+    assert summary["mode"] == "applied"
+    verify = seen["chronicler.growth.world.verify"][0]["content"]
+    assert '"world_developing_notes_after_this_episode"' in verify and '"wnote-001"' in verify
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert ledger["world_state"]["world_developing_notes"] == [
+        {"id": "wnote-001", "status": "active", "text": "WORLD_NOTE_MARKER reeds leaned shoreward.", "experiences": source()}]
+    assert "WORLD_NOTE_MARKER" not in (story / "state" / "world.md").read_text(encoding="utf-8")
+
+
+def test_world_notes_and_faded_mysteries_stay_out_of_other_contexts(monkeypatch):
+    import venus_night as vn
+    ledger = vchron.default_ledger()
+    ledger["continuity"] = {"world": {"episodes": [{"id": "episode-001", "episode": 1, "text": "DIGEST_ONE", "perspective_mode": "multinatural"}]},
+                            "residents": {}}
+    ledger["world_state"] = {"world_entries": [], "emerging_themes": [],
+                             "open_mysteries": [{"text": "OPEN_MYSTERY_MARK", "experiences": source(), "history": []},
+                                                {"text": "FADED_MYSTERY_MARK", "experiences": source(), "history": [], "active": False}],
+                             "world_developing_notes": [{**NOTE, "text": "WORLD_NOTE_MARK"},
+                                                        {**QUIET_NOTE, "text": "QUIET_WORLD_NOTE_MARK"}]}
+    monkeypatch.setattr(vchron, "load_ledger", lambda story: copy.deepcopy(ledger))
+    diviner = vctx.assemble_context("diviner.system").verbatim
+    assert "OPEN_MYSTERY_MARK" in diviner and "DIGEST_ONE" in diviner
+    narrator = vctx.assemble_context("narrator.system", active_residents=["cat"], divination=vn.sample_divination()).verbatim
+    assert "OPEN_MYSTERY_MARK" in narrator
+    residents = [vctx.assemble_context(name, resident_id="cat").verbatim
+                 for name in ("resident.system", "resident.opening", "resident.journal")]
+    story = vctx.assemble_context("chronicler.story").verbatim
+    for text in (diviner, narrator, story, *residents):
+        for mark in ("WORLD_NOTE_MARK", "FADED_MYSTERY_MARK"):
+            assert mark not in text
+    world_md = vchron.render_world_state_md(vctx.load_block_text(), episode_num=1, world_entries=[],
+                                            mysteries=ledger["world_state"]["open_mysteries"], active_deep_signal=None, emerging_themes=[])
+    assert "OPEN_MYSTERY_MARK" in world_md and "FADED_MYSTERY_MARK" not in world_md and "WORLD_NOTE_MARK" not in world_md
+    # Only the world passes, the chronicler that stores them, and the code-only measures read the notes.
+    readers = sorted(path.name for path in (vchron.REPO / "tools").glob("*.py")
+                     if "world_developing_notes" in path.read_text(encoding="utf-8"))
+    assert readers == ["venus_chronicler.py", "venus_measures.py", "venus_world_passes.py"]
 
 
 def test_proposals_appear_only_in_the_report(sandbox):
@@ -262,6 +481,25 @@ def test_proposals_appear_only_in_the_report(sandbox):
     assert (wb / "places.toml").read_text(encoding="utf-8") == places_before
 
 
+def test_happening_turn_proposal_is_accepted_and_reported(sandbox):
+    wb, story, ep_dir, _ = sandbox
+    dice_before = (vchron.REPO / "rules" / "dice.toml").read_text(encoding="utf-8")
+    proposal = {"kind": "happening_turn", "name": "settles into an object",
+                "proposal": "Clings to one nearby object, sensed only at close range.",
+                "why": "The static pooled around the telescope tube.", "experiences": source()}
+    assert "happening_turn" in vworld.PROPOSAL_KINDS
+    growth = empty_growth()
+    growth["world_proposals"] = [proposal]
+    assert vworld.validate_growth_reply(growth, [], [], {"episode-001"}, vchron._check_story_dates) == []
+    assert "happening_turn" in vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["world_proposals"]["items"]["properties"]["kind"]["enum"]
+    summary = run(sandbox, scripted(growth=growth))
+    assert summary["proposals"] == [{"scope": "world", **proposal}]
+    transcript = (ep_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+    assert "`happening_turn`" in transcript and "settles into an object" in transcript
+    assert "settles into an object" in (story / "archive" / "evolution-log.jsonl").read_text(encoding="utf-8")
+    assert (vchron.REPO / "rules" / "dice.toml").read_text(encoding="utf-8") == dice_before
+
+
 def test_experiences_are_required_and_must_be_authorized():
     check = vchron._check_story_dates
     mysteries = [{"text": "An old question.", "experiences": source(), "history": []}]
@@ -270,16 +508,16 @@ def test_experiences_are_required_and_must_be_authorized():
         for field, value in changes.items():
             reply[field] = value
         return reply
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": []}], "revise": []}),
-                                        [], [], {"episode-001"}, 1, check) == ["open_mysteries.append[1]: experiences must be a nonempty list"]
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": source("episode-009")}], "revise": []}),
-                                        [], [], {"episode-001"}, 1, check) == ["open_mysteries.append[1]: unauthorized episode 'episode-009'"]
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "text": "Deeper.", "experiences": source()}]}),
-                                        mysteries, [], {"episode-001"}, 1, check) == ["open_mysteries.revise[1]: invalid original item number 2 (1..1)"]
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": []}], "revise": [], "fade": []}),
+                                        [], [], {"episode-001"}, check) == ["open_mysteries.append[1]: experiences must be a nonempty list"]
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": source("episode-009")}], "revise": [], "fade": []}),
+                                        [], [], {"episode-001"}, check) == ["open_mysteries.append[1]: unauthorized episode 'episode-009'"]
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "text": "Deeper.", "experiences": source()}], "fade": []}),
+                                        mysteries, [], {"episode-001"}, check) == ["open_mysteries.revise[1]: invalid original item number 2 (1..1)"]
     assert vworld.validate_growth_reply(reply_with(world_proposals=[{"kind": "new_place", "name": "A", "proposal": "B", "why": "C", "experiences": []}]),
-                                        [], [], {"episode-001"}, 1, check) == ["world_proposals[1]: experiences must be a nonempty list"]
+                                        [], [], {"episode-001"}, check) == ["world_proposals[1]: experiences must be a nonempty list"]
     assert vworld.validate_growth_reply(reply_with(deep_signal_update={"active_signal_for_diviner": None}),
-                                        [], [], {"episode-001"}, 1, check)
+                                        [], [], {"episode-001"}, check)
     # Revise keeps earlier text and sources in the item's history.
     revised = vworld.apply_growth_ops(mysteries, {"append": [], "revise": [{"replace": [1], "text": "Deeper.", "experiences": source("episode-002")}]})
     assert revised == [{"text": "Deeper.", "experiences": source("episode-002"),
@@ -419,5 +657,5 @@ def test_world_proposals_experience_rejects_story_dates():
         "why": "Spores drifted toward the shore.",
         "experiences": [{"episode_id": "episode-001", "experience": "On 2026-12-01 spores reached the reeds."}],
     }]
-    errors = vworld.validate_growth_reply(reply, [], [], {"episode-001"}, 1, vchron._check_story_dates)
+    errors = vworld.validate_growth_reply(reply, [], [], {"episode-001"}, vchron._check_story_dates)
     assert any("world_proposals[1]" in e for e in errors)

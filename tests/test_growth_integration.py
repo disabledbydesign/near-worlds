@@ -19,7 +19,7 @@ def empty_reply():
         "relationship_updates": [],
         "emergent_traits": {"append": [], "revise": [], "remove": []},
         "form_vocabulary": {"append": [], "revise": []},
-        "developing_notes": {"append": [], "revise": []},
+        "developing_notes": {"start": [], "append_experience": [], "set_status": []},
         "lookup_episodes": [], "lookup_map_history": [], "search_quiet_notes": [],
     }
 
@@ -66,7 +66,7 @@ def test_mixed_lookup_and_incremental_review(monkeypatch):
     first["lookup_episodes"] = ["episode-001"]
     first["search_quiet_notes"] = [{"query": "water", "cursor": None}]
     next_changes = empty_reply()
-    next_changes["developing_notes"]["revise"] = [{"id": "note-001", "status": "active"}]
+    next_changes["developing_notes"]["set_status"] = [{"id": "note-001", "status": "active"}]
     caller, calls = scripted(first, next_changes, empty_reply())
     result, _, _ = run(caller, scope, schema, opts)
     assert result["emergent_traits"] == first["emergent_traits"]
@@ -81,20 +81,60 @@ def test_mixed_lookup_and_incremental_review(monkeypatch):
     assert (character, notes) == original
 
 
-def test_world_knowledge_note_can_be_promoted_in_review(monkeypatch):
+def test_legacy_world_knowledge_note_can_be_quieted_after_promotion_in_review(monkeypatch):
+    """A note tagged world_knowledge before D-ii.5 still validates, renders and quiets."""
     _, notes, scope, schema, opts = setup_resident(monkeypatch)
     notes[0]["status"] = "active"
     notes[0]["related_fields"] = ["world_knowledge"]
+    opts["full_note_ids"] = {"note-001"}
     draft = empty_reply()
     draft["world_knowledge"]["append"] = [{"text": "You think the water may be welcoming.",
         "experiences": [{"episode_id": "episode-005", "experience": "You approached the water."}]}]
-    draft["developing_notes"]["revise"] = [{"id": "note-001", "status": "quiet"}]
+    draft["developing_notes"]["append_experience"] = [{"id": "note-001", "experiences_append": [
+        {"episode_id": "episode-005", "experience": "You approached the water."}]}]
+    draft["developing_notes"]["set_status"] = [{"id": "note-001", "status": "quiet"}]
     caller, calls = scripted(draft, empty_reply())
     result, _, _ = run(caller, scope, schema, opts)
     assert result == draft
     assert len(calls) == 2 and calls[-1][0].endswith(".verify")
     assert opts["result"]["character"]["world"]["knowledge"] == ["You think the water may be welcoming."]
-    assert opts["result"]["developing_notes"][0]["status"] == "quiet"
+    saved = opts["result"]["developing_notes"][0]
+    assert saved["status"] == "quiet" and saved["text"] == "CAT_PRIVATE_QUIET water"
+    assert saved["related_fields"] == ["world_knowledge"]
+    assert [e["episode_id"] for e in saved["experiences"]] == ["episode-001", "episode-005"]
+    assert "CAT_PRIVATE_QUIET water" in json.dumps(calls[1][1])
+
+
+def test_append_experience_to_read_quiet_note_and_rejected_ops_are_reported(monkeypatch):
+    _, notes, scope, schema, opts = setup_resident(monkeypatch)
+    blind = empty_reply()
+    blind["developing_notes"]["append_experience"] = [{"id": "note-001", "experiences_append": [
+        {"episode_id": "episode-005", "experience": "You waited by the water again."}]}]
+    search = empty_reply()
+    search["search_quiet_notes"] = [{"id": "note-001"}]
+    opts["visible_note_ids"].add("note-001")
+    caller, calls = scripted(blind, search, blind, empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    assert "must be read in full" in json.dumps(calls[1][1])
+    assert result["developing_notes"]["append_experience"] == blind["developing_notes"]["append_experience"]
+    saved = opts["result"]["developing_notes"][0]
+    assert saved["status"] == "quiet" and saved["text"] == notes[0]["text"]
+    assert [e["episode_id"] for e in saved["experiences"]] == ["episode-001", "episode-005"]
+
+
+def test_growth_prompt_carries_the_three_note_operations():
+    prompt = (Path(__file__).resolve().parent.parent / "prompts" / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8")
+    drafts = (Path(__file__).resolve().parent.parent / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    fragments = drafts.split("### Equal-prominence JSON fragments for `developing_notes`", 1)[1].split("```markdown\n", 1)[1].split("\n```", 1)[0].splitlines()
+    assert len(fragments) == 3
+    for line in fragments:
+        assert line in prompt.splitlines()
+    assert "**`developing_notes`** (`start`, `append_experience`, `set_status`)" in prompt
+    assert "(`append`, `revise`): Your private working notes" not in prompt
+    assert "developing_notes.revise" not in prompt and "Quieting a note (`revise`" not in prompt
+    assert '"developing_notes":{"start":[],"append_experience":[],"set_status":[]}' in prompt
+    assert '"developing_notes":{"append":[],"revise":[]}' not in prompt
+    assert "8 `world_knowledge`" not in prompt
 
 
 def test_incremental_corrections_keep_earlier_changes_after_rejected_response(monkeypatch):
@@ -335,17 +375,17 @@ def test_growth_schema_rejects_map_removal_and_unknown_keys(monkeypatch, unknown
 def test_proposed_note_preview_has_no_id_and_replacement_edits_addition(monkeypatch):
     _, _, scope, schema, opts = setup_resident(monkeypatch)
     first = empty_reply()
-    first["developing_notes"]["append"] = [{"text": "First note", "related_fields": ["emergent_traits"],
+    first["developing_notes"]["start"] = [{"text": "First note", "related_fields": ["emergent_traits"],
                                              "related_residents": [], "experiences_append": [
         {"episode_id": "episode-005", "experience": "You paused."}]}]
     replacement = copy.deepcopy(first)
-    replacement["developing_notes"]["append"][0]["text"] = "Revised note"
+    replacement["developing_notes"]["start"][0]["text"] = "Revised note"
     replacement["withdraw_staged_changes"] = ["change-001"]
     caller, calls = scripted(first, replacement, empty_reply())
     result, _, _ = run(caller, scope, schema, opts)
     first_review = json.dumps(calls[1][1])
-    assert "draft_append_index" in first_review and 'note-002' not in first_review
-    assert result["developing_notes"]["append"][0]["text"] == "Revised note"
+    assert "draft_start_index" in first_review and 'note-002' not in first_review
+    assert result["developing_notes"]["start"][0]["text"] == "Revised note"
     assert opts["result"]["developing_notes"][-1]["id"] == "note-002"
     assert opts["result"]["developing_notes"][-1]["text"] == "Revised note"
 

@@ -494,8 +494,11 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
             resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx)
         if entries:
             sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
+        # World Pass 2's own developing notes are never rendered for the Diviner;
+        # a faded mystery stays in the ledger's history only.
         for key in ("open_mysteries", "emerging_themes"):
-            items = [item if isinstance(item, str) else item.get("text", "") for item in state.get(key) or []]
+            items = [item if isinstance(item, str) else item.get("text", "") for item in state.get(key) or []
+                     if isinstance(item, str) or item.get("active", True) is not False]
             items = [item.strip() for item in items if item and item.strip()]
             if items:
                 sections.append(_t(ctx, f"diviner_story.{key}") + "\n\n" + "\n".join("- " + item for item in items))
@@ -546,7 +549,9 @@ def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     sections = []
     if entries:
         sections.append(_t(ctx, "narrator_story.world_entries") + "\n\n" + entries)
-    items = [item if isinstance(item, str) else item.get("text", "") for item in state.get("open_mysteries") or []]
+    # Faded mysteries and World Pass 2's own developing notes never reach the narrator.
+    items = [item if isinstance(item, str) else item.get("text", "") for item in state.get("open_mysteries") or []
+             if isinstance(item, str) or item.get("active", True) is not False]
     items = [item.strip() for item in items if item and item.strip()]
     if items:
         sections.append(_t(ctx, "narrator_story.open_mysteries") + "\n\n" + "\n".join("- " + item for item in items))

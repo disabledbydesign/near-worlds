@@ -3,8 +3,9 @@
 Pass 1, ``chronicler.record.world`` (temperature 0.4), tends ``world_entries``.
 Pass 2, ``chronicler.growth.world`` (temperature 0.55), runs after Pass 1
 confirms and reads Pass 1's staged entries as read-only context; it tends
-``open_mysteries``, ``emerging_themes``, the deep signal and report-only
-``world_proposals``. Both read the outward world only and are driven by
+``open_mysteries``, its own ``world_developing_notes`` (working threads kept in
+the ledger and shown to no other role), ``emerging_themes`` (three or more
+distinct cited episodes), the deep signal and report-only ``world_proposals``. Both read the outward world only and are driven by
 ``venus_chronicler_drafts.run_incremental_loop``. Nothing is applied here: the
 caller applies both confirmed replies together inside the ``before/`` boundary.
 Every call's verbatim input and reply is saved beside the other Chronicler files.
@@ -14,6 +15,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -30,9 +32,11 @@ TEMPERATURES = {RECORD_LABEL: 0.4, GROWTH_LABEL: 0.55}
 SOFT_WORLD_ENTRIES = 15
 SOFT_OPEN_MYSTERIES = 12
 SOFT_EMERGING_THEMES = 8
-FIRST_THEME_EPISODE = 3
-PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening")
-GROWTH_FIELDS = ("open_mysteries", "emerging_themes", "world_proposals")
+THEME_MIN_EPISODES = 3
+PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening", "happening_turn")
+GROWTH_FIELDS = ("open_mysteries", "world_developing_notes", "emerging_themes", "world_proposals")
+NOTE_OPERATIONS = ("start", "append_experience", "set_status")
+NOTE_STATUSES = ("active", "quiet")
 
 # Plan §3.8, gentle verification for both world passes. Pass 2 adds the
 # bracketed signal clause; Pass 1 omits it.
@@ -44,6 +48,12 @@ _VERIFY = ("Look over your staged changes and preview to check that each update 
            "Return only new changes or withdrawals and any lookups, or return empty changes, lookups, and withdrawals{signal} to confirm.")
 RECORD_VERIFY = _VERIFY.format(signal="")
 GROWTH_VERIFY = _VERIFY.format(signal=" with the complete signal values shown in the preview")
+
+
+def current_happening_turns(rules: dict | None = None) -> list[str]:
+    """The turns dice can currently roll for happenings: the keys of ``rules/dice.toml`` ``[turns]``."""
+    import venus_dice as vdice
+    return list(vdice.rule(rules if rules is not None else vdice.load_rules(), "turns"))
 
 
 class WorldPassHeld(RuntimeError):
@@ -63,15 +73,24 @@ def temperature_for(label: str, default: float) -> float:
 # ---------------------------------------------------------------------------
 
 def normalize_items(items: list | None) -> list[dict]:
-    """Items are {"text", "experiences", "history"}; a bare string has no record yet."""
+    """Items are {"text", "experiences", "history"}, plus ``"active": False`` once
+    faded; a bare string has no record yet."""
     out = []
     for item in items or []:
         if isinstance(item, dict):
-            out.append({"text": str(item.get("text") or ""), "experiences": copy.deepcopy(item.get("experiences") or []),
-                        "history": copy.deepcopy(item.get("history") or [])})
+            norm = {"text": str(item.get("text") or ""), "experiences": copy.deepcopy(item.get("experiences") or []),
+                    "history": copy.deepcopy(item.get("history") or [])}
+            if item.get("active", True) is False:
+                norm["active"] = False
+            out.append(norm)
         else:
             out.append({"text": str(item), "experiences": [], "history": []})
     return out
+
+
+def active_items(items: list | None) -> list:
+    """Items still open: a faded mystery stays in the ledger's history, inactive."""
+    return [item for item in items or [] if not isinstance(item, dict) or item.get("active", True) is not False]
 
 
 def item_text(item: Any) -> str:
@@ -79,29 +98,119 @@ def item_text(item: Any) -> str:
 
 
 def apply_growth_ops(items: list | None, ops: dict) -> list[dict]:
-    """Apply validated append/revise operations; revise keeps earlier text and sources in history."""
+    """Apply validated append/revise/fade operations against the active items' numbers.
+
+    Revise keeps earlier text and sources in history; fade keeps the item, inactive,
+    with its fading sources in history.
+    """
     slots = normalize_items(items)
+    active = active_items(slots)
     merged: set[int] = set()
     for rev in ops.get("revise") or []:
         indices = sorted(rev["replace"])
-        target = slots[indices[0] - 1]
+        target = active[indices[0] - 1]
         history = list(target["history"]) + [{"text": target["text"], "experiences": target["experiences"]}]
         for index in indices[1:]:
-            other = slots[index - 1]
+            other = active[index - 1]
             history.extend(other["history"])
             history.append({"text": other["text"], "experiences": other["experiences"]})
-            merged.add(index)
+            merged.add(id(other))
         target.update({"text": rev["text"], "experiences": copy.deepcopy(rev["experiences"]), "history": history})
-    result = [item for number, item in enumerate(slots, 1) if number not in merged]
+    for fade in ops.get("fade") or []:
+        target = active[fade["index"] - 1]
+        target["history"].append({"fade": copy.deepcopy(fade["experiences"])})
+        target["active"] = False
+    result = [item for item in slots if id(item) not in merged]
     result.extend({"text": item["text"], "experiences": copy.deepcopy(item["experiences"]), "history": []}
                   for item in ops.get("append") or [])
     return result
 
 
-def _experience_errors(item: dict, authorized: set[str], label: str) -> list[str]:
-    experiences = item.get("experiences")
+# ---------------------------------------------------------------------------
+# world_developing_notes: Pass 2's own working threads (never shown to other roles)
+# ---------------------------------------------------------------------------
+
+def normalize_notes(notes: list | None) -> list[dict]:
+    """Stored notes are {"id", "status", "text", "experiences"}; a ledger without any is []."""
+    out = []
+    for note in notes or []:
+        if isinstance(note, dict) and isinstance(note.get("id"), str):
+            out.append({"id": note["id"], "status": note.get("status") if note.get("status") in NOTE_STATUSES else "active",
+                        "text": str(note.get("text") or ""), "experiences": copy.deepcopy(note.get("experiences") or [])})
+    return out
+
+
+def active_notes(notes: list | None) -> list[dict]:
+    return [note for note in normalize_notes(notes) if note["status"] == "active"]
+
+
+def apply_notes_ops(notes: list | None, ops: dict | None) -> list[dict]:
+    """Apply validated note operations; untouched notes and every note's text are kept.
+
+    A started note gets the next code-assigned ``wnote-NNN`` ID for this collection.
+    """
+    result = normalize_notes(notes)
+    ops = ops or {}
+    by_id = {note["id"]: note for note in result}
+    for change in ops.get("append_experience") or []:
+        by_id[change["id"]]["experiences"].extend(copy.deepcopy(change["experiences_append"]))
+    for change in ops.get("set_status") or []:
+        by_id[change["id"]]["status"] = change["status"]
+    number = max((int(m.group(1)) for ident in by_id if (m := re.fullmatch(r"wnote-(\d+)", ident))), default=0)
+    for start in ops.get("start") or []:
+        number += 1
+        result.append({"id": f"wnote-{number:03d}", "status": "active", "text": start["text"],
+                       "experiences": copy.deepcopy(start["experiences_append"])})
+    return result
+
+
+def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
+                       check_story_dates: Callable[[str, list[str], list[str]], None]) -> list[str]:
+    """Only supplied (active) note IDs, authorized episodes, one operation of a kind per note."""
+    field = "world_developing_notes"
+    if not isinstance(ops, dict):
+        return [f"{field}: expected an operations object"]
+    supplied = {note["id"] for note in active_notes(notes)}
+    errors: list[str] = []
+    for operation in NOTE_OPERATIONS:
+        entries = ops.get(operation)
+        if not isinstance(entries, list):
+            errors.append(f"{field}.{operation}: expected a list")
+            continue
+        used: set[str] = set()
+        for pos, item in enumerate(entries, 1):
+            label = f"{field}.{operation}[{pos}]"
+            if not isinstance(item, dict):
+                errors.append(f"{label}: expected an object")
+                continue
+            texts: list[str] = []
+            if operation == "start":
+                if not isinstance(item.get("text"), str) or not item["text"].strip():
+                    errors.append(f"{label}: text must be nonempty")
+                else:
+                    texts.append(item["text"])
+            else:
+                ident = item.get("id")
+                if not isinstance(ident, str) or ident not in supplied:
+                    errors.append(f"{label}: unknown note ID {ident!r}; use only the supplied active note IDs ({sorted(supplied)})")
+                elif ident in used:
+                    errors.append(f"{label}: note ID {ident!r} used more than once in {operation}")
+                else:
+                    used.add(ident)
+            if operation == "set_status":
+                if item.get("status") not in NOTE_STATUSES:
+                    errors.append(f"{label}: status must be one of {list(NOTE_STATUSES)}")
+            else:
+                errors.extend(_experience_errors(item, authorized, label, key="experiences_append"))
+                texts.extend(str(e.get("experience") or "") for e in item.get("experiences_append") or [] if isinstance(e, dict))
+            check_story_dates(label, texts, errors)
+    return errors
+
+
+def _experience_errors(item: dict, authorized: set[str], label: str, key: str = "experiences") -> list[str]:
+    experiences = item.get(key)
     if not isinstance(experiences, list) or not experiences:
-        return [f"{label}: experiences must be a nonempty list"]
+        return [f"{label}: {key} must be a nonempty list"]
     errors = []
     for exp in experiences:
         if not isinstance(exp, dict):
@@ -114,9 +223,10 @@ def _experience_errors(item: dict, authorized: set[str], label: str) -> list[str
     return errors
 
 
-def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized, episode: int,
-                          check_story_dates: Callable[[str, list[str], list[str]], None]) -> list[str]:
-    """Pass 2 rules the schema cannot hold: numbering, sources, Episode 1–2 themes, signal values."""
+def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized,
+                          check_story_dates: Callable[[str, list[str], list[str]], None],
+                          notes: list | None = None) -> list[str]:
+    """Pass 2 rules the schema cannot hold: numbering, sources, note IDs, three-episode themes, signal values."""
     if not isinstance(reply, dict):
         return ["expected a JSON object"]
     errors: list[str] = []
@@ -126,11 +236,9 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
         if not isinstance(ops, dict):
             errors.append(f"{field}: expected an operations object")
             continue
-        if field == "emerging_themes" and episode < FIRST_THEME_EPISODE and (ops.get("append") or ops.get("revise")):
-            errors.append(f"emerging_themes must stay empty on Episodes 1 and 2 (this is Episode {episode}); "
-                          "motifs need three or more episodes")
+        count = len(active_items(current))
         used: set[int] = set()
-        for operation in ("append", "revise"):
+        for operation in ("append", "revise", "fade") if field == "open_mysteries" else ("append", "revise"):
             entries = ops.get(operation)
             if not isinstance(entries, list):
                 errors.append(f"{field}.{operation}: expected a list")
@@ -140,22 +248,30 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                 if not isinstance(item, dict):
                     errors.append(f"{label}: expected an object")
                     continue
-                if not isinstance(item.get("text"), str) or not item["text"].strip():
+                if operation != "fade" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
                     errors.append(f"{label}: text must be nonempty")
-                if operation == "revise":
-                    replace = item.get("replace")
+                if operation in ("revise", "fade"):
+                    replace = item.get("replace") if operation == "revise" else [item.get("index")]
                     if not isinstance(replace, list) or not replace:
                         errors.append(f"{label}: replace must be a nonempty list")
                         replace = []
                     for index in replace:
-                        if type(index) is not int or not 1 <= index <= len(current):
-                            errors.append(f"{label}: invalid original item number {index!r} (1..{len(current)})")
+                        if type(index) is not int or not 1 <= index <= count:
+                            errors.append(f"{label}: invalid original item number {index!r} (1..{count})")
                         elif index in used:
                             errors.append(f"{label}: original item number {index} used more than once")
                         else:
                             used.add(index)
                 errors.extend(_experience_errors(item, authorized, label))
+                if field == "emerging_themes" and operation in ("append", "revise"):
+                    cited = {e.get("episode_id") for e in item.get("experiences") or []
+                             if isinstance(e, dict) and isinstance(e.get("episode_id"), str)}
+                    if len(cited) < THEME_MIN_EPISODES:
+                        errors.append(f"{label}: a theme must cite {THEME_MIN_EPISODES} or more distinct episode IDs in experiences "
+                                      f"(found {len(cited)}); request a scrolled-out episode in lookup_episodes before citing it, "
+                                      "or keep the thread in world_developing_notes")
                 check_story_dates(label, [str(item.get("text") or ""), *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
+    errors.extend(validate_notes_ops(reply.get("world_developing_notes"), notes, authorized, check_story_dates))
     proposals = reply.get("world_proposals")
     if not isinstance(proposals, list):
         errors.append("world_proposals: expected a list")
@@ -212,11 +328,31 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
         "required": ["world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
 
 
-def growth_schema(*, episode: int, has_mysteries: bool, has_themes: bool) -> dict:
-    mysteries = vgrowth.numbered_schema()
+def notes_schema(note_ids: list[str]) -> dict:
+    """``world_developing_notes``: start, append_experience and set_status (IDs from the supplied notes)."""
+    experiences = vgrowth.experiences_schema()
+    start = {"type": "object", "properties": {"text": {"type": "string"}, "experiences_append": experiences},
+             "required": ["text", "experiences_append"], "additionalProperties": False}
+    ident = {"type": "string", "enum": list(note_ids)}
+    append = {"type": "object", "properties": {"id": ident, "experiences_append": experiences},
+              "required": ["id", "experiences_append"], "additionalProperties": False}
+    status = {"type": "object", "properties": {"id": ident, "status": {"type": "string", "enum": list(NOTE_STATUSES)}},
+              "required": ["id", "status"], "additionalProperties": False}
+    closed = {"type": "array", "maxItems": 0}
+    props = {"start": {"type": "array", "items": start},
+             "append_experience": {"type": "array", "items": append} if note_ids else closed,
+             "set_status": {"type": "array", "items": status} if note_ids else closed}
+    return {"type": "object", "properties": props, "required": list(NOTE_OPERATIONS), "additionalProperties": False}
+
+
+def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] | None = None) -> dict:
+    mysteries = vgrowth.numbered_schema(removable=True)
+    mysteries["properties"]["fade"] = mysteries["properties"].pop("remove")
+    mysteries["required"] = ["append", "revise", "fade"]
     if not has_mysteries:
         mysteries["properties"]["revise"] = {"type": "array", "maxItems": 0}
-    themes = vgrowth.numbered_schema(disabled=episode < FIRST_THEME_EPISODE)
+        mysteries["properties"]["fade"] = {"type": "array", "maxItems": 0}
+    themes = vgrowth.numbered_schema()
     if not has_themes:
         themes["properties"]["revise"] = {"type": "array", "maxItems": 0}
     proposal = {"type": "object", "properties": {
@@ -228,12 +364,13 @@ def growth_schema(*, episode: int, has_mysteries: bool, has_themes: bool) -> dic
         "pending_reply_for_away_anglerfish": {"type": ["string", "null"]}},
         "required": ["active_signal_for_diviner", "pending_reply_for_away_anglerfish"], "additionalProperties": False}
     return {"type": "object", "properties": {
-        "open_mysteries": mysteries, "emerging_themes": themes, "deep_signal_update": signal,
+        "open_mysteries": mysteries, "world_developing_notes": notes_schema(note_ids or []),
+        "emerging_themes": themes, "deep_signal_update": signal,
         "world_proposals": {"type": "array", "items": proposal},
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-        "required": ["open_mysteries", "emerging_themes", "deep_signal_update", "world_proposals",
-                     "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+        "required": ["open_mysteries", "world_developing_notes", "emerging_themes", "deep_signal_update",
+                     "world_proposals", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +429,8 @@ class WorldPasses:
 
     def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
-                 block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None]) -> None:
+                 block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
+                 happening_turns: list[str] | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
         self.episode, self.episode_id = int(episode), f"episode-{int(episode):03d}"
         self.places, self.residents = places, dict(residents)
@@ -304,6 +442,9 @@ class WorldPasses:
         self.entries = copy.deepcopy(world_state.get("world_entries") or [])
         self.mysteries = normalize_items(world_state.get("open_mysteries"))
         self.themes = normalize_items(world_state.get("emerging_themes"))
+        # Pass 2's own working threads; an older ledger without them starts with none.
+        self.dev_notes = normalize_notes(world_state.get("world_developing_notes"))
+        self.turns = list(happening_turns) if happening_turns is not None else current_happening_turns()
         self.signal = {"active_signal_for_diviner": signal.get("active_signal_for_diviner"),
                        "pending_reply_for_away_anglerfish": signal.get("pending_reply_for_away_anglerfish")}
         prior = sorted((r for r in world_episodes if r.get("id") != self.episode_id), key=lambda r: int(r["episode"]))
@@ -330,6 +471,7 @@ class WorldPasses:
         return "\n" + self.notes["soft_consolidate_note"].replace("{count}", str(count)).replace("{threshold}", str(soft))
 
     def _numbered(self, items: list[dict], soft: int) -> str:
+        items = active_items(items)
         if not items:
             return self.labels["none_yet"]
         lines = []
@@ -339,6 +481,22 @@ class WorldPasses:
             if citations:
                 lines.append(self._fill("item_episodes", citations=citations))
         return "\n".join(lines) + self._cue(len(items), soft)
+
+    def _notes_listing(self) -> str:
+        notes = active_notes(self.dev_notes)
+        if not notes:
+            return self.labels["none_yet"]
+        lines = []
+        for note in notes:
+            lines.append(f"- {note['id']}: {note['text']}")
+            citations = "; ".join(f"{e.get('episode_id')}: {e.get('experience')}" for e in note["experiences"])
+            if citations:
+                lines.append(self._fill("item_episodes", citations=citations))
+        return "\n".join(lines)
+
+    def _turns_section(self) -> str:
+        return (self.labels["turns_heading"] + "\n\n" + self.labels["turns_intro"] + "\n\n"
+                + "\n".join(f"- {turn}" for turn in self.turns))
 
     def _episodes_section(self) -> str:
         parts = [self.labels["episodes_heading"], "",
@@ -365,17 +523,17 @@ class WorldPasses:
                 {"role": "user", "content": self._fill("record_request", episode=self.episode)}]
 
     def growth_messages(self, record_preview: dict) -> list[dict]:
-        themes = self._numbered(self.themes, SOFT_EMERGING_THEMES)
-        if self.episode < FIRST_THEME_EPISODE:
-            themes += "\n\n" + self._fill("themes_closed", episode=self.episode)
+        themes = self._numbered(self.themes, SOFT_EMERGING_THEMES) + "\n\n" + self.labels["themes_rule"]
         system = "\n\n".join([
             self.growth_prompt,
             self.labels["staged_entries_heading"] + "\n\n" + self.labels["staged_entries_intro"] + "\n\n"
             + json.dumps(record_preview, ensure_ascii=False, indent=2),
             self.labels["mysteries_heading"] + "\n\n" + self._numbered(self.mysteries, SOFT_OPEN_MYSTERIES),
+            self.labels["world_developing_notes_heading"] + "\n\n" + self._notes_listing(),
             self.labels["themes_heading"] + "\n\n" + themes,
             self.labels["signal_heading"] + "\n\n" + self.labels["signal_intro"] + "\n\n"
             + json.dumps(self.signal, ensure_ascii=False, indent=2),
+            self._turns_section(),
             self._episodes_section(),
         ])
         return [{"role": "system", "content": system},
@@ -385,7 +543,8 @@ class WorldPasses:
         return record_schema(self.place_names, self.reach_ids, self.residents, has_entries=bool(active_world_entries(self.entries)))
 
     def growth_schema(self) -> dict:
-        return growth_schema(episode=self.episode, has_mysteries=bool(self.mysteries), has_themes=bool(self.themes))
+        return growth_schema(has_mysteries=bool(active_items(self.mysteries)), has_themes=bool(active_items(self.themes)),
+                             note_ids=[note["id"] for note in active_notes(self.dev_notes)])
 
     # -- previews --------------------------------------------------------------
     def record_preview(self, draft: dict) -> dict:
@@ -399,9 +558,13 @@ class WorldPasses:
         }
 
     def growth_preview(self, draft: dict) -> dict:
-        shown = lambda items: [{"text": i["text"], "experiences": i["experiences"]} for i in items]
+        shown = lambda items: [{"text": i["text"], "experiences": i["experiences"]} for i in active_items(items)]
+        before = {note["id"]: note["status"] for note in self.dev_notes}
+        notes = [note for note in apply_notes_ops(self.dev_notes, draft["world_developing_notes"])
+                 if note["status"] == "active" or before.get(note["id"]) != note["status"]]
         return {
             "open_mysteries_after_this_episode": shown(apply_growth_ops(self.mysteries, draft["open_mysteries"])),
+            "world_developing_notes_after_this_episode": notes,
             "emerging_themes_after_this_episode": shown(apply_growth_ops(self.themes, draft["emerging_themes"])),
             "signal_values": copy.deepcopy(draft["deep_signal_update"]),
             "world_proposals_for_the_episode_report": copy.deepcopy(draft["world_proposals"]),
@@ -467,7 +630,7 @@ class WorldPasses:
                                             self.residents, visible, self.check_story_dates)
 
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
-        return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.episode, self.check_story_dates)
+        return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.check_story_dates, notes=self.dev_notes)
 
     def run(self, *, caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int) -> dict:
         """Pass 1 to confirmation, then Pass 2 with Pass 1's staged entries; raise WorldPassHeld otherwise."""

@@ -7,12 +7,13 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
      Proposes updates to `world/story/state/<char>.md`, `<char>.toml`, and cross-episode conditions.
   2. World Chroniclers (two sequential passes, `tools/venus_world_passes.py`):
      `chronicler.record.world` tends `world_entries`; then `chronicler.growth.world` reads its
-     staged entries and tends `open_mysteries`, `emerging_themes`, the Anglerfish deep signal and
+     staged entries and tends `open_mysteries`, its own `world_developing_notes` (kept in the ledger,
+     never shown to another role), `emerging_themes`, the Anglerfish deep signal and
      report-only `world_proposals`. Both read the outward world only (never journals, notices or
      private readings). The world's episode history is a deterministic digest written by code.
   3. Deterministic Python Rule Checks:
      - Soft limit adjustments: first-meeting `closeness = 0`, subsequent `|Δcloseness| <= 1` in
-       `[-2, +3]`, and list caps. `emerging_themes` is refused on Episodes 1–2.
+       `[-2, +3]`, and list caps. An `emerging_themes` change must cite three or more distinct episodes.
      - Hard errors (1 automatic retry on malformed JSON/enum; otherwise holds the run and blocks
        `--apply` so `world/` is never touched): invalid JSON, leaked calendar dates/clock times,
        unknown character/place/condition slugs, or TOML round-trip mismatch.
@@ -167,6 +168,8 @@ def default_world_state() -> dict[str, Any]:
         "world_entries": [],
         "open_mysteries": [],
         "emerging_themes": [],
+        # World Pass 2's own working threads: never rendered for the Diviner, narrator or residents.
+        "world_developing_notes": [],
     }
 
 
@@ -1391,13 +1394,13 @@ def render_world_state_md(
         anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", []))
         lines.append(f"- {entry['text'].strip()}" + (f" ({anchors})" if anchors else ""))
     lines += ["", sr["mysteries_heading"], ""]
-    for m in mysteries:
+    for m in vworld.active_items(mysteries):
         lines.append(f"- {vworld.item_text(m).strip()}")
     if active_deep_signal:
         lines += ["", sr["deep_signal_heading"], "", f"- {active_deep_signal.strip()}"]
-    if emerging_themes:
+    if vworld.active_items(emerging_themes):
         lines += ["", sr["emerging_themes_heading"], ""]
-        for th in emerging_themes:
+        for th in vworld.active_items(emerging_themes):
             lines.append(f"- {vworld.item_text(th).strip()}")
     return "\n".join(lines).strip() + "\n"
 
@@ -1746,12 +1749,15 @@ def validate_and_prepare_updates(
         entries = copy.deepcopy(prior_ws.get("world_entries") or [])
         mysteries = vworld.normalize_items(prior_ws.get("open_mysteries"))
         themes = vworld.normalize_items(prior_ws.get("emerging_themes"))
+        # A ledger from before world_developing_notes existed has none yet.
+        world_notes = vworld.normalize_notes(prior_ws.get("world_developing_notes"))
         if not w_missing:
-            if episode_num < vworld.FIRST_THEME_EPISODE and any((world_reply.get("emerging_themes") or {}).values()):
-                hard_errors.append(f"world passes: emerging_themes must stay empty on Episode {episode_num}")
+            # Pass 2 already enforced the three-episode rule on new theme changes;
+            # standing themes from earlier episodes are carried as they are.
             try:
                 entries = apply_world_entries_ops(entries, world_reply["world_entries"])
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
+                world_notes = vworld.apply_notes_ops(world_notes, world_reply.get("world_developing_notes"))
                 themes = vworld.apply_growth_ops(themes, world_reply["emerging_themes"])
             except (KeyError, TypeError, IndexError, ValueError) as exc:
                 hard_errors.append(f"world passes: cannot apply confirmed changes ({exc})")
@@ -1784,12 +1790,14 @@ def validate_and_prepare_updates(
             "world_entries": entries,
             "open_mysteries": mysteries,
             "emerging_themes": themes,
+            "world_developing_notes": world_notes,
         }
 
         _check_story_dates(
             "world passes",
-            [*(e.get("text", "") for e in active_world_entries(entries)), *(m["text"] for m in mysteries),
-             *(t["text"] for t in themes), active_sig or "", pending_rep or ""],
+            [*(e.get("text", "") for e in active_world_entries(entries)), *(m["text"] for m in vworld.active_items(mysteries)),
+             *(t["text"] for t in vworld.active_items(themes)), *(n["text"] for n in vworld.active_notes(world_notes)),
+             active_sig or "", pending_rep or ""],
             hard_errors,
         )
 
@@ -2317,12 +2325,12 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             result["developing_notes"] = [note for note in result["developing_notes"]
                                           if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             original_ids = {note.get("id") for note in opts["notes"]}
-            appended_number = 0
+            started_number = 0
             for note in result["developing_notes"]:
                 if note.get("id") not in original_ids:
-                    appended_number += 1
+                    started_number += 1
                     note.pop("id", None)
-                    note["draft_append_index"] = appended_number
+                    note["draft_start_index"] = started_number
             result["character"] = vgrowth.resident_visible_sheet(result["character"])
             return result
 

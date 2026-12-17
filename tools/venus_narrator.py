@@ -2179,7 +2179,8 @@ def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str
     mysteries = raw_mysteries if isinstance(raw_mysteries, list) else (raw_mysteries.get("append", []) if isinstance(raw_mysteries, dict) else [])
     themes = raw_themes if isinstance(raw_themes, list) else (raw_themes.get("append", []) if isinstance(raw_themes, dict) else [])
     # Stage 2 items are {"text", "experiences", "history"}; older summaries hold strings.
-    mysteries = [m.get("text", "") if isinstance(m, dict) else m for m in mysteries]
+    mysteries = [m.get("text", "") if isinstance(m, dict) else m for m in mysteries
+                 if not isinstance(m, dict) or m.get("active", True) is not False]
     themes = [t.get("text", "") if isinstance(t, dict) else t for t in themes]
     dsu = w_rep.get("deep_signal_update") or {}
     out += ["### What Carries Forward in World & Files", ""]

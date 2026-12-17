@@ -55,7 +55,7 @@ def test_map_stores_nested_experience_and_keeps_source_in_history():
 def test_preview_uses_original_state_and_does_not_mutate_inputs():
     character = {"personality": {"emergent_traits": ["You hesitate."]}, "world": {"knowledge": []}}
     obj = _response()
-    obj.update({"known_places": {"append": [], "revise": []}, "developing_notes": {"append": [], "revise": []}})
+    obj.update({"known_places": {"append": [], "revise": []}, "developing_notes": {"start": [], "append_experience": [], "set_status": []}})
     obj["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE}]
     preview = growth.preview(character, [], obj, resident="cat", episode=1, allowed={"episode-001"}, targets=set(), visible_quiet_ids=set())
     assert preview["character"]["personality"]["emergent_traits"] == ["You hesitate.", "You try again."]
@@ -65,16 +65,20 @@ def test_preview_uses_original_state_and_does_not_mutate_inputs():
 def test_schema_checker_rejects_extra_note_fields_and_duplicate_tags():
     import venus_developing_notes as notes
     schema = notes.edit_schema()
-    obj = {"append": [{"text": "You pause.", "related_fields": ["emergent_traits", "emergent_traits"], "related_residents": [], "experiences_append": SOURCE, "unexpected": True}], "revise": []}
+    obj = {"start": [{"text": "You pause.", "related_fields": ["emergent_traits", "emergent_traits"], "related_residents": [], "experiences_append": SOURCE, "unexpected": True}], "append_experience": [], "set_status": []}
     assert growth.validate_schema(obj, schema)
 
 
-def test_note_text_revision_schema_requires_new_experience_but_status_only_does_not():
+def test_note_schema_has_no_text_rewrite_and_append_needs_new_experience():
     import venus_developing_notes as notes
     schema = notes.edit_schema()
-    assert growth.validate_schema({"append": [], "revise": [{"id": "note-001", "text": "Changed."}]}, schema)
-    assert not growth.validate_schema({"append": [], "revise": [{"id": "note-001", "status": "quiet"}]}, schema)
-    assert not growth.validate_schema({"append": [], "revise": [{"id": "note-001", "text": "Changed.", "experiences_append": SOURCE}]}, schema)
+    empty = {"start": [], "append_experience": [], "set_status": []}
+    assert growth.validate_schema({**empty, "append_experience": [{"id": "note-001", "text": "Changed.", "experiences_append": SOURCE}]}, schema)
+    assert growth.validate_schema({**empty, "append_experience": [{"id": "note-001", "experiences_append": []}]}, schema)
+    assert growth.validate_schema({**empty, "set_status": [{"id": "note-001", "status": "quiet", "text": "Changed."}]}, schema)
+    assert growth.validate_schema({"append": [], "revise": [{"id": "note-001", "status": "quiet"}]}, schema)
+    assert not growth.validate_schema({**empty, "set_status": [{"id": "note-001", "status": "quiet"}]}, schema)
+    assert not growth.validate_schema({**empty, "append_experience": [{"id": "note-001", "experiences_append": SOURCE}]}, schema)
 
 
 def test_relationship_schema_restricts_first_meeting_closeness():

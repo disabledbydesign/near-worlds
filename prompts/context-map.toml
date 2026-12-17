@@ -727,7 +727,7 @@ blocks = [
 
 [contexts."chronicler.growth.world"]
 role = "chronicler"
-description = "World Pass 2 (temperature 0.55), after Pass 1 confirms: tends open_mysteries, emerging_themes (Episode 3+), the deep signal and report-only world_proposals; tools/venus_world_passes.py adds Pass 1's staged entries, the numbered lists, signal values and world episode digests"
+description = "World Pass 2 (temperature 0.55), after Pass 1 confirms: tends open_mysteries, its own world_developing_notes, emerging_themes (three or more distinct episodes), the deep signal and report-only world_proposals; tools/venus_world_passes.py adds Pass 1's staged entries, the numbered lists, active notes, signal values, current happening turns and world episode digests"
 blocks = [
   { id = "world_opening" },
   { id = "roles_overview" },
