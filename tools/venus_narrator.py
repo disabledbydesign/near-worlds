@@ -330,7 +330,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
         schema["properties"]["resident_happening_views"] = {
             "type": "array", **({} if eligible and active_happenings else {"maxItems": 0}),
             "items": {"type": "object", "properties": {
-                "resident": {"type": "string", "enum": eligible},
+                "resident": {"type": "string", "enum": eligible} if eligible else {"type": "string"},
                 "happening": happening_name,
                 "status": {"type": "string", "enum": ["continue", "end"]},
                 "experience": {"type": ["string", "null"]},

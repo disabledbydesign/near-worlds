@@ -681,6 +681,43 @@ def test_ollama_request_refuses_silent_context_truncation(monkeypatch):
     assert captured["truncate"] is False and captured["shift"] is False
 
 
+def test_ollama_caps_output_and_retries_a_runaway_reply(monkeypatch, capsys):
+    sent = []
+    replies = [b'{"done_reason":"length","message":{"content":"{\\"a\\": \\"loop loop"}}',
+               b'{"done_reason":"stop","message":{"content":"{}"}}']
+    class Response:
+        def __init__(self, body):
+            self.body = body
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return self.body
+    def fake_open(request, timeout):
+        sent.append(json.loads(request.data.decode("utf-8")))
+        return Response(replies[len(sent) - 1])
+    monkeypatch.setattr(currents.urllib.request, "urlopen", fake_open)
+    result = currents.call_ollama("test-model", [], 100, 0.5, False)
+    assert result["done_reason"] == "stop" and len(sent) == 2
+    assert all(body["options"]["num_predict"] == currents.MAX_OUTPUT_TOKENS for body in sent)
+    assert "hit the" in capsys.readouterr().out
+
+
+def test_ollama_gives_back_a_cut_off_reply_after_the_retries(monkeypatch):
+    calls = []
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return b'{"done_reason":"length","message":{"content":"{\\"a\\": "}}'
+    monkeypatch.setattr(currents.urllib.request, "urlopen", lambda request, timeout: calls.append(1) or Response())
+    result = currents.call_ollama("test-model", [], 100, 0.5, False)
+    assert result["done_reason"] == "length" and len(calls) == currents.MAX_LENGTH_RETRIES + 1
+
+
 def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_path):
     wb, story = _copy_world_sandbox(tmp_path)
     ep_dir, div = _synthetic_episode_dir(tmp_path, wb)

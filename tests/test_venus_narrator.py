@@ -185,7 +185,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             views = []
             if mode == "multinatural" and label.endswith(".r1"):
                 props = schema["properties"]["resident_happening_views"]["items"]["properties"]
-                eligible = props["resident"]["enum"]
+                eligible = props["resident"].get("enum", [])
                 if eligible:
                     view_holder["resident"] = eligible[0]
                     view_holder["happening"] = props["happening"]["enum"][0]
@@ -508,6 +508,26 @@ def test_resolve_schema_blocks_updates_when_nothing_active():
     assert vnarr.resolve_schema(["cat"], ["The Study"], [])["properties"]["happening_updates"].get("maxItems") == 0
     named = vnarr.resolve_schema(["cat"], ["The Study"], ["A ripple"])["properties"]["happening_updates"]
     assert "maxItems" not in named and named["items"]["properties"]["name"]["enum"] == ["A ripple"]
+
+
+def test_multinatural_resolve_schema_has_no_empty_enums_when_nothing_active():
+    schema = vnarr.resolve_schema(["cat"], ["The Study"], [], "multinatural", [])
+    views = schema["properties"]["resident_happening_views"]
+    assert views["maxItems"] == 0
+
+    def check_enums(value):
+        if isinstance(value, dict):
+            assert value.get("enum") != []
+            for child in value.values():
+                check_enums(child)
+        elif isinstance(value, list):
+            for child in value:
+                check_enums(child)
+
+    check_enums(schema)
+    assert views["items"]["properties"]["resident"] == {"type": "string"}
+    named = vnarr.resolve_schema(["cat"], ["The Study"], ["Ripple"], "multinatural", ["cat"])
+    assert named["properties"]["resident_happening_views"]["items"]["properties"]["resident"]["enum"] == ["cat"]
 
 
 def test_continuing_view_deltas_reject_slips_and_preserve_omissions():

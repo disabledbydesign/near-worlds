@@ -19,6 +19,11 @@ import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
 
 PILOTS = config.REPO / "private" / "pilot"
+# One context size for every step. Ollama reloads the whole model (about 22 GB in RAM) whenever
+# the size changes, and during a reload the old and new copies briefly overlap; with a normal
+# desktop open that pushed Windows to its commit limit and killed pilot5 episode 5. The size only
+# sets capacity, so this does not change what the model is asked.
+NUM_CTX = 65536
 
 
 def _inside(path: Path, root: Path) -> Path:
@@ -133,10 +138,10 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
     _write(out / "input.json", packet)
     if dry_run or not packet["items"]:
         return dict(diviner.QUIET_DAY)
-    response = currents.call_ollama("gemma4:26b", messages, 32768, 0.7, False)
+    response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.7, False)
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
-    _write(out / "checks.json", currents.check(packet, result, response, 32768))
+    _write(out / "checks.json", currents.check(packet, result, response, NUM_CTX))
     handoff = currents.handoff(result)
     _write(out / currents.HANDOFF_FILE, handoff)
     return handoff
@@ -156,12 +161,12 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
         result = {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
         diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
-    response = currents.call_ollama("gemma4:26b", messages, 65536, 0.8, False,
+    response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False,
                                     schema=diviner.build_schema(diviner.seed_places(seed)))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
-    _write(out / "checks.json", {**diviner.check(reading, result, response, 65536, terms), **diviner.prompt_size(messages)})
+    _write(out / "checks.json", {**diviner.check(reading, result, response, NUM_CTX, terms), **diviner.prompt_size(messages)})
     _write(out / diviner.HANDOFF_FILE, result)
     diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, diagnostics_root=diagnostics_root)
     return result
@@ -201,12 +206,12 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         check_path = out / "diviner" / "continuity-check-diviner.json"
         div_check = json.loads(check_path.read_text(encoding="utf-8")) if check_path.exists() else None
         ep_dir = out / "episode"
-        caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.8, False)
+        caller = None if dry_run else narrator._default_ollama_caller("gemma4:26b", NUM_CTX, 0.8, False)
         result = narrator.run_episode(divination=div, source_label=str((out / "diviner").relative_to(config.REPO)), episode_num=episode,
                                       worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run,
                                       no_embed=dry_run, tired=bool(packet.get("late_night")), caller=caller,
                                       confirm_mode_change=confirm_mode_change, diviner_check=div_check, diagnostics_root=diagnostics_root,
-                                      continuity_caller=None if dry_run else narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False))
+                                      continuity_caller=None if dry_run else narrator._default_ollama_caller("gemma4:26b", NUM_CTX, 0.2, False))
         if dry_run:
             # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
             _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
@@ -214,7 +219,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         elif not isinstance(result, dict) or result.get("episode") != episode:
             raise RuntimeError("Narrator did not complete the episode")
         narrated = not dry_run
-        caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", 65536, 0.5, False)
+        caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", NUM_CTX, 0.5, False)
         result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
                                            apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
                                            confirm_mode_change=confirm_mode_change)

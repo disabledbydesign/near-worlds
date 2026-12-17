@@ -158,15 +158,28 @@ def build_messages(packet: dict) -> list:
 
 # ---------- model call ----------
 
+# A constrained reply can fall into a repetition loop inside a JSON string and run until the whole
+# context is full (pilot5 episode 3: 52,000 tokens, 31 minutes, cut-off JSON). Real replies seen so
+# far stay under about 3,500 tokens, so this is generous headroom, not a style limit.
+MAX_OUTPUT_TOKENS = 12288
+MAX_LENGTH_RETRIES = 2
+
+
 def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, think: bool,
                 host: str = "http://127.0.0.1:11434", schema: dict | None = None) -> dict:
     body = {"model": model, "messages": messages, "format": schema or SCHEMA, "stream": False, "think": think,
             "truncate": False, "shift": False,
-            "options": {"num_ctx": num_ctx, "temperature": temperature}}
+            "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS}}
     request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=3600) as response:
-        return json.loads(response.read().decode("utf-8"))
+    for attempt in range(MAX_LENGTH_RETRIES + 1):
+        with urllib.request.urlopen(request, timeout=3600) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("done_reason") != "length":
+            return result
+        print(f"  [model reply hit the {MAX_OUTPUT_TOKENS}-token cap (attempt {attempt + 1}); "
+              + ("retrying]" if attempt < MAX_LENGTH_RETRIES else "giving up]"), flush=True)
+    return result  # still cut off: callers see invalid JSON and handle it as before
 
 
 # ---------- checks ----------
