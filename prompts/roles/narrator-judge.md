@@ -10,7 +10,7 @@ Return JSON with:
   - `applies`: array of exact `good_at` / `poor_at` / condition phrases from that resident's sheet that plainly bear on this roll (empty `[]` if none).
   - `toward`: another resident's slug if this is a Rapport roll directed at someone in the same place, otherwise `null`.
   - `what`: short phrase naming what is being attempted.
-- `holding_checks`: array (empty `[]` if none) of residents facing something sudden, eerie, or startling this round that touches their nerve:
+- `holding_checks`: array (empty `[]` if none—and `[]` is normal for most rounds) of residents facing something **sharply sudden, acutely startling, or overwhelming** this round that directly tests their nerve. Do **not** call for a holding check over ordinary curiosity, ambient hums, slow strangeness, or mild eeriness:
   - `resident`: resident slug.
   - `applies`: exact `nerve` or condition exception phrases from their sheet if any bear (`[]` if none).
   - `touched`: short phrase naming what aspect of their sheet/body the moment touched (e.g. `"your nerve's poor-at: being startled"`).

@@ -1,0 +1,483 @@
+# Post-Pilot Prompting Drafts
+
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including the §4.5 build-readiness decisions: post-B/C G3 table, D1a happening `kind` field, and D6 `{first_place}` departure labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+
+*(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
+
+---
+
+## Quick Index
+
+| Item | Target file(s) in `machinery/` | Status in plan |
+|---|---|---|
+| **1. P1 + Track B V2** | `prompts/roles/chronicler-growth-world.md`, `prompts/block-text.toml` | Agreed (V2 selected) |
+| **2. D2 — Turn proposals** | `prompts/roles/chronicler-growth-world.md`, `prompts/block-text.toml` | Agreed channel (turns table open) |
+| **3. P3 — Self-imitation options** | `prompts/block-text.toml`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/chronicler-growth-resident.md` | Open options (a, c, d) |
+| **4. D5 — Chronicler retry note** | `prompts/block-text.toml` | Direction agreed |
+| **5. D6 — Parting-gesture field** | `prompts/roles/resident-evening.md`, `prompts/block-text.toml`, `prompts/roles/narrator-exchange.md` | Agreed |
+| **6. D1a — Happening `kind` & digest-kinds** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.5); code pending |
+| **7. Track C + D-ii.5** | `prompts/roles/chronicler-growth-resident.md` | Agreed (3-op only; no `correct` op) |
+| **8. Track D — G1, G2, G3, G4, G5, G6, G7(a), G11** | World & resident chronicler prompts, `prompts/block-text.toml`, Test 1–4 slices | G1–G2, G11 agreed; G3–G6 Tests 1–4; G7(a) in Track C replay |
+
+---
+
+## 1. P1 + Track B V2 (`chronicler-growth-world.md` & `block-text.toml`)
+
+Covers **P1** (stop restating Pass 1 `world_entries`, avoid two-sided either/or framings without quoting forbidden templates, add `open_mysteries.fade`) alongside **Track B V2** (`world_developing_notes`, 3+ distinct episodes rule replacing the Episode 1–2 ban on `emerging_themes`, tactile lakeside theme example, and the scroll-out citation reminder).
+
+### `prompts/roles/chronicler-growth-world.md` — replacement for `## Output rules (JSON)` & illustration
+
+```markdown
+## Output rules (JSON)
+
+The JSON schema is enforced automatically. Every change to `open_mysteries`, `world_developing_notes`, `emerging_themes`, and `world_proposals` carries its own nonempty `experiences` (or `experiences_append`) list of `{"episode_id", "experience"}` citing **only** episode IDs currently supplied under authorized episodes. If an older episode has scrolled out of view and you need to cite it, request it in `lookup_episodes` first; once supplied, you may cite it. Code preserves untouched numbered items and active notes automatically—never retype them, and always use **originally supplied 1-based list numbers** (and supplied note IDs).
+
+### Standing world fields
+- **`open_mysteries`** (`append`, `revise`, `fade`): Unanswered questions newly glimpsed or deepened, anchored in concrete clues. Write each mystery in present tense as a single open question pointing at what remains unexplained—not a restatement of a physical trace already held in `world_entries`, and not a pair of competing explanations to pick between. When an episode deepens or shifts an existing numbered mystery, use `revise` on that number rather than appending a near-duplicate. Use `fade` (`{"index": 2, "experiences": [...]}`) when a mystery has clearly spent itself—for example, when a fleeting phenomenon vanished without leaving a thread, or when the underlying `world_entry` it hung on has faded.
+- **`world_developing_notes`** (`start`, `append_experience`, `set_status`): Your working threads for recurring images, rhythms, or crossings that have not yet gathered three distinct episodes for `emerging_themes`.
+  - `start`: `{"text": "...", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` for a genuinely new recurring thread, written in past tense and concrete lakeside prose.
+  - `append_experience`: `{"id": "<supplied-note-id>", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` whenever this episode adds a new beat to an existing active note. Prefer extending an existing note over starting a near-duplicate.
+  - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet" | "active"}` to quiet a note once it has been promoted into `emerging_themes` or has clearly run its course (or to reactivate a quiet note if a thread returns).
+- **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more distinct episodes**. This field is always open once a thread has earned at least three distinct episode IDs in `experiences` (typically after growing across episodes in `world_developing_notes`). Request any scrolled-out earlier episode via `lookup_episodes` before citing it, and quiet the promoted note with `set_status`. Write each theme as a concrete, tactile lakeside motif grounded in recurring images, materials, rhythms, or thresholds—lived sensory texture rather than abstract commentary. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
+- **`deep_signal_update`**: Always return the **complete** values that should remain after this episode (`active_signal_for_diviner` and `pending_reply_for_away_anglerfish`, each a string or `null`). Carry forward any unanswered signal or waiting reply—never clear one merely to match an empty example. (Applied only on final confirmation.)
+- **`world_proposals`**: Rare proposals reported in the episode report; usually `[]`. *(See §2 below for the `happening_turn` kind.)*
+```
+
+### Fictional illustrations (replaces lines 26–29 of `chronicler-growth-world.md`)
+
+Starting a mystery and extending a developing note:
+```json
+{"open_mysteries":{"append":[{"text":"Pale light pulses beneath the dock planks only after the lantern above has dimmed, leaving what draws the two lights together unexplained.","experiences":[{"episode_id":"episode-002","experience":"The lantern dimmed over empty planks before a slow glow rose under the boards."}]}],"revise":[],"fade":[]},"world_developing_notes":{"start":[],"append_experience":[{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"Wet reeds bent shoreward at dusk even while the air stayed flat and still."}]}],"set_status":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+
+Promoting a three-episode motif to `emerging_themes`, quieting its note, and fading a spent mystery:
+```json
+{"open_mysteries":{"append":[],"revise":[],"fade":[{"index":1,"experiences":[{"episode_id":"episode-004","experience":"The faint ringing on the porch rail had vanished without a trace over two quiet nights."}]}]},"world_developing_notes":{"start":[],"append_experience":[],"set_status":[{"id":"<supplied-note-id>","status":"quiet"}]},"emerging_themes":{"append":[{"text":"Shoreline water and indoor glass keep answering each other—damp reflections lingering on windowpanes long after the mist outside has drifted back toward the reeds.","experiences":[{"episode_id":"episode-001","experience":"Condensation traced faint ripples along the study glass while the dock lay under mist."},{"episode_id":"episode-003","experience":"The windowpane held a pale greenish sheen matching the glow beneath the planks."},{"episode_id":"episode-004","experience":"Beads of lake dew gathered inside the sill as the fog pulled off the water."}]}],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+
+### `prompts/block-text.toml` (`[world_passes]` additions/updates)
+
+```toml
+growth_request = "Tend the world's open mysteries, developing notes, emerging themes, signals, and proposals for Episode {episode} and return JSON."
+world_developing_notes_heading = "## Current active `world_developing_notes`"
+# Replace `themes_closed` (Episode 1-2 ban removed in V2) with:
+themes_rule = "Promote a motif to `emerging_themes` only once it cites three or more distinct supplied episode IDs (request scrolled-out episodes in `lookup_episodes` first if needed)."
+```
+
+*(Also add the same one-line scroll-out citation reminder to `prompts/roles/chronicler-record-world.md` line 26: "Cite only episode IDs currently supplied under authorized episodes; request any scrolled-out earlier episode in `lookup_episodes` first before citing it.")*
+
+---
+
+## 2. D2 — Happening-Turn Proposals via `world_proposals`
+
+For `prompts/roles/chronicler-growth-world.md` (line 20, once code adds `"happening_turn"` to `PROPOSAL_KINDS` in `tools/venus_world_passes.py` and displays the current turns list in Pass 2's input).
+
+### Wording for `prompts/roles/chronicler-growth-world.md`
+
+```markdown
+- **`world_proposals`**: Rare structural proposals (`kind`: `new_place`, `newcomer_sheet`, `rare_happening`, or `happening_turn`, with `name`, `proposal`, `why`, and `experiences`) surfaced in the episode report for human review; usually `[]`.
+  - Use `happening_turn` when an episode shows a happening shifting or behaving in a clear, repeatable way that the current turns table does not cover. Put a short present-tense verb phrase in `name` (matching the cadence of existing turns), describe in `proposal` how the happening changes and where it can be sensed when that turn is rolled, and explain in `why` what unfolded in this episode that calls for it.
+```
+
+### Fictional fragment for `world_proposals` (`happening_turn`)
+
+```json
+{"kind":"happening_turn","name":"settles into an object","proposal":"Leaves the open air and clings to one nearby object at its current place, sensed only at close range until moved or disturbed.","why":"The pale static gathered onto the brass telescope barrel and stopped carrying across the porch, a shift none of the existing turns describe.","experiences":[{"episode_id":"episode-004","experience":"The static drew inward off the window glass and pooled around the telescope tube."}]}
+```
+
+### Companion `prompts/block-text.toml` label (`[world_passes]`)
+
+```toml
+turns_heading = "## Current happening turns (read-only)"
+turns_intro = "The turns dice can currently roll for happenings. Propose a `happening_turn` in `world_proposals` only when this episode showed a distinct shift that none of these cover:"
+```
+
+---
+
+## 3. P3 — Self-Imitation Options
+
+Modular prompt-level options matching `post-pilot-tuning-plan.md` §4.2 P3 so any subset can be tested alongside the `D5` measurement tool. *(Option `(b)` is a config change in `[continuity].recent_episodes`, needing no prompt edit.)*
+
+### Option (a) — Show only `what_lingers` from past journals (`prompts/block-text.toml`)
+
+```toml
+resident_recent_heading = "### What lingered from recent episodes"
+resident_recent_item = "- **Episode {episode} (ending at {place}):** {what_lingers}"
+resident_recent_item_no_lingers = "- **Episode {episode} (ending at {place}):** Quiet night; nothing particular lingered."
+```
+
+### Option (c) — Frame past journals & recalled memories as history, not phrasing to repeat
+
+1. **`prompts/block-text.toml`** (`[state_render]` and `[memories]`):
+```toml
+[state_render]
+resident_recent_intro = "These are your own memories of recent nights so you know what happened—meet this episode with fresh senses and let tonight's mood find its own words rather than echoing past phrasing."
+
+[memories]
+intro = "Earlier moments that come back to you right now (lived history to orient by, not wording to repeat):"
+```
+
+2. **`prompts/roles/resident-how-night-goes.md`** (one bullet under `**Rules of play:**`):
+```markdown
+- Let past journals and recalled memories orient you to what happened without repeating their turns of phrase—meet each new night with fresh senses and let tonight's mood find its own words.
+```
+
+3. **`prompts/block-text.toml`** (`[turn_recap]` checklist first bullet, tightening line 186):
+```toml
+checklist = "- Write freshly in {name}'s own sentence rhythm and sensory world, letting tonight's mood shape new phrasing rather than repeating earlier journals or echoing the weather's wording.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."
+```
+
+### Option (d) — Growth Chronicler writes sheet lines in plain words (`prompts/roles/chronicler-growth-resident.md`)
+
+Add under `## Your knowledge is partial` (or `## How standing fields work`):
+
+```markdown
+- **Keep standing sheet lines in plain, direct words.** Stay inside {name}'s perspective and senses (`you`/`your`), but write `world_knowledge`, `emergent_traits`, and `relationship_updates` plainly—do not lift striking similes, pet phrases, or poetic metaphors out of {name}'s journal onto the sheet. Let a vivid image live in the episode where it was felt, so the sheet carries what {name} lived or believes without locking them into repeating the same phrase every night.
+```
+
+---
+
+## 4. D5 — Chronicler Worn-Phrase Retry Note
+
+When code's post-episode sociolinguistic check flags a staged/proposed sheet or world line for reusing an overused image or worn phrase, code asks for **one** targeted rewrite without changing the underlying facts or JSON schema.
+
+### `prompts/block-text.toml` (`[chronicler]` additions)
+
+```toml
+# One-shot retry when code flags repeated phrasing in a newly written resident sheet line (D5).
+worn_phrase_retry_resident = "One of your staged entries repeats wording that has come up often across recent episodes ({flagged_items}). Keep the exact memory, belief, or habit you recorded and stay in {name}'s voice (`you`/`your`), but rewrite that line in fresh, plain words drawn from what {name} actually sensed tonight. Withdraw the flagged change ID and submit its fresh replacement in the same reply, leaving your other staged changes untouched."
+
+# One-shot retry when code flags repeated phrasing in a newly written world entry or world growth item (D5).
+worn_phrase_retry_world = "One of your staged entries repeats wording that has come up often across recent episodes ({flagged_items}). Keep the exact observation and evidence intact, but rewrite that line in fresh, concrete lakeside language drawn directly from what occurred tonight. Withdraw the flagged change ID and submit its fresh replacement in the same reply, leaving your other staged changes untouched."
+```
+
+*(Where `{flagged_items}` is formatted by code as e.g. `change-002 (reused image "moth")` or `change-002 (repeated phrase "the stillness is too loud")`—naming the repeated phrase only in this single-line chronicler rewrite, never in resident play prompts.)*
+
+---
+
+## 5. D6 — Parting-Gesture Field & Seen-Departure Wording
+
+### `prompts/roles/resident-evening.md` (updated Opening prompt)
+
+```markdown
+Choose where you want to go as this episode begins from what you know and sense, and describe what you want to do from your mood, any active conditions, the visible sky and lake, who you saw head out before you, and your own instincts. You can explore or follow an uncertain idea; you do not decide what you find. A quiet episode is a whole episode.
+
+Return JSON with:
+
+- `where_i_go`: where you want to go, in your own words.
+- `my_opening`: what you are doing there as this episode begins and why there, in first-person voice. A paragraph.
+- `parting_gesture`: optional (`null` if you slip off quietly without showing anyone anything). If you leave the others with a brief visible gesture, sound, posture, or shift of body as you go, write one short sentence describing strictly what someone nearby could visibly see or hear—non-verbal and grounded in your body, without explaining what it means.
+```
+
+### `prompts/block-text.toml` (`[evening]` updates for D6 Step 1 + parting gesture)
+
+When the destination is the watcher's own place or a neighbouring one, code uses `leaver` / `leaver_with_gesture` with `{where}`. When the destination lies further away, code uses `leaver_direction` / `leaver_direction_with_gesture` with `{first_place}` (the watching resident's own name for the first place on the route the leaver took).
+
+```toml
+[evening]
+leavers_heading = "**Before you chose, you noticed:**"
+leaver = "- {who} headed toward {where}."
+leaver_with_gesture = "- {who} headed toward {where}. As they went: {gesture}"
+leaver_direction = "- {who} headed off in the direction of {first_place}."
+leaver_direction_with_gesture = "- {who} headed off in the direction of {first_place}. As they went: {gesture}"
+no_leavers = "**Before you chose:** No one else has left yet."
+```
+
+### Optional 1-line note in `prompts/roles/narrator-exchange.md` (if the exchange translator mediates `parting_gesture`)
+
+```markdown
+- When translating an opening `parting_gesture` (rather than a mid-episode exchange), describe strictly what the watcher visibly saw or heard as the other left, leaving whatever it might mean entirely to the watcher.
+```
+
+---
+
+## 6. D1a — Happening `kind` Field & Digest-Kinds Input Wording
+
+`prompts/roles/diviner-job.md` (line 22) already carries D1a's main prompt instruction (*"Vary the kind of happening..."*). Per §4.5, the Diviner tags each happening with a short free-text `kind`, which code saves in the world digest and feeds back inside `diviner_story_so_far`.
+
+### `prompts/roles/diviner-job.md` — new `kind` field under `happenings` (right after `- \`name\`: a short phrase.`)
+
+```markdown
+  - `kind`: a short free-text phrase (one to three words) naming what sort of event this is—its scale and texture rather than how anyone feels about it (for example: `"small and homely"`, `"quietly funny"`, `"tender"`, `"curious"`, `"passing weather"`, `"eerie"`, or `"wondrous"`).
+```
+
+### `prompts/block-text.toml` (`[diviner_story]` additions)
+
+```toml
+recent_kinds = "### Kinds of happenings recently set in motion"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let tonight span fresh scales and textures:"
+recent_kinds_item = "- Episode {episode}: {kinds}"
+```
+
+### Optional half-sentence tie-in in `prompts/roles/diviner-job.md` (line 28)
+
+Change:
+> `...alongside open mysteries, emerging themes, any active deep signal, and recent happenings with the outward outcomes actually recorded.`
+
+To:
+> `...alongside open mysteries, emerging themes, any active deep signal, the kinds of happenings recently set in motion, and recent happenings with the outward outcomes actually recorded.`
+
+---
+
+## 7. Track C + D-ii.5 — Append-Centered Resident `developing_notes`
+
+Applies two agreed changes to `prompts/roles/chronicler-growth-resident.md`:
+1. **Track C:** Split `{append, revise}` into the 3-op set `start` / `append_experience` / `set_status` (skipping a separate `correct` op so text rewriting cannot compete with `append_experience`; same-episode slips use `withdraw_staged_changes` during preview check, and older notes can be quieted and restarted).
+2. **D-ii.5:** Remove `world_knowledge` from `developing_notes` categories, remove the 8-note `world_knowledge` soft guide, and stop routing single-episode world observations to `developing_notes`.
+
+*(Combine with Track D **G1**, **G3**, and **G7(a)** in §8 below when running Track C's resident replay.)*
+
+### Replacement for `### Private Growth Chronicler notes (unseen by {name})` in `chronicler-growth-resident.md`
+
+```markdown
+### Private Growth Chronicler notes (unseen by {name})
+
+- **`developing_notes`** (`start`, `append_experience`, `set_status`): Your private working notes for slow threads in {name}'s habits or relationships that are still taking shape across episodes. (`world_knowledge` does **not** use developing notes—record lasting discoveries or {name}'s lived beliefs directly on `world_knowledge`.) Code preserves untouched active notes and supplies them next episode.
+  - `start`: `{text, related_fields, related_residents, experiences_append}` to begin a genuinely new thread, written in second person (`you`/`your`) and past tense from {name}'s perspective. `related_fields` chooses from `emergent_traits` and `relationship_updates`. Include at least one eligible slug in `related_residents` if and only if `relationship_updates` is listed (otherwise `[]`).
+  - `append_experience`: `{id, experiences_append, optional related_fields, optional related_residents}` to add tonight's concrete experience to an existing active note (or a quiet note you already read in full via `search_quiet_notes`). Code keeps the note's original text and full chronological trail of experiences intact—prefer extending a living note over starting a duplicate.
+  - `set_status`: `{id, status: "quiet" | "active"}` to quiet a note after promoting it or when its thread has run its course, or to reactivate a quiet note you read in full via `search_quiet_notes`.
+  - **Only touch IDs actually listed under `## Your private active developing notes`** (or quiet notes you already read in full). If no notes are listed, leave `append_experience` and `set_status` empty.
+  - **Promoting a mature note:** When a note has gathered enough lived episodes to belong on the sheet (`emergent_traits` or `relationship_updates`), call `lookup_episodes` on any earlier cited episodes that have scrolled out of view so you check the full trajectory before promoting, write the standing sheet entry, and quiet the note with `set_status`.
+  - **Soft guides:** 8 `emergent_traits` notes and 3 per resident; if a soft-guide notice appears, review for notes ready to rest quietly.
+```
+
+### D-ii.5 updates to existing lines in `chronicler-growth-resident.md` (B+C baseline)
+
+Apply these exact edits alongside the `developing_notes` block above so `world_knowledge` is removed from developing-note routing without confounding Test 1 (`G3`):
+
+- **Line 11:**
+  ```markdown
+  - **Route tentative first-episode trait and relationship threads to `developing_notes`, not the sheet.** When a new habit or relationship shift is still taking shape, put it in `developing_notes` *instead of* `emergent_traits` or `closeness_delta`, and leave those standing fields unchanged.
+  ```
+- **Line 24 (`world_knowledge`):**
+  ```markdown
+  - **`world_knowledge`** (`append`, `revise`, `remove`): Specific lasting discoveries, recurring patterns, or {name}'s own settled private hunches—in {name}'s voice (`you`/`your`). Do **not** add a one-off sound, shadow, or passing weather as `"X can happen"`—leave `world_knowledge` empty instead. Use `remove` (`{index, experiences}`) only when an existing entry no longer fits (never remove or erase foundational baseline entries from {name}'s starting home).
+  ```
+- **Line 71 (`**Before you write:**`):**
+  ```markdown
+  **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. Park tentative trait threads and ordinary relationship moments in `developing_notes` *instead of* `emergent_traits` or `closeness_delta`; never restate a base startle habit as an emergent trait; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+  ```
+
+### Equal-prominence JSON fragments for `developing_notes`
+
+```markdown
+- Starting a new developing note (`start`): `{"text":"When the overhead glow stalled twice, you held motionless waiting for a third pulse.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
+- Extending an existing developing note (`append_experience`): `{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"You paused beside the sill again as the lantern light dipped, waiting to see if the rhythm returned."}]}`
+- Quieting a promoted or spent note (`set_status`): `{"id":"<supplied-note-id>","status":"quiet"}`
+```
+
+---
+
+## 8. Track D — Generalization Review Wording (`G1`–`G7(a)`, `G11`)
+
+Structured so each test (`Test 1`–`Test 4`) can be run one variable at a time against the `pilot5` baseline, then combined cleanly.
+
+---
+
+### G1 — Past Tense (Except Where Present Tense Fits) *(Agreed)*
+
+#### 1. `prompts/roles/chronicler-record-world.md`
+Add under `## What belongs in world_entries`:
+```markdown
+- **Write in the past tense.** Record each `world_entries` item and each `experiences` note as what happened on that night, not as a timeless present state (code supplies how many nights ago it was last seen). Never write relative time words like "last night" or "on the second night" inside the prose.
+```
+
+Update the fictional JSON illustration (line 30) to model past tense:
+```json
+{"world_entries":{"append":[{"text":"A hairline crack split the leeward glass of the porch lantern, spilling a thin pale sliver onto damp wood.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+
+#### 2. `prompts/roles/chronicler-growth-world.md`
+Add under `## Output rules (JSON)`:
+```markdown
+- **Tense by field:** Write `world_developing_notes` and all `experiences` lines in the **past tense** (recording what happened). Write `open_mysteries` and `deep_signal_update` in the **present tense** (a question open now, a signal still waiting).
+```
+
+#### 3. `prompts/roles/chronicler-growth-resident.md`
+Add under `## Your knowledge is partial`:
+```markdown
+- **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting facts of home (such as who shares The Study).
+```
+
+Update the fictional illustrations (lines 63–65) so `developing_notes`, `ways_append`, and `experiences` all model past tense consistently:
+- `developing_notes` (`start`): shown in §7 above.
+- `ways_append`: `{"text":"You paused a few lengths back and matched their slow rhythm, and they eased closer without darting off.","experiences":[{"episode_id":"episode-002","experience":"You held back at the edge of the shadows and matched their slow stillness until they drifted nearer."}]}`
+
+*(Note: `prompts/roles/chronicler-record-resident.md` already enforces past tense on lines 13 & 41—no G1 edit needed there.)*
+
+---
+
+### G2 — Entry Age Labels (`prompts/block-text.toml`) *(Agreed)*
+
+Code computes age from an entry's newest `experiences` episode and attaches it to every world entry shown to the **Diviner** (`diviner_story`) and the **Narrator** (`narrator_story` and `narrator_resolve`).
+
+```toml
+[world_entry_age]
+# Code-computed recency appended to world entries for the Diviner and Narrator (G2),
+# and to resident sheet lines when rendering frequency/recency (G7a).
+last_night = "last night"
+nights_ago = "{n} nights ago"
+long_ago = "long ago"
+
+# Default wrapper (pre-G6, or for phenomena once G6 lands):
+last_seen = "last seen {age}"
+# Lasting-change wrapper (once G6 separates lasting changes from phenomena):
+lasting_change = "recorded {age}"
+# Full suffix placed after an entry line:
+suffix = " ({label})"
+```
+
+**Optional 1-sentence orientation lines** for the Diviner and Narrator:
+- `prompts/roles/diviner-job.md` (`## Where the story stands`):
+  > Each world entry carries how long ago it was last seen—treat recent entries as fresh in the world, and older ones as traces that have sat undisturbed unless tonight's weather wakes them.
+- `prompts/roles/narrator-job.md` (where scene world entries are mentioned):
+  > World entries carry how long ago they were last seen—let a trace from several nights ago feel weathered and older in the scene unless something renewed it tonight.
+
+---
+
+### G3 — Remove Quoted Forbidden Patterns *(Test 1: strictly one-variable edits on top of the B+C baseline)*
+
+Re-anchored to the exact prompt text as it stands **after** drafts §1 (Track B V2) and §7 (Track C + D-ii.5) are applied. Every row removes only quoted or named forbidden forms, leaving positive guidance and changing one variable only.
+
+*(Dropped from the pre-B/C table: `prompts/roles/chronicler-growth-world.md` `open_mysteries`, because §1 already replaces that line without quoting `"whether X or Y"`.)*
+
+| File & location | Post-B/C baseline phrasing | Test 1 replacement (positive-only) |
+|---|---|---|
+| `prompts/roles/chronicler-growth-resident.md:10` | `A single unexplained sound, shadow, or passing weather is already remembered in {name}'s journal and arc; **never promote \`"X can happen"\` from one occasion into \`world_knowledge\`**, and **never restate an existing base habit or startle reflex from {name}'s sheet as an \`emergent_trait\`**.` | `A single unexplained sound, shadow, or passing weather already lives in {name}'s journal and arc; keep \`world_knowledge\` for specific discoveries or {name}'s own lived beliefs, and keep \`emergent_traits\` for habits genuinely new beyond {name}'s starting sheet.` |
+| `prompts/roles/chronicler-growth-resident.md:24` *(post-§7 D-ii.5 text)* | `Do **not** add a one-off sound, shadow, or passing weather as \`"X can happen"\`—leave \`world_knowledge\` empty instead.` | `Record specific discoveries or {name}'s own particular beliefs about what they lived; leave \`world_knowledge\` empty when a passing sound, shadow, or weather simply happened and moved on.` |
+| `prompts/roles/chronicler-record-resident.md:3` | `...so that when {name} wakes into the next episode they feel what they lived—without turning a single occasion into a permanent rule or fixed trait.` | `...so that when {name} wakes into the next episode they feel what that particular night was like, while staying free to meet the next one freshly.` |
+| `prompts/roles/chronicler-record-resident.md:12` | `If starlight, mist, or water felt heavy, eerie, or restless this time, remember it as *what this occasion felt like*—never as a permanent law of the lake or sky, and never as a fixed trait defining {name}.` | `If starlight, mist, or water felt heavy, eerie, or restless this time, remember it specifically as *what this occasion felt like*—anchored to that single night.` |
+| `prompts/roles/chronicler-record-resident.md:41` | `...no outside summaries, no clinical emotion labels, no turning one night into a law.` | `...no outside summaries, no clinical emotion labels, keeping every memory anchored to the particular night it was lived.` |
+| `prompts/roles/chronicler-growth-addendum.md:5` | `A sound, pressure, light or current occurring once is already remembered in the episode record; saying it "can" happen merely restates that occurrence as a general property. Do not add or revise standing knowledge for that alone.` | `A sound, pressure, light, or current occurring once is already remembered in the episode record; add to standing knowledge only when {name} made a concrete discovery or formed their own particular, unresolved belief about what they met.` |
+| `prompts/roles/narrator-multinatural.md:3` | `What a happening is may develop across rounds; do not force one explanation or turn an isolated moment into a permanent rule.` | `What a happening is may develop across rounds; let each moment stay open to shift as encounters unfold.` |
+| `tools/venus_chronicler_drafts.py:106` & `:334` *(verify string)* | `...slipped into an outside summary, invented an unexperienced detail, or turned a single occasion into a permanent rule.` | `...slipped into an outside summary, invented an unexperienced detail, or generalized beyond what this particular night showed.` |
+| `tools/venus_world_passes.py:42` *(verify string)* | `...slipped into essay abstractions, or turned a single occasion into a law.` | `...slipped into essay abstractions, or overstated what this single episode actually left behind.` |
+
+---
+
+### G4 — World Record Pass 1 Becomes a Tide-Line *(Test 2)*
+
+Strictly honors the boundary in `post-pilot-tuning-plan.md`: **only Paragraph 1** of `prompts/roles/chronicler-record-world.md` changes; **Paragraph 2 (*"Write as an unhurried witness..."*) stays word for word.**
+
+#### Revised Paragraph 1 (`prompts/roles/chronicler-record-world.md`, line 1)
+
+```markdown
+You are the world record Chronicler, walking the tide-line after an episode ends. You record what the night washed up in `world_entries`, knowing the next tide carries most of it back out—only what is heavy enough to stay remains. Your record keeps the Diviner and Narrator from losing track of concrete traces, changed places, lingering phenomena, commitments, and continuing threads that are actually still there.
+```
+
+*(Optional companion tweak to `prompts/block-text.toml` `[world_passes]` if you want the list header aligned with Test 2: `world_entries_heading = "## What the tide-line still holds (numbered \`world_entries\`)"` — leave untouched when keeping Test 2 strictly inside `chronicler-record-world.md`.)*
+
+---
+
+### G5 — "Show the Line" for Kept Entries *(Test 3)*
+
+#### Option A — Inside Pass 1 (`prompts/roles/chronicler-record-world.md`)
+
+Add under `## What belongs in world_entries`:
+
+```markdown
+- **Show the line for active phenomena and arrangements.** For each currently numbered entry describing a phenomenon or temporary arrangement, check tonight's outward episode record:
+  - If tonight's record still shows it, return `"status": "shown"` with an **exact verbatim quote** copied from tonight's episode slice in `evidence_quote`.
+  - If that quoted line shows the phenomenon or arrangement has shifted into a new state, also use `world_entries.revise` on that number so the entry's text reflects the newest state (code keeps the earlier wording in history).
+  - If tonight's episode did not show it, return `"status": "not_shown"` with `"evidence_quote": null`. Marking an entry `not_shown` does **not** delete it—it simply leaves its last-seen age where it is.
+```
+
+Add under `## Output rules (JSON)`:
+
+```markdown
+- **`entry_checks`**: One object per numbered active phenomenon or arrangement entry: `{"index": 1, "status": "shown" | "not_shown", "evidence_quote": "<exact verbatim line from tonight's episode slice, or null>"}`. Code verifies every `evidence_quote` word for word against tonight's slice.
+```
+
+#### Option B — Narrow Separate Call Alternative (standalone prompt)
+
+If Test 3 runs "show the line" as a dedicated narrow call ahead of Pass 1:
+
+```markdown
+You are checking whether earlier world entries appeared in tonight's outward episode record.
+
+For each numbered active entry listed below, read tonight's outward episode slice and decide only whether the slice shows that entry still present or active:
+- If it appears, return `"status": "shown"` and copy one **exact, word-for-word** sentence or phrase from tonight's slice into `evidence_quote`. Set `"state_changed": true` if the quoted line shows the phenomenon or arrangement has shifted from the entry's current wording, otherwise `false`.
+- If tonight's slice does not show it, return `"status": "not_shown"`, `"evidence_quote": null`, and `"state_changed": false`.
+
+Do not infer, extrapolate, or paraphrase—every `evidence_quote` must appear verbatim in tonight's slice. Marking an entry `not_shown` never deletes anything.
+
+Return only valid JSON matching the schema: `{"checks": [{"index": 1, "status": "shown" | "not_shown", "evidence_quote": "..." | null, "state_changed": true | false}]}`.
+```
+
+---
+
+### G6 — Bodies Rule & Two Kinds (`lasting_change` vs. `phenomenon`) *(Settled bodies rule + Test 4)*
+
+#### 1. Settled bodies-not-world-objects rule (replaces line 14 in `chronicler-record-world.md`)
+
+```markdown
+- **Keep it world-level; residents' bodies are not world objects.** Never write what something *is* for a particular resident, how they felt, or what they made of it. A resident's body, posture, or how two residents huddled or tangled together belongs to that moment's movement, not to the world's standing list—they move on when the episode ends. Record what a resident leaves *on* or *in* the world (a cracked pane, a potted shoot, a stone carried away, a promise made between creatures), never the arrangement of their bodies. Never invent outcomes for unattended happenings, and never invent physical causes in `experiences` that were not shown.
+```
+
+#### 2. Two kinds + `kind` before `text` + optional shorter span (for Test 4 in `chronicler-record-world.md`)
+
+```markdown
+- **Choose the kind before writing the text.** Every new or revised `world_entries` item starts with `kind`:
+  - **`lasting_change`**: a physical mark or change to a place or object, something moved or carried by a resident, or an active promise between creatures. Lasting changes stay until an event mends, moves, or closes them.
+  - **`phenomenon`**: weather of the lake and sky—a light, hum, mist, void, current, or shifting pattern across water, air, or glass. Phenomena stay while something keeps meeting them (shown in a later episode) or while the dice hold them past the turn of the night; otherwise code fades them naturally after unseen nights.
+  - For a `phenomenon` that was clearly brief and passing, you may set `"fade_after_unseen": 1` so code fades it after a single unseen night. Leave `"fade_after_unseen": null` to use the standard span (you may shorten a phenomenon's span, never lengthen it; always `null` for `lasting_change`).
+```
+
+#### Fictional JSON illustration (past tense + `kind` first + `fade_after_unseen`)
+
+```json
+{"world_entries":{"append":[{"kind":"lasting_change","fade_after_unseen":null,"text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]},{"kind":"phenomenon","fade_after_unseen":1,"text":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared.","where":[{"type":"place","id":"The Dock"}],"experiences":[{"episode_id":"episode-002","experience":"Pale sheen collected on the wet planks as the squall passed."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+
+---
+
+### G7(a) — Resident Learned Traits Form & Per-Line Question *(Track C Replay)*
+
+#### 1. `prompts/roles/chronicler-growth-resident.md` — `emergent_traits` & `world_knowledge` form + per-line question
+
+```markdown
+- **Check each existing sheet line against tonight.** Before adding anything new, look over each numbered line already on {name}'s `world_knowledge` and `emergent_traits` and ask whether tonight bore on it:
+  - If tonight confirmed it, use `revise` to attach tonight's experience (keeping the line true to what happened; code tracks how often and how recently it was met).
+  - If tonight went differently or unsettled {name}'s earlier belief, use `revise` to update the line—or `remove` if {name} has clearly moved past it.
+  - If tonight did not touch it, leave the line alone.
+- **Record lived history and current beliefs, not scripts.** Write `emergent_traits`, relationship `ways`, and event-based `world_knowledge` lines in second person (`you`/`your`) and past tense as what {name} actually did, noticed, or came to believe—history {name} can either lean on or break from, rather than a rigid reaction rule. Code renders how many times and how recently each line was met.
+```
+
+#### 2. `prompts/block-text.toml` (`[sheet_recency]` labels for code-rendered counts & recency)
+
+```toml
+[sheet_recency]
+# Appended by code to standing emergent_traits, ways, and event-based world_knowledge lines (G7a).
+once = "met once, {age}"
+repeated = "met {count} times; most recently {age}"
+suffix = " ({label})"
+```
+
+---
+
+### G11 — Escalation Consolidation Call *(Agreed)*
+
+A narrow, single-job call invoked by code **only** when a group (lasting changes anchored to one place, or one field on one resident's sheet) has stayed above its soft guide for 3 active observations.
+
+#### Proposed prompt file: `prompts/roles/chronicler-consolidate.md`
+
+```markdown
+You are running a focused consolidation pass on one overgrown list: **{group_label}**.
+
+Nothing here is truncated or erased—earlier wordings and source episodes stay preserved in history. Your only job is to look across the numbered entries below and weave together items that genuinely overlap, repeat the same thread, or describe successive states of the same thing, so the standing list stays vivid and readable.
+
+Rules:
+- **Keep everything that still holds.** Never drop a distinct lasting detail, belief, or memory merely to shorten the list.
+- **Fold only genuine overlaps.** Combine two or more numbered entries with `revise` (`replace: [i, j, ...]`) when they belong to one evolving thread or say the same thing in slightly different words. Carry forward every distinct detail that still holds and cite all supporting `experiences` from the combined items (using only supplied episode IDs).
+- **Keep the list's voice and tense.** Preserve {voice_guidance}—concrete, plain, tactile wording with no essay abstractions and no invented details.
+- **Leave distinct entries untouched.** Do not retype untouched numbers. If nothing genuinely overlaps, return empty lists.
+
+Return only valid JSON matching the schema (`revise`, `withdraw_staged_changes`).
+```
+
+**Code-supplied `{voice_guidance}` values (in `prompts/block-text.toml` `[chronicler]`):**
+
+```toml
+consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
+consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
+```

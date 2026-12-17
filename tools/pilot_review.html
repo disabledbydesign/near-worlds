@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Keyboard pet · Pilot review</title>
+<style>
+:root {
+  --paper: #130d25; --surface: #211638; --ink: #f5edf9; --muted: #c8b8d7;
+  --deep: #130a2e; --indigo: #2b1657; --plum: #4f184d; --teal: #9bfff3;
+  --teal-surface: #17343e; --rose-surface: #472541; --rose-light: #ffb8e2;
+  --rose-bright: #ff6ec2; --teal-glow: #16b2aa;
+  --line: #503e68; --border: #8c74a8; --focus: #ffb8e2;
+  --serif: Georgia, "Times New Roman", serif;
+  --panel-width: min(36vw, 460px);
+  font: 16px/1.55 system-ui, sans-serif; color: var(--ink); background: var(--paper); color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+a { color: var(--teal); text-underline-offset: .18em; }
+button, select, input { font: inherit; }
+button, select { cursor: pointer; }
+button, select, .check {
+  min-height: 42px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: var(--ink); padding: .45rem .8rem;
+}
+button:hover, select:hover, .check:hover { border-color: var(--rose-light); background: var(--rose-surface); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+button:disabled { opacity: .6; cursor: default; }
+button[aria-pressed="true"], .solid { background: var(--indigo); border-color: var(--rose-light); color: var(--ink); }
+button[aria-pressed="true"]:hover, .solid:hover { background: var(--plum); }
+h1, h2, h3, h4, p { margin: 0; }
+.skip { position: fixed; z-index: 10; top: .5rem; left: .5rem; padding: .6rem; background: var(--surface); transform: translateY(-150%); }
+.skip:focus { transform: none; }
+.masthead, .panel-head {
+  background: linear-gradient(108deg, var(--deep) 10%, var(--indigo) 66%, var(--plum));
+  color: var(--ink);
+}
+.masthead { border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--rose-bright), var(--teal-glow) 83%) 1; }
+.masthead-inner { max-width: 1440px; margin: auto; padding: 1.25rem clamp(1rem, 4vw, 4.25rem); }
+.brand { color: var(--rose-light); font-size: .8rem; font-weight: 700; }
+h1 { font: normal clamp(1.8rem, 3vw, 2.35rem)/1.12 var(--serif); margin: .14rem 0 0; }
+.controls { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; z-index: 2; top: 0; }
+.control-inner {
+  max-width: 1440px; margin: auto; padding: .7rem clamp(1rem, 4vw, 4.25rem);
+  display: flex; align-items: center; gap: .65rem 1.25rem; flex-wrap: wrap;
+}
+.mode { display: flex; gap: .28rem; margin-right: .25rem; }
+.mode button { font-weight: 650; }
+.control-field { display: flex; gap: .5rem; align-items: center; font-size: .9rem; font-weight: 650; }
+.check { display: inline-flex; align-items: center; gap: .65rem; cursor: pointer; font-size: .9rem; margin-left: auto; }
+.check input { width: 17px; height: 17px; margin: 0; accent-color: var(--teal); }
+.shell {
+  max-width: 1440px; margin: auto; padding: 2.5rem clamp(1rem, 4vw, 4.25rem) 5rem;
+  display: grid; grid-template-columns: minmax(135px, 185px) minmax(0, 780px); gap: clamp(1.25rem, 4vw, 4.5rem);
+}
+.toc { align-self: start; position: sticky; top: 6.2rem; overflow: auto; max-height: calc(100vh - 7rem); }
+.toc summary { color: var(--rose-light); cursor: pointer; font-weight: 700; padding: .35rem 0; }
+.toc nav { border-left: 1px solid var(--line); margin: .4rem 0 0 .3rem; }
+.toc a { display: block; text-decoration: none; font-size: .95rem; line-height: 1.35; padding: .48rem .8rem; }
+.toc a:hover { background: var(--teal-surface); }
+.view { min-width: 0; }
+.page-title { font: normal clamp(2.35rem, 5.5vw, 4.4rem)/1.02 var(--serif); letter-spacing: -.045em; color: var(--ink); }
+.subtitle { color: var(--muted); margin: .7rem 0 1.5rem; max-width: 62ch; }
+.cast { color: var(--muted); margin-top: .6rem; }
+.partial { display: inline-block; font-size: .82rem; font-weight: 700; color: var(--rose-light); background: var(--rose-surface); padding: .22rem .55rem; border-radius: 4px; }
+.episode-section { margin-top: 2.25rem; scroll-margin-top: 5.2rem; }
+.section-title {
+  font: normal 1.85rem/1.15 var(--serif); color: var(--ink);
+  margin-bottom: .9rem; padding-top: 1rem; border-top: 1px solid var(--border);
+}
+.entry {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 1.05rem clamp(.85rem, 2.25vw, 1.7rem); margin: .65rem 0; scroll-margin-top: 5.2rem;
+  overflow-wrap: anywhere;
+}
+.entry[data-kind="Character interactions"]:has(.exchange-turns) { border-inline-start: 4px solid var(--teal-glow); }
+.entry.is-current { outline: 2px solid var(--teal); outline-offset: 2px; }
+.entry-head { display: flex; align-items: start; justify-content: space-between; gap: .6rem 1rem; flex-wrap: wrap; }
+.entry h4, .entry-title { font: normal 1.32rem/1.3 var(--serif); color: var(--ink); }
+.byline, .entry-note, .entry-context { color: var(--muted); font-size: .85rem; }
+.byline { display: block; margin-top: .17rem; }
+.entry-note { margin: .45rem 0; }
+.entry-head button { font-size: .83rem; min-height: 36px; padding: .32rem .65rem; }
+.entry-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.entry-actions [data-saved="true"] { color: var(--teal); background: var(--teal-surface); }
+.entry-body { margin-top: .75rem; }
+.exchange-turns { margin-top: .65rem; }
+.exchange-turns .entry { border-width: 0 0 1px; border-radius: 0; padding: 1rem 0; margin: 0; background: transparent; }
+.exchange-turns .entry:last-child { border-bottom: 0; padding-bottom: .25rem; }
+.exchange-turns .entry:nth-child(even) { padding-inline-start: .9rem; }
+.exchange-turns .entry-head h4 { font-size: 1.14rem; }
+.exchange-turns .entry:nth-child(odd) .byline { color: var(--teal); }
+.structured > :first-child, .prose > :first-child { margin-top: 0; }
+.structured > :last-child, .prose > :last-child { margin-bottom: 0; }
+.field-label { display: block; color: var(--rose-light); font-weight: 700; font-size: .83em; margin: .75rem 0 .12rem; }
+.field p, .prose p { white-space: pre-wrap; }
+.field + .field { margin-top: .52rem; }
+.field .structured { padding-left: .75rem; border-left: 1px solid var(--line); }
+.structured ul { margin: .3rem 0 .5rem; padding-inline-start: 1.3rem; }
+.structured li { margin: .25rem 0; }
+.structured li:has(.structured) { margin: .52rem 0; }
+.prose p { margin: 0 0 .7rem; }
+.prose h5 { font: normal 1.2rem var(--serif); margin: 1rem 0 .38rem; }
+.fold { margin-top: .8rem; padding-top: .15rem; }
+summary { cursor: pointer; }
+.fold summary { color: var(--teal); font-size: .92rem; font-weight: 670; }
+.fold[open] summary { margin-bottom: .7rem; }
+.browse-shell { display: block; max-width: 1160px; }
+.filters {
+  display: grid; gap: .8rem; grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+  align-items: end; margin: 1.5rem 0 1rem;
+}
+.filters label { display: grid; gap: .24rem; font-size: .86rem; font-weight: 650; min-width: 0; }
+.filters select { width: 100%; min-width: 0; }
+.count { color: var(--muted); margin: 1rem 0 .5rem; font-size: .88rem; }
+.result { margin: 0; border: 1px solid var(--line); border-bottom: 0; background: var(--surface); }
+.result:first-child { border-radius: 8px 8px 0 0; }
+.result:last-child { border-radius: 0 0 8px 8px; border-bottom: 1px solid var(--line); }
+.result:only-child { border-radius: 8px; }
+.result summary { padding: .68rem 1rem; color: var(--ink); }
+.result summary:hover { background: var(--rose-surface); }
+.result-name { font-weight: 640; }
+.result summary .entry-context { display: block; padding-left: 1.1rem; }
+.result .entry { border: 0; border-radius: 0; margin: 0; border-top: 1px solid var(--line); }
+.result .result-actions { display: flex; gap: .55rem; padding: .55rem 1rem .85rem; }
+.panel {
+  position: fixed; inset: 0 0 0 auto; width: min(100%, 460px); background: var(--surface);
+  box-shadow: -12px 0 35px #130a2e33; border-left: 1px solid var(--border);
+  z-index: 5; overflow-y: auto; overscroll-behavior: contain;
+}
+.panel-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .65rem;
+  position: sticky; top: 0; padding: 1rem 1.2rem .85rem;
+}
+.panel-head h2 { font: normal 1.55rem/1.18 var(--serif); }
+.panel-head p { color: #efdaff; font-size: .84rem; margin-top: .32rem; }
+.panel-head :focus-visible { outline-color: var(--rose-light); }
+.panel-head button { min-height: 37px; padding: .22rem .65rem; }
+.panel-body { padding: 1rem 1.2rem 2rem; }
+.panel-note { color: var(--muted); font-size: .9rem; margin: 0 0 .85rem; }
+.panel-body h3 { font-size: .95rem; margin: 1rem 0 .38rem; }
+.source-list { list-style: none; padding: 0; margin: .3rem 0 .8rem; display: grid; gap: .35rem; }
+.source-button { width: 100%; text-align: left; overflow-wrap: anywhere; line-height: 1.35; }
+.source-detail { display: block; font-size: .79rem; color: var(--muted); margin-top: .15rem; }
+.source-text {
+  margin: .65rem 0 0; padding: .85rem; background: var(--paper); border: 1px solid var(--line);
+  border-radius: 5px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .9rem/1.58 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.note-field { display: grid; gap: .4rem; font-weight: 650; }
+.note-field textarea {
+  width: 100%; min-height: 9rem; resize: vertical; padding: .65rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--paper); color: var(--ink);
+  font: inherit; font-weight: normal; color: var(--ink);
+}
+.note-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .7rem 0; }
+.note-status { color: var(--muted); font-size: .9rem; min-height: 1.5rem; }
+.note-list button { white-space: normal; }
+@media (min-width: 1230px) {
+  /* Reserve the input panel's space from the first paint so the transcript stays put. */
+  .shell {
+    max-width: calc(1440px - var(--panel-width)); width: calc(100% - var(--panel-width));
+    margin-inline: max(0px, calc((100% - 1440px) / 2)) auto;
+  }
+  .shell:not(.browse-shell) { grid-template-columns: minmax(125px, 155px) minmax(0, 780px); gap: clamp(1.3rem, 3vw, 3rem); }
+  .panel { width: var(--panel-width); right: max(0px, calc((100vw - 1440px) / 2)); }
+}
+@media (max-width: 1229px) {
+  .panel { top: auto; height: min(54dvh, 38rem); width: min(100%, 46rem); }
+}
+@media (max-width: 760px) {
+  .control-inner { gap: .45rem .65rem; }
+  .check { margin-left: 0; }
+  .shell { display: block; padding-top: 1.6rem; }
+  .toc { position: static; max-height: none; margin-bottom: 1.15rem; }
+  .toc nav { display: flex; flex-wrap: wrap; border: 0; margin: 0; }
+  .toc a { padding: .4rem .65rem; }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .entry, .episode-section { scroll-margin-top: 8rem; }
+}
+@media (max-width: 360px) {
+  .filters { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead-inner">
+    <p class="brand">Keyboard pet</p>
+    <h1>Pilot review</h1>
+  </div>
+</header>
+<div class="controls">
+  <div class="control-inner">
+    <nav class="mode" aria-label="Review mode">
+      <button id="read-mode" type="button" aria-pressed="true">Read episode</button>
+      <button id="browse-mode" type="button" aria-pressed="false">Browse outputs</button>
+    </nav>
+    <label class="control-field" id="read-episode-label">Episode <select id="read-episode"></select></label>
+    <button id="episode-notes" type="button" aria-controls="input-panel" aria-expanded="false">Episode notes</button>
+    <label class="check"><input id="partial" type="checkbox"> Include partial attempts</label>
+  </div>
+</div>
+<div class="shell" id="shell">
+  <details class="toc" id="toc" open>
+    <summary>In this episode</summary>
+    <nav aria-label="Episode sections" id="toc-links"></nav>
+  </details>
+  <main class="view" id="main" tabindex="-1">
+    <p class="subtitle" id="load-status" role="status">Opening the pilot archive…</p>
+    <noscript><p class="subtitle">This preview cannot run the reviewer. Open the generated review.html in a browser.</p></noscript>
+    <div id="reader"></div>
+    <section id="browse" aria-labelledby="browse-heading" hidden>
+      <h2 class="page-title" id="browse-heading">Browse outputs</h2>
+      <div class="filters">
+        <label>Episode <select id="filter-episode"></select></label>
+        <label>Character or role <select id="filter-role"></select></label>
+        <label>Output type <select id="filter-kind"></select></label>
+        <button type="button" id="clear-filters">Clear filters</button>
+      </div>
+      <p class="count" id="count" role="status"></p>
+      <div id="results"></div>
+    </section>
+  </main>
+</div>
+<aside id="input-panel" class="panel" aria-labelledby="panel-heading" hidden>
+  <div class="panel-head">
+    <div>
+      <h2 id="panel-heading" tabindex="-1">Model input</h2>
+      <p id="panel-context"></p>
+    </div>
+    <button id="panel-close" type="button">Close</button>
+  </div>
+  <div id="panel-body" class="panel-body"></div>
+</aside>
+<script type="application/json" id="review-data">/* REVIEW_DATA */</script>
+<script>
+"use strict";
+const loadStatus = document.getElementById("load-status");
+function readArchive() {
+  try {
+    const archive = JSON.parse(document.getElementById("review-data").textContent);
+    if (!archive.runs?.length || !Array.isArray(archive.texts)) throw new Error("Pilot archive is empty.");
+    return archive;
+  } catch (error) {
+    loadStatus.textContent = "The pilot archive could not load. Open the generated review.html or restart the local viewer.";
+    throw error;
+  }
+}
+const {runs, texts, pilot} = readArchive();
+document.getElementById("review-data").remove();
+const $ = id => document.getElementById(id);
+const elements = {
+  reader: $("reader"), browse: $("browse"), toc: $("toc"), links: $("toc-links"),
+  panel: $("input-panel"), panelBody: $("panel-body"), panelHeading: $("panel-heading"),
+  episode: $("read-episode"), filterEpisode: $("filter-episode"), role: $("filter-role"),
+  kind: $("filter-kind"), results: $("results"), count: $("count"), partial: $("partial"),
+};
+const state = {
+  view: "reader", run: runs.find(run => !run.partial) || runs[0], readPositions: new Map(),
+  browsePosition: 0, trigger: null, selectedCard: null,
+};
+const notesOnDisk = location.protocol !== "file:";
+const notesKey = `keyboard-pet-review-notes:${location.pathname}`;
+const draftPrefix = `keyboard-pet-draft:${pilot || location.pathname}:`;
+const noteDrafts = new Map();
+const noteTimers = new Map();
+const noteSaves = new Set();
+let savedNotes = {};
+if (state.run.partial) {
+  elements.partial.checked = true;
+  elements.partial.disabled = true;
+}
+if (matchMedia("(max-width: 760px)").matches) elements.toc.open = false;
+const visibleRuns = () => runs.filter(run => !run.partial || elements.partial.checked);
+const runLabel = run => `Episode ${run.number}${run.partial ? " · Partial attempt" : ""}`;
+const printKey = key => {
+  const text = key.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+function make(tag, options = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(options)) {
+    if (name === "text") node.textContent = value;
+    else node.setAttribute(name, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+function button(label, action, className) {
+  const node = make("button", {type: "button", text: label});
+  if (className) node.className = className;
+  node.addEventListener("click", action);
+  return node;
+}
+
+function paragraphs(text) {
+  const body = make("div", {class: "prose"});
+  for (const chunk of String(text).split(/\n\s*\n/)) {
+    const trimmed = chunk.trim();
+    if (!trimmed) continue;
+    const heading = trimmed.match(/^#{1,6} (.+)$/);
+    const node = make(heading ? "h5" : "p");
+    const words = heading ? heading[1] : trimmed;
+    // Render common emphasis while treating all generated content as text.
+    for (const [i, token] of words.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/).entries()) {
+      if (i % 2 === 0) node.append(token);
+      else if (token.startsWith("**")) node.append(make("strong", {text: token.slice(2, -2)}));
+      else if (token.startsWith("*")) node.append(make("em", {text: token.slice(1, -1)}));
+      else node.append(make("code", {text: token.slice(1, -1)}));
+    }
+    body.append(node);
+  }
+  return body;
+}
+
+function structured(value) {
+  if (typeof value === "string") return paragraphs(value);
+  if (value === null || typeof value !== "object") {
+    return make("span", {text: value === null ? "None" : value === true ? "Yes" : value === false ? "No" : String(value)});
+  }
+  if (Array.isArray(value)) {
+    return make("ul", {}, ...value.map(item => make("li", {}, structured(item))));
+  }
+  const fields = make("div", {class: "structured"});
+  for (const [key, item] of Object.entries(value)) {
+    if (item == null || item === "" || (typeof item === "object" && !Object.keys(item).length)) continue;
+    fields.append(make("div", {class: "field"}, make("span", {class: "field-label", text: printKey(key)}), structured(item)));
+  }
+  return fields;
+}
+
+function lazyDetails(label, content, className = "fold") {
+  const details = make("details", {class: className}, make("summary", {}, label));
+  const show = () => {
+    if (details.open && details.children.length === 1) details.append(content());
+  };
+  details.addEventListener("toggle", show);
+  return details;
+}
+
+function setOptions(select, options, previous = select.value) {
+  select.replaceChildren(...options.map(([value, label]) => make("option", {value, text: label})));
+  if (options.some(([value]) => value === previous)) select.value = previous;
+}
+
+function refreshOptions() {
+  const available = visibleRuns();
+  if (!available.includes(state.run)) state.run = available[0];
+  const choices = available.map(run => [run.id, runLabel(run)]);
+  setOptions(elements.episode, choices, state.run.id);
+  setOptions(elements.filterEpisode, [["", "All episodes"], ...choices]);
+  const allEntries = available.flatMap(run => Object.values(run.entries).filter(entry => entry.browse));
+  const roles = [...new Set(allEntries.flatMap(entry => entry.tags))].filter(role => !["Exchange", "Episode"].includes(role));
+  const kinds = [...new Set(allEntries.map(entry => entry.kind))];
+  setOptions(elements.role, [["", "All characters and roles"], ...roles.sort((a, b) => a.localeCompare(b)).map(x => [x, x])]);
+  setOptions(elements.kind, [["", "All output types"], ...kinds.sort((a, b) => a.localeCompare(b)).map(x => [x, x])]);
+}
+
+function card(run, entry, inReader) {
+  const node = make("article", {class: "entry", "data-kind": entry.kind});
+  if (inReader) {
+    node.id = `entry-${entry.id}`;
+    node.tabIndex = -1;
+  }
+  const heading = make("h4", {text: entry.title});
+  const head = make("div", {class: "entry-head"}, make("div", {}, heading, make("span", {class: "byline", text: entry.author})));
+  const actions = make("div", {class: "entry-actions"});
+  if (entry.input) {
+    const inspect = button(entry.input.options.length ? "Model input" : "Input status", () => openPanel(run, entry, inspect, node));
+    inspect.setAttribute("aria-label", `Inspect input for ${entry.title}`);
+    inspect.setAttribute("aria-controls", "input-panel");
+    inspect.setAttribute("aria-expanded", "false");
+    actions.append(inspect);
+  }
+  if (entry.id !== "original") {
+    const note = button("Note", () => openNotes(run, entry.id, note, node));
+    note.dataset.noteRun = run.id;
+    note.dataset.noteEntry = entry.id;
+    note.setAttribute("aria-controls", "input-panel");
+    note.setAttribute("aria-expanded", "false");
+    labelNoteButton(note, entry);
+    actions.append(note);
+  }
+  if (actions.childElementCount) head.append(actions);
+  node.append(head);
+  if (entry.note) node.append(make("p", {class: "entry-note", text: entry.note}));
+  if (entry.children.length) {
+    node.append(make("div", {class: "exchange-turns"}, ...entry.children.map(id => card(run, run.entries[id], inReader))));
+  } else if (entry.id === "original") {
+    node.append(lazyDetails("Open original transcript", () => make("pre", {class: "source-text", text: run.original})));
+  } else if (entry.value !== null) {
+    const collapsible = inReader && (
+      entry.id.startsWith("judge-") || entry.id.startsWith("first-contact-") ||
+      ["Chronicler outputs", "Currents", "Mechanics"].includes(entry.kind)
+    );
+    const resolution = entry.id.startsWith("resolve-") && entry.value.scene_summary;
+    if (resolution) {
+      const {scene_summary, ...details} = entry.value;
+      node.append(make("div", {class: "entry-body"}, paragraphs(scene_summary),
+        lazyDetails("Outcomes and room events", () => structured(details))));
+    } else if (inReader && entry.id === "diviner") {
+      const {sky_and_weather, venus_message, episode_weave, ...details} = entry.value;
+      node.append(make("div", {class: "entry-body"}, structured({sky_and_weather, venus_message, episode_weave})));
+      if (Object.keys(details).length) node.append(lazyDetails("Happenings and other details", () => structured(details)));
+    } else if (collapsible) {
+      node.append(lazyDetails("Read output", () => structured(entry.value)));
+    } else {
+      node.append(make("div", {class: "entry-body"}, structured(entry.value)));
+    }
+  }
+  return node;
+}
+
+function renderReader() {
+  const run = state.run;
+  const links = [];
+  const sections = [];
+  for (const section of run.sections) {
+    const anchor = `section-${section.id}`;
+    const heading = make("h3", {class: "section-title", text: section.label});
+    const items = section.entries.map(id => card(run, run.entries[id], true));
+    sections.push(make("section", {class: "episode-section", id: anchor}, heading, ...items));
+    links.push(make("a", {href: `#${anchor}`, text: section.label}));
+  }
+  const info = make("div", {},
+    make("h2", {class: "page-title", text: `Episode ${run.number}`}),
+    make("p", {class: "subtitle", text: run.partial ? "Only the stages saved for this attempt are shown." : "Chronological transcript"}),
+  );
+  if (run.partial) info.firstChild.after(make("span", {class: "partial", text: "Partial attempt"}));
+  if (run.failure) info.append(lazyDetails("Why this attempt stopped", () => paragraphs(run.failure)));
+  if (run.cast.length) info.append(make("p", {class: "cast", text: run.cast.join(" · ")}));
+  elements.reader.replaceChildren(info, ...sections);
+  elements.links.replaceChildren(...links);
+}
+
+function renderBrowse() {
+  const episode = elements.filterEpisode.value;
+  const role = elements.role.value;
+  const kind = elements.kind.value;
+  const matches = visibleRuns().flatMap(run => {
+    if (episode && episode !== run.id) return [];
+    return Object.values(run.entries)
+      .filter(entry => entry.browse && (!role || entry.tags.includes(role)) && (!kind || kind === entry.kind))
+      .map(entry => [run, entry]);
+  });
+  elements.count.textContent = `${matches.length} ${matches.length === 1 ? "output" : "outputs"}`;
+  if (!matches.length) {
+    elements.results.replaceChildren(make("p", {class: "subtitle", text: "No outputs match these filters."}));
+    return;
+  }
+  const rows = matches.map(([run, entry]) => {
+    const label = make("span", {class: "result-name", text: entry.title});
+    const detail = make("span", {class: "entry-context", text: `${runLabel(run)} · ${entry.author} · ${entry.kind}`});
+    return lazyDetails(make("span", {}, label, detail), () => {
+      const body = make("div");
+      if (entry.id !== "transcript") body.append(card(run, entry, false));
+      body.append(make("div", {class: "result-actions"},
+        button("Read in episode", () => navigateEpisode(run, entry.id), "solid")));
+      return body;
+    }, "result");
+  });
+  elements.results.replaceChildren(...rows);
+}
+
+function displayMode(mode) {
+  state.view = mode;
+  const reading = mode === "reader";
+  elements.reader.hidden = !reading;
+  elements.browse.hidden = reading;
+  elements.toc.hidden = !reading;
+  $("shell").classList.toggle("browse-shell", !reading);
+  $("read-episode-label").hidden = !reading;
+  $("episode-notes").hidden = !reading;
+  $("read-mode").setAttribute("aria-pressed", String(reading));
+  $("browse-mode").setAttribute("aria-pressed", String(!reading));
+}
+
+function showMode(mode) {
+  if (mode === state.view) return;
+  closePanel(false);
+  if (state.view === "reader") state.readPositions.set(state.run.id, scrollY);
+  else state.browsePosition = scrollY;
+  displayMode(mode);
+  if (mode === "browse") scrollTo(0, state.browsePosition);
+  else scrollTo(0, state.readPositions.get(state.run.id) || 0);
+}
+
+function navigateEpisode(run, entry) {
+  closePanel(false);
+  if (state.view === "reader") state.readPositions.set(state.run.id, scrollY);
+  else state.browsePosition = scrollY;
+  state.run = run;
+  elements.episode.value = run.id;
+  displayMode("reader");
+  renderReader();
+  const anchor = entry && entry !== "transcript" ? $(`entry-${entry}`) : null;
+  if (anchor) {
+    anchor.focus({preventScroll: true});
+    anchor.scrollIntoView({block: "start"});
+  } else if (entry === "transcript") {
+    $("main").focus({preventScroll: true});
+    scrollTo(0, 0);
+  } else {
+    scrollTo(0, state.readPositions.get(run.id) || 0);
+  }
+}
+
+function beginPanel(title, context, trigger, node) {
+  closePanel(false);
+  state.trigger = trigger;
+  state.selectedCard = node;
+  trigger.setAttribute("aria-expanded", "true");
+  node?.classList.add("is-current");
+  elements.panelHeading.textContent = title;
+  $("panel-context").textContent = context;
+  elements.panel.hidden = false;
+  elements.panel.scrollTop = 0;
+}
+
+function openPanel(run, entry, trigger, node) {
+  beginPanel("Model input", `${runLabel(run)} · ${entry.author} · ${entry.title}`, trigger, node);
+  function choose(item, from) {
+    const back = button("All inputs and sources", () => {
+      showChoices();
+      const link = [...elements.panelBody.querySelectorAll("button")].find(b => b.dataset.source === from);
+      if (link?.closest("details")) link.closest("details").open = true;
+      (link || elements.panelHeading).focus({preventScroll: true});
+      if (link) elements.panel.scrollTop += link.getBoundingClientRect().top - elements.panelHeading.getBoundingClientRect().bottom - 32;
+    });
+    const heading = make("h3", {text: item.label, tabindex: "-1"});
+    elements.panelBody.replaceChildren(back, heading);
+    if (item.detail) elements.panelBody.append(make("p", {class: "panel-note", text: item.detail}));
+    elements.panelBody.append(make("pre", {class: "source-text", text: texts[item.text]}));
+    elements.panel.scrollTop = 0;
+    heading.focus({preventScroll: true});
+  }
+
+  function list(items, group) {
+    return make("ul", {class: "source-list"}, ...items.map((item, index) => {
+      const id = `${group}-${index}`;
+      const target = button(item.label, () => choose(item, id), "source-button");
+      target.dataset.source = id;
+      if (item.detail) target.append(make("span", {class: "source-detail", text: item.detail}));
+      return make("li", {}, target);
+    }));
+  }
+
+  function showChoices() {
+    const input = entry.input;
+    elements.panelBody.replaceChildren();
+    if (input.note) elements.panelBody.append(make("p", {class: "panel-note", text: input.note}));
+    if (input.options.length) elements.panelBody.append(list(input.options, "input"));
+    if (input.sources.length) {
+      elements.panelBody.append(make("h3", {text: "Sources used in this input"}), list(input.sources, "source"));
+    } else if (input.options.length) {
+      elements.panelBody.append(make("p", {class: "panel-note", text: "This archive has no verified links to individual sources for this turn."}));
+    }
+    if (input.sections.length) {
+      const details = make("details", {class: "fold"}, make("summary", {text: "Jump to a saved prompt section"}),
+        list(input.sections, "section"));
+      elements.panelBody.append(details);
+    }
+    if (input.history.length) {
+      elements.panelBody.append(make("details", {class: "fold"}, make("summary", {text: "Earlier conversation"}),
+        make("p", {class: "panel-note", text: "Earlier messages reconstructed from the saved turns."}),
+        list(input.history, "history")));
+    }
+    elements.panel.scrollTop = 0;
+  }
+
+  showChoices();
+  elements.panelHeading.focus({preventScroll: true});
+}
+
+function noteText(run, entry) {
+  return savedNotes[run]?.[entry] || "";
+}
+
+function labelNoteButton(control, entry) {
+  const saved = Boolean(noteText(control.dataset.noteRun, entry.id));
+  control.dataset.saved = String(saved);
+  control.setAttribute("aria-label", `${saved ? "View" : "Write"} note for ${entry.title}`);
+}
+
+function refreshNoteButtons(run) {
+  for (const control of document.querySelectorAll("[data-note-run]")) {
+    if (control.dataset.noteRun === run.id) labelNoteButton(control, run.entries[control.dataset.noteEntry]);
+  }
+}
+
+async function getNotes() {
+  if (!notesOnDisk) return JSON.parse(localStorage.getItem(notesKey) || "{}");
+  const response = await fetch("/notes", {signal: AbortSignal.timeout(3500)});
+  if (!response.ok) throw new Error("Notes could not be loaded.");
+  return response.json();
+}
+
+async function saveNote(run, entry, previous, text) {
+  if (!notesOnDisk) {
+    const notes = await getNotes();
+    const episode = notes[run] || {};
+    const current = episode[entry] || "";
+    if (current !== previous && current !== text) return {text: current, conflict: true};
+    if (text) episode[entry] = text;
+    else delete episode[entry];
+    notes[run] = episode;
+    localStorage.setItem(notesKey, JSON.stringify(notes));
+    return {text, conflict: false};
+  }
+  const response = await fetch("/notes", {
+    method: "PUT",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({run, entry, previous, text}),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok && response.status !== 409) throw new Error("Notes could not be saved.");
+  const saved = await response.json();
+  return {text: saved.text, conflict: response.status === 409};
+}
+
+function restoreDrafts() {
+  try {
+    for (const storage of Object.keys(localStorage)) {
+      if (!storage.startsWith(draftPrefix)) continue;
+      const draft = JSON.parse(localStorage.getItem(storage));
+      const run = runs.find(item => item.id === draft?.run);
+      if (!run || (draft.entry !== "episode" && !run.entries[draft.entry]) ||
+          typeof draft.text !== "string" || typeof draft.previous !== "string") continue;
+      const key = `${draft.run}/${draft.entry}`;
+      if ((noteDrafts.get(key)?.edited ?? 0) < draft.edited) {
+        noteDrafts.set(key, {...draft, storage, recovered: true});
+      }
+    }
+  } catch {
+    // Notes can still save to disk even when the browser blocks draft storage.
+  }
+}
+
+function storeDraft(draft) {
+  try {
+    const {storage, run, entry, previous, text, edited, conflict} = draft;
+    localStorage.setItem(storage, JSON.stringify({run, entry, previous, text, edited, conflict}));
+    draft.recovered = true;
+  } catch {
+    draft.recovered = false;
+  }
+}
+
+function removeDraft(key) {
+  const draft = noteDrafts.get(key);
+  if (!draft) return;
+  noteDrafts.delete(key);
+  try {
+    localStorage.removeItem(draft.storage);
+  } catch {
+    // A saved draft recovered later will match the already-saved text.
+  }
+}
+
+function scheduleNoteSave(key) {
+  clearTimeout(noteTimers.get(key));
+  noteTimers.delete(key);
+  const draft = noteDrafts.get(key);
+  if (draft?.conflict === undefined && draft?.text) {
+    noteTimers.set(key, setTimeout(() => flushNote(key), 650));
+  }
+}
+
+async function flushNote(key, requested = false) {
+  clearTimeout(noteTimers.get(key));
+  noteTimers.delete(key);
+  const draft = noteDrafts.get(key);
+  if (!draft || noteSaves.has(key) || (!requested && (!draft.text || draft.conflict !== undefined))) return;
+  const {run, entry, text, previous} = draft;
+  noteSaves.add(key);
+  draft.failed = false;
+  state.updateNotes?.();
+  try {
+    const result = await saveNote(run, entry, draft.conflict ?? previous, text);
+    savedNotes[run] ??= {};
+    savedNotes[run][entry] = result.text;
+    const latest = noteDrafts.get(key);
+    if (result.conflict) {
+      latest.conflict = result.text;
+      storeDraft(latest);
+    } else if (latest.text === text) {
+      removeDraft(key);
+    } else {
+      latest.previous = result.text;
+      delete latest.conflict;
+      storeDraft(latest);
+      scheduleNoteSave(key);
+    }
+    refreshNoteButtons(runs.find(item => item.id === run));
+  } catch {
+    noteDrafts.get(key).failed = true;
+  } finally {
+    noteSaves.delete(key);
+    state.updateNotes?.();
+  }
+}
+
+function noteLabel(run, id) {
+  if (id === "episode") return "Episode note";
+  const section = run.sections.find(group => group.entries.some(
+    key => key === id || run.entries[key].children.includes(id),
+  ));
+  return [section?.label, run.entries[id].title].filter(Boolean).join(" · ");
+}
+
+function openNotes(run, id, trigger, node) {
+  beginPanel("Review notes", runLabel(run), trigger, node);
+  const content = make("div");
+  elements.panelBody.replaceChildren(content);
+
+  function editNote(entry) {
+    const key = `${run.id}/${entry}`;
+    const draft = noteDrafts.get(key);
+    const textarea = make("textarea", {rows: "7", maxlength: "20000"});
+    textarea.value = draft?.text ?? noteText(run.id, entry);
+    const status = make("p", {class: "note-status", role: "status"});
+    const conflict = make("div");
+    const save = button("Save note", () => flushNote(key, true), "solid");
+    textarea.addEventListener("input", () => {
+      const pending = noteDrafts.get(key) || {
+        run: run.id, entry, storage: draftPrefix + crypto.randomUUID(), previous: noteText(run.id, entry),
+      };
+      pending.text = textarea.value;
+      pending.edited = Date.now();
+      pending.failed = false;
+      if (pending.text === pending.previous && !noteSaves.has(key) && pending.conflict === undefined) {
+        removeDraft(key);
+      } else {
+        noteDrafts.set(key, pending);
+        storeDraft(pending);
+      }
+      scheduleNoteSave(key);
+      updateEditor();
+    });
+    const tools = make("div", {class: "note-tools"}, save);
+    if (entry !== "episode") tools.append(button("Go to passage", () => navigateEpisode(run, entry)));
+    const list = make("div");
+    function showNoteList() {
+      list.replaceChildren(make("h3", {text: "Notes in this episode"}));
+      const choices = make("ul", {class: "source-list note-list"});
+      for (const other of ["episode", ...Object.keys(run.entries)]) {
+        if (other === entry) continue;
+        const otherDraft = noteDrafts.get(`${run.id}/${other}`);
+        const text = otherDraft?.text ?? noteText(run.id, other);
+        if (!text && !otherDraft && other !== "episode") continue;
+        const item = button(noteLabel(run, other), () => editNote(other), "source-button");
+        if (otherDraft) item.append(make("span", {class: "source-detail", text: "Draft"}));
+        choices.append(make("li", {}, item));
+      }
+      if (choices.children.length) list.append(choices);
+      else list.append(make("p", {class: "panel-note", text: "No other notes yet."}));
+    }
+    function updateEditor() {
+      const pending = noteDrafts.get(key);
+      const blocked = pending?.conflict !== undefined;
+      save.disabled = !pending || noteSaves.has(key);
+      save.textContent = blocked ? "Replace saved note" : "Save note";
+      if (noteSaves.has(key)) status.textContent = "Saving…";
+      else if (blocked) status.textContent = "This note changed in another tab. Your draft is separate.";
+      else if (pending?.failed) status.textContent = pending.recovered ? "Draft kept in this browser. The local save failed." : "The note could not be saved. Keep this tab open.";
+      else if (pending && !pending.text) status.textContent = "Save the empty draft to clear this note.";
+      else if (pending) status.textContent = pending.recovered ? "Draft kept in this browser. Saving shortly…" : "Saving shortly…";
+      else status.textContent = noteText(run.id, entry) ? (notesOnDisk ? "Saved to disk" : "Saved in this browser") : "";
+      if (blocked && conflict.dataset.version !== pending.conflict) {
+        conflict.dataset.version = pending.conflict;
+        conflict.replaceChildren(lazyDetails("Read the saved version", () => make("pre", {
+          class: "source-text", text: pending.conflict || "(Empty note)",
+        })));
+      } else if (!blocked && conflict.firstChild) {
+        delete conflict.dataset.version;
+        conflict.replaceChildren();
+      }
+    }
+    content.replaceChildren(
+      make("label", {class: "note-field"}, noteLabel(run, entry), textarea),
+      tools, status, conflict, list,
+    );
+    if (!notesOnDisk) content.append(make("p", {class: "panel-note", text: "Notes in this standalone file stay in this browser."}));
+    state.updateNotes = () => {
+      updateEditor();
+      if (!list.contains(document.activeElement)) showNoteList();
+    };
+    showNoteList();
+    updateEditor();
+    (matchMedia("(pointer: coarse)").matches ? elements.panelHeading : textarea).focus({preventScroll: true});
+  }
+
+  content.append(make("p", {class: "panel-note", text: "Loading notes…"}));
+  getNotes().then(notes => {
+    if (!content.isConnected) return;
+    savedNotes = notes;
+    refreshNoteButtons(run);
+    editNote(id);
+  }).catch(() => {
+    if (!content.isConnected) return;
+    editNote(id);
+    content.prepend(make("p", {class: "panel-note", text: "Saved notes could not be loaded. Check the local viewer before saving."}));
+  });
+}
+
+function closePanel(restoreFocus = true) {
+  if (elements.panel.hidden) return;
+  elements.panel.hidden = true;
+  elements.panelBody.replaceChildren();
+  state.selectedCard?.classList.remove("is-current");
+  state.trigger?.setAttribute("aria-expanded", "false");
+  if (restoreFocus) state.trigger?.focus({preventScroll: true});
+  state.trigger = null;
+  state.selectedCard = null;
+  state.updateNotes = null;
+}
+
+$("panel-close").addEventListener("click", () => closePanel());
+$("episode-notes").addEventListener("click", event => openNotes(state.run, "episode", event.currentTarget, null));
+window.addEventListener("beforeunload", event => {
+  if ([...noteDrafts.values()].some(draft => !draft.recovered)) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !elements.panel.hidden) closePanel();
+});
+$("read-mode").addEventListener("click", () => showMode("reader"));
+$("browse-mode").addEventListener("click", () => showMode("browse"));
+elements.episode.addEventListener("change", () => navigateEpisode(runs.find(run => run.id === elements.episode.value)));
+elements.partial.addEventListener("change", () => {
+  const previous = state.run;
+  closePanel(false);
+  refreshOptions();
+  if (state.run !== previous) {
+    renderReader();
+    if (state.view === "reader") scrollTo(0, 0);
+  }
+  renderBrowse();
+});
+for (const field of [elements.filterEpisode, elements.role, elements.kind]) {
+  field.addEventListener("change", () => {
+    closePanel(false);
+    renderBrowse();
+  });
+}
+$("clear-filters").addEventListener("click", () => {
+  for (const field of [elements.filterEpisode, elements.role, elements.kind]) field.value = "";
+  closePanel(false);
+  renderBrowse();
+});
+try {
+  refreshOptions();
+  renderReader();
+  renderBrowse();
+  loadStatus.hidden = true;
+  restoreDrafts();
+  getNotes().then(notes => {
+    savedNotes = notes;
+    for (const run of runs) refreshNoteButtons(run);
+  }).catch(() => {}).finally(() => {
+    for (const key of noteDrafts.keys()) scheduleNoteSave(key);
+  });
+} catch (error) {
+  loadStatus.textContent = "The pilot archive loaded, but the viewer could not display it.";
+  throw error;
+}
+</script>
+</body>
+</html>
