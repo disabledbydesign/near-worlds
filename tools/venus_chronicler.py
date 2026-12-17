@@ -17,6 +17,11 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
      - Hard errors (1 automatic retry on malformed JSON/enum; otherwise holds the run and blocks
        `--apply` so `world/` is never touched): invalid JSON, leaked calendar dates/clock times,
        unknown character/place/condition slugs, or TOML round-trip mismatch.
+     - Contained failures: a resident's record or growth call, or the world growth pass (Pass 2),
+       whose reply is still invalid after its retry has only its own changes dropped; the episode
+       applies and the drop is listed under `contained_failures` (summary, validation, transcript).
+       A failed world record pass (Pass 1) and structural failures (preview, connection) still hold.
+       Every contained or held call failure writes `<stem>-failure.md` (tools/venus_failure_dossier.py).
   4. Rehearsal by default (`private/night/episode/<run>/chronicler/`); `--apply` snapshots `before/`
      in `world/story/archive/episode-NNN/`, commits & CPU-embeds `world/story/memories/episode-NNN.jsonl`,
      writes `world/story/state/*` and `world/worldbuilding/characters/*.toml`, and refreshes
@@ -54,6 +59,7 @@ import venus_resident_map as vrmap  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
+import venus_failure_dossier as vdossier  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
@@ -2053,17 +2059,64 @@ def _resolve_divination_for_episode(ep: dict[str, Any], ep_dir: Path) -> dict[st
     raise FileNotFoundError(f"Could not locate divination JSON for episode source {src!r}")
 
 
+class CallFailure(RuntimeError):
+    """A Chronicler call that stayed invalid after its retry (or whose draft loop failed).
+
+    ``contained`` is True when only this call's changes need dropping (the model's
+    reply failed); False for a structural failure, which holds the episode.
+    ``attempts`` holds every model attempt of the call for the failure dossier.
+    """
+
+    def __init__(self, message: str, *, label: str, kind: str, contained: bool, errors: list[str],
+                 attempts: list[dict[str, Any]]) -> None:
+        super().__init__(message)
+        self.label, self.kind, self.contained = label, kind, contained
+        self.errors, self.attempts = list(errors), attempts
+
+
+def _empty_resident_growth() -> dict[str, Any]:
+    """A growth reply with no changes, so a resident whose growth was dropped still gets code bookkeeping."""
+    return {"emergent_traits": {"append": [], "revise": [], "remove": []},
+            "world_knowledge": {"append": [], "revise": [], "remove": []},
+            "relationship_updates": [], "known_places": {"append": [], "revise": []},
+            "form_vocabulary": {"append": [], "revise": []},
+            "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "_map_allowed": []}
+
+
+def _call_failure(label: str, exc: vdrafts.DraftLoopError, attempts: list[dict[str, Any]]) -> CallFailure:
+    return CallFailure(str(exc), label=label, kind=exc.kind, contained=vdrafts.containable(exc),
+                       errors=exc.errors or [str(exc)], attempts=attempts)
+
+
+def _raw_content(res: Any) -> str | None:
+    raw = res.get("raw") if isinstance(res, dict) else None
+    message = raw.get("message") if isinstance(raw, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, str) else None
+
+
 def _call_with_one_retry(
     caller: ModelCaller,
     label: str,
     base_messages: list[dict[str, str]],
     schema: dict[str, Any],
     quick_check: Callable[[dict[str, Any]], list[str]],
+    attempts: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, float, list[str]]:
-    """Call the model, retrying at most once if JSON parsing or a quick structural/privacy check fails."""
+    """Call the model, retrying at most once if JSON parsing or a quick structural/privacy check fails.
+
+    When ``attempts`` is given, each attempt's label, messages, reply and errors are appended to it.
+    """
     total_sec = 0.0
     last_errors: list[str] = []
     messages = list(base_messages)
+
+    def log(attempt: int, sent: list[dict], reply: Any, raw: str | None, errors: list[str]) -> None:
+        if attempts is not None:
+            attempts.append({"base": label, "call": label if attempt == 1 else f"{label}.retry",
+                             "messages": copy.deepcopy(sent), "reply": copy.deepcopy(reply), "raw": raw,
+                             "errors": list(errors)})
+
     for attempt in (1, 2):
         try:
             res = caller(label if attempt == 1 else f"{label}.retry", messages, schema)
@@ -2075,6 +2128,7 @@ def _call_with_one_retry(
             if isinstance(exc.__cause__, urllib.error.URLError) or "WinError 10060" in str(exc) or "Connection refused" in str(exc):
                 raise RuntimeError(f"Ollama connection failed during {label}: {exc}") from exc
             last_errors = [f"{label} attempt {attempt} failed: {exc}"]
+            log(attempt, messages, None, str(exc), last_errors)
             if attempt == 1:
                 messages = list(base_messages) + [
                     {"role": "user", "content": f"Your last response failed JSON parsing ({exc}). Return only valid JSON matching the schema."}
@@ -2086,6 +2140,7 @@ def _call_with_one_retry(
             errs = quick_check(parsed) if isinstance(parsed, dict) else [f"{label}: expected JSON object"]
         except (TypeError, ValueError, KeyError) as exc:
             errs = [f"{label}: invalid response structure ({exc})"]
+        log(attempt, messages, parsed, _raw_content(res), errs)
         if not errs:
             return parsed, round(total_sec, 1), []
         last_errors = errs
@@ -2101,6 +2156,7 @@ def _record_continuity(
     caller: ModelCaller, label: str, prompt: str, scope: dict[str, Any], episode: int,
     failure_path: Path | None = None,
     resident_journal: str | None = None,
+    attempts: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], float, str]:
     """Record one sealed perspective; hold the run on invalid history or evidence."""
     ep_id = f"episode-{episode:03d}"
@@ -2157,16 +2213,17 @@ def _record_continuity(
         def validate_record(obj: dict[str, Any]) -> list[str]:
             return vgrowth.validate_schema(obj, schema) + check(obj)
 
+        log = attempts if attempts is not None else []
         try:
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
                 label=label, messages=msgs,
-                call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker),
+                call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker, attempts=log),
                 check=validate_record, input_check=lambda obj: vgrowth.validate_schema(obj, schema), lookup_fields=["lookup_episodes"],
                 resolve_lookups=resolve_record, preview=preview_record, verify=False)
         except vdrafts.DraftLoopError as exc:
             if failure_path is not None:
                 _write_json(failure_path, {"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages})
-            raise RuntimeError(str(exc)) from exc
+            raise _call_failure(label, exc, log) from exc
         arc = preview_record(parsed)["arc"]
         updated = copy.deepcopy(scope)
         updated["arc"] = arc
@@ -2211,7 +2268,8 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                          failure_path: Path | None = None,
                          recalled_evidence: set[str] | None = None,
                          map_history: list[dict] | None = None,
-                         resident_options: dict[str, Any] | None = None) -> tuple[dict, float, str]:
+                         resident_options: dict[str, Any] | None = None,
+                         attempts: list[dict[str, Any]] | None = None) -> tuple[dict, float, str]:
     records = scope.get("episodes") or []
     by_id = {r["id"]: r for r in records}
     if resident_options is not None:
@@ -2335,10 +2393,11 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             result["character"] = vgrowth.resident_visible_sheet(result["character"])
             return result
 
+        log = attempts if attempts is not None else []
         try:
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
                 label=label, messages=msgs,
-                call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker),
+                call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker, attempts=log),
                 check=check_resident, input_check=lambda obj: vgrowth.validate_schema(obj, schema),
                 lookup_fields=["lookup_episodes", "lookup_map_history", "search_quiet_notes"],
                 resolve_lookups=resolve_resident, preview=preview_resident, verify=True,
@@ -2346,7 +2405,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         except vdrafts.DraftLoopError as exc:
             if failure_path is not None:
                 _write_json(failure_path, {"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages})
-            raise RuntimeError(str(exc)) from exc
+            raise _call_failure(label, exc, log) from exc
         opts["result"] = full_preview(parsed)
         opts["allowed"] = set(visible)
         return parsed, seconds, used_msgs[0]["content"]
@@ -2578,24 +2637,56 @@ def run_chronicler(
     call_timings: dict[str, float] = {}
     retry_notes: list[str] = []
 
+    # A call whose reply stays invalid after its retry is contained: only its own changes
+    # are dropped, a failure dossier is written next to its files, and the episode goes on.
+    contained_failures: list[dict[str, Any]] = []
+
+    def _dossier(stem: str, exc: CallFailure, outcome: str) -> Path:
+        return vdossier.write_dossier(chron_dir, stem, label=exc.label, episode=episode_num, outcome=outcome,
+                                      reason=str(exc), attempts=exc.attempts, block_text=block_text,
+                                      extra_files=[f"{stem}-held.json", f"{stem}-prompt.txt"])
+
+    def _held(stem: str, exc: CallFailure) -> None:
+        _dossier(stem, exc, "Held. This failure is structural (not only an invalid reply), so nothing from this episode "
+                            "was applied: no world, resident or story changes, and the ledger is unchanged.")
+
     # First pass: the world and each active resident record their own history.
     record_replies = {}
+    dropped_records: set[str] = set()
     for res_id in active_ids:
         scope = continuity["residents"].get(res_id) or {"episodes": [], "arc": []}
-        updated, rep, seconds, actual_prompt = _record_continuity(
-            caller, f"chronicler.record.resident.{res_id}", record_prompts[res_id], scope, episode_num,
-            failure_path=chron_dir / f"chronicler-record-resident-{res_id}-held.json",
-            resident_journal=str((resident_slices[res_id].get("journal") or {}).get("entry") or ""),
-        )
+        stem = f"chronicler-record-resident-{res_id}"
+        journal_text = str((resident_slices[res_id].get("journal") or {}).get("entry") or "")
+        try:
+            updated, rep, seconds, actual_prompt = _record_continuity(
+                caller, f"chronicler.record.resident.{res_id}", record_prompts[res_id], scope, episode_num,
+                failure_path=chron_dir / f"{stem}-held.json", resident_journal=journal_text, attempts=[],
+            )
+        except CallFailure as exc:
+            if not exc.contained:
+                _held(stem, exc)
+                raise
+            path = _dossier(stem, exc, f"Contained. {cast[res_id]['name']}'s record pass (arc edits) for this episode was "
+                                       "dropped: the arc is unchanged. Code still saved this episode's journal to their episode "
+                                       "history; their growth call, the other residents, the world passes and the story ran as usual.")
+            contained_failures.append({"label": exc.label, "scope": "resident_record", "resident": res_id, "kind": exc.kind,
+                                       "dropped": "arc edits from the record pass", "errors": exc.errors, "dossier": path.name})
+            dropped_records.add(res_id)
+            updated = copy.deepcopy(scope)
+            updated["episodes"] = [r for r in scope.get("episodes") or [] if r.get("id") != ep_id] + [
+                {"id": ep_id, "episode": episode_num, "text": journal_text.strip()}]
+            rep, seconds, actual_prompt = None, None, None
         updated["episodes"][-1]["details"] = _source_for_history(resident_slices[res_id], world=False)
         updated["episodes"][-1]["perspective_mode"] = perspective_mode
         continuity["residents"][res_id] = updated
-        record_replies[res_id] = rep
         call_timings[f"chronicler.record.resident.{res_id}"] = seconds
-        _atomic_write_text(chron_dir / f"chronicler-record-resident-{res_id}-prompt.txt", actual_prompt)
-        _write_json(chron_dir / f"chronicler-record-resident-{res_id}-reply.json", rep)
+        if rep is not None:
+            record_replies[res_id] = rep
+            _atomic_write_text(chron_dir / f"{stem}-prompt.txt", actual_prompt)
+            _write_json(chron_dir / f"{stem}-reply.json", rep)
         if verbose:
-            print(f"  [Resident record] {cast[res_id]['name']} ({seconds}s)")
+            print(f"  [Resident record] {cast[res_id]['name']} " + (f"({seconds}s)" if rep is not None else "CONTAINED FAILURE: arc edits dropped"))
+    dropped_growth: dict[str, dict[str, Any]] = {}
     for res_id in active_ids:
         r_slice = resident_slices[res_id]
         private_notes = copy.deepcopy(continuity["residents"][res_id].get("developing_notes") or [])
@@ -2703,8 +2794,26 @@ def run_chronicler(
                 "max_verifications": config.continuity_settings().get("growth_verification_calls", 3),
                 "visible_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)} | {n["id"] for n in recall_previews["quiet_note_matches"]},
                 "full_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)}}
-        parsed, sec, actual_growth_prompt = _growth_with_history(caller, f"chronicler.resident.{res_id}", msgs, r_schema, continuity["residents"][res_id], _quick_res_check, chron_dir / f"chronicler-growth-resident-{res_id}-held.json", recalled_evidence=recalled_ids, map_history=map_history, resident_options=opts)
-        _atomic_write_text(chron_dir / f"chronicler-growth-resident-{res_id}-prompt.txt", actual_growth_prompt)
+        g_stem = f"chronicler-growth-resident-{res_id}"
+        try:
+            parsed, sec, actual_growth_prompt = _growth_with_history(caller, f"chronicler.resident.{res_id}", msgs, r_schema, continuity["residents"][res_id], _quick_res_check, chron_dir / f"{g_stem}-held.json", recalled_evidence=recalled_ids, map_history=map_history, resident_options=opts, attempts=[])
+        except CallFailure as exc:
+            if not exc.contained:
+                _held(g_stem, exc)
+                raise
+            record_note = ("their record pass was also dropped (see its dossier)" if res_id in dropped_records
+                           else "their record pass applied")
+            path = _dossier(g_stem, exc, f"Contained. {cast[res_id]['name']}'s growth changes for this episode were dropped: "
+                                         "the character sheet (emergent_traits, world_knowledge, known_places, relationships, "
+                                         "form_vocabulary) and their developing_notes are unchanged. Code bookkeeping still applied "
+                                         f"(this episode's journal, conditions carried out of the episode, last place); {record_note}; "
+                                         "the other residents, the world passes and the story applied.")
+            contained_failures.append({"label": exc.label, "scope": "resident_growth", "resident": res_id, "kind": exc.kind,
+                                       "dropped": "character sheet and developing_notes changes from the growth call",
+                                       "errors": exc.errors, "dossier": path.name})
+            dropped_growth[res_id] = _empty_resident_growth()
+            parsed, sec, actual_growth_prompt = None, None, growth_prompt
+        _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
             continuity["residents"][res_id]["developing_notes"] = opts["result"]["developing_notes"]
@@ -2721,13 +2830,24 @@ def run_chronicler(
             _write_json(chron_dir / f"chronicler-resident-{res_id}-reply.json", parsed)
             resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"])}
         if verbose:
-            print(f"  [Resident Chronicler] {cast[res_id]['name']:14} ({sec}s)")
+            print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s)" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 
     # ---- Step B: the two world passes (record, then growth); held unless both confirm ----
     world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
                                  max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
     world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
     call_timings.update(world_run["timings"])
+    if world_run.get("growth_failure"):
+        failure = world_run["growth_failure"]
+        contained_failures.append({"label": failure["label"], "scope": "world_growth", "kind": failure["kind"],
+                                   "dropped": failure["dropped"], "errors": failure["errors"], "dossier": failure["dossier"]})
+        world_reply = world_passes.empty_growth()
+        # With Pass 2 dropped, an active Anglerfish's fresh journal signal still reaches the Diviner.
+        ang_signal = ((ep["residents"].get("anglerfish") or {}).get("journal") or {}).get("deep_signal") if "anglerfish" in active_ids else None
+        if isinstance(ang_signal, str) and ang_signal.strip():
+            world_reply["deep_signal_update"]["active_signal_for_diviner"] = ang_signal.strip()
+        if verbose:
+            print(f"  [World] {failure['label']:24} CONTAINED FAILURE: Pass 2 changes dropped")
     if verbose:
         for label, sec in world_run["timings"].items():
             print(f"  [World] {label:24} ({sec}s)")
@@ -2767,7 +2887,7 @@ def run_chronicler(
                             "entry_checks": copy.deepcopy(world_record_reply.get("entry_checks") or [])}
     prepared = validate_and_prepare_updates(
         ep=ep,
-        resident_replies=resident_replies,
+        resident_replies={**resident_replies, **dropped_growth},
         resident_slices=resident_slices,
         world_reply=prepared_world_reply,
         story_reply=story_reply,
@@ -2822,7 +2942,7 @@ def run_chronicler(
         if d:
             file_diffs[f"world/worldbuilding/characters/{res_id}.toml"] = d
 
-    validation = dict(prepared["validation"], timings_seconds=call_timings)
+    validation = dict(prepared["validation"], timings_seconds=call_timings, contained_failures=contained_failures)
     _write_json(chron_dir / "chronicler-validation.json", validation)
 
     # Build resident arc overview rows for the top of `EPISODE-TRANSCRIPT.md`
@@ -2883,6 +3003,7 @@ def run_chronicler(
                 "file_diffs": file_diffs,
                 "memory_record_count": len(memory_records),
                 "memory_records_committed": 0,
+                "contained_failures": contained_failures,
             })
             raise RuntimeError(
                 "Chronicler hard rule check failed; world/ was NOT modified:\n- "
@@ -2906,7 +3027,9 @@ def run_chronicler(
                 "hard_errors": validation["hard_errors"],
                 "soft_adjustments": validation["soft_adjustments"],
                 "proposal_count": validation["proposal_count"],
+                "contained_failures": contained_failures,
             },
+            "contained_failures": contained_failures,
             "modified_files": sorted(file_diffs.keys()),
             "memory_records_committed": len(memory_records),
         }
@@ -2946,6 +3069,7 @@ def run_chronicler(
         "file_diffs": file_diffs,
         "memory_record_count": len(memory_records),
         "memory_records_committed": committed_mem_count,
+        "contained_failures": contained_failures,
     }
     _write_json(ep_dir / "chronicler-summary.json", summary)
 
@@ -2970,6 +3094,8 @@ def run_chronicler(
         props = len(prepared["proposals"])
         errs = len(validation["hard_errors"])
         print(f"  [Checks] passed={validation['passed']} ({errs} hard error(s), {adj} soft adjustment(s), {props} proposal(s))")
+        for item in contained_failures:
+            print(f"  [CONTAINED] {item['label']}: dropped {item['dropped']}; see chronicler/{item['dossier']}")
     return summary
 
 

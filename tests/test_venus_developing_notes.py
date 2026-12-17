@@ -86,9 +86,9 @@ def test_quiet_note_needs_full_read_for_append_and_reactivation():
 
 def test_unknown_and_duplicate_ids_are_rejected():
     active = [note(1, status="active"), note(2, status="active")]
-    with pytest.raises(ValueError, match="unknown"):
+    with pytest.raises(ValueError, match="is not one of this resident.s notes"):
         apply(active, ops(append=[{"id": "note-009", "experiences_append": EP2}]))
-    with pytest.raises(ValueError, match="unknown"):
+    with pytest.raises(ValueError, match="is not one of this resident.s notes"):
         apply(active, ops(status=[{"id": "note-009", "status": "quiet"}]))
     # Repeated append_experience items on one note merge in order.
     twice = apply(active, ops(append=[{"id": "note-001", "experiences_append": EP2}] * 2))

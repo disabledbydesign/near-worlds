@@ -1349,7 +1349,12 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     lines += ["", _t(ctx, "narrator_resolve.scene_world_entries"), "", (nd.get("scene_world_entries") or {}).get("text") or _t(ctx, "narrator_resolve.scene_empty")]
     lines += ["", "### Active conditions"]
     for res_id, state in (nd.get("residents") or {}).items():
-        conditions = [{k: c.get(k) for k in ("id", "name", "frame", "good_at", "poor_at", "future_episodes")} for c in state.get("conditions") or []]
+        conditions = [
+            {**{k: c.get(k) for k in ("id", "name", "frame", "good_at", "poor_at", "future_episodes")},
+             # C3: only conditions carried in from an earlier episode carry the mark; the narrator may not clear them.
+             **({"carried_from_earlier_episode": True} if c.get("_carried") else {})}
+            for c in state.get("conditions") or []
+        ]
         lines.append(f"- **`{res_id}`:** " + json.dumps(conditions, ensure_ascii=False))
     lines.append("")
     lines.append("### Exact dice outcomes rolled by code")
@@ -1370,7 +1375,8 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
 def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     nd = ctx.get("narrator_data") or {}
     # A parting gesture (D6) whose setting-out place is unknown has no place line; exchanges always have one.
-    # It also has no communication roll, so the roll line falls back to the no-roll housemate cue below.
+    # A parting gesture has no communication roll, so its call shows no roll line and labels the action as the gesture.
+    parting = bool(nd.get("parting"))
     lines = [f"**Place:** {nd['place']}"] if nd.get("place") else []
     lines += [
         f"**Speaker:** `{nd.get('speaker', '?')}` ({nd.get('speaker_name', '?')})",
@@ -1385,11 +1391,17 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     ]
     if nd.get("learned_ways"):
         lines.append("**Shared signals / ways learned together:** " + "; ".join(nd["learned_ways"]))
-    lines += [
-        f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
-        "",
-        f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
-    ]
+    if parting:
+        lines += [
+            "",
+            f"**Opening parting gesture (`parting_gesture`, as they leave):** {nd.get('speaker_action', '')}",
+        ]
+    else:
+        lines += [
+            f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
+            "",
+            f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
+        ]
     return "\n".join(lines), f"exchange beat ({nd.get('speaker')} -> {nd.get('listener')})", {}
 
 

@@ -252,6 +252,11 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         raise RuntimeError("Chronicler held the episode; no further steps run")
     else:
         data["episodes"].append(episode)
+        for item in result.get("contained_failures") or []:
+            # A contained call dropped only its own changes; the dossier says what failed.
+            data.setdefault("contained_failures", []).append({"day": day, "episode": episode, "folder": str(out.relative_to(root)),
+                                                              **{k: item.get(k) for k in ("label", "dropped", "dossier")}})
+            print(f"Contained failure in episode {episode}: {item.get('label')} (dropped {item.get('dropped')}; dossier {item.get('dossier')})")
         _write(root / "pilot.json", data)
         report(name, diagnostics_root=diagnostics_root)
         print(f"Completed episode {episode} for {day}: {out}")

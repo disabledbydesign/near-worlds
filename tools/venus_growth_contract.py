@@ -5,6 +5,8 @@ import copy
 import re
 from typing import Any
 
+import venus_numbered_targets as vtargets
+
 
 def experiences_schema() -> dict:
     return {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {
@@ -61,25 +63,30 @@ def validate_experiences(item: Any, allowed: set[str], label: str) -> list[str]:
 
 def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str]) -> list[str]:
     errors: list[str] = []
-    def numbered(value: Any, current: list, label: str, removable: bool) -> None:
-        if not isinstance(value, dict) or any(not isinstance(value.get(op), list) for op in (["append", "revise", "remove"] if removable else ["append", "revise"])):
+    def numbered(value: Any, current: list, label: str, removable: bool, list_name: str,
+                 op_names: dict[str, str] | None = None) -> None:
+        names = op_names or {}
+        ops = ["append", "revise", "remove"] if removable else ["append", "revise"]
+        if not isinstance(value, dict) or any(not isinstance(value.get(op), list) for op in ops):
             errors.append(f"{label} must contain its edit arrays")
             return
-        touched: set[int] = set()
-        for op in (["append", "revise", "remove"] if removable else ["append", "revise"]):
-            for item in value[op]:
-                errors.extend(validate_experiences(item, allowed, f"{label}.{op}"))
+        touched: dict[int, str] = {}
+        for op in ops:
+            op_label = f"{label}.{names.get(op, op)}"
+            for pos, item in enumerate(value[op], 1):
+                errors.extend(validate_experiences(item, allowed, op_label))
                 if not isinstance(item, dict):
                     continue
                 if op != "remove" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
-                    errors.append(f"{label}.{op} needs text")
-                indexes = item.get("replace") if op == "revise" else ([item.get("index")] if op == "remove" else [])
-                if op != "append":
-                    if not isinstance(indexes, list) or not indexes or any(type(i) is not int or i < 1 or i > len(current) or i in touched for i in indexes) or len(set(indexes)) != len(indexes):
-                        errors.append(f"{label}.{op} has invalid or overlapping indexes")
-                    else:
-                        touched.update(indexes)
-    numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True)
+                    errors.append(f"{op_label} needs text")
+                if op == "revise":
+                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "replace", item.get("replace"),
+                                                         len(current), touched, list_name=list_name))
+                elif op == "remove":
+                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "index", item.get("index"),
+                                                         len(current), touched, list_name=list_name, single=True))
+    numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
+             "The numbered `world.knowledge` list")
     if resident in {"cat", "octopus", "inkblob"}:
         existing = (character.get("world") or {}).get("knowledge") or []
         for item in (obj.get("world_knowledge") or {}).get("remove") or []:
@@ -92,11 +99,16 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
             indexes = item.get("replace") or []
             if any(type(i) is int and 1 <= i <= len(existing) and "seedling" in existing[i - 1].lower() for i in indexes) and "seedling" not in str(item.get("text") or "").lower():
                 errors.append("cannot revise away foundational seedling knowledge")
-    numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True)
+    numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True,
+             "The numbered `emergent_traits` list")
     fv = obj.get("form_vocabulary")
-    numbered(fv, (character.get("body") or {}).get("form_vocabulary") or [], "form_vocabulary", False)
-    if isinstance(fv, dict) and any(isinstance(item, dict) and len(item.get("replace") or []) != 1 for item in fv.get("revise") or []):
-        errors.append("form_vocabulary revisions must target exactly one form")
+    numbered(fv, (character.get("body") or {}).get("form_vocabulary") or [], "form_vocabulary", False,
+             "The numbered `form_vocabulary` list")
+    if isinstance(fv, dict):
+        for pos, item in enumerate(fv.get("revise") or [], 1):
+            if isinstance(item, dict) and isinstance(item.get("replace"), list) and len(item["replace"]) != 1:
+                errors.append(f"form_vocabulary.revise[{pos}]: replace must hold exactly one number; "
+                              f"received {len(item['replace'])} ({item['replace']}).")
     if isinstance(fv, dict):
         for item in (fv.get("append") or []) + (fv.get("revise") or []):
             if isinstance(item, dict) and isinstance(item.get("text"), str):
@@ -117,7 +129,9 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
         who = rel["who"]
         seen.add(who)
         old = (character.get("relationships") or {}).get(who) or {}
-        numbered({"append": rel.get("ways_append"), "revise": rel.get("ways_revise"), "remove": rel.get("ways_remove")}, old.get("ways") or [], f"relationship {who} ways", True)
+        numbered({"append": rel.get("ways_append"), "revise": rel.get("ways_revise"), "remove": rel.get("ways_remove")}, old.get("ways") or [],
+                 f"relationship_updates[who={who}]", True, f"The numbered `ways` list for {who}",
+                 {"append": "ways_append", "revise": "ways_revise", "remove": "ways_remove"})
         regard = rel.get("regard")
         if regard is not None:
             errors.extend(validate_experiences(regard, allowed, f"relationship {who} regard"))

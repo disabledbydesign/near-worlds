@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 import re
 
+import venus_numbered_targets as vtargets
+
 
 ENTRY_CHECK_STATUSES = ("shown", "not_shown")
 # Straight and curly quote marks compare equal when a quote is checked against
@@ -84,7 +86,7 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
         return ["world_entries: expected an operations object"]
     vocab = {"place": set(places), "reach": set(reaches), "resident": set(residents), "unknown": {"unknown"}}
     authorized = set(authorized_episode_ids)
-    used = set()
+    used: dict[int, str] = {}
     count = len(active_world_entries(world_entries))
     for operation in ("append", "revise", "fade"):
         items = ops.get(operation)
@@ -96,17 +98,12 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
             if not isinstance(item, dict):
                 errors.append(f"{label}: expected an object")
                 continue
-            indices = item.get("replace") if operation == "revise" else [item.get("index")] if operation == "fade" else []
-            if not isinstance(indices, list) or (operation == "revise" and not indices):
-                errors.append(f"{label}: replace must be a nonempty list")
-                indices = []
-            for index in indices:
-                if type(index) is not int or not 1 <= index <= count:
-                    errors.append(f"{label}: invalid original active index {index!r}")
-                elif index in used:
-                    errors.append(f"{label}: original active index {index} used more than once")
-                else:
-                    used.add(index)
+            if operation == "revise":
+                errors.extend(vtargets.check_targets(label, "replace", item.get("replace"), count, used,
+                                                     list_name="The numbered `world_entries` list"))
+            elif operation == "fade":
+                errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
+                                                     list_name="The numbered `world_entries` list", single=True))
             texts = []
             if operation != "fade":
                 value = item.get("text")

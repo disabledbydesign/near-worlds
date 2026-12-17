@@ -132,7 +132,9 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
             raise ValueError(f"invalid developing_notes.{operation} item")
         ident = _check_text(change.get("id"), "note id")
         if ident not in by_id:
-            raise ValueError(f"unknown developing note ID {ident!r}")
+            shown = sorted(n for n, item in by_id.items() if item.get("status") == "active" or n in visible_quiet_ids)
+            raise ValueError(f"developing_notes.{operation}: note ID {ident!r} is not one of this resident's notes; "
+                             f"the note IDs supplied so far are {shown}.")
         if seen is not None and ident in seen:
             raise ValueError(f"developing note ID {ident!r} appears more than once in {operation}")
         if seen is not None:

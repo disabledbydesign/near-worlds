@@ -431,7 +431,7 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
         assert not re.search(r"\{[A-Za-z_]+\}", txt)
 
 
-def test_hard_error_retries_once_and_blocks_apply_without_touching_world(tmp_path):
+def test_invalid_resident_growth_retries_once_then_is_contained(tmp_path):
     wb, story = _copy_world_sandbox(tmp_path)
     ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
     calls: list[str] = []
@@ -469,24 +469,32 @@ def test_hard_error_retries_once_and_blocks_apply_without_touching_world(tmp_pat
             "seconds": 0.1,
         }
 
+    _stage_structured_maps(wb)
     cat_before = (wb / "characters" / "cat.toml").read_text(encoding="utf-8")
-    with pytest.raises(RuntimeError, match="contains date or clock time"):
-        vchron.run_chronicler(
-            ep_dir=ep_dir,
-            divination=div,
-            worldbuilding=wb,
-            story_dir=story,
-            apply=True,
-            no_embed=True,
-            caller=_with_continuity(bad_date_caller),
-            verbose=False,
-        )
+    summary = vchron.run_chronicler(
+        ep_dir=ep_dir,
+        divination=div,
+        worldbuilding=wb,
+        story_dir=story,
+        apply=True,
+        no_embed=True,
+        caller=_with_continuity(bad_date_caller),
+        verbose=False,
+    )
 
-    # Retried once on privacy failure, then held the run cleanly without modifying world/
+    # Retried once on the privacy failure, then contained: each resident's growth is dropped,
+    # nothing with a date reaches world/, and the rest of the episode applies.
     assert "chronicler.resident.cat.retry" in calls
-    assert not (story / "state" / "world.md").exists()
-    assert not (story / "memories" / "episode-001.jsonl").exists()
+    assert summary["mode"] == "applied"
+    contained = {f["resident"]: f for f in summary["contained_failures"]}
+    assert set(contained) == {"cat", "octopus", "inkblob", "axolotl", "anglerfish"}
+    assert any("contains date or clock time" in e for e in contained["cat"]["errors"])
+    assert (ep_dir / "chronicler" / "chronicler-growth-resident-cat-failure.md").exists()
+    assert (story / "state" / "world.md").exists()
+    assert (story / "memories" / "episode-001.jsonl").exists()
     assert (wb / "characters" / "cat.toml").read_text(encoding="utf-8") == cat_before
+    for path in [*(wb / "characters").glob("*.toml"), *(story / "state").glob("*")]:
+        assert "2026-11-29" not in path.read_text(encoding="utf-8"), path
 
 
 def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):

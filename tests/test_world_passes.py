@@ -196,9 +196,14 @@ def test_invalid_reply_is_retried_once_then_held(sandbox):
     assert [c for c in calls if ".world" in c] == ["chronicler.record.world", "chronicler.record.world.retry"]
     assert not (story / "state" / "ledger.json").exists()
     assert (ep_dir / "chronicler" / "chronicler-record-world-held.json").exists()
+    # Pass 1 still holds the episode, and its failure dossier says so.
+    dossier = (ep_dir / "chronicler" / "chronicler-record-world-failure.md").read_text(encoding="utf-8")
+    assert dossier.startswith("# Failure dossier: `chronicler.record.world`") and "Held. The world record pass" in dossier
+    assert "## Attempt 1 (`chronicler.record.world`)" in dossier and "## Attempt 2 (`chronicler.record.world.retry`)" in dossier
+    assert (ep_dir / "chronicler" / "chronicler-record-world-failure-attempt-02-input.txt").exists()
 
 
-def test_pass2_hold_applies_nothing_from_pass1_and_signal_waits_for_confirmation(sandbox):
+def test_pass2_failure_is_contained_pass1_applies_and_signal_stays(sandbox):
     wb, story, ep_dir, div = sandbox
     record = empty_record()
     record["world_entries"]["append"] = [DOCK_ENTRY]
@@ -211,13 +216,28 @@ def test_pass2_hold_applies_nothing_from_pass1_and_signal_waits_for_confirmation
         return None
 
     calls = []
-    with pytest.raises(RuntimeError, match="verification limit reached"):
-        run(sandbox, scripted(record=record, calls=calls, override=flipping))
+    summary = run(sandbox, scripted(record=record, calls=calls, override=flipping))
     assert calls.count("chronicler.growth.world.verify") == 3
-    assert not (story / "state" / "ledger.json").exists()
+    # Pass 2's changes are dropped; Pass 1 and the residents apply, and the drop is logged.
+    assert summary["mode"] == "applied" and summary["validation"]["passed"]
+    [failure] = summary["contained_failures"]
+    assert failure["label"] == "chronicler.growth.world" and failure["kind"] == "verification_limit"
+    assert failure["dossier"] == "chronicler-growth-world-failure.md"
+    assert json.loads((ep_dir / "chronicler-summary.json").read_text(encoding="utf-8"))["contained_failures"] == summary["contained_failures"]
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert [e["text"] for e in ledger["world_state"]["world_entries"]] == [DOCK_ENTRY["text"]]
+    assert not (ledger.get("active_deep_signal") or "").startswith("Signal ")
     assert (ep_dir / "chronicler" / "chronicler-record-world-reply.json").exists()
     assert (ep_dir / "chronicler" / "chronicler-growth-world-held.json").exists()
+    dossier = (ep_dir / "chronicler" / "chronicler-growth-world-failure.md").read_text(encoding="utf-8")
+    assert "verification limit reached" in dossier and "Contained." in dossier
+    assert "Contained Chronicler failures: 1 call(s)" in (ep_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
 
+
+def test_pass2_confirmed_signal_applies(sandbox):
+    wb, story, ep_dir, div = sandbox
+    record = empty_record()
+    record["world_entries"]["append"] = [DOCK_ENTRY]
     confirmed = empty_growth({"active_signal_for_diviner": "Signal kept.", "pending_reply_for_away_anglerfish": None})
     summary = run(sandbox, scripted(record=record, growth=confirmed))
     assert summary["mode"] == "applied"
@@ -257,13 +277,16 @@ def test_emerging_themes_need_three_distinct_episodes_in_any_episode(sandbox):
     one = empty_growth()
     one["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": source()}]
     calls, seen = [], {}
-    with pytest.raises(RuntimeError, match="a theme must cite 3 or more distinct episode IDs"):
-        run(sandbox, scripted(growth=one, calls=calls, seen=seen))
+    summary = run(sandbox, scripted(growth=one, calls=calls, seen=seen))
     assert "chronicler.growth.world.retry" in calls
     rule = vctx.load_block_text()["world_passes"]["themes_rule"]
     growth_input = seen["chronicler.growth.world"][0]["content"]
     assert "## Current numbered `emerging_themes`\n\nNone yet.\n\n" + rule in growth_input
-    assert not (story / "state" / "ledger.json").exists()
+    # Contained: Pass 2's changes are dropped, so no one-episode theme reaches the ledger.
+    assert [f["label"] for f in summary["contained_failures"]] == ["chronicler.growth.world"]
+    assert "a theme must cite 3 or more distinct episode IDs" in summary["contained_failures"][0]["errors"][0]
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert ledger["world_state"]["emerging_themes"] == []
 
 
 def test_theme_may_cite_a_looked_up_scrolled_out_episode(tmp_path):
@@ -404,12 +427,12 @@ def test_mystery_fade_keeps_the_item_inactive():
     bad = empty_growth()
     bad["open_mysteries"]["fade"] = [{"index": 2, "experiences": source()}]
     assert vworld.validate_growth_reply(bad, after, [], {"episode-001"}, check) == [
-        "open_mysteries.fade[1]: invalid original item number 2 (1..1)"]
+        "open_mysteries.fade[1]: index is 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number."]
     both = empty_growth()
     both["open_mysteries"]["fade"] = [{"index": 1, "experiences": source()}]
     both["open_mysteries"]["revise"] = [{"replace": [1], "text": "Deeper.", "experiences": source()}]
     assert vworld.validate_growth_reply(both, mysteries, [], {"episode-001"}, check) == [
-        "open_mysteries.fade[1]: original item number 1 used more than once"]
+        "open_mysteries.fade[1]: index is 1, which open_mysteries.revise[1] in this draft already targets. Each numbered item can be the target of one edit per draft."]
     revised = vworld.apply_growth_ops(after, {"append": [], "revise": [{"replace": [1], "text": "Deeper tapping.", "experiences": source()}], "fade": []})
     assert revised[0]["active"] is False and revised[1]["text"] == "Deeper tapping."
     passes = make_passes(world_state={"open_mysteries": after})
@@ -465,7 +488,8 @@ def test_world_notes_and_faded_mysteries_stay_out_of_other_contexts(monkeypatch)
     # Only the world passes, the chronicler that stores them, and the code-only measures read the notes.
     readers = sorted(path.name for path in (vchron.REPO / "tools").glob("*.py")
                      if "world_developing_notes" in path.read_text(encoding="utf-8"))
-    assert readers == ["venus_chronicler.py", "venus_measures.py", "venus_world_passes.py"]
+    # The failure dossier quotes the input sections a failed field depends on, for the Human's prompt fixes.
+    assert readers == ["venus_chronicler.py", "venus_failure_dossier.py", "venus_measures.py", "venus_world_passes.py"]
 
 
 def test_proposals_appear_only_in_the_report(sandbox):
@@ -518,7 +542,7 @@ def test_experiences_are_required_and_must_be_authorized():
     assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": source("episode-009")}], "revise": [], "fade": []}),
                                         [], [], {"episode-001"}, check) == ["open_mysteries.append[1]: unauthorized episode 'episode-009'"]
     assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "text": "Deeper.", "experiences": source()}], "fade": []}),
-                                        mysteries, [], {"episode-001"}, check) == ["open_mysteries.revise[1]: invalid original item number 2 (1..1)"]
+                                        mysteries, [], {"episode-001"}, check) == ["open_mysteries.revise[1]: replace contains 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number."]
     assert vworld.validate_growth_reply(reply_with(world_proposals=[{"kind": "new_place", "name": "A", "proposal": "B", "why": "C", "experiences": []}]),
                                         [], [], {"episode-001"}, check) == ["world_proposals[1]: experiences must be a nonempty list"]
     assert vworld.validate_growth_reply(reply_with(deep_signal_update={"active_signal_for_diviner": None}),

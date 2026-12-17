@@ -422,6 +422,7 @@ def translate_parting_gesture(
         "relationship_summary": rel_summary,
         "learned_ways": learned_ways,
         "speaker_action": gesture,
+        "parting": True,
         **({"place": place} if place else {}),
     }
     prompt = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids,
@@ -2134,6 +2135,15 @@ def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str
         "[Jump to Section 6 for verbatim Chronicler JSON replies, rule-check details, and unified file diffs ↓](#6-chronicler-verbatim-replies-and-file-diffs)",
         "",
     ]
+
+    contained = chronicler_summary.get("contained_failures") or []
+    if contained:
+        out += [f"> [!warning] Contained Chronicler failures: {len(contained)} call(s) stayed invalid after their retry. "
+                "Their changes were dropped and the rest of the episode applied."]
+        for item in contained:
+            out.append(f"> - `{item.get('label')}`: dropped {item.get('dropped')}. "
+                       f"Dossier: `chronicler/{item.get('dossier')}`. First error: {(item.get('errors') or ['?'])[0]}")
+        out.append("")
 
     digest = (chronicler_summary.get("episode_digest") or "").strip()
     if digest:

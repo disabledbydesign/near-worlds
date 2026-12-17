@@ -101,7 +101,11 @@ def _runs(pilot_dir, episodes):
 
 
 def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None):
-    """Replay consecutive episodes, stopping at the first hold or preview."""
+    """Replay consecutive episodes, stopping at the first hold or preview.
+
+    An episode that applied with contained failures (a call's own changes dropped, its
+    failure dossier written) does not stop the chain.
+    """
     pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
     if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
         raise ValueError('Source and destination must not overlap')
@@ -133,7 +137,11 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
                 if dry_run:
                     entry['status'] = 'dry_run'
                 elif isinstance(result, dict) and result.get('mode') == 'applied' and result.get('validation', {}).get('passed'):
-                    entry['status'] = 'applied'
+                    contained = result.get('contained_failures') or []
+                    entry['status'] = 'applied_with_contained_failures' if contained else 'applied'
+                    if contained:
+                        # Each contained call dropped only its own changes; the chain goes on.
+                        entry['contained_failures'] = [{k: item.get(k) for k in ('label', 'dropped', 'dossier', 'errors')} for item in contained]
                 else:
                     entry['error'] = 'Chronicler held the episode'
             except Exception as exc:
@@ -141,7 +149,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
             finally:
                 entry['seconds'] = round(time.monotonic() - started, 3)
                 save()
-            if entry['status'] != 'applied':
+            if entry['status'] not in ('applied', 'applied_with_contained_failures'):
                 break
     finally:
         save()
@@ -391,6 +399,11 @@ def main(argv=None):
         result = chronicle(pilot, output, episodes, dry_run=args.dry_run,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")
+        for r in result['results']:
+            for item in r.get('contained_failures') or []:
+                print(f"  Episode {r['episode']}: contained failure in {item['label']} (dropped {item['dropped']}; dossier {item['dossier']})")
+            if r['status'] == 'held':
+                print(f"  Episode {r['episode']}: held: {r['error']}")
         return 1 if any(r['status'] == 'held' for r in result['results']) else 0
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(2, f'Error: {exc}\n')

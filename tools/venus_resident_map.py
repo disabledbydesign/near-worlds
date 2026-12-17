@@ -5,6 +5,8 @@ import copy
 import uuid
 from typing import Any
 
+import venus_numbered_targets as vtargets
+
 
 def edit_schema() -> dict[str, Any]:
     def item(spatial: bool, revision: bool = False) -> dict:
@@ -121,30 +123,31 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             history.append({"id": value["id"], "operation": "append", "parents": [], "episode_ids": _source_refs(value, allowed), "before": [], "after": copy.deepcopy(value)})
             out.append(value)
         return out
-    def change_list(old: list[dict], value: Any, spatial: bool) -> list[dict]:
+    def change_list(old: list[dict], value: Any, spatial: bool, where: str, list_name: str) -> list[dict]:
         if not isinstance(value, dict) or not isinstance(value.get("append"), list) or not isinstance(value.get("revise"), list):
             raise ValueError("nested map edits require append and revise arrays")
         parts: list[dict | None] = copy.deepcopy(old)
-        touched: set[int] = set()
-        for change in value["revise"]:
+        touched: dict[int, str] = {}
+        for pos, change in enumerate(value["revise"], 1):
             targets = change.get("replace") if isinstance(change, dict) else None
-            if not isinstance(targets, list) or not targets or any(type(i) is not int or i < 1 or i > len(old) or i in touched for i in targets) or len(set(targets)) != len(targets):
-                raise ValueError("invalid or overlapping nested map revision")
+            target_errors = vtargets.check_targets(f"{where}.revise[{pos}]", "replace", targets, len(old), touched, list_name=list_name)
+            if target_errors:
+                raise ValueError(" ".join(target_errors))
             targets = sorted(targets)
-            touched.update(targets)
             new = _item(change, spatial=spatial, allowed=allowed, known_residents=known_residents)
             new["id"] = old[targets[0]-1]["id"]
             history.append({"id": new["id"], "operation": "revise", "parents": [old[i-1]["id"] for i in targets], "episode_ids": _source_refs(new, allowed), "before": [old[i-1] for i in targets], "after": copy.deepcopy(new)})
             parts[targets[0]-1] = new
             for i in targets[1:]: parts[i-1] = None
         return [x for x in parts if x is not None] + make_items(value["append"], spatial)
-    touched: set[int] = set()
-    for change in edits["revise"]:
+    touched: dict[int, str] = {}
+    for pos, change in enumerate(edits["revise"], 1):
         targets = change.get("replace") if isinstance(change, dict) else None
-        if not isinstance(targets, list) or not targets or any(type(i) is not int or i < 1 or i > len(original) or i in touched for i in targets) or len(set(targets)) != len(targets):
-            raise ValueError("invalid or overlapping place revision")
+        target_errors = vtargets.check_targets(f"known_places.revise[{pos}]", "replace", targets, len(original), touched,
+                                               list_name="The numbered known_places list")
+        if target_errors:
+            raise ValueError(" ".join(target_errors))
         targets = sorted(targets)
-        touched.update(targets)
         before = [original[i-1] for i in targets]
         start_history = len(history)
         if len(targets) > 1:
@@ -169,7 +172,9 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
                 new["place"] = change["place"].strip()
             for key in ("knowledge", "spatial_relationships"):
                 if key in change:
-                    new[key] = change_list(new.get(key) or [], change[key], key == "spatial_relationships")
+                    new[key] = change_list(new.get(key) or [], change[key], key == "spatial_relationships",
+                                           f"known_places.revise[{pos}].{key}",
+                                           f"Place {targets[0]}'s numbered `{key}` list")
         refs = _source_refs(change, allowed) if change.get("episode_id") or change.get("experiences") else sorted({r for h in history[start_history:] for r in h.get("episode_ids", [])})
         if not refs:
             raise ValueError("place revision has no changes or supporting episode")

@@ -292,6 +292,14 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     carried_rejects = [x for x in ep["rounds"][1]["rejected_outcome_items"] if x.get("reason") == "carried in from an earlier episode"]
     assert carried_rejects == [{"resident": "cat", "conditions_clear": ["condition-cat-carried-01"], "reason": "carried in from an earlier episode"}]
     assert "CARRIED_COND" in prompts_by_label["cat.journal"]
+    # C3 mark: the carried-in condition carries `carried_from_earlier_episode`; conditions added tonight do not.
+    resolve_r2 = (out_dir / "narrator-resolve-r2-input.txt").read_text(encoding="utf-8")
+    cat_conditions_line = next(l for l in resolve_r2.splitlines() if l.startswith("- **`cat`:** ["))
+    cat_conditions = json.loads(cat_conditions_line.split(":** ", 1)[1])
+    marks = {c["id"]: c.get("carried_from_earlier_episode") for c in cat_conditions}
+    assert marks["condition-cat-carried-01"] is True
+    assert marks["condition-cat-002-01-01"] is None
+    assert "Never list any condition marked `\"carried_from_earlier_episode\": true`" in resolve_r2
     exchange_prompt = prompts_by_label["octopus.exchange.ex1.b1"]
     assert ("sudden movement" in exchange_prompt) == (holding_outcome == "reaction")
     _, characters = vctx.load_characters(worldbuilding)
@@ -892,8 +900,10 @@ def test_seen_parting_gesture_is_translated_once_per_watcher_and_shown_with_the_
     _, _, leaver, watcher = first.split(".")
     parting_prompt = prompts[first]
     assert f"**Speaker:** `{leaver}`" in parting_prompt and f"**Listener:** `{watcher}`" in parting_prompt
-    assert "**Communication roll:** clear housemate cue (no roll)" in parting_prompt
-    assert f"RAW_GESTURE_{leaver.upper()}" in parting_prompt
+    # No roll line on a parting call, and the action is labelled as the parting gesture.
+    assert "**Communication roll:**" not in parting_prompt
+    assert "Speaker's outward intention" not in parting_prompt
+    assert f"**Opening parting gesture (`parting_gesture`, as they leave):** RAW_GESTURE_{leaver.upper()}" in parting_prompt
     assert "When translating an opening `parting_gesture`" in parting_prompt
     saved_input = (out_dir / f"narrator-parting-{leaver}-{watcher}-input.txt").read_text(encoding="utf-8")
     assert f"RAW_GESTURE_{leaver.upper()}" in saved_input and "When translating an opening `parting_gesture`" in saved_input
