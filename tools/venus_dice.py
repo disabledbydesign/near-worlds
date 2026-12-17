@@ -213,8 +213,12 @@ class Dice:
 
     # ---- catching (perception) ----
     def catch(self, who: str, *, keen_on: str = "no", from_neighbour: bool = False, applies: list[str] = (),
-              conditions: list[dict] | None = None, what: str = "") -> Roll:
-        """What a resident catches of one thing reaching it: "full", "edge" or "nothing"."""
+              conditions: list[dict] | None = None, what: str = "", departure_of: str | None = None) -> Roll:
+        """What a resident catches of one thing reaching it: "full", "edge" or "nothing".
+
+        `departure_of` marks the roll an engrossed resident makes to notice a housemate leaving
+        (rules/dice.toml [departures]); "edge" or better means they noticed.
+        """
         extra = {}
         bonus = rule(self.rules, f"catching.keen_on.{keen_on}")
         if bonus:
@@ -233,6 +237,8 @@ class Dice:
         if from_neighbour:
             r.note = "from a neighbouring place: the edge at most"
         r.inputs = {"keen_on": keen_on, "from_neighbour": from_neighbour, "what": what}
+        if departure_of is not None:
+            r.inputs["departure_of"] = departure_of
         return self._record(r)
 
     # ---- holding (nerve) ----

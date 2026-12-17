@@ -71,8 +71,11 @@ def evening_schema(eligible_places: list[str]) -> dict:
         "properties": {
             "where_i_go": {"type": "string"},
             "my_opening": {"type": "string"},
+            # D6: what later choosers could see as this resident left (null if they slipped off quietly).
+            # Shared by every opening; only core housemates' gestures reach anyone (via the narrator).
+            "parting_gesture": {"type": ["string", "null"]},
         },
-        "required": ["where_i_go", "my_opening"],
+        "required": ["where_i_go", "my_opening", "parting_gesture"],
     }
 
 

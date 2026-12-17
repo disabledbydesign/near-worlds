@@ -42,7 +42,8 @@ def test_effective_stat_modifier_applies_override_rule():
 def test_four_turn_schemas_match_design():
     eve = vn.evening_schema(["Indoors (The Study)", "Porch"])
     assert eve["properties"]["where_i_go"] == {"type": "string"}
-    assert set(eve["required"]) == {"where_i_go", "my_opening"}
+    assert set(eve["required"]) == {"where_i_go", "my_opening", "parting_gesture"}
+    assert eve["properties"]["parting_gesture"] == {"type": ["string", "null"]}
 
     rnd = vn.round_schema(2, ["Indoors (The Study)", "The Forest", "Shore / Dock"])
     assert rnd["properties"]["notices"]["minItems"] == 2

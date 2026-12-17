@@ -893,11 +893,24 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             _t(ctx, "evening.sky", sky_and_weather=divination.get("sky_and_weather", "").strip()),
             "",
         ]
+    # Each leaver is (who, place), (who, place, "place" | "direction") or (who, place, shown, gesture),
+    # with a canonical place (the destination, or the first place on the leaver's route) shown in this
+    # resident's own words. A gesture is the narrator's translation of what this resident saw as the
+    # leaver went (D6 parting gesture), never the leaver's own words.
+    # departures_unnoticed: others left, but this resident saw none go, so no "no one has left" line.
     if prior_leavers:
         lines.append(_t(ctx, "evening.leavers_heading"))
-        for who, where in prior_leavers:
-            lines.append(_t(ctx, "evening.leaver", who=who, where=_resident_place_label(ctx, where)))
-    elif ctx["characters"][ctx["resident_id"]].get("relationships"):
+        for who, where, *rest in prior_leavers:
+            shown = rest[0] if rest else None
+            gesture = (rest[1] if len(rest) > 1 else None) or None
+            suffix = "_with_gesture" if gesture else ""
+            extra = {"gesture": str(gesture).strip()} if gesture else {}
+            if shown == "direction":
+                lines.append(_t(ctx, "evening.leaver_direction" + suffix, who=who,
+                                first_place=_resident_place_label(ctx, where), **extra))
+            else:
+                lines.append(_t(ctx, "evening.leaver" + suffix, who=who, where=_resident_place_label(ctx, where), **extra))
+    elif ctx["characters"][ctx["resident_id"]].get("relationships") and not ctx.get("departures_unnoticed"):
         lines.append(_t(ctx, "evening.no_leavers"))
 
     if conditions:
@@ -1080,7 +1093,18 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append(_t(ctx, "exchange.also_present", others=", ".join(ex["also_present"])))
     focus = (ex.get("focus") or "").strip()
     if focus and focus.lower() != "each other":
-        lines.append(_t(ctx, "exchange.focus", focus=focus))
+        # A focus that names an active happening anywhere in it would hand the listener the
+        # Diviner's internal title, so it is never shown as written.
+        happening = next((h for h in ex.get("active_happenings") or []
+                          if (h.get("name") or "").strip() and (h.get("name") or "").strip().casefold() in focus.casefold()), None)
+        if happening:
+            if ctx.get("perspective_mode") == "multinatural":
+                view = next((v for v in ex.get("continuing_views") or []
+                             if happening.get("id") and v.get("happening_id") == happening["id"]), None)
+                if view:
+                    _append_continuing_views(lines, ctx, "round", [view])
+        else:
+            lines.append(_t(ctx, "exchange.focus", focus=focus))
     lines += [
         "",
         _t(ctx, "exchange.what", what=ex["what_they_did"]),
@@ -1340,8 +1364,10 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     nd = ctx.get("narrator_data") or {}
-    lines = [
-        f"**Place:** {nd.get('place', '?')}",
+    # A parting gesture (D6) whose setting-out place is unknown has no place line; exchanges always have one.
+    # It also has no communication roll, so the roll line falls back to the no-roll housemate cue below.
+    lines = [f"**Place:** {nd['place']}"] if nd.get("place") else []
+    lines += [
         f"**Speaker:** `{nd.get('speaker', '?')}` ({nd.get('speaker_name', '?')})",
         f"**Listener:** `{nd.get('listener', '?')}` ({nd.get('listener_name', '?')})",
     ]
@@ -1774,7 +1800,8 @@ def assemble_context(
     seed_override: str | None = None,
     characters_override: dict[str, dict] | None = None,
     divination: dict | None = None,
-    prior_leavers: list[tuple[str, str]] | None = None,
+    prior_leavers: list[tuple[str, ...]] | None = None,
+    departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
     round_data: dict | None = None,
     exchange_data: dict | None = None,
@@ -1857,6 +1884,7 @@ def assemble_context(
         "seed_override": seed_override,
         "divination": divination or {},
         "prior_leavers": prior_leavers or [],
+        "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,
         "round_data": round_data or {},
         "exchange_data": exchange_data or {},

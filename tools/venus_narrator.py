@@ -3,6 +3,7 @@
 Runs a complete multi-resident episode from a divination through:
   1. Supporting-cast whereabouts & draw-in rolls + mood rolls + housemate opening order
   2. Sealed Opening turns (`resident.opening`) for every active resident
+       - Seen departures, with any parting gesture translated per watcher (`narrator.parting.<leaver>.<watcher>`)
   3. Rounds (`min_rounds`..`max_rounds`):
        - Catching rolls (`venus_dice.py`)
        - Sealed Round turns (`resident.round`)
@@ -355,6 +356,108 @@ def exchange_mediation_schema() -> dict:
     }
 
 
+def _exchange_relationship(characters: dict, speaker: str, listener: str) -> tuple[str, list[str], str | None, str | None]:
+    """The relationship line, learned ways and communication difficulty for one exchange beat.
+
+    Housemates read everyday cues with no roll; strangers start at Fairly Hard, easing to
+    Ordinary / Easy / no roll as closeness and learned `ways` grow across episodes.
+    Returns (relationship summary, learned ways, no-roll summary or None, rapport difficulty or None).
+    """
+    rel_sp = characters[speaker].get("relationships", {}).get(listener)
+    rel_ls = characters[listener].get("relationships", {}).get(speaker)
+    learned_ways = list((rel_sp or {}).get("ways") or [])
+    is_housemates = bool((rel_sp and rel_sp.get("group") == "housemate") or (rel_ls and rel_ls.get("group") == "housemate"))
+    if is_housemates:
+        rel_summary = f"housemates (closeness {(rel_sp or {}).get('closeness', 0):+d}; everyday cues clear without a roll)"
+        return rel_summary, learned_ways, "clear housemate cue (no roll needed)", None
+    sp_close = int((rel_sp or {}).get("closeness", 0))
+    has_ways = bool(learned_ways)
+    if sp_close >= 3 and has_ways:
+        rel_summary = f"close companions (closeness {sp_close:+d} with shared signals; clear without a roll)"
+        return rel_summary, learned_ways, "shared learned signals at closeness +3 (no roll needed)", None
+    if has_ways or sp_close >= 2:
+        comm_diff = "easy"
+    elif sp_close == 1:
+        comm_diff = "ordinary"
+    else:
+        comm_diff = "fairly hard"
+    rel_summary = (
+        f"acquaintances (closeness {sp_close:+d}; {comm_diff.title()} Rapport)"
+        if rel_sp else "strangers (unfamiliar species; Fairly Hard Rapport)"
+    )
+    return rel_summary, learned_ways, None, comm_diff
+
+
+def translate_parting_gesture(
+    *,
+    leaver: str,
+    watcher: str,
+    gesture: str,
+    place: str | None,
+    characters: dict,
+    names: dict[str, str],
+    caller: "ModelCaller",
+    system: dict,
+    ctx_paths: dict,
+    active_ids: list[str],
+    divination: dict,
+    out_dir: Path | None,
+) -> dict:
+    """D6 parting gesture: one narrator call translating a leaver's gesture into what one watcher saw.
+
+    Reuses the exchange mediation input with the leaver as speaker and the watcher as listener.
+    There is no communication roll, and `triggers_holding` is recorded but never acted on.
+    Only `what_they_did` is used; after one retry an invalid reply shows no gesture, never the
+    leaver's own words. Returns the record kept in episode.json.
+    """
+    label = f"narrator.parting.{leaver}.{watcher}"
+    rel_summary, learned_ways, _, _ = _exchange_relationship(characters, leaver, watcher)
+    data = {
+        "speaker": leaver,
+        "speaker_name": names[leaver],
+        "listener": watcher,
+        "listener_name": names[watcher],
+        "also_present": [],
+        "focus": "each other",
+        "relationship_summary": rel_summary,
+        "learned_ways": learned_ways,
+        "speaker_action": gesture,
+        **({"place": place} if place else {}),
+    }
+    prompt = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids,
+                                   divination=divination, narrator_data=data)
+    messages = [system, {"role": "user", "content": prompt.verbatim.strip()}]
+    record: dict[str, Any] = {"leaver": leaver, "watcher": watcher, "label": label, "place": place,
+                              "gesture_written": gesture, "attempts": 0, "reply": None, "shown": None}
+    for attempt in (1, 2):
+        stem = f"narrator-parting-{leaver}-{watcher}" + ("-retry" if attempt == 2 else "")
+        if out_dir:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / f"{stem}-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
+        started = time.monotonic()
+        try:
+            result = caller(label, messages, exchange_mediation_schema())
+            reply = result.get("parsed")
+            seconds = result.get("seconds", time.monotonic() - started)
+            raw_content = (result.get("raw") or {}).get("message", {}).get("content")
+        except (ValueError, RuntimeError) as exc:
+            reply, raw_content, seconds = None, str(exc), time.monotonic() - started
+        if out_dir:
+            (out_dir / f"{stem}-reply.txt").write_text(raw_content if isinstance(raw_content, str) else json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
+            _write_json(out_dir / f"{stem}-timing.json", {"seconds": seconds})
+        record["attempts"] = attempt
+        record["reply"] = copy.deepcopy(reply) if isinstance(reply, dict) else reply
+        what = reply.get("what_they_did") if isinstance(reply, dict) else None
+        if isinstance(what, str) and what.strip():
+            record["shown"] = what.strip()
+            break
+    if record["shown"] is None:
+        record["fallback"] = "no valid translation after retry; no gesture shown"
+    if isinstance(record["reply"], dict) and record["reply"].get("triggers_holding"):
+        record["holding_ignored"] = True  # a parting gesture never calls for a holding roll
+    return record
+
+
 # ============================================================================
 # Supporting Cast Whereabouts & Draw-in (Piece 7)
 # ============================================================================
@@ -544,7 +647,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         try:
             parsed = json.loads(content)
         except ValueError as exc:
-            if label.startswith(("narrator.first_contact.", "continuity_check.")):
+            if label.startswith(("narrator.first_contact.", "narrator.parting.", "continuity_check.")):
                 return {"parsed": None, "raw": resp, "seconds": sec}
             raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
         return {"parsed": parsed, "raw": resp, "seconds": sec}
@@ -558,6 +661,59 @@ def _eligible_places_for(res_id: str, characters: dict, cast: dict, all_places: 
 def _subjective_place(character: dict, physical: str) -> str:
     return next((name for name in resident_map.names(character)
                  if name.casefold() == str(physical or "").casefold()), "an unfamiliar place")
+
+
+def _engrossed(rules: dict, mood: str, conditions: list[dict]) -> bool:
+    """An absorbed mood or condition, as listed in rules/dice.toml [departures]."""
+    moods = set(vdice.rule(rules, "departures.engrossed_moods"))
+    names = set(vdice.rule(rules, "departures.engrossed_conditions"))
+    return mood in moods or any(c.get("name") in names for c in conditions or [])
+
+
+def seen_departures(
+    dice: vdice.Dice,
+    places: dict,
+    *,
+    watcher: str,
+    watcher_origin: str | None,
+    mood: str,
+    conditions: list[dict],
+    earlier: list[dict],
+) -> tuple[list[tuple[str, str, str]], list[dict]]:
+    """Which earlier choosers a later chooser saw leave, and what they learned of where (D6 Step 1).
+
+    `earlier` holds {"id", "name", "origin", "place"} per earlier chooser, with canonical places.
+    A departure is seen when it set out from the watcher's place or a neighbour of it; an unknown
+    origin on either side counts as setting out together. An engrossed watcher notices it only on an
+    edge-strength Catching roll (from a neighbouring place when the leaver set out from one).
+    A destination in view gives the place; otherwise the first place on the leaver's route.
+    Returns (prompt leavers, record for episode.json).
+    """
+    absorbed = _engrossed(dice.rules, mood, conditions)
+    leavers: list[tuple[str, str, str]] = []
+    record: list[dict] = []
+    for e in earlier:
+        dest, origin = e.get("place"), e.get("origin")
+        if dest not in places or str(dest).startswith("_"):
+            continue  # "away" or unknown: nothing to show
+        together = watcher_origin is None or origin is None
+        if not together and not navigation.in_view(places, watcher_origin, origin):
+            continue
+        roll = None
+        if absorbed:
+            r = dice.catch(watcher, keen_on="no", from_neighbour=not together and origin != watcher_origin,
+                           conditions=conditions, what=f"{e['name']} leaving", departure_of=e["id"])
+            roll = {"seq": dice.log[-1]["seq"], "total": r.total, "outcome": r.outcome}
+            if r.outcome == "nothing":
+                record.append({"leaver": e["id"], "shown": None, "place": None, "engrossed_roll": roll})
+                continue
+        watch_from = watcher_origin or origin
+        route_from = origin or watcher_origin
+        step = None if watch_from is None or navigation.in_view(places, watch_from, dest) else navigation.first_step(places, route_from, dest)
+        shown, place = ("direction", step) if step else ("place", dest)
+        leavers.append((e["name"], place, shown))
+        record.append({"leaver": e["id"], "shown": shown, "place": place, "engrossed_roll": roll})
+    return leavers, record
 
 
 def run_episode(
@@ -748,15 +904,19 @@ def run_episode(
         print(f"=== Episode {episode_num} ({source_label}) · seed={dice.seed} · RAG={embed_status} ===")
 
     # ---- Phase 1: Opening Turns (core housemates in rolled order, then supporting cast) ----
-    prior_leavers: list[tuple[str, str]] = []
     core_chosen_places: dict[str, str] = {}
     prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
+
+    def origin_for(res_id: str, forced_place: str | None = None) -> str | None:
+        prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
+        return forced_place or (prior_physical if prior_physical in all_places else None)
 
     def run_opening(
         res_id: str,
         forced_place: str | None = None,
-        leavers: list[tuple[str, str]] = (),
+        leavers: list[tuple[str, ...]] = (),
         allow_away: bool = False,
+        departures_unnoticed: bool = False,
     ) -> str:
         st = resident_state[res_id]
         eligible = _eligible_places_for(res_id, characters, cast, all_places, forced_place=forced_place)
@@ -764,7 +924,8 @@ def run_episode(
         sys_p = vctx.assemble_context("resident.system", **common)
         mem_open = recall_for(res_id, None, [], [div.get("venus_message", ""), div.get("sky_and_weather", "")])
         open_p = vctx.assemble_context(
-            "resident.opening", **common, prior_leavers=list(leavers), eligible_places=eligible, memory_result=mem_open
+            "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
+            eligible_places=eligible, memory_result=mem_open,
         )
         msgs = [
             {"role": "system", "content": sys_p.verbatim.strip()},
@@ -776,8 +937,7 @@ def run_episode(
             raise RuntimeError(f"{res_id} did not provide a usable opening intention")
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), reply, mem_open,
                              system_input=sys_p.verbatim.strip())
-        prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
-        origin = forced_place or (prior_physical if prior_physical in all_places else None)
+        origin = origin_for(res_id, forced_place)
         nav = navigation.interpret_opening(
             caller, resident_id=res_id, intention=reply["where_i_go"],
             resident_map=resident_map.entries(characters[res_id], res_id), places=places_toml,
@@ -796,10 +956,45 @@ def run_episode(
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
         return st["place"]
 
+    earlier_choosers: list[dict] = []
+    parting_gestures: list[dict] = []
+    parting_system: dict | None = None
     for res_id in opening_order:
-        run_opening(res_id, leavers=prior_leavers)
-        core_chosen_places[res_id] = resident_state[res_id]["place"]
-        prior_leavers.append((resident_state[res_id]["name"], "somewhere beyond your sight"))
+        st = resident_state[res_id]
+        seen, st["departures_seen"] = seen_departures(
+            dice, places_toml, watcher=res_id, watcher_origin=origin_for(res_id), mood=st["mood"],
+            conditions=st["conditions"], earlier=earlier_choosers,
+        )
+        # D6 parting gesture: for each departure this resident saw, the leaver's gesture (if any)
+        # reaches them only as the narrator's translation, one call per watcher, before they choose.
+        seen_entries = [d for d in st["departures_seen"] if d.get("shown")]
+        assert len(seen_entries) == len(seen)
+        for d in st["departures_seen"]:
+            d["gesture"] = None
+        shown_leavers: list[tuple[str, ...]] = []
+        for d, leaver_line in zip(seen_entries, seen):
+            written = (resident_state[d["leaver"]].get("opening") or {}).get("parting_gesture")
+            if isinstance(written, str) and written.strip():
+                if parting_system is None:
+                    # Built once for every parting call: the core cast, before anyone's place is settled.
+                    parting_system = {"role": "system", "content": vctx.assemble_context(
+                        "narrator.system", **ctx_paths, active_residents=opening_order, divination=div).verbatim.strip()}
+                leaver_origin = next(e["origin"] for e in earlier_choosers if e["id"] == d["leaver"])
+                rec = translate_parting_gesture(
+                    leaver=d["leaver"], watcher=res_id, gesture=written.strip(),
+                    place=leaver_origin or origin_for(res_id), characters=characters,
+                    names={r: resident_state[r]["name"] for r in opening_order}, caller=caller,
+                    system=parting_system, ctx_paths=ctx_paths, active_ids=opening_order, divination=div,
+                    out_dir=out_dir,
+                )
+                parting_gestures.append(rec)
+                d["gesture"] = rec["shown"]
+                if verbose and rec["shown"] is None:
+                    print(f"  [Parting] {rec['label']}: {rec['fallback']}")
+            shown_leavers.append((*leaver_line, d["gesture"]))
+        run_opening(res_id, leavers=shown_leavers, departures_unnoticed=bool(earlier_choosers) and not seen)
+        core_chosen_places[res_id] = st["place"]
+        earlier_choosers.append({"id": res_id, "name": st["name"], "origin": origin_for(res_id), "place": st["place"]})
 
     drawn_in_ids: set[str] = set()
     sup_places, away_ids = roll_supporting_cast(
@@ -1015,7 +1210,7 @@ def run_episode(
 
         # 2d. Code rolls ALL requested dice
         roll_lines: list[str] = []
-        failed_holdings: dict[str, str] = {}
+        holding_results: list[dict] = []
 
         for aj in judgments.get("action_judgments") or []:
             r_id = aj["resident"]
@@ -1038,8 +1233,7 @@ def run_episode(
             applies = filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds)
             r = dice.hold(r_id, applies=applies, conditions=conds, what=hc.get("what", ""))
             roll_lines.append(format_roll_for_narrator(r) + f" [touched: {hc.get('touched', '')}]")
-            if r.outcome == "reaction":
-                failed_holdings[r_id] = hc.get("touched", "their nerve")
+            holding_results.append({"resident": r_id, "touched": hc.get("touched", "their nerve"), "outcome": r.outcome})
 
         for ct in judgments.get("contests") or []:
             a_id, b_id = ct["a"], ct["b"]
@@ -1102,40 +1296,16 @@ def run_episode(
                 also_present_ids = [p for p in active_participants if p not in (speaker, listener)]
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
-                # Communication roll: housemates read everyday cues with no roll; strangers start at Fairly Hard,
-                # easing to Ordinary / Easy / no roll as closeness and learned `ways` grow across episodes.
-                rel_sp = characters[speaker].get("relationships", {}).get(listener)
-                rel_ls = characters[listener].get("relationships", {}).get(speaker)
-                learned_ways = list((rel_sp or {}).get("ways") or [])
-                is_housemates = bool((rel_sp and rel_sp.get("group") == "housemate") or (rel_ls and rel_ls.get("group") == "housemate"))
-                if is_housemates:
-                    rel_summary = f"housemates (closeness {rel_sp.get('closeness', 0):+d}; everyday cues clear without a roll)"
-                    comm_summary = "clear housemate cue (no roll needed)"
-                else:
+                rel_summary, learned_ways, comm_summary, comm_diff = _exchange_relationship(characters, speaker, listener)
+                if comm_diff:
                     toward_arg = listener if listener in characters[speaker].get("relationships", {}) else None
-                    sp_close = int((rel_sp or {}).get("closeness", 0))
-                    has_ways = bool(learned_ways)
-                    if sp_close >= 3 and has_ways:
-                        rel_summary = f"close companions (closeness {sp_close:+d} with shared signals; clear without a roll)"
-                        comm_summary = "shared learned signals at closeness +3 (no roll needed)"
-                    else:
-                        if has_ways or sp_close >= 2:
-                            comm_diff = "easy"
-                        elif sp_close == 1:
-                            comm_diff = "ordinary"
-                        else:
-                            comm_diff = "fairly hard"
-                        rel_summary = (
-                            f"acquaintances (closeness {sp_close:+d}; {comm_diff.title()} Rapport)"
-                            if rel_sp else "strangers (unfamiliar species; Fairly Hard Rapport)"
-                        )
-                        comm_roll = dice.attempt(
-                            speaker, "rapport", comm_diff,
-                            conditions=resident_state[speaker]["conditions"],
-                            toward=toward_arg,
-                            what=f"non-verbal signal to {listener}",
-                        )
-                        comm_summary = format_roll_for_narrator(comm_roll)
+                    comm_roll = dice.attempt(
+                        speaker, "rapport", comm_diff,
+                        conditions=resident_state[speaker]["conditions"],
+                        toward=toward_arg,
+                        what=f"non-verbal signal to {listener}",
+                    )
+                    comm_summary = format_roll_for_narrator(comm_roll)
 
                 ex_med_data = {
                     "place": ex_place,
@@ -1175,6 +1345,8 @@ def run_episode(
                     "with_who": resident_state[speaker]["name"],
                     "also_present": also_present_names,
                     "focus": focus,
+                    "active_happenings": active_happenings,
+                    "continuing_views": _active_continuing_views_at_contact(listener, continuing_views),
                     "what_they_did": med["what_they_did"],
                     "how_it_landed": med["how_it_landed"],
                     "holding_reaction": ex_holding,
@@ -1325,8 +1497,15 @@ def run_episode(
         # Apply outcomes to resident_state. A local model's slip in one item is kept on record
         # (rejected_outcome_items) and not applied; it never ends the episode.
         rejected_outcome_items: list[dict] = []
+        # A reaction stands if any of the resident's holding rolls this round failed;
+        # it is dropped only when every holding roll they made held.
+        failed_residents = {h["resident"] for h in holding_results if h["outcome"] == "reaction"}
+        held_residents = {h["resident"] for h in holding_results if h["outcome"] == "held"} - failed_residents
         for out in resolved.get("outcomes") or []:
             r_id = out.get("resident")
+            if r_id in held_residents and out.get("holding_reaction"):
+                rejected_outcome_items.append({"resident": r_id, "holding_reaction": out["holding_reaction"], "reason": "holding roll held"})
+                out["holding_reaction"] = None
             if r_id not in resident_state or not isinstance(out.get("outcome"), str):
                 rejected_outcome_items.append({"item": out, "reason": "unknown resident or missing outcome"})
                 continue
@@ -1369,8 +1548,21 @@ def run_episode(
             if to_clear - existing_ids:
                 rejected_outcome_items.append({"resident": r_id, "conditions_clear": sorted(to_clear - existing_ids), "reason": "unknown condition ID"})
                 to_clear &= existing_ids
+            # Conditions carried in from earlier episodes last until their count runs out;
+            # the narrator may clear only conditions added during this episode.
+            carried = {c.get("id") for c in st["conditions"] if c.get("_carried")} & to_clear
+            if carried:
+                rejected_outcome_items.append({"resident": r_id, "conditions_clear": sorted(carried), "reason": "carried in from an earlier episode"})
+                to_clear -= carried
             if to_clear:
                 st["conditions"] = [c for c in st["conditions"] if c.get("id") not in to_clear]
+
+        missing_holding_reactions = [
+            {"resident": h["resident"], "touched": h["touched"]}
+            for h in holding_results if h["outcome"] == "reaction"
+            and not any(o.get("resident") == h["resident"] and o.get("holding_reaction")
+                        for o in resolved.get("outcomes") or [])
+        ]
 
         # Apply happening updates
         # A local model may name an ended or unknown happening; keep it on record, never apply it.
@@ -1421,6 +1613,7 @@ def run_episode(
             "withheld_shared_cues": withheld_shared_cues,
             "duplicate_happening_updates": duplicate_updates,
             "rejected_outcome_items": rejected_outcome_items,
+            "missing_holding_reactions": missing_holding_reactions,
             "rejected_happening_updates": rejected_updates,
             **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
@@ -1524,6 +1717,7 @@ def run_episode(
                 "opening": resident_state[r]["opening"],
                 "opening_resolved_place": resident_state[r].get("opening_resolved_place"),
                 "opening_navigation": resident_state[r].get("opening_navigation"),
+                **({"departures_seen": resident_state[r].get("departures_seen", [])} if r in opening_order else {}),
                 "journal": resident_state[r]["journal"],
                 "recalled_memories": list(recalled_by_resident.get(r, {}).values()),
                 "resident_episode_transcript": resident_episode_transcripts.get(r, []),
@@ -1533,6 +1727,7 @@ def run_episode(
         "rounds": rounds_log,
         **({"resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
         "first_contact_fallbacks": first_contact_fallbacks,
+        "parting_gestures": parting_gestures,
         "unengaged_closing_turns": unengaged_closing_turns,
         "memory_record_count": len(candidate_memories),
         "continuity_checks": {"diviner": diviner_check, "narrator": narrator_check},
@@ -1761,6 +1956,17 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             else:
                 details = f"Toward `{inp.get('toward')}` (closeness {inp.get('closeness', 0):+d}, chance {inp.get('chance')})"
                 impact = "Pulled into episode" if outcome == "drawn in" else "Stayed away"
+            setup_rows.append(
+                f"| #{seq} | `{kind}` | `{who}` | {_td(details, 90)} | {_td(f'`{outcome}`', 60)} | {_td(impact, 140)} |"
+            )
+            continue
+
+        if kind in ("catch", "catching") and inp.get("departure_of"):
+            mods = r.get("modifiers") or {}
+            mod_str = "".join(f" {v:+d} ({k})" for k, v in mods.items())
+            stat_val = r.get("stat_used") if r.get("stat_used") is not None else (r.get("base") or 0)
+            details = f"Engrossed; noticing `{inp['departure_of']}` leave: d20({r.get('natural')}) + {stat_val}{mod_str} = **{r.get('total')}**"
+            impact = "Saw them go" if outcome != "nothing" else "Did not notice them go"
             setup_rows.append(
                 f"| #{seq} | `{kind}` | `{who}` | {_td(details, 90)} | {_td(f'`{outcome}`', 60)} | {_td(impact, 140)} |"
             )
@@ -2131,7 +2337,8 @@ def render_transcript(
         "> Deterministic code shuffled the core housemates' opening order, rolled each active resident's starting mood from their `[moods]` weights (multiplying by `tired_moods` when the previous day had a late-night flag), and rolled supporting-cast `[whereabouts]` (with `2×` weight on places reached by tonight's happenings).",
         "",
     ]
-    setup_rolls = [r for r in rolls if r.get("kind") in ("evening order", "mood", "whereabouts", "draw-in")]
+    setup_rolls = [r for r in rolls if r.get("kind") in ("evening order", "mood", "whereabouts", "draw-in")
+                   or (r.get("inputs") or {}).get("departure_of")]
     if setup_rolls:
         for r in setup_rolls:
             lines.append(f"- {_format_code_roll(r)}")
@@ -2147,16 +2354,40 @@ def render_transcript(
         place = info.get("opening_resolved_place") or op.get("where_i_go", "?")
         if r in ep["opening_order"]:
             pos = ep["opening_order"].index(r)
-            saw = ep["opening_order"][:pos]
-            note = (
-                f"Saw earlier leaver(s) {', '.join(saw)} heading out before choosing."
-                if saw else "Chose first before any other housemate left."
-            )
+            earlier = ep["opening_order"][:pos]
+            saw = ([d["leaver"] for d in info["departures_seen"] if d.get("shown")]
+                   if "departures_seen" in info else earlier)
+            if saw:
+                note = f"Saw earlier leaver(s) {', '.join(saw)} heading out before choosing."
+            elif earlier:
+                note = f"Noticed none of the earlier leavers ({', '.join(earlier)}) before choosing."
+            else:
+                note = "Chose first before any other housemate left."
         else:
             note = f"Supporting resident's opening resolved to **{place}**."
         lines += [
             f"### {info['name']} (`{r}.opening`) — `{info['starting_mood']}` → **{place}**",
             "",
+        ]
+        for pg in [p for p in ep.get("parting_gestures") or [] if p.get("watcher") == r]:
+            lv = pg["leaver"]
+            lv_nm = (ep["residents"].get(lv) or {}).get("name", lv)
+            lines += [
+                f"#### Parting gesture (`{lv}` → `{r}`)",
+                "",
+                "> [!note] Author: Python code (`tools/venus_narrator.py`) · Communication check",
+                f"> No roll for a parting gesture; `{r}` saw `{lv}` leave, and `{lv}` wrote a `parting_gesture` (in its opening JSON above). Any `triggers_holding` is recorded only, never rolled.",
+                "",
+                f"> [!info] Author: Narrator model (`{pg['label']}`)",
+                f"> Translated **{lv_nm}**'s parting gesture into strictly what **{info['name']}** visibly saw as they left. Literal output"
+                + (f" (attempt {pg['attempts']}):" if pg.get("attempts", 1) > 1 else ":"),
+                "",
+                *_json_block(pg.get("reply")),
+                "",
+            ]
+            if pg.get("shown") is None:
+                lines += [f"> [!warning] {pg.get('fallback', 'No valid translation; no gesture shown.')}", ""]
+        lines += [
             f"> [!tip] Author: Resident model — **{info['name']}** (`{r}.opening`, sealed thread)",
             f"> {note} Literal verbatim JSON returned by the model:",
             "",

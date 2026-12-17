@@ -58,8 +58,19 @@ def test_narrator_system_assembles_cast_dossier_and_withholds_host_pc_meta():
 
 
 @pytest.mark.parametrize("mode", ["multinatural", "situated_knowledge"])
-def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("holding_outcome,written", [("held", True), ("reaction", False), ("reaction", True)])
+def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_and_journals(tmp_path, monkeypatch, mode, holding_outcome, written):
     monkeypatch.setattr(vnarr.config, "perspective_mode", lambda: mode)
+    original_hold = vnarr.vdice.Dice.hold
+
+    def hold_with_outcome(self, who, **kwargs):
+        roll = original_hold(self, who, **kwargs)
+        roll.outcome = holding_outcome
+        return roll
+
+    monkeypatch.setattr(vnarr.vdice.Dice, "hold", hold_with_outcome)
+    if holding_outcome == "held":  # every watcher engrossed: departure rolls reach the logs and transcript
+        monkeypatch.setattr(vnarr, "_engrossed", lambda rules, mood, conditions: True)
     calls: list[str] = []
     view_holder = {}
     prompts_by_label: dict[str, str] = {}
@@ -81,6 +92,9 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     destination = places["The Study"]["neighbours"][0]
     ledger = vnarr.vchron.default_ledger()
     ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}]}]
+    ledger.setdefault("residents", {}).setdefault("cat", {})["conditions"] = [{
+        "id": "condition-cat-carried-01", "name": "CARRIED_COND", "frame": "You still feel it.",
+        "good_at": "waiting", "poor_at": "rushing", "future_episodes": 2}]
     (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
     cat_state = story / "state" / "cat.md"
     old_state = ("### Earlier in your story\n\nRemembered history.\n\n"
@@ -162,8 +176,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                 "parsed": {
                     "what_they_did": "They tapped the floorboards gently and glanced toward the glass.",
                     "how_it_landed": "Warm and unhurried.",
-                    "triggers_holding": False,
-                    "holding_touched": None,
+                    "triggers_holding": True,
+                    "holding_touched": "a sudden gesture",
                 },
                 "raw": {},
                 "seconds": 0.1,
@@ -199,10 +213,10 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                             "resident": r,
                             "new_place": destination if r == "cat" else ("The Deep" if r == "anglerfish" else ("The Water's Surface" if r == "jellyfish" else "The Study")),
                             "outcome": "You settled back as the quiet moment held steady.",
-                            "holding_reaction": None,
+                            "holding_reaction": ({"reaction": "REACTION_MARKER", "touched": "being startled"} if r == "cat" and label.endswith(".r1") and written else None),
                             "visible_activity": "Resting attentively.",
                             "conditions_add": ([{"name": "steadied", "frame": "You feel steadier.", "good_at": "trying again", "poor_at": "rushing", "future_episodes": 2}] if r == "cat" and label.endswith(".r1") else []),
-                            "conditions_clear": (["condition-cat-002-01-01"] if r == "cat" and label.endswith(".r2") else []),
+                            "conditions_clear": (["condition-cat-002-01-01", "condition-cat-carried-01"] if r == "cat" and label.endswith(".r2") else []),
                         }
                         for r in res_list
                     ],
@@ -244,6 +258,42 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     )
 
     assert len(ep["rounds"]) == 2
+    # D6 Step 1: no origins on record, so later choosers saw earlier ones head for the Study.
+    saved_residents = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["residents"]
+    for pos, chooser in enumerate(ep["opening_order"]):
+        seen = ep["residents"][chooser]["departures_seen"]
+        assert saved_residents[chooser]["departures_seen"] == seen
+        assert [d["leaver"] for d in seen] == ep["opening_order"][:pos]
+        prompt = prompts_by_label[f"{chooser}.opening"]
+        if pos == 0:
+            assert "No one else has left yet." in prompt
+        for d in seen:
+            assert d["shown"] in ("place", None) and (d["shown"] is None) == (d["engrossed_roll"] is not None and d["engrossed_roll"]["outcome"] == "nothing")
+            if d["shown"]:
+                assert f"{ep['residents'][d['leaver']]['name']} headed toward The Study." in prompt
+    assert all("departures_seen" not in ep["residents"][r] for r in ep["active_residents"] if r not in ep["opening_order"])
+    departure_rolls = [r for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+                       if (r.get("inputs") or {}).get("departure_of")]
+    assert len(departure_rolls) == (len(ep["opening_order"]) * (len(ep["opening_order"]) - 1) // 2 if holding_outcome == "held" else 0)
+    transcript = (out_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+    assert all(f"#{r['seq']} · Catching (`{r['who']}`" in transcript for r in departure_rolls)
+    first_round = ep["rounds"][0]
+    cat_outcome = next(o for o in first_round["resolved"]["outcomes"] if o["resident"] == "cat")
+    assert bool(cat_outcome["holding_reaction"]) == (holding_outcome == "reaction" and written)
+    assert bool([x for x in first_round["rejected_outcome_items"] if x.get("reason") == "holding roll held"]) == (holding_outcome == "held" and written)
+    assert first_round["missing_holding_reactions"] == ([{"resident": "cat", "touched": "being startled"}] if holding_outcome == "reaction" and not written else [])
+    if holding_outcome == "reaction" and written:
+        assert "REACTION_MARKER" in prompts_by_label["cat.round2"]
+    if holding_outcome == "held":
+        assert "REACTION_MARKER" not in prompts_by_label["cat.round2"]
+        assert "REACTION_MARKER" not in prompts_by_label["cat.journal"]
+        assert "REACTION_MARKER" not in (out_dir / "memory-records.jsonl").read_text(encoding="utf-8")
+        assert "REACTION_MARKER" not in json.dumps(ep["residents"]["cat"]["resident_episode_transcript"])
+    carried_rejects = [x for x in ep["rounds"][1]["rejected_outcome_items"] if x.get("reason") == "carried in from an earlier episode"]
+    assert carried_rejects == [{"resident": "cat", "conditions_clear": ["condition-cat-carried-01"], "reason": "carried in from an earlier episode"}]
+    assert "CARRIED_COND" in prompts_by_label["cat.journal"]
+    exchange_prompt = prompts_by_label["octopus.exchange.ex1.b1"]
+    assert ("sudden movement" in exchange_prompt) == (holding_outcome == "reaction")
     _, characters = vctx.load_characters(worldbuilding)
     for rnd in ep["rounds"]:
         for kind in ("judge", "resolve"):
@@ -389,7 +439,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert "flashed pale lavender" in prompts_by_label["octopus.round2"]
     assert "You feel steadier." in prompts_by_label["cat.round2"]
     assert "trying again" in prompts_by_label["cat.round2"] and "rushing" in prompts_by_label["cat.round2"]
-    assert ep["residents"]["cat"]["condition_carryover"] == []
+    # The carried condition survives the narrator's attempt to clear it and counts down by one.
+    assert [(c["name"], c["future_episodes"]) for c in ep["residents"]["cat"]["condition_carryover"]] == [("CARRIED_COND", 1)]
     assert "flashed pale lavender" in prompts_by_label["octopus.journal"]
     assert "You settled back as the quiet moment held steady." in prompts_by_label["cat.journal"]
     assert "What you are both (or all) looking at together" in prompts_by_label["octopus.exchange.ex1.b1"]
@@ -622,3 +673,287 @@ def test_shared_cue_repeating_public_happening_text_is_not_withheld():
     resolved = {"room_events": [{"place": "The Deep", "event": private}], "happening_updates": []}
     withheld = vnarr._withhold_private_shared_cues(resolved, {"jellyfish": {"memories": [private]}}, {}, {}, public=[public])
     assert withheld and resolved["room_events"] == []
+
+
+# ---- D6 Step 1: seen departures (C4) ----
+
+def _departure_world():
+    worldbuilding = vnarr.config.story_paths()["worldbuilding"]
+    _, characters = vctx.load_characters(worldbuilding)
+    return vctx.load_places(worldbuilding), characters
+
+
+def _opening_text(resident_id, leavers, unnoticed=False):
+    return vctx.assemble_context(
+        "resident.opening", resident_id=resident_id, mood="curious", conditions=[], divination=vn.sample_divination(),
+        prior_leavers=leavers, departures_unnoticed=unnoticed, eligible_places=[],
+    ).verbatim
+
+
+def _leaver(rid, origin, place):
+    return {"id": rid, "name": f"The {rid.title()}", "origin": origin, "place": place}
+
+
+def test_departure_from_same_start_shows_the_place_in_the_watchers_words():
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=1, characters=characters)
+    destination = places["The Study"]["neighbours"][0]
+    leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin="The Study", mood="curious",
+                                            conditions=[], earlier=[_leaver("octopus", "The Study", destination)])
+    assert leavers == [("The Octopus", destination, "place")]
+    assert record == [{"leaver": "octopus", "shown": "place", "place": destination, "engrossed_roll": None}]
+    assert dice.log == []
+    own_words = vnarr._subjective_place(characters["cat"], destination)
+    text = _opening_text("cat", leavers)
+    assert "**Before you chose, you noticed:**" in text
+    assert f"- The Octopus headed toward {own_words}." in text
+
+
+def test_departure_two_steps_away_gives_only_the_first_place_on_the_route():
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=1, characters=characters)
+    origin = "The Study"
+    first = places[origin]["neighbours"][0]
+    far = next(p for p in places[first]["neighbours"] if p != origin and p not in places[origin]["neighbours"])
+    assert vnarr.navigation.first_step(places, origin, far) == first
+    leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=origin, mood="curious",
+                                            conditions=[], earlier=[_leaver("inkblob", origin, far)])
+    assert leavers == [("The Inkblob", first, "direction")]
+    assert record[0]["shown"] == "direction" and record[0]["place"] == first
+    text = _opening_text("cat", leavers)
+    assert f"- The Inkblob headed off in the direction of {vnarr._subjective_place(characters['cat'], first)}." in text
+    assert far not in text.split("**Before you chose, you noticed:**", 1)[1].split("\n\n", 1)[0]
+
+
+def test_departure_from_an_unseen_place_is_not_listed():
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=1, characters=characters)
+    watcher_origin = "The Study"
+    unseen = next(p for p in places if not p.startswith("_") and p != watcher_origin
+                  and p not in places[watcher_origin]["neighbours"])
+    leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=watcher_origin, mood="hyperfixated",
+                                            conditions=[], earlier=[_leaver("octopus", unseen, unseen)])
+    assert leavers == [] and record == [] and dice.log == []
+    text = _opening_text("cat", leavers, unnoticed=True)
+    assert "Before you chose" not in text and "No one else has left yet" not in text
+
+
+def test_unknown_origin_counts_as_setting_out_together_and_away_lists_nothing():
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=1, characters=characters)
+    leavers, _ = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=None, mood="curious", conditions=[],
+                                       earlier=[_leaver("octopus", None, "The Deep"), _leaver("inkblob", None, "away")])
+    assert leavers == [("The Octopus", "The Deep", "place")]
+
+
+@pytest.mark.parametrize("natural,seen", [(1, False), (20, True)])
+@pytest.mark.parametrize("engrossed", [dict(mood="hyperfixated", conditions=[]),
+                                       dict(mood="curious", conditions=[{"name": "hyperfocused"}])])
+def test_engrossed_watcher_notices_a_departure_only_on_a_catching_roll(tmp_path, natural, seen, engrossed):
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=5, characters=characters)
+    dice.d20 = lambda: natural
+    destination = places["The Study"]["neighbours"][0]
+    leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin="The Study",
+                                            earlier=[_leaver("octopus", "The Study", destination)], **engrossed)
+    assert len(dice.log) == 1
+    roll = dice.log[0]
+    assert roll["kind"] == "catching" and roll["who"] == "cat" and roll["inputs"]["departure_of"] == "octopus"
+    assert (roll["outcome"] != "nothing") == seen
+    assert record[0]["engrossed_roll"] == {"seq": roll["seq"], "total": roll["total"], "outcome": roll["outcome"]}
+    if seen:
+        assert leavers == [("The Octopus", destination, "place")] and record[0]["shown"] == "place"
+    else:
+        assert leavers == [] and record[0]["shown"] is None
+    dice.save(tmp_path / "dice-rolls.json")
+    saved = json.loads((tmp_path / "dice-rolls.json").read_text(encoding="utf-8"))
+    assert saved["seed"] == 5 and saved["rolls"][0]["inputs"]["departure_of"] == "octopus"
+
+
+def test_first_chooser_gets_the_no_leavers_line():
+    text = _opening_text("cat", [])
+    assert "**Before you chose:** No one else has left yet." in text
+
+
+def test_old_unseen_destination_wording_is_gone():
+    root = Path(__file__).resolve().parent.parent
+    for folder in ("tools", "prompts"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix in (".py", ".md", ".toml"):
+                assert "beyond your sight" not in path.read_text(encoding="utf-8"), path
+
+
+# ---- D6: parting gesture, translated once per watcher who saw the leaver go ----
+
+def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None):
+    """One-round core-only episode with stubbed callers. `gestures` maps resident -> parting_gesture;
+    `parting_reply(leaver, watcher)` returns the parsed parting reply; `missed_by` misses every departure."""
+    monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
+    if missed_by:
+        original_seen = vnarr.seen_departures
+
+        def seen_with_miss(dice, places, *, watcher, **kwargs):
+            leavers, record = original_seen(dice, places, watcher=watcher, **kwargs)
+            if watcher == missed_by:
+                for d in record:
+                    d.update(shown=None, place=None, engrossed_roll={"seq": 0, "total": 1, "outcome": "nothing"})
+                leavers = []
+            return leavers, record
+
+        monkeypatch.setattr(vnarr, "seen_departures", seen_with_miss)
+    story = tmp_path / "story"
+    (story / "memories").mkdir(parents=True)
+    (story / "state").mkdir(parents=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(vnarr.vchron.default_ledger()), encoding="utf-8")
+    calls: list[str] = []
+    prompts: dict[str, str] = {}
+
+    def caller(label, messages, schema):
+        calls.append(label)
+        prompts[label] = "\n".join(m["content"] for m in messages)
+        if label.startswith("continuity_check."):
+            return {"parsed": {"candidates": []}, "raw": {}, "seconds": 0}
+        if label.startswith("narrator.parting."):
+            assert schema == vnarr.exchange_mediation_schema()
+            _, _, leaver, watcher = label.split(".")
+            return {"parsed": parting_reply(leaver, watcher), "raw": {}, "seconds": 0.1}
+        if label.startswith("narrator.first_contact"):
+            return first_contact_stub(messages)
+        if label.startswith("narrator.navigation.opening."):
+            return {"parsed": {"resolved_place": "The Study", "reason": "Here."}, "raw": {}, "seconds": 0.1}
+        if label.endswith(".opening"):
+            assert schema["properties"]["parting_gesture"] == {"type": ["string", "null"]}
+            r = label.split(".")[0]
+            return {"parsed": {"where_i_go": "The Study", "my_opening": "I settle in.", "parting_gesture": gestures.get(r)},
+                    "raw": {}, "seconds": 0.1}
+        if ".round" in label:
+            n = schema["properties"]["notices"].get("minItems", 0)
+            return {"parsed": {"notices": [{"notice": i + 1, "how_i_read_it": "Faint.", "why": "Ears."} for i in range(n)],
+                               "what_i_do": "I sit.", "move_to": None, "meanwhile": "Sitting."}, "raw": {}, "seconds": 0.1}
+        if label.startswith("narrator.judge"):
+            res_list = schema["properties"]["action_judgments"]["items"]["properties"]["resident"]["enum"]
+            return {"parsed": {"action_judgments": [{"resident": r, "needs_roll": False, "stat": None, "difficulty": None,
+                                                     "applies": [], "toward": None, "what": "sitting"} for r in res_list],
+                               "holding_checks": [], "exchanges": [], "contests": [], "keen_on": []}, "raw": {}, "seconds": 0.1}
+        if label.startswith("narrator.resolve"):
+            res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
+            return {"parsed": {"resident_happening_views": [], "outcomes": [
+                {"resident": r, "new_place": "The Study", "outcome": "Quiet.", "holding_reaction": None,
+                 "visible_activity": "Sitting.", "conditions_add": [], "conditions_clear": []} for r in res_list],
+                "happening_updates": [], "room_events": [], "scene_summary": "Quiet.", "episode_settled": True,
+                "settled_reason": "Quiet."}, "raw": {}, "seconds": 0.1}
+        if label.endswith(".journal"):
+            return {"parsed": {"entry": "Quiet.", "thoughts_on_others": [], "what_lingers": "Quiet."}, "raw": {}, "seconds": 0.1}
+        raise AssertionError(f"Unexpected caller label: {label}")
+
+    out_dir = tmp_path / "ep"
+    ep = vnarr.run_episode(divination=vn.sample_divination(), source_label="sample", episode_num=2, seed=7,
+                           residents_override=["cat", "octopus", "inkblob"], min_rounds=1, max_rounds=1,
+                           no_embed=True, caller=caller, out_dir=out_dir, story_dir=story, verbose=False)
+    return ep, calls, prompts, out_dir
+
+
+def _translated(leaver, watcher):
+    return {"what_they_did": f"SEEN_{leaver.upper()}_BY_{watcher.upper()}", "how_it_landed": "LANDED_UNUSED",
+            "triggers_holding": True, "holding_touched": "TOUCHED_UNUSED"}
+
+
+def test_seen_parting_gesture_is_translated_once_per_watcher_and_shown_with_the_gesture_label(tmp_path, monkeypatch):
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ("cat", "octopus", "inkblob")}
+    ep, calls, prompts, out_dir = _run_parting_episode(tmp_path, monkeypatch, gestures=gestures, parting_reply=_translated)
+    order = ep["opening_order"]
+    expected = [f"narrator.parting.{order[i]}.{order[j]}" for j in range(len(order)) for i in range(j)]
+    assert [c for c in calls if c.startswith("narrator.parting.")] == expected
+    # Each parting call comes before the watcher chooses.
+    for label in expected:
+        assert calls.index(label) < calls.index(f"{label.rsplit('.', 1)[1]}.opening")
+    _, characters = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    saved = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))
+    for pos, watcher in enumerate(order):
+        prompt = prompts[f"{watcher}.opening"]
+        where = vnarr._subjective_place(characters[watcher], "The Study")
+        for leaver in order[:pos]:
+            name = ep["residents"][leaver]["name"]
+            assert f"- {name} headed toward {where}. As they went: SEEN_{leaver.upper()}_BY_{watcher.upper()}" in prompt
+        # Only the narrator's translation reaches a watcher, never the leaver's own words or unused fields.
+        for other in order:
+            if other != watcher:
+                assert f"RAW_GESTURE_{other.upper()}" not in prompt
+        assert "LANDED_UNUSED" not in prompt and "TOUCHED_UNUSED" not in prompt
+        assert [d["gesture"] for d in saved["residents"][watcher]["departures_seen"]] == [
+            f"SEEN_{leaver.upper()}_BY_{watcher.upper()}" for leaver in order[:pos]]
+    for label, prompt in prompts.items():
+        owner = label.split(".")[0]
+        for r, raw in gestures.items():
+            if raw in prompt:
+                assert owner == r or label.startswith("narrator.parting.") or label.startswith("continuity_check."), label
+    # The parting call reuses the exchange input: leaver speaks, watcher listens, no roll.
+    first = expected[0]
+    _, _, leaver, watcher = first.split(".")
+    parting_prompt = prompts[first]
+    assert f"**Speaker:** `{leaver}`" in parting_prompt and f"**Listener:** `{watcher}`" in parting_prompt
+    assert "**Communication roll:** clear housemate cue (no roll)" in parting_prompt
+    assert f"RAW_GESTURE_{leaver.upper()}" in parting_prompt
+    assert "When translating an opening `parting_gesture`" in parting_prompt
+    saved_input = (out_dir / f"narrator-parting-{leaver}-{watcher}-input.txt").read_text(encoding="utf-8")
+    assert f"RAW_GESTURE_{leaver.upper()}" in saved_input and "When translating an opening `parting_gesture`" in saved_input
+    # triggers_holding is recorded but never rolled.
+    assert [p["label"] for p in saved["parting_gestures"]] == expected
+    assert all(p["reply"]["triggers_holding"] is True and p.get("holding_ignored") for p in saved["parting_gestures"])
+    rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    assert not [r for r in rolls if r.get("kind") in ("hold", "holding")]
+    transcript = (out_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+    assert all(f"Author: Narrator model (`{label}`)" in transcript for label in expected)
+
+
+def test_null_parting_gesture_makes_no_call(tmp_path, monkeypatch):
+    ep, calls, prompts, _ = _run_parting_episode(
+        tmp_path, monkeypatch, gestures={"cat": None, "octopus": "   ", "inkblob": None},
+        parting_reply=lambda l, w: pytest.fail("no parting call expected"))
+    assert not [c for c in calls if c.startswith("narrator.parting.")]
+    assert ep["parting_gestures"] == []
+    last = ep["opening_order"][-1]
+    assert "As they went:" not in prompts[f"{last}.opening"]
+    assert all(d["gesture"] is None for d in ep["residents"][last]["departures_seen"])
+
+
+def test_watcher_who_missed_the_departure_gets_no_call_and_no_gesture(tmp_path, monkeypatch):
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ("cat", "octopus", "inkblob")}
+    order = vnarr.vdice.Dice(seed=7, characters=vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])[1]).evening_order(["cat", "octopus", "inkblob"])
+    missed = order[-1]
+    ep, calls, prompts, _ = _run_parting_episode(tmp_path, monkeypatch, gestures=gestures, parting_reply=_translated,
+                                                 missed_by=missed)
+    assert ep["opening_order"][-1] == missed
+    assert not [c for c in calls if c.endswith(f".{missed}") and c.startswith("narrator.parting.")]
+    assert [c for c in calls if c.startswith("narrator.parting.")] == [f"narrator.parting.{order[0]}.{order[1]}"]
+    assert "As they went:" not in prompts[f"{missed}.opening"]
+    assert all(d["gesture"] is None and d["shown"] is None for d in ep["residents"][missed]["departures_seen"])
+
+
+@pytest.mark.parametrize("bad", [None, {"what_they_did": "  ", "how_it_landed": "x", "triggers_holding": False, "holding_touched": None}])
+def test_invalid_parting_translation_shows_no_gesture_and_is_logged(tmp_path, monkeypatch, bad):
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ("cat", "octopus", "inkblob")}
+    ep, calls, prompts, out_dir = _run_parting_episode(tmp_path, monkeypatch, gestures=gestures,
+                                                       parting_reply=lambda l, w: bad)
+    order = ep["opening_order"]
+    parting = [c for c in calls if c.startswith("narrator.parting.")]
+    assert len(parting) == 6  # three seen departures, each tried twice
+    for pos, watcher in enumerate(order):
+        prompt = prompts[f"{watcher}.opening"]
+        assert "As they went:" not in prompt
+        assert not any(f"RAW_GESTURE_{o.upper()}" in prompt for o in order if o != watcher)
+    first = ep["parting_gestures"][0]
+    assert first["shown"] is None and first["attempts"] == 2 and first["fallback"]
+    assert (out_dir / f"narrator-parting-{first['leaver']}-{first['watcher']}-retry-input.txt").is_file()
+    assert "[!warning]" in (out_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("shown,label", [("place", "headed toward"), ("direction", "headed off in the direction of")])
+def test_gesture_labels_for_place_and_direction(shown, label):
+    _, characters = _departure_world()
+    text = _opening_text("cat", [("The Octopus", "The Study", shown, "It curled one arm."),
+                                 ("The Inkblob", "The Study", shown, None)])
+    own = vnarr._subjective_place(characters["cat"], "The Study")
+    assert f"- The Octopus {label} {own}. As they went: It curled one arm." in text
+    assert f"- The Inkblob {label} {own}." in text
+    assert "The Inkblob" in text and text.count("As they went:") == 1

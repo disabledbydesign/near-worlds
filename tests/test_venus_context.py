@@ -23,6 +23,27 @@ def test_continuing_views_hide_happening_title(section):
     assert "Will it return?" in prompt
 
 
+@pytest.mark.parametrize("focus,mode,with_view,show_view,show_focus", [
+    ("secret_happening_title", "multinatural", True, True, False),
+    ("the faint glow of SECRET_HAPPENING_TITLE on the glass", "multinatural", True, True, False),
+    ("SECRET_HAPPENING_TITLE", "multinatural", False, False, False),
+    ("SECRET_HAPPENING_TITLE", "situated_knowledge", True, False, False),
+    ("each other", "multinatural", True, False, False),
+    ("a glass bead", "multinatural", True, False, True),
+])
+def test_exchange_focus_hides_happening_titles(focus, mode, with_view, show_view, show_focus):
+    view = {"happening_id": "h1", "happening": "SECRET_HAPPENING_TITLE", "experience": "A familiar ripple returns.", "what_remains_open": "Will it return?"}
+    data = {"place": "The Study", "with_who": "The Octopus", "focus": focus,
+            "active_happenings": [{"id": "h1", "name": "SECRET_HAPPENING_TITLE"}],
+            "continuing_views": [view] if with_view else [], "what_they_did": "A quiet gesture."}
+    prompt = vctx.assemble_context("resident.exchange", resident_id="cat", perspective_mode=mode, exchange_data=data).verbatim
+    assert "secret_happening_title" not in prompt.casefold()
+    assert ("A familiar ripple returns." in prompt) == show_view
+    assert ("What you are both (or all) looking at together" in prompt) == show_focus
+    if show_focus:
+        assert focus in prompt
+
+
 def test_round_context_includes_condition_frame_and_modifier():
     shaken = vctx.load_conditions()["shaken"]
     prompt = vctx.assemble_context(

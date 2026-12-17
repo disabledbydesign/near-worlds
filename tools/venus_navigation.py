@@ -31,3 +31,40 @@ def interpret_opening(caller: Callable, *, resident_id: str, intention: str,
             raise RuntimeError(f"Narrator could not determine {resident_id}'s opening place; episode held")
         result = {**result, "resolved_place": current_place}
     return {**result, "intention": intention}
+
+
+def neighbours_of(places: dict, place: str | None) -> list[str]:
+    """Places listed as `neighbours` of `place` in places.toml."""
+    info = places.get(place) if place else None
+    return list(info.get("neighbours") or []) if isinstance(info, dict) else []
+
+
+def in_view(places: dict, watcher_place: str | None, place: str | None) -> bool:
+    """Whether `place` is the watcher's own place or one of its neighbours."""
+    return bool(watcher_place and place) and (place == watcher_place or place in neighbours_of(places, watcher_place))
+
+
+def first_step(places: dict, origin: str | None, destination: str | None) -> str | None:
+    """The first place after `origin` on a shortest route to `destination` through `neighbours`.
+
+    Breadth-first, in the order neighbours are listed, so the same world always gives the same step.
+    None when there is no step to take (unknown places, the same place, or no route).
+    """
+    if not origin or not destination or origin == destination or origin not in places or destination not in places:
+        return None
+    first: dict[str, str] = {}
+    frontier = [origin]
+    seen = {origin}
+    while frontier:
+        nxt: list[str] = []
+        for place in frontier:
+            for nb in neighbours_of(places, place):
+                if nb in seen or nb.startswith("_") or nb not in places:
+                    continue
+                seen.add(nb)
+                first[nb] = nb if place == origin else first[place]
+                if nb == destination:
+                    return first[nb]
+                nxt.append(nb)
+        frontier = nxt
+    return None
