@@ -995,9 +995,12 @@ def run_episode(
             },
         }
         judge_p = vctx.assemble_context("narrator.judge", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=judge_data)
+        judge_messages = [narrator_base_msg, {"role": "user", "content": judge_p.verbatim.strip()}]
+        if out_dir:
+            (out_dir / f"narrator-judge-r{round_num}-input.txt").write_text(vc.model_input_text(judge_messages), encoding="utf-8")
         judge_res = caller(
             f"narrator.judge.r{round_num}",
-            [narrator_base_msg, {"role": "user", "content": judge_p.verbatim.strip()}],
+            judge_messages,
             judge_schema(active_ids, [h["name"] for h in active_happenings], all_places),
         )
         judgments = judge_res["parsed"]
@@ -1284,9 +1287,12 @@ def run_episode(
             "scene_world_entries": scene_world_entries,
         }
         res_p = vctx.assemble_context("narrator.resolve", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=resolve_data)
+        resolve_messages = [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}]
+        if out_dir:
+            (out_dir / f"narrator-resolve-r{round_num}-input.txt").write_text(vc.model_input_text(resolve_messages), encoding="utf-8")
         res_call = caller(
             f"narrator.resolve.r{round_num}",
-            [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}],
+            resolve_messages,
             resolve_schema(active_ids, all_places, [h["name"] for h in active_happenings], perspective_mode,
                            [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)]),
         )

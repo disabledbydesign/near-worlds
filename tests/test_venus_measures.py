@@ -1,0 +1,82 @@
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import venus_measures as m
+
+
+def test_lines():
+    fields = {'x': ['A bird can fly.', 'When rain falls, you wait.', 'Whenever it rains, you sing.', 'If it snows, you sleep.', 'A bird flies.']}
+    assert len(m.can_lines(fields)['x']) == 1
+    assert len(m.conditional_lines(fields)['x']) == 3
+
+
+def test_tense_and_stale():
+    entries = [{'id': 'a', 'text': 'The light shines.', 'experiences': [{'episode_id': 'episode-001'}]}, {'id': 'b', 'text': 'The light faded.', 'experiences': [{'episode_id': 'episode-004'}]}, {'id': 'c', 'text': 'The light has faded.', 'active': False}]
+    tense = m.present_states(entries)
+    assert 'a' in tense['present'] and 'b' in tense['past']
+    assert [x['id'] for x in m.stale_entries(entries, 4)] == ['a']
+
+
+def test_sheet_changes_and_citations():
+    changes = m.sheet_changes({'world_knowledge': ['old', 'gone']}, {'world_knowledge': ['new']})
+    assert changes['world_knowledge']['revised'] == [{'before': 'old', 'after': 'new'}]
+    assert changes['world_knowledge']['removed'] == ['gone']
+    added = m.sheet_changes({'emergent_traits': []}, {'emergent_traits': ['line']})
+    growth = [{'field': 'emergent_traits', 'episode_id': 'episode-002', 'change': {'text': 'line', 'experiences': [{'episode_id': 'episode-001'}]}}]
+    assert len(m.single_episode_additions(added, growth, 2)) == 1
+    growth[0]['change']['experiences'].append({'episode_id': 'episode-002'})
+    assert not m.single_episode_additions(added, growth, 2)
+
+
+def test_world_and_notes():
+    ledger = {'world_state': {'world_entries': [{'active': True}, {'active': False}], 'open_mysteries': [{'text': 'Whether rain or snow?'}, {'text': 'Why rain?'}]}, 'continuity': {'residents': {'a': {'developing_notes': [{'status': 'quiet', 'experiences': [{'episode_id': 'episode-001'}, {'episode_id': 'episode-002'}]}]}}}}
+    assert m.world_counts(ledger)['world_entries'] == {'active': 1, 'inactive': 1}
+    assert m.either_or(ledger['world_state']['open_mysteries']) == ['Whether rain or snow?']
+    assert m.resident_notes(ledger)['total'] == {'started': 1, 'quieted': 1, 'extended': 1}
+
+
+def test_holding_leak_and_repeats():
+    view = {'resident': 'a', 'happening_id': 'h', 'experience': ' Bright  light ', 'what_remains_open': 'one two three four five six'}
+    ep = {'rounds': [{'round': 1, 'judgments': {'holding_checks': [{}, {}]}, 'roll_lines': ['holding (a): -> **held**', 'holding (b): -> **reaction**'], 'resident_happening_views': [view]}, {'round': 2, 'resident_happening_views': [{**view, 'experience': 'bright light'}]}]}
+    assert (m.holding_checks(ep)['checks'], m.holding_checks(ep)['failed']) == (2, 1)
+    leak = m.question_leakage(ep, {'happenings': [{'name': 'h', 'what_it_leaves_open': 'zero one two three four five six seven'}]})
+    assert leak[0]['words'] == 6 and leak[0]['hit']
+    assert len(m.repeated_views(ep)) == 1
+
+
+def test_voice():
+    assert m.voice_images(['It fluttered like a moth.'])['moth'] == 1
+    phrases = m.recurring_phrases({'1': ['A silver moth flew.'], '2': ['The silver moth returned.']})
+    assert any(x['phrase'] == 'silver moth' for x in phrases)
+    vocab = m.vocabulary(['The moth flew. The moth flew. The moth flew. The moth flew. The moth flew.'])
+    assert vocab and vocab[0]['count'] == 5
+
+
+def test_report_fixture(tmp_path):
+    root = tmp_path
+    def put(path, data):
+        path = root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding='utf8')
+    put('world/story/state/ledger.json', {'last_episode': 1, 'world_state': {'world_entries': [], 'open_mysteries': [], 'emerging_themes': []}, 'continuity': {'residents': {}}})
+    put('world/story/archive/episode-001/before/manifest.json', {'files': []})
+    put('runs/episode-001-test/episode/episode.json', {'episode': 1, 'residents': {}, 'rounds': []})
+    put('runs/episode-001-test/diviner/divination.json', {'happenings': []})
+    report = m.build_report(root)
+    assert m.headlines(report)['holding checks'] == 0
+    assert '## Voice' in m.markdown(report)
+
+
+
+def test_either_or_catches_paired_explanations():
+    texts = [
+        "Objects wash up on the Dock, suggesting a deliberate placement or a fragmented assembly.",
+        "It is unclear if this is a permanent shift in the lake or a passing veil.",
+        "The glass sharpened; whether this is weather or watching remains unseen.",
+        "A pale light pulses under the planks after the lantern dims.",
+        "Reeds bend toward the house or the water at dusk.",
+    ]
+    found = m.either_or([{"text": x} for x in texts])
+    assert found == texts[:3]

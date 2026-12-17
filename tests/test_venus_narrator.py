@@ -246,6 +246,10 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert len(ep["rounds"]) == 2
     _, characters = vctx.load_characters(worldbuilding)
     for rnd in ep["rounds"]:
+        for kind in ("judge", "resolve"):
+            saved_input = (out_dir / f"narrator-{kind}-r{rnd['round']}-input.txt").read_text(encoding="utf-8")
+            assert saved_input.startswith("===== system =====\n")
+            assert prompts_by_label[f"narrator.{kind}.r{rnd['round']}"] in saved_input
         established = rnd["established_by_resident"]
         assert established["cat"]["memories"] == ["CAT_OLD_PRIVATE"]
         assert established["cat"]["knowledge"] == characters["cat"]["world"]["knowledge"]
