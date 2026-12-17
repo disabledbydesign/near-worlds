@@ -91,7 +91,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     places = vctx.load_places(worldbuilding)
     destination = places["The Study"]["neighbours"][0]
     ledger = vnarr.vchron.default_ledger()
-    ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}]}]
+    ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}],
+                                               "experiences": [{"episode_id": "episode-001", "experience": "Left there."}]}]
     ledger.setdefault("residents", {}).setdefault("cat", {})["conditions"] = [{
         "id": "condition-cat-carried-01", "name": "CARRIED_COND", "frame": "You still feel it.",
         "good_at": "waiting", "poor_at": "rushing", "future_episodes": 2}]
@@ -317,7 +318,9 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert "NEW_PLACE_MARKER" not in prompts_by_label["narrator.resolve.r1"]
     assert "NEW_PLACE_MARKER" in prompts_by_label["narrator.resolve.r2"]
     assert ep["rounds"][0]["scene_world_entries"]["ids"] == []
-    assert ep["rounds"][1]["scene_world_entries"] == {"ids": ["we-001"], "text": f"NEW_PLACE_MARKER ({destination})"}
+    # G2: scene entries carry their age (an empty world sequence places episode-001 as last night).
+    assert ep["rounds"][1]["scene_world_entries"] == {"ids": ["we-001"], "text": f"NEW_PLACE_MARKER ({destination}) (last seen last night)"}
+    assert "(last seen last night)" in prompts_by_label["narrator.resolve.r2"]
     saved_rounds = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["rounds"]
     for saved_round, rnd in zip(saved_rounds, ep["rounds"]):
         assert saved_round["established_by_resident"] == rnd["established_by_resident"]

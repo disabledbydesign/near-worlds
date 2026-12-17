@@ -296,3 +296,57 @@ def test_searchable_text_indexes_thoughts_on_others_and_what_lingers_without_alt
     )
     assert [m.record["id"] for m in hit_lex.memories] == ["ep003-cat-journal"]
     assert "watchful" in hit_lex.memories[0].matched_terms
+
+
+# G9: recall grows with the nights a resident has lived.
+
+def _journals(resident_id, episodes):
+    return [vm.journal_record(n, resident_id, {"entry": f"Night {n}."}, place="The Study") for n in episodes]
+
+
+G9_SETTINGS = {"slots_start": 3, "slots_step": 20, "slots_cap": 8, "chars_per_slot": 800}
+
+
+def test_nights_lived_counts_own_journal_episodes_only():
+    records = _journals("cat", [1, 2, 2, 5]) + _journals("octopus", range(1, 30))
+    records.append({**_journals("cat", [9])[0], "kind": "perceived"})
+    records.append({**_journals("octopus", [40])[0], "visible_to": ["octopus", "cat"]})
+    assert vm.nights_lived(records, "cat") == 3
+    assert vm.nights_lived(records, "octopus") == 30
+    assert vm.nights_lived([], "cat") == 0
+
+
+@pytest.mark.parametrize("nights, slots", [(0, 3), (19, 3), (20, 4), (59, 5), (100, 8), (400, 8)])
+def test_recall_limits_scale_with_nights_lived(nights, slots):
+    limits = vm.recall_limits(_journals("cat", range(1, nights + 1)), "cat", G9_SETTINGS)
+    assert limits == {"max_items": slots, "max_chars": slots * 800}
+
+
+def test_recall_limits_fixed_keys_override_their_half():
+    records = _journals("cat", range(1, 41))  # 40 nights: 5 slots
+    assert vm.recall_limits(records, "cat", {**G9_SETTINGS, "max_items": 3}) == {"max_items": 3, "max_chars": 2400}
+    assert vm.recall_limits(records, "cat", {**G9_SETTINGS, "max_chars": 1500}) == {"max_items": 5, "max_chars": 1500}
+    assert vm.recall_limits(records, "cat", {**G9_SETTINGS, "max_items": 3, "max_chars": 1500}) == {"max_items": 3, "max_chars": 1500}
+
+
+def test_embedding_settings_defaults_and_validation(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "_merged_section", lambda section: {})
+    settings = config.embedding_settings()
+    assert {k: settings[k] for k in G9_SETTINGS} == G9_SETTINGS
+    assert "max_items" not in settings and "max_chars" not in settings
+    monkeypatch.setattr(config, "_merged_section", lambda section: {"max_items": 3, "max_chars": 1500})
+    assert vm.recall_limits([], "cat", config.embedding_settings()) == {"max_items": 3, "max_chars": 1500}
+    for bad in ({"slots_step": 0}, {"chars_per_slot": "800"}, {"slots_cap": 2}):
+        monkeypatch.setattr(config, "_merged_section", lambda section, bad=bad: bad)
+        with pytest.raises(ValueError):
+            config.embedding_settings()
+
+
+def test_recall_uses_scaled_limits():
+    records = _journals("cat", range(1, 21))  # 20 nights: 4 slots
+    result = vm.recall(records, resident_id="cat", mode="recent", recent_count=10, **vm.recall_limits(records, "cat", G9_SETTINGS))
+    assert len(result.memories) == 10  # recent mode keeps its own count; short entries fit the 3200-char budget
+    result = vm.recall(records, resident_id="cat", mode="search", query_text="Night", query_tags=[], embedder=None,
+                       min_score=0.0, **vm.recall_limits(records, "cat", G9_SETTINGS))
+    assert len(result.memories) == 4

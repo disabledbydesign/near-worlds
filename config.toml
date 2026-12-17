@@ -31,8 +31,14 @@ model = "nomic-embed-text"
 url = "http://localhost:11434/api/embed"
 num_gpu = 0
 min_score = 0.35
-max_items = 3
-max_chars = 1500
+# Recall grows with the story: each resident's recall slots start at slots_start, gain one
+# per slots_step nights the resident has lived, and stop at slots_cap; the character budget
+# is chars_per_slot per slot. Setting the older fixed max_items or max_chars here (or in
+# config.local.toml) overrides that half of the scaling.
+slots_start = 3
+slots_step = 20
+slots_cap = 8
+chars_per_slot = 800
 cache_dir = "private/memory-cache"
 
 # How a resident's turn recalls earlier nights (tools/venus_memory.py, recall()).
@@ -48,6 +54,9 @@ recent_count = 3
 [continuity]
 recent_episodes = 3
 growth_verification_calls = 3
+# World entries shown to the Diviner and narrator carry how long ago they were last
+# seen, counted in world episodes; beyond this many nights the age reads "long ago".
+entry_age_long_ago_after = 10
 # Continuity checks are introduced in Stage 5.
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"

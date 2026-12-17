@@ -506,3 +506,20 @@ def test_narrator_story_filters_world_and_never_uses_private_records(monkeypatch
         assert text not in p.verbatim
     p2 = vctx.assemble_context("narrator.system", active_residents=["cat"], divination={"sky_and_weather": "Test weather", "happenings": [{"where": elsewhere}]})
     assert "AWAY_MARK" in p2.verbatim
+
+
+def test_narrator_story_world_entries_carry_their_age(monkeypatch):
+    import venus_chronicler as chronicler
+    places = [p for p in vctx.load_places(WB) if not p.startswith("_")]
+    here = places[0]
+    ledger = {"world_state": {"world_entries": [
+        {"text": "AGED_MARK", "where": [{"type": "place", "id": here}],
+         "experiences": [{"episode_id": "episode-002", "experience": "seen"}]},
+        {"text": "LEGACY_MARK", "where": [{"type": "place", "id": here}]},
+    ]}, "continuity": {"world": {"episodes": [{"id": f"episode-{n:03d}", "episode": n} for n in (1, 2, 3, 4)]}}}
+    monkeypatch.setattr(chronicler, "load_ledger", lambda story: ledger)
+    p = vctx.assemble_context("narrator.system", active_residents=["cat"], resident_places={"cat": here},
+                              divination={"sky_and_weather": "Test weather", "happenings": []})
+    story = next(b.text for b in p.blocks if b.block_id == "narrator_story_so_far")
+    assert f"AGED_MARK ({here}) (last seen 3 nights ago)" in story
+    assert f"LEGACY_MARK ({here})" in story and "LEGACY_MARK (" + here + ") (" not in story

@@ -14,6 +14,7 @@ Ask: what, if anything, happened that would cause an accidental inconsistency in
 - **Keep it world-level.** Never write what something *is* for a particular resident, how they felt, or what they made of it. A resident's own body or posture is not a place-anchored world object, never invent outcomes for unattended happenings, and never invent physical causes in `experiences` that were not shown.
 - **Revise rather than duplicate.** When this episode continues, deepens, or shifts something already in the numbered list, use `revise` on that number—do not `append` a second entry for the same phenomenon or thread. Fade an entry only when it has genuinely spent itself. Never drop or contradict an entry merely because this episode did not mention it.
 - **When the episode and an entry disagree.** If this episode's events seem to contradict an entry, do not erase either. A repair or cause that fits the story can explain the change; or it can become an open question or mystery for residents' consideration. Revise the entry to carry whichever fits.
+- **Write in the past tense.** Record each `world_entries` item and each `experiences` note as what happened on that night, not as a timeless present state (code supplies how many nights ago it was last seen). Never write relative time words like "last night" or "on the second night" inside the prose.
 - **Your part on the team:** A second World Growth pass runs right after you (reading your staged list) to tend `open_mysteries`, `emerging_themes`, `deep_signal_update` and `world_proposals`. Do not duplicate their work. No calendar dates, clock times, or computer/project words.
 
 ## Output rules (JSON)
@@ -27,7 +28,7 @@ The JSON schema is enforced automatically. Return `world_entries` (`append`, `re
 
 Fictional illustration of voice and shape (never copy IDs or details):
 ```json
-{"world_entries":{"append":[{"text":"A hairline crack runs down the leeward glass of a hanging lantern, letting a thin pale sliver spill onto damp wood.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+{"world_entries":{"append":[{"text":"A hairline crack split the leeward glass of the porch lantern, spilling a thin pale sliver onto damp wood.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
 ```
 
 **Before you write:** Record only concrete traces and continuing conditions in tactile lakeside prose. Leave lists empty when nothing lasting remained.

@@ -50,11 +50,19 @@ def embedding_settings() -> dict:
         "url": "http://localhost:11434/api/embed",
         "num_gpu": 0,
         "min_score": 0.35,
-        "max_items": 3,
-        "max_chars": 1500,
+        "slots_start": 3,
+        "slots_step": 20,
+        "slots_cap": 8,
+        "chars_per_slot": 800,
         "cache_dir": "private/memory-cache",
     }
     settings = {**defaults, **_merged_section("embeddings")}
+    for key in ("slots_start", "slots_step", "slots_cap", "chars_per_slot", "max_items", "max_chars"):
+        value = settings.get(key)
+        if key in settings and (not isinstance(value, int) or isinstance(value, bool) or value < 1):
+            raise ValueError(f"[embeddings].{key} must be a positive integer")
+    if settings["slots_cap"] < settings["slots_start"]:
+        raise ValueError("[embeddings].slots_cap must be at least slots_start")
     settings["cache_dir"] = (REPO / Path(settings["cache_dir"])).resolve()
     return settings
 
@@ -66,7 +74,7 @@ def memory_settings() -> dict:
 
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window."""
-    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only", **_merged_section("continuity")}
+    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10, "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only", **_merged_section("continuity")}
     for key, allowed in (("diviner_conflict_policy", ("log_only", "reconsider")), ("narrator_conflict_policy", ("log_only",))):
         if settings[key] not in allowed:
             raise ValueError(f"[continuity].{key} must be one of {', '.join(allowed)}")
@@ -76,6 +84,9 @@ def continuity_settings() -> dict:
     reviews = settings["growth_verification_calls"]
     if not isinstance(reviews, int) or isinstance(reviews, bool) or reviews < 1:
         raise ValueError("[continuity].growth_verification_calls must be a positive integer")
+    long_ago = settings["entry_age_long_ago_after"]
+    if not isinstance(long_ago, int) or isinstance(long_ago, bool) or long_ago < 1:
+        raise ValueError("[continuity].entry_age_long_ago_after must be a positive integer")
     return settings
 
 

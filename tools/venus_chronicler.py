@@ -63,7 +63,7 @@ import venus_failure_dossier as vdossier  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
-from venus_world_entries import (active_world_entries, apply_world_entries_ops,
+from venus_world_entries import (active_world_entries, apply_world_entries_ops, entry_age_nights,
     render_anchor_vocabulary, render_numbered_world_entries,
     validate_world_entries_reply as _validate_world_entries_reply)  # noqa: E402
 
@@ -101,8 +101,14 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
                                active_places: Iterable[str] = (),
                                resident_places: dict[str, str] | None = None,
                                resident_names: dict[str, str] | None = None,
-                               ctx: dict | None = None) -> str:
-    """Render active world entries, selecting scene-relevant anchors for a narrator."""
+                               ctx: dict | None = None,
+                               world_episodes: list[dict] | None = None) -> str:
+    """Render active world entries, selecting scene-relevant anchors for a narrator.
+
+    With `world_episodes` (the ledger's ordered world episode list), each entry
+    carries how long ago it was last seen (G2), from its newest `experiences`
+    episode; entries whose episodes can't be placed carry no age.
+    """
     if audience not in {"diviner", "narrator"}:
         raise ValueError("audience must be diviner or narrator")
     resident_places = resident_places or {}
@@ -133,8 +139,26 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
                     locations.append(vctx._t(ctx, f"world_entry_prose.{match['quality']}", place=match["place"]))
         text = str(entry.get("text") or "").strip()
         if text:
-            lines.append(f"{text} ({'; '.join(locations)})" if locations else text)
+            line = f"{text} ({'; '.join(locations)})" if locations else text
+            if world_episodes is not None:
+                line += world_entry_age_suffix(entry, world_episodes, ctx)
+            lines.append(line)
     return "\n\n".join(lines)
+
+
+def world_entry_age_suffix(entry: dict, world_episodes: list[dict], ctx: dict) -> str:
+    """The `[world_entry_age]` suffix for one entry, or "" when its age is unknown."""
+    nights = entry_age_nights(entry, world_episodes)
+    if nights is None:
+        return ""
+    if nights > config.continuity_settings()["entry_age_long_ago_after"]:
+        age = vctx._t(ctx, "world_entry_age.long_ago")
+    elif nights == 1:
+        age = vctx._t(ctx, "world_entry_age.last_night")
+    else:
+        age = vctx._t(ctx, "world_entry_age.nights_ago", n=nights)
+    label = vctx._t(ctx, "world_entry_age.last_seen", age=age)
+    return vctx._t(ctx, "world_entry_age.suffix", label=label)
 
 
 def _recent_window() -> int:

@@ -531,6 +531,28 @@ def turn_query(*, place: str | None, others_here: Iterable[str] = (), texts: Ite
     return query_text, tags
 
 
+def nights_lived(records: Sequence[dict], resident_id: str) -> int:
+    """How many episodes a resident has lived: distinct episodes holding their own journal in the store."""
+    return len({r["episode"] for r in records
+                if r.get("kind") == "journal" and r.get("perspective") == resident_id
+                and resident_id in (r.get("visible_to") or [])})
+
+
+def recall_limits(records: Sequence[dict], resident_id: str, settings: dict) -> dict[str, int]:
+    """Recall slots and character budget for one resident (G9), as recall()'s max_items / max_chars.
+
+    Slots start at `slots_start`, gain one per `slots_step` nights lived, and stop at
+    `slots_cap`; the budget is `chars_per_slot` per slot. A fixed `max_items` or
+    `max_chars` in the [embeddings] config (the settings before G9) overrides its half.
+    """
+    nights = nights_lived(records, resident_id)
+    slots = min(settings["slots_cap"], settings["slots_start"] + nights // settings["slots_step"])
+    if settings.get("max_items") is not None:
+        slots = settings["max_items"]
+    chars = settings["max_chars"] if settings.get("max_chars") is not None else slots * settings["chars_per_slot"]
+    return {"max_items": slots, "max_chars": chars}
+
+
 def _recent_journals(records: Sequence[dict], resident_id: str, count: int) -> list[dict]:
     own = [r for r in records if resident_id in r["visible_to"] and r["kind"] == "journal" and r["perspective"] == resident_id]
     own.sort(key=lambda r: (-r["episode"], r["id"]))
