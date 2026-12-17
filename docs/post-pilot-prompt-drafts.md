@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, C3 carried-in condition marking & D6 parting-gesture narrator input, and Track B `set_status` / `happening_turn` follow-ups) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, and Brief 5 narrator body-not-reaction wording) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -19,6 +19,8 @@
 | **7. Track C + D-ii.5** | `prompts/roles/chronicler-growth-resident.md` | Agreed (3-op only; no `correct` op) |
 | **8. Track D — G1, G2, G3, G4, G5, G6, G7(a), G11** | World & resident chronicler prompts, `prompts/block-text.toml`, Test 1–4 slices | G1–G2, G11 agreed; G3–G6 Tests 1–4; G7(a) in Track C replay |
 | **9. C3 — Carried-in conditions** | `prompts/roles/narrator-resolve.md`, `tools/venus_context.py` | Agreed (C3 code built; narrator marker pending) |
+| **10. §4.7 — 2-ep traits, note `promote`, Diviner silt** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.7 / Brief 4) |
+| **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5) |
 
 ---
 
@@ -442,6 +444,26 @@ Return only valid JSON matching the schema: `{"checks": [{"index": 1, "status": 
 {"world_entries":{"append":[{"kind":"lasting_change","fade_after_unseen":null,"text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]},{"kind":"phenomenon","fade_after_unseen":1,"text":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared.","where":[{"type":"place","id":"The Dock"}],"experiences":[{"episode_id":"episode-002","experience":"Pale sheen collected on the wet planks as the squall passed."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
 ```
 
+#### Combined G5 + G6 cleanup (when both win their tests and are merged)
+
+1. **Return line (`prompts/roles/chronicler-record-world.md`, line 21):** Update to name `entry_checks` first:
+   ```markdown
+   The JSON schema is enforced automatically. Return `entry_checks`, `world_entries` (`append`, `revise`, `fade`), `lookup_episodes`, and `withdraw_staged_changes`. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
+   ```
+2. **`world_entries.append` shape bullet (`prompts/roles/chronicler-record-world.md`, line 23):** Update to match the schema order (`kind` and `fade_after_unseen` before `text`):
+   ```markdown
+   - **`world_entries.append`:** `{"kind": "lasting_change" | "phenomenon", "fade_after_unseen": 1 | null, "text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}` (`fade_after_unseen` is always `null` for `lasting_change`).
+   ```
+3. **Kind label in Pass 1's numbered list (`prompts/block-text.toml` `[world_entry_labels]`):** Show each entry's kind inline right after the number (e.g. `1. (lasting_change) ...`, `2. (phenomenon) ...`) so Pass 1 immediately sees which entries are phenomena for `entry_checks` and carries the right `kind` on `revise`:
+   ```toml
+   [world_entry_labels]
+   kind = "({kind})"
+   ```
+4. **Combined G5 + G6 fictional illustration** (modeling one `shown` check with a verbatim quote and one `not_shown` check alongside both kinds):
+   ```json
+   {"entry_checks":[{"index":1,"status":"shown","evidence_quote":"The porch lantern flickered along its cracked leeward pane."},{"index":2,"status":"not_shown","evidence_quote":null}],"world_entries":{"append":[{"kind":"lasting_change","fade_after_unseen":null,"text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]},{"kind":"phenomenon","fade_after_unseen":1,"text":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared.","where":[{"type":"place","id":"The Dock"}],"experiences":[{"episode_id":"episode-002","experience":"Pale sheen collected on the wet planks as the squall passed."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+   ```
+
 ---
 
 ### G7(a) — Resident Learned Traits Form & Per-Line Question *(Track C Replay)*
@@ -526,3 +548,148 @@ For example, if `condition-cat-01` was added earlier in **this** episode (not ma
 {"conditions_add": [{"name": "steadied", "frame": "Your breathing has slowed; there is room to try again.", "good_at": "trying that uncertain approach again", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
 ```
 ````
+
+---
+
+## 10. Trait Threshold, Note Promotion (`promote` + Ready Marks), and Diviner Silt Example (§4.7)
+
+### 10.1 Traits need two episodes (`prompts/roles/chronicler-growth-resident.md`)
+
+Replaces lines 11, 33, and 75 so single-episode traits always start a `developing_notes` entry and only threads lived across 2+ distinct episodes land on `emergent_traits`.
+
+- **Line 11 (under `## Your knowledge is partial`):**
+  ```markdown
+  - **A new trait needs two or more lived episodes—first occurrences start a note.** When {name} shows a genuinely new habit, readiness, or shift for the first time (beyond their starting sheet and base startle habits), record it in `developing_notes` (`start`) and leave `emergent_traits.append` empty. Only once a thread has been lived across **two or more distinct episodes** can it become an `emergent_trait` (preferably by promoting the ready note with `developing_notes.promote`). Route tentative relationship shifts to `developing_notes` as well instead of `closeness_delta`.
+  ```
+- **Line 33 (`emergent_traits` bullet):**
+  ```markdown
+  - **`emergent_traits`** (`append`, `revise`, `remove`): Lived habits, bodily readinesses, or shifts *genuinely new* beyond {name}'s starting temperament and base startle habits, backed by **two or more distinct episodes**. Code rejects any `emergent_traits.append` citing fewer than two distinct episodes—put a first occurrence in `developing_notes` (`start`), extend it with `append_experience` when it returns, and promote it onto `emergent_traits` with `developing_notes.promote` once marked ready. Use `emergent_traits.revise` to attach a new episode's experience or update an existing trait when tonight went differently, and `remove` if {name} has clearly moved past it.
+  ```
+- **Line 75 (`**Before you write:**`):**
+  ```markdown
+  **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. Never append a single-episode trait—start a `developing_notes` entry on a first occurrence, extend existing notes with `append_experience`, and use `developing_notes.promote` once a trait note is marked ready (2+ distinct episodes). Never restate a base startle habit as an emergent trait; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+  ```
+
+---
+
+### 10.2 Ready-mark labels (`prompts/block-text.toml`)
+
+Two explicit labels (one for world notes, one for resident trait notes), naming both the target field and `promote` directly on the note line (e.g. `- wnote-001 [ready to promote to emerging_themes — 3 episodes]: ...`):
+
+```toml
+[world_passes]
+note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
+
+[chronicler]
+# Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
+```
+
+---
+
+### 10.3 `promote` operation & updated promotion guidance
+
+#### A. World growth (`prompts/roles/chronicler-growth-world.md`)
+
+Update the `world_developing_notes` header to include `promote` (`start`, `append_experience`, `promote`, `set_status`) and add this bullet right after `append_experience`:
+
+```markdown
+  - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active note marked ready (3+ distinct episodes) into `emerging_themes`. Write `text` as a concrete, tactile lakeside motif grounded in the note's recurring images, materials, or rhythms. Code automatically carries the note's full `experiences` trail onto the new theme and quiets the note—do **not** also call `emerging_themes.append` or `set_status` for that note.
+```
+
+One-line example fragment:
+```markdown
+- Promoting a ready world note (`promote`): `{"id":"<supplied-note-id>","text":"Shoreline water and indoor glass keep answering each other—damp reflections lingering on windowpanes long after the mist outside has drifted back toward the reeds."}`
+```
+
+**Update `emerging_themes` bullet (line 22) and the second full illustration (lines 38–41)** so the prompt models `world_developing_notes.promote` as the primary promotion path:
+
+```markdown
+- **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more distinct episodes**. The usual way to add a new theme is `world_developing_notes.promote` on a note marked ready (code carries its episodes over and quiets the note automatically). Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (requesting any scrolled-out earlier episode via `lookup_episodes` first). Write each theme as a concrete, tactile lakeside motif grounded in recurring images, materials, rhythms, or thresholds—lived sensory texture rather than abstract commentary. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
+```
+
+Updated second full illustration (`Promoting a ready developing note to emerging_themes and fading a spent mystery:`):
+```json
+{"open_mysteries":{"append":[],"revise":[],"fade":[{"index":1,"experiences":[{"episode_id":"episode-004","experience":"The faint ringing on the porch rail had vanished without a trace over two quiet nights."}]}]},"world_developing_notes":{"start":[],"append_experience":[],"promote":[{"id":"<supplied-note-id>","text":"Shoreline water and indoor glass keep answering each other—damp reflections lingering on windowpanes long after the mist outside has drifted back toward the reeds."}],"set_status":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+*(Also add `"promote":[]` inside `"world_developing_notes"` in the first full illustration.)*
+
+#### B. Resident growth (`prompts/roles/chronicler-growth-resident.md`)
+
+Update the `developing_notes` header to include `promote` (`start`, `append_experience`, `promote`, `set_status`), add the `promote` bullet right after `append_experience`, and update the `Promoting a mature note` bullet (line 43):
+
+```markdown
+  - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active `emergent_traits` note marked ready (2+ distinct episodes) onto {name}'s `emergent_traits`. Write `text` in second person (`you`/`your`) and past tense as a plain, concrete habit or bodily readiness grounded in what {name} lived. Code automatically carries the note's full `experiences` trail onto the new trait and quiets the note—do **not** also call `emergent_traits.append` or `set_status` for it. (`promote` is for `emergent_traits` only; relationship threads still update through `relationship_updates` and then quiet via `set_status`.)
+  - **Promoting a mature note:**
+    - For an **`emergent_traits`** note marked ready (2+ distinct episodes), use `developing_notes.promote` with the note's ID and the trait wording—code carries its experiences onto `emergent_traits` and quiets the note automatically (call `lookup_episodes` first only if you want to re-read an older episode's full detail before wording the trait).
+    - For a **`relationship_updates`** note ready to land on the sheet, call `lookup_episodes` on any scrolled-out cited episodes if needed, write the update under `relationship_updates`, and quiet the note with `set_status`.
+```
+
+One-line example fragment (add under `Example fragments`, and add `"promote":[]` inside `"developing_notes"` in the empty no-change reply on line 62):
+```markdown
+- Promoting a ready trait note (`promote`): `{"id":"<supplied-note-id>","text":"You lingered still beside the sill as the overhead glow faltered, waiting out the hush to see if the pulse returned."}`
+```
+
+---
+
+### 10.4 Replacing the silt example in the Diviner's job prompt (`prompts/roles/diviner-job.md`, line 24)
+
+Replace `"silt drifting down naturally"` with `"rain easing off the eaves"`:
+
+```markdown
+- **Organic stillness over neat order:** Avoid equating calm, relief, or restoration with tidy geometric order, neat rows, filing things away, or "smoothing over." In this earthy, damp lakeside world, repair and stillness feel organic, mossy, weathered, uneven, and unhurried (mist loosening, rain easing off the eaves, warmth settling). Reserve rigid geometry or unnatural neatness only when you genuinely intend an eerie or uncanny tension.
+```
+
+---
+
+## 11. Narrator: What Happens to the Body, Not the Body's Reaction (Brief 5)
+
+Extends A4's principle from `narrator-first-contact.md` into round outcomes and continuing views so the narrator describes physical contact and external effect while leaving emotional state, meaning, and bodily reaction to each resident.
+
+### 11.1 Resident outcomes (`prompts/roles/narrator-resolve.md`, line 12)
+
+```markdown
+  - `outcome`: 2–3 sentences written consistently in **second person (`You...`)** describing what came of their action, framed strictly from their own sensory perspective (and honoring how any Exchange actually ended—never contradicting a resident who pulled away or fled). Stay with what the world and their own chosen action do **to** their body—contact, pressure, warmth, cold, wetness, sound, being nudged, lifted, or soaked—leaving how their body reacts, what they feel, and what they make of it entirely to the resident.
+```
+
+### 11.2 Continuing views (`prompts/shared/narrator-resolve-views-multinatural.md`, lines 5 & 7)
+
+Line 5 (`experience`):
+```markdown
+  - `experience`: when continuing, 1–3 sentences in second person describing what continues to meet or act on their body and senses—contact, light, sound, temperature, texture, or material change—leaving their bodily reaction, feeling, and meaning to the resident (only reflecting a feeling or gesture the resident's own reply actually expressed); `null` when ending.
+```
+
+Line 7 (tightened `Stay strictly within...` sentence):
+```markdown
+  Stay strictly within what this resident actually caught and lived—never import uncaught Diviner details, and never supply a bodily reaction or feeling the resident did not express.
+```
+
+### 11.3 Open Point 1 — Failed Holding (Nerve) rolls (`narrator-resolve.md`, line 13)
+
+Choose **1A** or **1B**:
+
+- **Option 1A (keep `holding_reaction` as the single explicit exception):**
+  - Append to `outcome` (line 12): `(An involuntary body reaction belongs **only** in \`holding_reaction\` when a Holding roll actually failed.)`
+  - Append to `holding_reaction` (line 13): `(This is the only place you write an involuntary body reaction—stay strictly with the physical reflex from their sheet and leave what they feel or do next to the resident.)`
+- **Option 1B (shrink `holding_reaction` to the physical jolt on the body too):**
+  - Replace `holding_reaction` (line 13):
+    ```markdown
+      - `holding_reaction`: `null` unless they failed a Holding roll (`reaction`); if they failed, an object with `reaction` (1–2 sentences describing strictly the sudden physical jolt, rush, pressure, or sensory shock that hit their body before they could steady themselves—leaving how their body startles and what they feel for the resident to play) and `touched` (short phrase naming what it touched).
+    ```
+  - Companion `prompts/block-text.toml` `[holding]` wrapper if choosing 1B:
+    ```toml
+    reaction = "**Something caught you off guard before you could steady yourself:** {reaction} (This moment touched: {touched}.)"
+    ```
+
+### 11.4 Open Point 2 — Conditions the narrator invents (`narrator-resolve.md`, line 15)
+
+Choose **2A** or **2B** to replace the second sentence of `conditions_add`:
+
+- **Option 2A (bodily states, circumstances, and environmental factors; emotional condition only when the resident expressed it):**
+  ```markdown
+  A condition is a temporary physical circumstance, bodily state, or environmental factor (such as soaked, chilled, weighted down, or dazzled) that changes how they meet the next moment; include an emotional condition **only** when the resident's own reply clearly expressed that feeling—never invent unease, alarm, or distress on their behalf.
+  ```
+- **Option 2B (feelings remain allowed alongside bodily/environmental states, strictly grounded in the resident's own expressed tone across the full range of moods):**
+  ```markdown
+  A condition is a temporary circumstance, bodily state, environmental factor, or feeling grounded strictly in what actually happened and what the resident's own reply expressed (whether soaked, chilled, absorbed, emboldened, playful, or unsettled)—never impose an emotional state the resident did not show.
+  ```
