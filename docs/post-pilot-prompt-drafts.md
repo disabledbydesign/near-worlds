@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including the §4.5 build-readiness decisions: post-B/C G3 table, D1a happening `kind` field, and D6 `{first_place}` departure labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, C3 carried-in condition marking & D6 parting-gesture narrator input, and Track B `set_status` / `happening_turn` follow-ups) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -18,6 +18,7 @@
 | **6. D1a — Happening `kind` & digest-kinds** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.5); code pending |
 | **7. Track C + D-ii.5** | `prompts/roles/chronicler-growth-resident.md` | Agreed (3-op only; no `correct` op) |
 | **8. Track D — G1, G2, G3, G4, G5, G6, G7(a), G11** | World & resident chronicler prompts, `prompts/block-text.toml`, Test 1–4 slices | G1–G2, G11 agreed; G3–G6 Tests 1–4; G7(a) in Track C replay |
+| **9. C3 — Carried-in conditions** | `prompts/roles/narrator-resolve.md`, `tools/venus_context.py` | Agreed (C3 code built; narrator marker pending) |
 
 ---
 
@@ -37,7 +38,7 @@ The JSON schema is enforced automatically. Every change to `open_mysteries`, `wo
 - **`world_developing_notes`** (`start`, `append_experience`, `set_status`): Your working threads for recurring images, rhythms, or crossings that have not yet gathered three distinct episodes for `emerging_themes`.
   - `start`: `{"text": "...", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` for a genuinely new recurring thread, written in past tense and concrete lakeside prose.
   - `append_experience`: `{"id": "<supplied-note-id>", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` whenever this episode adds a new beat to an existing active note. Prefer extending an existing note over starting a near-duplicate.
-  - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet" | "active"}` to quiet a note once it has been promoted into `emerging_themes` or has clearly run its course (or to reactivate a quiet note if a thread returns).
+  - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet"}` to quiet an active note once it has been promoted into `emerging_themes` or has clearly run its course. (If an earlier thread ever returns later, start a fresh note with `start`.)
 - **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more distinct episodes**. This field is always open once a thread has earned at least three distinct episode IDs in `experiences` (typically after growing across episodes in `world_developing_notes`). Request any scrolled-out earlier episode via `lookup_episodes` before citing it, and quiet the promoted note with `set_status`. Write each theme as a concrete, tactile lakeside motif grounded in recurring images, materials, rhythms, or thresholds—lived sensory texture rather than abstract commentary. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
 - **`deep_signal_update`**: Always return the **complete** values that should remain after this episode (`active_signal_for_diviner` and `pending_reply_for_away_anglerfish`, each a string or `null`). Carry forward any unanswered signal or waiting reply—never clear one merely to match an empty example. (Applied only on final confirmation.)
 - **`world_proposals`**: Rare proposals reported in the episode report; usually `[]`. *(See §2 below for the `happening_turn` kind.)*
@@ -81,9 +82,14 @@ For `prompts/roles/chronicler-growth-world.md` (line 20, once code adds `"happen
 
 ### Fictional fragment for `world_proposals` (`happening_turn`)
 
+Lead-in line (matching the cadence of the full-reply illustrations in `prompts/roles/chronicler-growth-world.md` while keeping clear that this is an item inside `world_proposals`):
+
+````markdown
+Proposing a new `happening_turn` (an entry inside `world_proposals`):
 ```json
 {"kind":"happening_turn","name":"settles into an object","proposal":"Leaves the open air and clings to one nearby object at its current place, sensed only at close range until moved or disturbed.","why":"The pale static gathered onto the brass telescope barrel and stopped carrying across the porch, a shift none of the existing turns describe.","experiences":[{"episode_id":"episode-004","experience":"The static drew inward off the window glass and pooled around the telescope tube."}]}
 ```
+````
 
 ### Companion `prompts/block-text.toml` label (`[world_passes]`)
 
@@ -183,11 +189,18 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 ```
 
-### Optional 1-line note in `prompts/roles/narrator-exchange.md` (if the exchange translator mediates `parting_gesture`)
+### Narrator input & translation cue for `parting_gesture` (`tools/venus_context.py` + `prompts/roles/narrator-exchange.md`)
 
-```markdown
-- When translating an opening `parting_gesture` (rather than a mid-episode exchange), describe strictly what the watcher visibly saw or heard as the other left, leaving whatever it might mean entirely to the watcher.
-```
+When reusing `narrator.exchange` to translate an opening `parting_gesture`:
+- **Replace** the exchange action label `**Speaker's outward intention (`what_i_do`):**` with:
+  ```markdown
+  **Opening parting gesture (`parting_gesture`, as they leave):** {gesture}
+  ```
+- **Omit** the `**Communication roll:**` line on parting-gesture calls. There is no roll for a parting gesture, and showing `clear housemate cue (no roll)` falsely frames an unmediated departure movement as a housemate communicative cue whose meaning landed cleanly.
+- Keep the existing bullet in `prompts/roles/narrator-exchange.md`:
+  ```markdown
+  - When translating an opening `parting_gesture` (rather than a mid-episode exchange), describe strictly what the watcher visibly saw or heard as the other left, leaving whatever it might mean entirely to the watcher.
+  ```
 
 ---
 
@@ -481,3 +494,35 @@ Return only valid JSON matching the schema (`revise`, `withdraw_staged_changes`)
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
 ```
+
+---
+
+## 9. C3 — Marking Carried-In Conditions for the Narrator (`narrator-resolve.md` & `venus_context.py`)
+
+Pairs with the C3 code guard so the narrator knows which conditions came from an earlier episode and does not try to clear them—or narrate them as gone—in Round 1.
+
+### 1. JSON marker in `### Active conditions` (`tools/venus_context.py`)
+
+Prefer a **JSON field** right on each carried-in condition object inside `### Active conditions`:
+
+```json
+"carried_from_earlier_episode": true
+```
+
+- Include `"carried_from_earlier_episode": true` **only** on conditions carried in from an earlier episode (omit it on conditions added during the current episode so carried-in conditions stand out immediately).
+
+### 2. Revised `conditions_clear` line (`prompts/roles/narrator-resolve.md`, line 16)
+
+```markdown
+  - `conditions_clear`: IDs of active conditions added during **this** episode that have ended, or `[]`. Find the IDs and frames in `### Active conditions`, using only IDs shown for this resident (never invent an ID). Never list any condition marked `"carried_from_earlier_episode": true`—conditions carried in from an earlier episode stay through this episode until their episode count runs out, so do not clear them or narrate them as gone tonight (a resident may still meet, steady themselves around, or carry them in their own way). A condition cleared now will not carry forward.
+```
+
+### 3. Revised example lead-in (`prompts/roles/narrator-resolve.md`, lines 18–22)
+
+````markdown
+For example, if `condition-cat-01` was added earlier in **this** episode (not marked `"carried_from_earlier_episode": true`), the condition fields of their outcome might be:
+
+```json
+{"conditions_add": [{"name": "steadied", "frame": "Your breathing has slowed; there is room to try again.", "good_at": "trying that uncertain approach again", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
+```
+````

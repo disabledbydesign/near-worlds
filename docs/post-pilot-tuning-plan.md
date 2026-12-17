@@ -436,3 +436,11 @@ One sample per check, `gemma4:26b`, against `pilot5`. A1, A2 and A4 resend the e
 - **Worked:** A1, A4, A5 leakage.
 - **Partly worked:** A3, with about 40% fewer holding checks; whether the remaining ones are genuine startles is the Human's read. A5 copying improved in Ep 1 but not in Ep 2.
 - **Did not move:** A2. The Diviner's lines about leaving emotion to residents and varying the kind of happening had no measurable effect on the same day readings. D1a's code (the `kind` field and the list of recent kinds) is still to come in Wave 6.
+
+### 4.7 Decisions after the B+C baseline (the Human, 2026-12-17)
+
+- **Baseline:** `private/replays/bc-baseline` (commit `1437a0d`) is the baseline for Tests 1–4.
+- **Traits need two episodes:** code rejects an `emergent_traits` append citing fewer than 2 distinct episodes. A first occurrence goes to `developing_notes`. This is tested alongside G7(a) in Wave 5; cutting `emergent_traits` (G7(b)) is the fallback. The cost is accepted: a highly significant single night can't become a trait at once, but it still lives in the arc, journals, recall and relationships. Recall that shows recurrence ("met this four times"), built by grouping similar memories in code, is noted as a possible later replacement for traits. Gemini words the prompt line (brief 4).
+- **Note promotion:** code marks notes that are ready to promote (3 distinct episodes for a world note to become a theme, 2 for a resident note to become a trait). A `promote` operation lets code carry the note's experiences over and quiet the note. A per-note promote/keep/quiet question is added only if promotion still doesn't happen. Gemini words the mark and the operation (brief 4).
+- **Diviner repetition:** the D5 repeated-wording measures and act layer, planned for residents and chroniclers, are extended to divinations across recent episodes (repeated images, repeated happening-name shapes such as "The Sorting of…"). This sits alongside D1a (Wave 6), D1b if kinds still cluster, and replacing the silt example in `diviner-job.md` (brief 4). Two further levers are kept on the table for after the measures: the Diviner borrowing the day reading's own images, and how strongly the world record's echo of past happenings weighs in the Diviner's input.
+- **Seed restatement:** G7(a)'s measures also count new trait lines that restate a seed startle reflex.
