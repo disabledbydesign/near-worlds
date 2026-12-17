@@ -9,7 +9,7 @@ Reads, without changing anything, a short account of each piece of work:
     opening request and the assistant's final reply in the window, each capped
   - Claude Code memory files that changed in the window
   - git commits in the configured roots: message and files changed
-  - Controlled Drift (Anytype): tasks done, created or changed in the window (name,
+  - Controlled Drift (SQLite on the remote server): tasks done, created or changed in the window (name,
     status, project), plus goals, strategies, projects and the current focus period
 
 Every item keeps a reference to where it came from, so the full detail can be found.
@@ -42,6 +42,7 @@ DEFAULTS = {
     "codex_home": "~/.codex",
     "antigravity_summaries": "~/.gemini/antigravity/conversation_summaries.db",
     "controlled_drift": "",
+    "controlled_drift_backend": "",  # "" = whatever Drift itself is set to; "anytype" reads the frozen copy on purpose
     "git_roots": [],
     "skip_dir_names": [".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"],
     "exclude_paths": [],
@@ -378,8 +379,10 @@ def collect_controlled_drift(settings, since, until, rules: Rules, items: list, 
     cd = expand(settings["controlled_drift"])
     python = cd / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     reader = REPO / "tools" / "venus_cd_reader.py"
-    out = subprocess.run([str(python), str(reader), "--cd-repo", str(cd),
-                          "--since", since.isoformat(), "--until", until.isoformat()],
+    command = [str(python), str(reader), "--cd-repo", str(cd), "--since", since.isoformat(), "--until", until.isoformat()]
+    if settings.get("controlled_drift_backend"):
+        command += ["--backend", settings["controlled_drift_backend"]]
+    out = subprocess.run(command,
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if out.returncode:
         raise RuntimeError((out.stderr.strip().splitlines() or ["reader failed"])[-1][:300])
@@ -395,6 +398,10 @@ def collect_controlled_drift(settings, since, until, rules: Rules, items: list, 
                       "meta": {"status": task["status"], "projects": task["projects"]}})
     for key, rows in data["standing"].items():
         standing[key] = [{k: rules.redact(v) if isinstance(v, str) else v for k, v in row.items()} for row in rows]
+    if data.get("tasks_total") and not data.get("tasks_with_change_dates"):
+        # Without change dates "no tasks in the window" is not a finding, and a Quiet report would be false.
+        raise RuntimeError(f"Drift's store returned {data['tasks_total']} tasks but none with a change date, so "
+                           "task activity cannot be read (the remote server does not expose modified_at/created_at yet)")
     return {"tasks": kinds, "objects_in_space": data["object_count"],
             "standing": {k: len(v) for k, v in data["standing"].items()}}
 

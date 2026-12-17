@@ -1,7 +1,12 @@
-"""Read Controlled Drift's Anytype space for tools/venus_activity.py. Read-only.
+"""Read Controlled Drift's data for tools/venus_activity.py. Read-only.
 
-Runs under Controlled Drift's own Python environment and uses its own reader, which
-loads the Anytype key itself; this script never sees or prints the key. Prints JSON:
+Runs under Controlled Drift's own Python environment and uses its own reader. Since 2026-12-16
+Drift's live store is SQLite on the remote server, reached through Drift's server (store.json backend
+"remote"); this script never opens the database file, never sees a key and only reads. It
+refuses to run if the store setting says Anytype, because Anytype is now a frozen copy and
+would quietly feed old tasks into the episodes, unless `--backend anytype` asks for the frozen
+copy on purpose (pilots of days before 2026-12-16 11:19 use it; Drift's own setting is not
+changed). Prints JSON:
 tasks changed in the window, plus goals, strategies, projects and the current focus
 period as standing context.
 """
@@ -45,8 +50,17 @@ def main():
     parser.add_argument("--cd-repo", required=True)
     parser.add_argument("--since", required=True)
     parser.add_argument("--until", required=True)
+    parser.add_argument("--backend", choices=["anytype"], help="read the frozen Anytype copy on purpose")
     args = parser.parse_args()
     sys.path.insert(0, str(Path(args.cd_repo) / "scripts"))
+    import os
+    import cd_paths
+    if args.backend:
+        os.environ["CD_STORAGE_BACKEND"] = args.backend   # this process only
+    backend = cd_paths.backend_name()
+    if backend not in ("remote", "sqlite") and args.backend != "anytype":
+        raise SystemExit(f"Controlled Drift's store setting is {backend!r}; its live data is on the remote server "
+                         "(backend 'remote'). Not reading the frozen Anytype copy.")
     from gsdo_anytype import fetch_all_objects, get_space_id
 
     since, until = when(args.since), when(args.until)
@@ -56,10 +70,13 @@ def main():
     ref = lambda ids: [names[i] for i in ids if i in names]
 
     tasks = []
+    tasks_total = tasks_dated = 0
     for o in objects:
         if kind(o) != "Task":
             continue
         v = values(o)
+        tasks_total += 1
+        tasks_dated += bool(v.get("last_modified_date"))
         changed = when(v.get("last_modified_date"))
         if not changed or not since <= changed < until:
             continue
@@ -93,7 +110,8 @@ def main():
                 standing["focus_period"].append({"name": o.get("name"), "intent": v.get("intent"),
                                                  "foreground_projects": ref(v.get("foreground_projects", []))})
 
-    json.dump({"object_count": len(objects), "tasks": tasks, "standing": standing}, sys.stdout, ensure_ascii=False)
+    json.dump({"object_count": len(objects), "tasks": tasks, "standing": standing,
+               "tasks_total": tasks_total, "tasks_with_change_dates": tasks_dated}, sys.stdout, ensure_ascii=False)
 
 
 if __name__ == "__main__":

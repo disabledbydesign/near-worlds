@@ -18,7 +18,7 @@ output = "private/venus-activity"
 claude_projects = "~/.claude/projects"
 codex_home = "~/.codex"
 antigravity_summaries = "~/.gemini/antigravity/conversation_summaries.db"
-controlled_drift = ""   # a Controlled Drift checkout; empty = not read
+controlled_drift = ""   # a Controlled Drift checkout (its data is on the remote server, read through Drift's server); empty = not read
 git_roots = []          # folders searched for git repositories
 exclude_paths = []      # path fragments to skip in every source
 max_message_chars = 2000

@@ -173,3 +173,32 @@ def test_relayed_session_is_marked_automated(tmp_path):
     item = record["items"][0]
     assert item["meta"]["automated"] and item["text"].startswith("Run by: a helper agent")
     assert va.headline(item) == "[automated] Prepared the portal checklist."
+
+
+def _fake_reader(monkeypatch, payload):
+    class Done:
+        returncode = 0
+        stdout = json.dumps(payload)
+        stderr = ""
+    monkeypatch.setattr(va.subprocess, "run", lambda *a, **kw: Done())
+
+
+def _drift_payload(**over):
+    base = {"object_count": 3, "tasks": [], "standing": {"goals": [{"name": "G"}], "strategies": [], "projects": [], "focus_period": []},
+            "tasks_total": 0, "tasks_with_change_dates": 0}
+    base.update(over)
+    return base
+
+
+def test_drift_store_without_change_dates_fails_instead_of_reporting_quiet(monkeypatch, tmp_path):
+    _fake_reader(monkeypatch, _drift_payload(tasks_total=40, tasks_with_change_dates=0))
+    record = va.collect(settings(controlled_drift=str(tmp_path)), SINCE, UNTIL)
+    assert record["status"] == "incomplete"
+    assert record["sources"]["controlled_drift"]["status"] == "failed"
+    assert "none with a change date" in record["sources"]["controlled_drift"]["error"]
+
+
+def test_drift_store_with_change_dates_and_no_tasks_in_window_is_quiet(monkeypatch, tmp_path):
+    _fake_reader(monkeypatch, _drift_payload(tasks_total=40, tasks_with_change_dates=40))
+    record = va.collect(settings(controlled_drift=str(tmp_path)), SINCE, UNTIL)
+    assert record["sources"]["controlled_drift"]["status"] == "ok" and record["status"] == "quiet"
