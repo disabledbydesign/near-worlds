@@ -108,6 +108,9 @@ condition_default_frame = "Carry this through the episode."
 condition_mods = " ({mods}.)"
 condition_good_at = "Good at: {what}"
 condition_poor_at = "Poor at: {what}"
+# Label for the sheet's own [mood_tells] line, after the starting mood ({mood}, {tells}).
+# Left empty, code shows no tell here (tells still reach a failed holding roll as {mood_tells}).
+mood_tell = ""
 
 [evening]
 venus = "**Venus (the morning/evening star):** {venus_message}"
@@ -275,6 +278,9 @@ views = "Active continuing views"
 scene_world_entries = "### What the world holds in this round's scene"
 scene_empty = "No world entries reach this scene."
 none = "none"
+# Heading over the standing conditions the narrator may set (conditions.toml `set_by`), shown as JSON.
+# Left empty, code shows no list.
+standing_conditions = ""
 
 [world_entry_prose]
 # Resident anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).

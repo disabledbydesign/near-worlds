@@ -71,7 +71,14 @@ REPO = config.REPO
 EPISODE_OUTPUT = REPO / "private" / "night" / "episode"
 
 HOUSEMATE_SET = frozenset({"cat", "octopus", "inkblob"})
-CROSS_EPISODE_CONDITIONS = ("emboldened", "uneasy")
+
+
+def cross_episode_conditions() -> list[str]:
+    """Conditions the growth Chronicler may set across episodes: `set_by` includes "growth" in
+    prompts/conditions.toml (today emboldened and uneasy)."""
+    return vctx.condition_names_set_by("growth")
+
+
 WORLD_PROPOSAL_KINDS = vworld.PROPOSAL_KINDS
 
 # Soft consolidation thresholds (prompted in Chronicler dossiers; never hard-truncated by Python)
@@ -384,6 +391,17 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
                 seen_m.add(m)
         lines.append("")
 
+    # 2b. [mood_tells] (optional: the resident's own body tell for each mood, kept as written)
+    if "mood_tells" in data:
+        if comments.get("mood_tells"):
+            lines.extend(comments["mood_tells"])
+        lines.append("[mood_tells]")
+        tells_tbl = data["mood_tells"]
+        board = list(shared.get("board") or tells_tbl.keys())
+        for m in dict.fromkeys([*[b for b in board if b in tells_tbl], *tells_tbl.keys()]):
+            lines.append(f"{_bare_or_quoted_key(m)} = {_toml_value(tells_tbl[m])}")
+        lines.append("")
+
     # 3. [whereabouts] (supporting cast only)
     if "whereabouts" in data:
         if comments.get("whereabouts"):
@@ -497,6 +515,7 @@ def resident_chronicler_schema(
     addable_places: list[str],
     has_scrolling_journal: bool = True,
 ) -> dict[str, Any]:
+    growth_conditions = cross_episode_conditions()
     if eligible_relationship_targets:
         rel_prop: dict[str, Any] = {
             "type": "array",
@@ -534,10 +553,11 @@ def resident_chronicler_schema(
             "form_vocabulary": _numbered_edit_schema(disabled=(resident_id != "inkblob")),
             "conditions_set": {
                 "type": "array",
+                **({} if growth_conditions else {"maxItems": 0}),
                 "items": {
                     "type": "object",
                     "properties": {
-                        "name": {"type": "string", "enum": list(CROSS_EPISODE_CONDITIONS)},
+                        "name": {"type": "string", "enum": growth_conditions or [""]},
                         "place": {"type": ["string", "null"], "enum": list(valid_places) + [None]},
                         "episodes": {"type": "integer", "enum": [1, 2]},
                         "reason": {"type": "string"},

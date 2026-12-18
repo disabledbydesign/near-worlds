@@ -1,0 +1,309 @@
+"""Plan §4.8 option 4 (S5) code: optional mood frames (prompts/moods.toml), each sheet's optional
+[mood_tells], and condition roles read from prompts/conditions.toml (`set_by`).
+
+All content here is fixture text; the real files are written by Gemini."""
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import venus_chronicler as vchron  # noqa: E402
+import venus_context as vctx  # noqa: E402
+import venus_narrator as vnarr  # noqa: E402
+from test_emotional_register import _run  # noqa: E402
+from venus_night import sample_divination  # noqa: E402
+
+GAME = "FIXTURE turning a strange thing into a game"
+
+
+def _board():
+    shared, _ = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    return shared["board"]
+
+
+def _write_moods(folder: Path, moods: dict[str, dict]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for name, spec in moods.items():
+        lines.append(f"[{name}]")
+        lines += [f"{k} = {json.dumps(v)}" for k, v in spec.items()]
+        lines.append("")
+    (folder / vctx.MOODS_FILE).write_text("\n".join(lines), encoding="utf-8")
+    return folder
+
+
+def _use_moods(monkeypatch, folder: Path):
+    original = vctx.load_moods
+    monkeypatch.setattr(vctx, "load_moods", lambda prompts_dir=None, board=None: original(folder, board=board))
+
+
+def _all_moods_fixture():
+    return {m: {"frame": f"FRAME_{m}", "good_at": GAME} for m in _board()}
+
+
+def _with_label(monkeypatch, section: str, key: str, value: str):
+    original = vctx.load_block_text
+
+    def patched(prompts_dir=None):
+        text = copy.deepcopy(original(prompts_dir))
+        text[section][key] = value
+        return text
+
+    monkeypatch.setattr(vctx, "load_block_text", patched)
+
+
+def _tonight(prompt: str) -> str:
+    return prompt.split("### This episode", 1)[1]
+
+
+# ---- 1. Mood frames ------------------------------------------------------------------------------
+
+def test_no_moods_file_leaves_the_mood_a_bare_word():
+    if (vctx.PROMPTS / vctx.MOODS_FILE).exists():
+        pytest.skip("prompts/moods.toml now exists")
+    assert vctx.load_moods(board=_board()) == {}
+    prompt = vctx.assemble_context("resident.system", resident_id="cat", mood="bored").verbatim
+    assert "- **Starting mood:** bored.\n" in _tonight(prompt)
+    assert vctx.mood_as_condition({}, "bored") is None
+
+
+def test_mood_frame_and_modifiers_render_like_a_condition(tmp_path, monkeypatch):
+    _use_moods(monkeypatch, _write_moods(tmp_path, {
+        "playful": {"frame": "FRAME_PLAY.", "good_at": GAME},
+        "bored": {"frame": "FRAME_BORED.", "good_at": "G_BORED", "poor_at": "P_BORED"},
+        "calm": {"frame": "FRAME_CALM."},
+    }))
+    labels = vctx.load_block_text()["character_sheet"]
+    for mood, frame, mods in [("playful", "FRAME_PLAY.", [labels["condition_good_at"].format(what=GAME)]),
+                              ("bored", "FRAME_BORED.", [labels["condition_good_at"].format(what="G_BORED"),
+                                                         labels["condition_poor_at"].format(what="P_BORED")]),
+                              ("calm", "FRAME_CALM.", [])]:
+        tonight = _tonight(vctx.assemble_context("resident.system", resident_id="cat", mood=mood).verbatim)
+        expected = labels["mood"].format(mood=mood) + " " + frame
+        if mods:
+            expected += labels["condition_mods"].format(mods="; ".join(mods))
+        assert expected + "\n" in tonight
+    # A mood without a table stays bare.
+    assert "- **Starting mood:** curious.\n" in _tonight(
+        vctx.assemble_context("resident.system", resident_id="cat", mood="curious").verbatim)
+
+
+def test_mood_tables_must_be_board_moods_with_a_frame(tmp_path):
+    board = _board()
+    _write_moods(tmp_path / "a", {"grumpy": {"frame": "F"}})
+    with pytest.raises(ValueError, match="grumpy"):
+        vctx.load_moods(tmp_path / "a", board=board)
+    _write_moods(tmp_path / "b", {"calm": {"good_at": "x"}})
+    with pytest.raises(ValueError, match="frame"):
+        vctx.load_moods(tmp_path / "b", board=board)
+    _write_moods(tmp_path / "c", {"calm": {"frame": "F", "goodat": "x"}})
+    with pytest.raises(ValueError, match="goodat"):
+        vctx.load_moods(tmp_path / "c", board=board)
+    assert set(vctx.load_moods(_write_moods(tmp_path / "d", _all_moods_fixture()), board=board)) == set(board)
+
+
+def test_mood_as_condition_reaches_the_dice():
+    defs = {"playful": {"name": "playful", "frame": "F", "good_at": GAME}}
+    cond = vctx.mood_as_condition(defs, "playful")
+    assert cond == {"name": "playful", "frame": "F", "good_at": GAME, "_mood": True}
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    found = vnarr.vdice.find_applies(chars["cat"], "wits", [GAME], [cond])
+    assert found[0].kind == "good_at" and found[0].source == "mood playful"
+    assert vnarr.filter_valid_applies(chars["cat"], "wits", [GAME, "playful"], [cond]) == [GAME, "playful"]
+    assert vnarr.filter_valid_applies(chars["cat"], "wits", [GAME], []) == []
+    assert vctx.mood_as_condition({"calm": {"name": "calm", "frame": "F"}}, "calm") is None  # frame only: no modifier
+
+
+@pytest.mark.parametrize("with_moods", [False, True])
+def test_judge_can_apply_the_rolled_moods_phrase(tmp_path, monkeypatch, with_moods):
+    if with_moods:
+        _use_moods(monkeypatch, _write_moods(tmp_path / "moods", _all_moods_fixture()))
+    judge = {"action_judgments": [{"resident": "cat", "needs_roll": True, "stat": "wits", "difficulty": "ordinary",
+                                   "applies": [GAME], "toward": None, "what": "batting at it"}]}
+    ep, _, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], judge_extra=judge)
+    rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    attempt = next(r for r in rolls if r.get("kind") == "attempting" and r["who"] == "cat")
+    mood = ep["residents"]["cat"]["starting_mood"]
+    if with_moods:
+        assert attempt["applies"] == [{"kind": "good_at", "text": GAME, "source": f"mood {mood}"}]
+    else:
+        assert "applies" not in attempt  # unknown phrase dropped, as before
+
+
+# ---- 2. Mood tells -------------------------------------------------------------------------------
+
+def _characters_with_tells(tells: dict):
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars = copy.deepcopy(chars)
+    chars["cat"]["mood_tells"] = tells
+    return chars
+
+
+def test_sheet_tells_replace_the_heuristic_for_that_resident():
+    chars = _characters_with_tells({"curious": "FIXTURE_TELL_CURIOUS", "bored": ["T1", "T2"]})
+    assert vctx.mood_tells(chars["cat"], "curious") == ["FIXTURE_TELL_CURIOUS"]
+    assert vctx.mood_tells(chars["cat"], "bored") == ["T1", "T2"]
+    # The table has no playful line: no tell, and no fallback to the body vocabulary.
+    assert vctx.mood_tells(chars["cat"], "playful") == []
+    # Other residents (no table) keep the heuristic.
+    assert vctx.mood_tells(chars["inkblob"], "curious")[0].startswith("learning & curiosity:")
+
+
+def test_sheet_tells_reach_the_failed_holding_line(monkeypatch):
+    original = vctx.load_block_text
+
+    def slots(prompts_dir=None):
+        text = copy.deepcopy(original(prompts_dir))
+        text["holding"]["reaction"] = "JOLT {reaction} / MOOD={mood} / TELLS={mood_tells}"
+        return text
+
+    monkeypatch.setattr(vctx, "load_block_text", slots)
+    chars = _characters_with_tells({"curious": "FIXTURE_TELL_CURIOUS"})
+    round_data = {"place": "The Study", "others_here": [], "notices": [], "room_events": [], "previous_outcome": "",
+                  "holding_reaction": {"reaction": "A splash.", "touched": "fur"}}
+    prompt = vctx.assemble_context("resident.round", resident_id="cat", mood="curious", round_data=round_data,
+                                   characters_override=chars).verbatim
+    assert "JOLT A splash. / MOOD=curious / TELLS=FIXTURE_TELL_CURIOUS" in prompt
+    assert "ears: pricking forward" not in prompt.split("JOLT", 1)[1].split("\n", 1)[0]
+
+
+def test_sheet_tell_shows_with_the_starting_mood_only_under_a_written_label(monkeypatch):
+    chars = _characters_with_tells({"curious": "FIXTURE_TELL_CURIOUS"})
+    assert vctx.load_block_text()["character_sheet"]["mood_tell"] == ""
+    bare = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=chars).verbatim
+    assert "FIXTURE_TELL_CURIOUS" not in bare
+    _with_label(monkeypatch, "character_sheet", "mood_tell", "LABEL {mood}: {tells}")
+    labelled = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=chars).verbatim
+    assert "- **Starting mood:** curious.\nLABEL curious: FIXTURE_TELL_CURIOUS" in labelled
+    # Heuristic tells are not added to the sheet (the body vocabulary is already there).
+    _, real = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    no_table = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=real).verbatim
+    assert "LABEL curious" not in no_table
+
+
+def test_other_roles_never_see_a_residents_tells(monkeypatch, tmp_path):
+    _with_label(monkeypatch, "character_sheet", "mood_tell", "LABEL {mood}: {tells}")
+    chars = _characters_with_tells({m: "FIXTURE_SECRET_TELL" for m in _board()})
+    for res_id in ("octopus", "inkblob", "axolotl"):
+        for context in ("resident.system", "resident.round"):
+            text = vctx.assemble_context(context, resident_id=res_id, mood="curious", characters_override=chars,
+                                         story_dir=tmp_path,
+                                         round_data={"place": "The Study", "notices": []}).verbatim
+            assert "FIXTURE_SECRET_TELL" not in text
+    narrator = vctx.assemble_context("narrator.system", active_residents=["cat", "octopus"], characters_override=chars,
+                                     divination=sample_divination()).verbatim
+    assert "FIXTURE_SECRET_TELL" not in narrator
+
+
+def test_mood_tells_must_name_board_moods():
+    with pytest.raises(ValueError, match="grumpy"):
+        vctx.assemble_context("resident.system", resident_id="cat", mood="calm",
+                              characters_override=_characters_with_tells({"grumpy": "x"}))
+    with pytest.raises(ValueError, match="calm"):
+        vctx.assemble_context("resident.system", resident_id="cat", mood="calm",
+                              characters_override=_characters_with_tells({"calm": ""}))
+
+
+def test_chronicler_sheet_rewrite_keeps_mood_tells():
+    wb = vnarr.config.story_paths()["worldbuilding"]
+    shared, chars = vctx.load_characters(wb)
+    original = (wb / "characters" / "cat.toml").read_text(encoding="utf-8")
+    data = copy.deepcopy(chars["cat"])
+    data["mood_tells"] = {"bored": "tail-tip flicks", "calm": ["slow blink", "paws tucked"]}
+    rendered = vchron.dump_character_toml(data, shared, original)  # verifies the round trip itself
+    assert "[mood_tells]" in rendered and 'bored = "tail-tip flicks"' in rendered
+    assert rendered.index("calm =", rendered.index("[mood_tells]")) < rendered.index("bored =", rendered.index("[mood_tells]"))
+    assert "[mood_tells]" not in vchron.dump_character_toml(chars["cat"], shared, original)
+
+
+# ---- 3. Conditions: roles from the file -----------------------------------------------------------
+
+def _conditions_fixture(folder: Path, extra: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    real = (vctx.PROMPTS / vctx.CONDITIONS_FILE).read_text(encoding="utf-8")
+    (folder / vctx.CONDITIONS_FILE).write_text(real + "\n" + extra, encoding="utf-8")
+    return folder
+
+
+FIXTURE_CONDITIONS = """
+[sun-warm]
+set_by = ["narrator"]
+frame = "FIXTURE_SUN_FRAME"
+good_at = "FIXTURE_SUN_GOOD"
+
+[fond]
+set_by = ["growth"]
+frame = "FIXTURE_FOND_FRAME"
+good_at = "FIXTURE_FOND_GOOD"
+"""
+
+
+def test_existing_conditions_keep_their_roles():
+    assert vctx.condition_names_set_by("code") == ["tired"]
+    assert vctx.condition_names_set_by("narrator") == ["soaked", "shaken"]
+    assert vctx.condition_names_set_by("growth") == ["emboldened", "uneasy"]
+    assert vchron.cross_episode_conditions() == ["emboldened", "uneasy"]
+    assert all("set_by" not in c for c in vctx.load_conditions().values())  # roles stay out of runtime dicts
+
+
+def test_set_by_is_required_and_checked(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / vctx.CONDITIONS_FILE).write_text('[x]\nframe = "F"\npoor_at = "p"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[x\] set_by"):
+        vctx.load_conditions(tmp_path / "a")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / vctx.CONDITIONS_FILE).write_text('[x]\nset_by = ["diviner"]\nframe = "F"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="diviner"):
+        vctx.condition_names_set_by("narrator", tmp_path / "b")
+
+
+def test_new_tables_reach_their_roles_without_code_edits(tmp_path, monkeypatch):
+    folder = _conditions_fixture(tmp_path, FIXTURE_CONDITIONS)
+    assert vctx.condition_names_set_by("narrator", folder) == ["soaked", "shaken", "sun-warm"]
+    original = vctx.condition_names_set_by
+    monkeypatch.setattr(vctx, "condition_names_set_by", lambda role, prompts_dir=None: original(role, folder))
+    schema = vchron.resident_chronicler_schema(resident_id="cat", eligible_relationship_targets=[], valid_places=[],
+                                               addable_places=[], has_scrolling_journal=False)
+    assert schema["properties"]["conditions_set"]["items"]["properties"]["name"]["enum"] == ["emboldened", "uneasy", "fond"]
+
+
+def test_standing_list_shown_to_the_narrator_only_under_a_written_heading(tmp_path, monkeypatch):
+    folder = _conditions_fixture(tmp_path / "p", FIXTURE_CONDITIONS)
+    orig_names, orig_load = vctx.condition_names_set_by, vctx.load_conditions
+    monkeypatch.setattr(vctx, "condition_names_set_by", lambda role, prompts_dir=None: orig_names(role, folder))
+    monkeypatch.setattr(vctx, "load_conditions", lambda prompts_dir=None: orig_load(folder))
+    nd = {"residents": {}, "roll_lines": [], "happening_turns": {}}
+    bare = vctx.assemble_context("narrator.resolve", active_residents=["cat"], narrator_data=nd).verbatim
+    assert "FIXTURE_SUN_FRAME" not in bare
+    _with_label(monkeypatch, "narrator_resolve", "standing_conditions", "HEADING_STANDING")
+    shown = vctx.assemble_context("narrator.resolve", active_residents=["cat"], narrator_data=nd).verbatim
+    listed = json.loads(shown.split("HEADING_STANDING\n", 1)[1].split("\n", 1)[0])
+    assert [c["name"] for c in listed] == ["soaked", "shaken", "sun-warm"]
+    assert listed[2] == {"name": "sun-warm", "frame": "FIXTURE_SUN_FRAME", "good_at": "FIXTURE_SUN_GOOD", "poor_at": None}
+    assert "FIXTURE_FOND_FRAME" not in shown  # growth-only
+
+
+def test_naming_a_standing_condition_fills_it_and_roles_are_respected(tmp_path, monkeypatch):
+    folder = _conditions_fixture(tmp_path / "p", FIXTURE_CONDITIONS)
+    orig_names, orig_load = vctx.condition_names_set_by, vctx.load_conditions
+    monkeypatch.setattr(vctx, "condition_names_set_by", lambda role, prompts_dir=None: orig_names(role, folder))
+    monkeypatch.setattr(vctx, "load_conditions", lambda prompts_dir=None: orig_load(folder))
+    empty = {"frame": "", "good_at": None, "poor_at": None, "future_episodes": 0}
+    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], conditions_add={
+        "cat": [{"name": "Sun-Warm", **empty},                     # narrator's own standing condition: filled
+                {"name": "fond", **empty}],                        # growth-only: not filled, so rejected
+        "octopus": [{"name": "shaken", "frame": "OWN_FRAME", "good_at": None, "poor_at": "OWN_POOR",
+                     "future_episodes": 0}],                       # the narrator's own words win
+    })
+    rnd = ep["rounds"][0]
+    assert ep["residents"]["cat"]["ending_conditions"] == ["sun-warm"]
+    assert [(x["condition_add"]["name"], x["reason"]) for x in rnd["rejected_outcome_items"] if x.get("resident") == "cat"] \
+        == [("fond", "name and frame are required")]
+    assert "sun-warm" in prompts["cat.journal"]  # accepted only because the file's frame and good_at were filled in
+    assert ep["residents"]["octopus"]["ending_conditions"] == ["shaken"]
+    filled = vnarr._with_standing_condition({"name": "shaken", "frame": "OWN_FRAME", "good_at": None, "poor_at": "OWN_POOR"},
+                                            vctx.load_conditions(), {"shaken": "shaken"})
+    assert filled["frame"] == "OWN_FRAME" and filled["poor_at"] == "OWN_POOR"

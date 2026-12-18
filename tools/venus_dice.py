@@ -106,7 +106,9 @@ def find_applies(character: dict, stat: str, phrases: list[str], conditions: lis
     for cond in conditions or []:
         for kind in EXCEPTION_KINDS:
             if cond.get(kind):
-                applies = Applies(kind, cond[kind], f"condition {cond['name']}")
+                # The rolled mood rides here too, marked `_mood` (prompts/moods.toml).
+                source = f"{'mood' if cond.get('_mood') else 'condition'} {cond['name']}"
+                applies = Applies(kind, cond[kind], source)
                 entries[cond[kind]] = applies
                 entries[cond["name"]] = applies
     out = []

@@ -155,6 +155,24 @@ def filter_valid_applies(
     return valid
 
 
+def _with_standing_condition(added: Any, cond_defs: dict[str, dict], standing: dict[str, str]) -> Any:
+    """A narrator's `conditions_add` item that names one of its standing conditions (conditions.toml
+    `set_by` includes "narrator") takes the file's name, and its frame and good_at / poor_at where the
+    narrator left them empty. Any other item, including a growth- or code-only name, is unchanged."""
+    if not isinstance(added, dict) or not isinstance(added.get("name"), str):
+        return added
+    name = standing.get(added["name"].strip().casefold())
+    if not name:
+        return added
+    spec = cond_defs[name]
+    filled = dict(added, name=name)
+    if not (isinstance(added.get("frame"), str) and added["frame"].strip()) and spec.get("frame"):
+        filled["frame"] = spec["frame"]
+    if not any(isinstance(added.get(k), str) and added[k].strip() for k in ("good_at", "poor_at")):
+        filled.update({k: spec.get(k) for k in ("good_at", "poor_at")})
+    return filled
+
+
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -777,6 +795,13 @@ def run_episode(
     valid_places = set(all_places)
     places_toml = vctx.load_places(wb)
     cond_defs = vctx.load_conditions()
+    narrator_standing = {n.casefold(): n for n in vctx.condition_names_set_by("narrator")}
+    mood_defs = vctx.load_moods(board=shared.get("board"))
+
+    def _roll_conditions(st: dict[str, Any]) -> list[dict[str, Any]]:
+        """Active conditions, plus the starting mood's good_at / poor_at when moods.toml gives them."""
+        mood_cond = vctx.mood_as_condition(mood_defs, st.get("mood"))
+        return [*st["conditions"], *([mood_cond] if mood_cond else [])]
 
     def _starting_conditions(res_id: str) -> list[dict[str, Any]]:
         conds: list[dict[str, Any]] = [dict(cond_defs["tired"])] if tired else []
@@ -1234,7 +1259,7 @@ def run_episode(
                 roll_lines.append(f"{r_id}: {aj.get('what', 'ordinary action')} -> **no roll needed (simply happens)**")
                 continue
             ch = characters[r_id]
-            conds = resident_state[r_id]["conditions"]
+            conds = _roll_conditions(resident_state[r_id])
             applies = filter_valid_applies(ch, aj["stat"], aj.get("applies") or [], conds)
             toward = aj.get("toward")
             if toward and (aj["stat"] != "rapport" or toward not in ch.get("relationships", {})):
@@ -1245,7 +1270,7 @@ def run_episode(
         for hc in judgments.get("holding_checks") or []:
             r_id = hc["resident"]
             ch = characters[r_id]
-            conds = resident_state[r_id]["conditions"]
+            conds = _roll_conditions(resident_state[r_id])
             applies = filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds)
             r = dice.hold(r_id, applies=applies, conditions=conds, what=hc.get("what", ""))
             roll_lines.append(format_roll_for_narrator(r) + f" [touched: {hc.get('touched', '')}]")
@@ -1556,6 +1581,7 @@ def run_episode(
             existing_names = {c["name"] for c in st["conditions"]}
             existing_ids = {c.get("id") for c in st["conditions"]}
             for idx, added in enumerate(out.get("conditions_add") or [], 1):
+                added = _with_standing_condition(added, cond_defs, narrator_standing)
                 problem = None
                 if not isinstance(added, dict) or not isinstance(added.get("name"), str) or not added["name"].strip() or not isinstance(added.get("frame"), str) or not added["frame"].strip():
                     problem = "name and frame are required"

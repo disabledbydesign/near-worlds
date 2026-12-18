@@ -36,6 +36,11 @@ SEED_STOP = "## 8."
 
 BLOCK_TEXT_FILE = "block-text.toml"      # wording code places around generated content
 CONDITIONS_FILE = "conditions.toml"      # conditions a resident can carry through a night
+MOODS_FILE = "moods.toml"                # optional: a frame and good-at / poor-at per board mood
+# Who may set a standing condition (`set_by` in conditions.toml): code (tired, from the late-night
+# flag), the narrator during an episode, or the resident's growth chronicler across episodes.
+CONDITION_ROLES = ("code", "narrator", "growth")
+MOOD_KEYS = ("frame", "good_at", "poor_at")
 
 
 class VisibilityError(PermissionError):
@@ -83,10 +88,66 @@ def load_block_text(prompts_dir: Path | None = None) -> dict:
     return tomllib.loads(((prompts_dir or PROMPTS) / BLOCK_TEXT_FILE).read_text(encoding="utf-8"))
 
 
+def _read_conditions_file(prompts_dir: Path | None = None) -> dict[str, dict]:
+    """prompts/conditions.toml as written, with each table's `set_by` checked."""
+    path = (prompts_dir or PROMPTS) / CONDITIONS_FILE
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    for name, spec in data.items():
+        roles = spec.get("set_by") if isinstance(spec, dict) else None
+        if (not isinstance(roles, list) or not roles
+                or any(r not in CONDITION_ROLES for r in roles)):
+            raise ValueError(f"{path}: [{name}] set_by must be a nonempty list drawn from {list(CONDITION_ROLES)}; "
+                             f"found {roles!r}")
+    return data
+
+
 def load_conditions(prompts_dir: Path | None = None) -> dict[str, dict]:
-    """Conditions by name, each with its frame and any good_at / poor_at (prompts/conditions.toml)."""
-    data = tomllib.loads(((prompts_dir or PROMPTS) / CONDITIONS_FILE).read_text(encoding="utf-8"))
-    return {name: {"name": name, **spec} for name, spec in data.items()}
+    """Conditions by name, each with its frame and any good_at / poor_at (prompts/conditions.toml).
+    `set_by` stays in the file; read it with condition_names_set_by()."""
+    return {name: {"name": name, **{k: v for k, v in spec.items() if k != "set_by"}}
+            for name, spec in _read_conditions_file(prompts_dir).items()}
+
+
+def condition_names_set_by(role: str, prompts_dir: Path | None = None) -> list[str]:
+    """The standing conditions in prompts/conditions.toml that `role` may set, in file order."""
+    if role not in CONDITION_ROLES:
+        raise ValueError(f"Unknown condition role {role!r}; known: {list(CONDITION_ROLES)}")
+    return [name for name, spec in _read_conditions_file(prompts_dir).items() if role in spec["set_by"]]
+
+
+def load_moods(prompts_dir: Path | None = None, board: list[str] | None = None) -> dict[str, dict]:
+    """Optional mood frames by board mood (prompts/moods.toml): {} when the file is absent.
+
+    Each table is a `frame` with an optional `good_at` and `poor_at`, used the way a condition's
+    are. With `board` given, every table must name a mood on it.
+    """
+    path = (prompts_dir or PROMPTS) / MOODS_FILE
+    if not path.is_file():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    out: dict[str, dict] = {}
+    for name, spec in data.items():
+        if board is not None and name not in board:
+            raise ValueError(f"{path}: [{name}] is not a mood on the board in _shared.toml ({', '.join(board)})")
+        if not isinstance(spec, dict) or not isinstance(spec.get("frame"), str) or not spec["frame"].strip():
+            raise ValueError(f"{path}: [{name}] needs a nonempty frame")
+        unknown = set(spec) - set(MOOD_KEYS)
+        if unknown:
+            raise ValueError(f"{path}: [{name}] has keys code does not use: {sorted(unknown)} (known: {list(MOOD_KEYS)})")
+        for key in ("good_at", "poor_at"):
+            if key in spec and not (isinstance(spec[key], str) and spec[key].strip()):
+                raise ValueError(f"{path}: [{name}] {key} must be a nonempty string")
+        out[name] = {"name": name, **spec}
+    return out
+
+
+def mood_as_condition(mood_defs: dict[str, dict], mood: str | None) -> dict[str, Any] | None:
+    """The rolled mood's good_at / poor_at in the shape a roll reads a condition, or None when the
+    mood has no table or no modifier. Marked `_mood`, so a roll's log names it as a mood."""
+    spec = (mood_defs or {}).get(mood or "")
+    if not spec or not any(spec.get(k) for k in ("good_at", "poor_at")):
+        return None
+    return {"name": mood, **{k: spec[k] for k in ("frame", "good_at", "poor_at") if spec.get(k)}, "_mood": True}
 
 
 def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | None = None) -> dict[str, Any]:
@@ -123,7 +184,24 @@ def load_characters(worldbuilding: Path) -> tuple[dict, dict[str, dict]]:
         for f in sorted(folder.glob("*.toml"))
         if not f.name.startswith("_")
     }
+    for res_id, character in characters.items():
+        _check_mood_tells(res_id, character, shared.get("board"))
     return shared, characters
+
+
+def _check_mood_tells(resident_id: str, character: dict, board: list[str] | None) -> None:
+    """A sheet's optional [mood_tells]: board moods only, each a line or a list of lines."""
+    table = character.get("mood_tells")
+    if table is None:
+        return
+    if not isinstance(table, dict):
+        raise ValueError(f"{resident_id}.toml: [mood_tells] must be a table keyed by mood")
+    for mood, tell in table.items():
+        if board is not None and mood not in board:
+            raise ValueError(f"{resident_id}.toml: [mood_tells] {mood!r} is not a mood on the board in _shared.toml")
+        lines = tell if isinstance(tell, list) else [tell]
+        if not lines or not all(isinstance(t, str) and t.strip() for t in lines):
+            raise ValueError(f"{resident_id}.toml: [mood_tells] {mood!r} must be a nonempty line or list of lines")
 
 
 def extract_seed_section(seed_text: str, heading: str, *, strip_heading: bool = False) -> tuple[int, int, str]:
@@ -800,10 +878,25 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     mood = ctx["mood"]
     conditions = ctx.get("conditions") or []
+    mood_line = _t(ctx, "character_sheet.mood", mood=mood)
+    # An optional frame and good-at / poor-at from prompts/moods.toml, written as a condition's are.
+    mood_def = (ctx.get("mood_defs") or {}).get(mood)
+    if mood_def:
+        mood_line += " " + mood_def["frame"].strip()
+        mods = [_t(ctx, f"character_sheet.condition_{key}", what=mood_def[key])
+                for key in ("good_at", "poor_at") if mood_def.get(key)]
+        if mods:
+            mood_line += _t(ctx, "character_sheet.condition_mods", mods="; ".join(mods))
+    # The sheet's own [mood_tells] line for this mood, only under a written `mood_tell` label.
+    character = (ctx.get("characters") or {}).get(resident_id) or {}
+    sheet_tells = mood_tells(character, mood) if isinstance(character.get("mood_tells"), dict) else []
+    tell_label = (ctx["block_text"].get("character_sheet") or {}).get("mood_tell", "")
+    if sheet_tells and tell_label.strip():
+        mood_line += "\n" + _t(ctx, "character_sheet.mood_tell", mood=mood, tells="; ".join(sheet_tells))
     tonight_lines = [
         _t(ctx, "character_sheet.tonight_intro"),
         "",
-        _t(ctx, "character_sheet.mood", mood=mood),
+        mood_line,
     ]
     for cond in conditions:
         frame = cond.get("frame") or _t(ctx, "character_sheet.condition_default_frame")
@@ -823,6 +916,8 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
         _link_spec(f"{resident_id}.toml [moods]", char_dir / f"{resident_id}.toml"),
         _link_spec("conditions.toml", ctx["prompts_dir"] / CONDITIONS_FILE),
     ]
+    if mood_def:
+        links.append(_link_spec(f"moods.toml [{mood}]", ctx["prompts_dir"] / MOODS_FILE))
     return tonight_md, f"rolled mood from {resident_id}.toml [moods] + prompts/conditions.toml", {
         "mood": mood,
         "conditions": conditions,
@@ -1036,13 +1131,21 @@ def _body_lines(character: dict) -> list[str]:
 def mood_tells(character: dict, mood: str | None) -> list[str]:
     """The sheet's own body tells for a mood, as written, or [] (S1 plumbing).
 
-    Sheets have no per-mood tells; they sit inside the body vocabulary in two shapes. A line whose
+    A sheet with a [mood_tells] table uses only that table: its line (or lines) for this mood, or
+    [] when the mood has no entry. Without the table, tells are picked out of the body vocabulary.
+
+    The body vocabulary holds tells in two shapes. A line whose
     label names the state ("learning & curiosity: ...") is a tell as a whole. Otherwise a clause
     whose "when ..." names the state is one, kept with its line's label ("ears: pricking forward
     when curious"). Stems must be equal, so "wary" never meets "warmth".
     """
     if not mood:
         return []
+    table = character.get("mood_tells")
+    if isinstance(table, dict):
+        tell = table.get(mood)
+        lines = tell if isinstance(tell, list) else [tell] if tell is not None else []
+        return [str(t).strip() for t in lines if str(t).strip()]
     target = _state_stem(mood)
     tells: list[str] = []
     for line in _body_lines(character):
@@ -1450,6 +1553,16 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
             for c in state.get("conditions") or []
         ]
         lines.append(f"- **`{res_id}`:** " + json.dumps(conditions, ensure_ascii=False))
+    # Standing conditions the narrator may set (conditions.toml `set_by`), only under a written
+    # `[narrator_resolve] standing_conditions` heading; naming one fills its frame and modifiers.
+    standing_heading = (ctx["block_text"].get("narrator_resolve") or {}).get("standing_conditions", "")
+    if standing_heading.strip():
+        defs = load_conditions(ctx["prompts_dir"])
+        standing = [{k: defs[n].get(k) for k in ("name", "frame", "good_at", "poor_at")}
+                    for n in condition_names_set_by("narrator", ctx["prompts_dir"])]
+        if standing:
+            lines += ["", _t(ctx, "narrator_resolve.standing_conditions"),
+                      json.dumps(standing, ensure_ascii=False)]
     lines.append("")
     lines.append("### Exact dice outcomes rolled by code")
     for line in nd.get("roll_lines") or ["(No uncertain rolls were needed this round.)"]:
@@ -1945,6 +2058,9 @@ def assemble_context(
     shared_rules, characters = load_characters(wb)
     if characters_override is not None:
         characters = characters_override
+        for res_id, character in characters.items():
+            _check_mood_tells(res_id, character, shared_rules.get("board"))
+    mood_defs = load_moods(pdir, board=shared_rules.get("board"))
     cast = extract_cast_entries(seed_text)
     all_places = seed_places_list(seed_text)
 
@@ -1987,6 +2103,7 @@ def assemble_context(
         "resident_id": resident_id,
         "story_dir": sdir,
         "mood": mood,
+        "mood_defs": mood_defs,
         "conditions": conditions or [],
         "story_so_far": story_so_far,
         "story_so_far_source": story_so_far_source,

@@ -76,7 +76,7 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
 # ---- Small episode harness -----------------------------------------------------------------------
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
-         rapport_natural=None, recall_log=None):
+         rapport_natural=None, recall_log=None, conditions_add=None):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
         original_attempt = vnarr.vdice.Dice.attempt
@@ -135,7 +135,8 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return {"parsed": {"resident_happening_views": [], "outcomes": [
                 {"resident": r, "new_place": "The Study", "outcome": "Quiet.",
                  "holding_reaction": (outcome_reaction or {}).get(r),
-                 "visible_activity": "Sitting.", "conditions_add": [], "conditions_clear": []} for r in res_list],
+                 "visible_activity": "Sitting.", "conditions_add": list((conditions_add or {}).get(r, [])),
+                 "conditions_clear": []} for r in res_list],
                 "happening_updates": [], "room_events": [], "scene_summary": "Quiet.", "episode_settled": True,
                 "settled_reason": "Quiet."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".journal"):
