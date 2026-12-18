@@ -100,17 +100,18 @@ regard = "  - *Your relationship:* {text}"
 ways = "  - *Ways you tend to be together:* {items}."
 nobody_known = "You do not know anyone here yet."
 tonight_heading = "### This episode"
-tonight_intro = "Your **starting mood** is rolled each episode to colour how you begin—it is where you start, not where you must stay; let it shift naturally with what happens. Any **condition** (such as tired, soaked, shaken, emboldened, or uneasy about a place) stays with you through the episode; role-play it, and note that some conditions modify dice rolls."
-mood = "- **Starting mood:** {mood}."
+# `mood`: {frame} is the mood's frame from moods.toml; with none, code drops the slot and its colon.
+tonight_intro = "Your **starting mood** is rolled each episode and carries its own frame, bodily tell, and light edge—stay inside it and let it colour how you meet whatever arrives, shifting only when something genuinely moves you. Any **condition** (such as warmed, absorbed, fond, tired, soaked, or uneasy about a place) stays with you through the episode; role-play it, and note that moods and conditions can modify dice rolls where they plainly bear."
+mood = "- **Starting mood — {mood}:** {frame}"
 condition = "- **Condition — {name}:** {frame}"
 condition_default_frame = "Carry this through the episode."
 # Added after a condition's frame when it works as a temporary good-at or poor-at.
 condition_mods = " ({mods}.)"
 condition_good_at = "Good at: {what}"
 condition_poor_at = "Poor at: {what}"
-# Label for the sheet's own [mood_tells] line, after the starting mood ({mood}, {tells}).
+# Label for the sheet's own [mood_tells] line, after the starting mood ({mood}, {tell}; several lines are joined).
 # Left empty, code shows no tell here (tells still reach a failed holding roll as {mood_tells}).
-mood_tell = ""
+mood_tell = "  - *How it sits in your body:* {tell}"
 
 [evening]
 venus = "**Venus (the morning/evening star):** {venus_message}"
@@ -168,10 +169,10 @@ what = "**What you visibly saw and caught from them:** {what}"
 landed = "**How the gesture landed for you:** {landed}"
 
 [holding]
-# A failed holding roll, in a round or an exchange (Option 1B + S1).
-reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+# A failed holding roll, in a round or an exchange (Option 1B + S1). With no tells, code drops "; {mood_tells}".
+reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**; {mood_tells}) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
 # The `reaction` code writes for an exchange's failed holding roll (no narrator call writes one there).
-exchange_reaction = "Startled by the sudden movement from {speaker}, your body recoiled before you could choose."
+exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."
 
 [journal]
 place = "You are ending this episode at **{place}**."
@@ -205,6 +206,9 @@ active_conditions_heading = "### Cross-episode conditions entering this episode"
 active_conditions_none = "None."
 resident_episode_intro = "**Episode {episode}** — strictly what **{name}** chose, perceived, and wrote:"
 world_episode_intro = "**Episode {episode}** — Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
+# Labels before a failed holding roll's reaction in the resident and story Chronicler episode inputs.
+holding_reaction_resident = "*Caught off guard (failed Holding roll):*"
+holding_reaction_story = "Sudden jolt (failed Holding roll):"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
 # Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
 note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
@@ -256,7 +260,7 @@ staged_entries_intro = "What the world holds after this episode once the World R
 mysteries_heading = "## Current numbered `open_mysteries`"
 world_developing_notes_heading = "## Current active `world_developing_notes`"
 themes_heading = "## Current numbered `emerging_themes`"
-themes_rule = "Promote a motif to `emerging_themes` only once it cites three or more distinct supplied episode IDs (request scrolled-out episodes in `lookup_episodes` first if needed)."
+themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
 item_episodes = "   Episodes: {citations}"
 note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
 signal_heading = "## Current signal values"

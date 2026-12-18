@@ -1,0 +1,74 @@
+# Shared frames and light modifiers for the 14 starting moods on the character mood board
+# (world/worldbuilding/characters/_shared.toml).
+#
+# Each mood reaches the resident under "This episode" alongside that resident's own
+# [mood_tells] line from their character sheet. `good_at` / `poor_at` work as light
+# temporary modifiers applied only where they plainly bear.
+
+[calm]
+frame = "You begin unhurried, level, and unruffled; nothing hurries you or easily shakes your footing."
+good_at = "keeping your bearings when something strange passes"
+
+[content]
+frame = "You feel warm, settled, and quietly pleased with where you already are; small comforts draw you more than chasing after every oddity."
+good_at = "savouring a quiet moment or putting others at ease"
+poor_at = "hurrying after a commotion"
+
+[curious]
+frame = "A bright, attentive interest leads you forward; strange little details tug at you as puzzles to test, taste, or follow rather than threats."
+good_at = "noticing small oddities and trying something new"
+
+[playful]
+frame = "You feel light, mischievous, and ready to treat whatever turns up as a game, a dare, or something worth poking at."
+good_at = "turning a strange thing into a game"
+poor_at = "sitting still and being solemn"
+
+[joyful]
+frame = "You feel buoyant, generous, and easily delighted—the world feels bright and welcoming, and small wonders land with real warmth."
+good_at = "sharing delight and winning others over"
+poor_at = "staying guarded"
+
+[contemplative]
+frame = "Your attention sits unhurried and inward, tuned to slow patterns, echoes, and how one quiet thing answers another."
+good_at = "noticing slow patterns and thinking something through"
+poor_at = "snapping to quick action"
+
+[hyperfixated]
+frame = "Your attention pulls wholly into one texture, detail, or oddity until the rest of your surroundings fade to background noise."
+good_at = "staying absorbed in one specific detail"
+poor_at = "noticing what happens off to the side"
+
+[shy]
+frame = "You feel soft-edged and self-conscious, happier watching from a safe half-step back than stepping straight into the middle of things."
+good_at = "slipping past unnoticed or reading subtle cues from a distance"
+poor_at = "making the first bold move"
+
+[wary]
+frame = "You are watchful and slow to take anything at face value, testing the ground before stepping closer and keeping an easy way back."
+good_at = "spotting sudden changes"
+poor_at = "relaxing into an unfamiliar moment"
+
+[bored]
+frame = "You feel unimpressed, restless, and hard to amuse—a strange light or faint hum has to work hard to earn more than a lazy glance or a turned back."
+good_at = "ignoring what hasn't earned your attention"
+poor_at = "staying patient with slow, ordinary waiting"
+
+[agitated]
+frame = "You feel prickly, keyed-up, and quick to fidget or snap; stillness feels tight rather than soothing."
+good_at = "reacting fast"
+poor_at = "settling still or reading subtle cues patiently"
+
+[longing]
+frame = "You feel tender, wistful, and drawn toward what sits just out of reach—distant light, quiet company, or something half-remembered."
+good_at = "sensing faint or distant things"
+poor_at = "letting go and walking away"
+
+[withdrawn]
+frame = "You are tucked inward and sparing with your company; you want quiet space to yourself more than conversation or commotion."
+good_at = "keeping to yourself and slipping away quietly"
+poor_at = "opening up to others"
+
+[sleepy]
+frame = "You feel heavy-lidded, slow, and half-dreaming—comfortable spots pull hard, and half of what happens around you drifts past like background weather."
+good_at = "dozing through minor commotion"
+poor_at = "staying alert or moving briskly"

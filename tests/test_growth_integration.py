@@ -132,6 +132,8 @@ def test_growth_prompt_carries_the_three_note_operations():
     drafts = (Path(__file__).resolve().parent.parent / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
     fragments = drafts.split("### Equal-prominence JSON fragments for `developing_notes`", 1)[1].split("```markdown\n", 1)[1].split("\n```", 1)[0].splitlines()
     assert len(fragments) == 3
+    # Drafts §13.5 relabels the quieting example (a promoted note is quieted by `promote` itself).
+    fragments = [line.replace("Quieting a promoted or spent note", "Quieting a spent or relationship note") for line in fragments]
     for line in fragments:
         assert line in prompt.splitlines()
     assert "**`developing_notes`** (`start`, `append_experience`, `promote`, `set_status`)" in prompt

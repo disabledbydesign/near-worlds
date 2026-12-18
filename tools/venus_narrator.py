@@ -155,13 +155,21 @@ def filter_valid_applies(
     return valid
 
 
+def standing_condition_key(name: str) -> str:
+    """A condition name as the narrator's standing list is matched: case, spaces and hyphens set
+    aside, so "At ease", "at-ease" and "at_ease" (or "drawn to") all meet the file's underscored name."""
+    return re.sub(r"[\s_-]+", "_", name.strip().casefold()).strip("_")
+
+
 def _with_standing_condition(added: Any, cond_defs: dict[str, dict], standing: dict[str, str]) -> Any:
     """A narrator's `conditions_add` item that names one of its standing conditions (conditions.toml
     `set_by` includes "narrator") takes the file's name, and its frame and good_at / poor_at where the
-    narrator left them empty. Any other item, including a growth- or code-only name, is unchanged."""
+    narrator left them empty. Any other item, including a growth- or code-only name, is unchanged.
+    Names match by standing_condition_key()."""
     if not isinstance(added, dict) or not isinstance(added.get("name"), str):
         return added
-    name = standing.get(added["name"].strip().casefold())
+    keyed = {standing_condition_key(k): v for k, v in standing.items()}
+    name = keyed.get(standing_condition_key(added["name"]))
     if not name:
         return added
     spec = cond_defs[name]
@@ -795,7 +803,7 @@ def run_episode(
     valid_places = set(all_places)
     places_toml = vctx.load_places(wb)
     cond_defs = vctx.load_conditions()
-    narrator_standing = {n.casefold(): n for n in vctx.condition_names_set_by("narrator")}
+    narrator_standing = {standing_condition_key(n): n for n in vctx.condition_names_set_by("narrator")}
     mood_defs = vctx.load_moods(board=shared.get("board"))
 
     def _roll_conditions(st: dict[str, Any]) -> list[dict[str, Any]]:

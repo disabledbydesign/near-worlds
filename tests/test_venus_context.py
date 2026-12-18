@@ -255,7 +255,7 @@ def test_cat_system_block_order_matches_revisions():
     assert "seed_themes" not in ids  # macro narrative themes stay with diviner & chronicler
     tonight = next(b.text for b in prompt.blocks if b.block_id == "character_tonight")
     assert "starting mood" in tonight.lower()
-    assert "where you start, not where you must stay" in tonight.lower()
+    assert "stay inside it and let it colour how you meet whatever arrives" in tonight  # drafts §13.2
     map_block = next(b.text for b in prompt.blocks if b.block_id == "places_for_resident")
     assert "Connects to:" not in map_block  # natural prose layout, not spreadsheet bullets
     assert "The Study connects to The Porch" not in map_block  # authoritative connections are not resident knowledge

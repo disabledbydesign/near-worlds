@@ -275,7 +275,7 @@ def active_conditions_for_episode(
         if c.get("frame"):
             item = dict(c)
         elif c.get("name") in defs:
-            item = vctx.materialize_condition(defs, c["name"], place=c.get("place"))
+            item = vctx.materialize_condition(defs, c["name"], place=c.get("place"), who=c.get("who"))
         else:
             raise RuntimeError(f"Cannot restore condition for {resident_id}: missing frame")
         item.update({"id": c.get("id") or f"condition-{resident_id}-legacy-{i+1}", "future_episodes": remaining, "_carried": True})

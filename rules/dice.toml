@@ -38,7 +38,7 @@ no = 0
 [departures]
 # A resident absorbed in something notices a housemate leaving only on a successful edge-strength Catching roll.
 engrossed_moods = ["hyperfixated"]
-engrossed_conditions = ["hyperfocused"]
+engrossed_conditions = ["hyperfocused", "absorbed"]  # absorbed: conditions.toml says it also counts as engrossed
 
 # ---- Holding (nerve; agreed 2026-12-08) ----
 # Rolled when something happens to a resident that could unsettle them. A total below the target

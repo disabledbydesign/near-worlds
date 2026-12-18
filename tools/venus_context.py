@@ -150,8 +150,12 @@ def mood_as_condition(mood_defs: dict[str, dict], mood: str | None) -> dict[str,
     return {"name": mood, **{k: spec[k] for k in ("frame", "good_at", "poor_at") if spec.get(k)}, "_mood": True}
 
 
-def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | None = None) -> dict[str, Any]:
-    """Build a runtime condition dict from prompts/conditions.toml, filling {place} for place-scoped conditions."""
+def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | None = None,
+                          who: str | None = None) -> dict[str, Any]:
+    """Build a runtime condition dict from prompts/conditions.toml. A named place fills a
+    place-scoped condition's `place_frame` / `place_<modifier>` ({place}, e.g. uneasy, drawn_to); a
+    named companion fills `who_frame` / `who_<modifier>` ({who}, e.g. fond). Without one, or where
+    the table has no such key, the plain `frame` and modifiers stand."""
     if name not in cond_defs:
         raise KeyError(f"Unknown condition {name!r}; available in conditions.toml: {sorted(cond_defs)}")
     raw = cond_defs[name]
@@ -161,14 +165,16 @@ def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | No
     for key in ("good_at", "poor_at", "very_good_at", "very_poor_at"):
         if raw.get(key):
             out[key] = raw[key]
-    if place:
-        out["place"] = place
-        fills = {"{place}": place}
-        if raw.get("place_frame"):
-            out["frame"] = fill_placeholders(raw["place_frame"], fills)
+    for slot, value in (("place", place), ("who", who)):
+        if not value:
+            continue
+        out[slot] = value
+        fills = {"{" + slot + "}": value}
+        if raw.get(f"{slot}_frame"):
+            out["frame"] = fill_placeholders(raw[f"{slot}_frame"], fills)
         for key in ("good_at", "poor_at", "very_good_at", "very_poor_at"):
-            if raw.get(f"place_{key}"):
-                out[key] = fill_placeholders(raw[f"place_{key}"], fills)
+            if raw.get(f"{slot}_{key}"):
+                out[key] = fill_placeholders(raw[f"{slot}_{key}"], fills)
     return out
 
 
@@ -504,6 +510,22 @@ def _t(ctx: dict, key: str, **values: Any) -> str:
     if missing:
         raise ValueError(f"block-text.toml [{section}] {name} needs {sorted(missing)}, which code does not supply")
     return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()})
+
+
+def _t_dropping(ctx: dict, key: str, slot: str, **values: Any) -> str:
+    """Fill a template from prompts/block-text.toml with an empty {slot} taken out cleanly: a
+    "; " or ", " before it goes with it, and so does a label colon ("…:** {slot}" keeps the "**")."""
+    section, name = key.split(".", 1)
+    try:
+        template = ctx["block_text"][section][name]
+    except KeyError as exc:
+        raise KeyError(f"prompts/block-text.toml has no [{section}] {name}") from exc
+    token = re.escape("{" + slot + "}")
+    dropped = re.sub(r":(\**)[ \t]*" + token, r"\1", template)
+    dropped = re.sub(r"[ \t]*[;,][ \t]*" + token, "", dropped)
+    dropped = re.sub(r"[ \t]*" + token, "", dropped)
+    return _t({**ctx, "block_text": {**ctx["block_text"], section: {**ctx["block_text"][section], name: dropped}}},
+              key, **values)
 
 
 def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
@@ -878,21 +900,29 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     mood = ctx["mood"]
     conditions = ctx.get("conditions") or []
-    mood_line = _t(ctx, "character_sheet.mood", mood=mood)
     # An optional frame and good-at / poor-at from prompts/moods.toml, written as a condition's are.
+    # The frame fills `mood`'s {frame}; with no frame for this mood the slot and its colon go.
     mood_def = (ctx.get("mood_defs") or {}).get(mood)
+    frame = mood_def["frame"].strip() if mood_def else ""
+    mood_template = ctx["block_text"]["character_sheet"]["mood"]
+    if "{frame}" in mood_template:
+        mood_line = (_t(ctx, "character_sheet.mood", mood=mood, frame=frame) if frame
+                     else _t_dropping(ctx, "character_sheet.mood", "frame", mood=mood))
+    else:  # a `mood` label without {frame}: the frame follows it
+        mood_line = _t(ctx, "character_sheet.mood", mood=mood) + (" " + frame if frame else "")
     if mood_def:
-        mood_line += " " + mood_def["frame"].strip()
         mods = [_t(ctx, f"character_sheet.condition_{key}", what=mood_def[key])
                 for key in ("good_at", "poor_at") if mood_def.get(key)]
         if mods:
             mood_line += _t(ctx, "character_sheet.condition_mods", mods="; ".join(mods))
-    # The sheet's own [mood_tells] line for this mood, only under a written `mood_tell` label.
+    # The sheet's own [mood_tells] line(s) for this mood, joined, only under a written `mood_tell`
+    # label ({tell}; {tells} is accepted too).
     character = (ctx.get("characters") or {}).get(resident_id) or {}
     sheet_tells = mood_tells(character, mood) if isinstance(character.get("mood_tells"), dict) else []
     tell_label = (ctx["block_text"].get("character_sheet") or {}).get("mood_tell", "")
     if sheet_tells and tell_label.strip():
-        mood_line += "\n" + _t(ctx, "character_sheet.mood_tell", mood=mood, tells="; ".join(sheet_tells))
+        joined = "; ".join(sheet_tells)
+        mood_line += "\n" + _t(ctx, "character_sheet.mood_tell", mood=mood, tell=joined, tells=joined)
     tonight_lines = [
         _t(ctx, "character_sheet.tonight_intro"),
         "",
@@ -1170,8 +1200,11 @@ def _holding_line(ctx: dict, holding: dict) -> str:
     mood = ctx.get("mood") or ""
     character = (ctx.get("characters") or {}).get(ctx.get("resident_id")) or {}
     tells = mood_tells(character, mood)
-    line = _t(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"],
-              mood=mood, mood_tells="; ".join(tells))
+    values = dict(reaction=holding["reaction"], touched=holding["touched"], mood=mood)
+    if tells:
+        line = _t(ctx, "holding.reaction", mood_tells="; ".join(tells), **values)
+    else:  # no tells: the {mood_tells} slot goes with the "; " or ", " before it, so no "; )" is left
+        line = _t_dropping(ctx, "holding.reaction", "mood_tells", **values)
     if tells and "mood_tell" in (ctx["block_text"].get("holding") or {}):
         line += "\n" + _t(ctx, "holding.mood_tell", mood=mood, tells="; ".join(tells))
     return line
@@ -1755,7 +1788,7 @@ def _gen_chronicler_resident_episode(ctx: dict) -> tuple[str, str, dict]:
             lines.append(f"- **How the round resolved for them (ending at {out.get('new_place', '?')}):** {out.get('outcome', '')}")
             if out.get("holding_reaction"):
                 hr = out["holding_reaction"]
-                lines.append(f"  - *Involuntary nerve reaction:* {hr.get('reaction', '')} (touched: {hr.get('touched', '')})")
+                lines.append(f"  - {_t(ctx, 'chronicler.holding_reaction_resident')} {hr.get('reaction', '')} (touched: {hr.get('touched', '')})")
         for ev in r_slice.get("room_events") or []:
             lines.append(f"  - *Visibly happened in the room:* {ev}")
         lines.append("")
@@ -1912,7 +1945,7 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
                     if out.get("id") == t.get("id"):
                         lines.append(f"  - Outcome (ending at {out.get('new_place', '?')}): {out.get('outcome', '')}")
                         if out.get("holding_reaction"):
-                            lines.append(f"  - Involuntary reaction: {out['holding_reaction']}")
+                            lines.append(f"  - {_t(ctx, 'chronicler.holding_reaction_story')} {out['holding_reaction']}")
             for ex in exchanges:
                 lines.append(f"- **Exchange** ({', '.join(ex['participants'])}; focus: {ex['focus']}):")
                 for beat in ex.get("beats") or []:

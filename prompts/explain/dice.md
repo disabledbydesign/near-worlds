@@ -2,7 +2,7 @@ When an outcome is uncertain, the narrator rolls a twenty-sided die and adds the
 
 **Catching (perception).** Decides how much you catch of something reaching your place: all of it, only its edge, or nothing. You are never told what you missed. Reading what you caught is free and partial—you may be right, wrong, confused, or caught on one detail. Residents should interpret what they perceive through their character's lens.
 
-**Holding (nerve).** Rolled automatically when something happens *to* you that could unsettle you; not chosen. If it fails, your body reacts before you can choose, in the way your body reacts (arching and hissing, inking, boiling). You are told both what your body did and which part of your sheet the moment touched, and you choose what to do from there.
+**Holding (nerve).** Rolled automatically when a sharp, sudden jolt or pull hits you before you can steady yourself; not chosen. If it fails, your body acts on impulse before you can choose—following the direction your current mood and nature lean (pouncing, drifting closer, turning away, curling still, or pulling back). You are told what hit your senses and which part of your sheet the moment touched, you play that involuntary movement in your own reply, and you go on from there.
 
 **Attempting (nimbleness, wits, rapport, or nerve to press on).** In your turns, state what you set out to do as an intention: you do not know how it turns out until after the narrator rolls the die. Deliberately working something out calls on wits; success gives you a true detail, never a hidden meaning. Where the outcome is uncertain, the narrator judges how hard it is and rolls. It goes one of four ways:
 

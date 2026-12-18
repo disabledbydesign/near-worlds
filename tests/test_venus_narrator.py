@@ -302,7 +302,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert marks["condition-cat-002-01-01"] is None
     assert "Never list any condition marked `\"carried_from_earlier_episode\": true`" in resolve_r2
     exchange_prompt = prompts_by_label["octopus.exchange.ex1.b1"]
-    assert ("sudden movement" in exchange_prompt) == (holding_outcome == "reaction")
+    assert ("close movement from" in exchange_prompt) == (holding_outcome == "reaction")  # [holding] exchange_reaction
     _, characters = vctx.load_characters(worldbuilding)
     for rnd in ep["rounds"]:
         for kind in ("judge", "resolve"):
