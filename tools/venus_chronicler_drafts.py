@@ -153,6 +153,8 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     the deep signal) and count as a change whenever they differ from the
     previous reply. ``verify_instruction`` is sent verbatim on each preview check.
     ``lookup_fields`` may be empty for a call that offers no lookups (consolidation).
+    Validated set-aside notes are returned with the confirmed reply for reporting.
+    They are never given change IDs or included in previews or confirmation checks.
     """
     if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
         raise ValueError("draft loop needs a system message")
@@ -170,6 +172,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     reviewing = False
     last_reply = None
     confirmed_repeats: list[str] = []
+    set_aside: dict[tuple[str, str], dict] = {}
 
     def items_of(obj):
         return _change_items(obj, record=not verify, fields=change_fields)
@@ -217,6 +220,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
             proposed.append(item)
             added += 1
         combined = _assemble_staged(obj, proposed, lookup_fields, whole_fields)
+        combined.pop("set_aside", None)
         for field in lookup_fields:
             combined[field] = copy.deepcopy(obj[field])
         return proposed, combined, repeats, added
@@ -246,6 +250,8 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         if errors:
             raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors), reply=parsed, messages=current, errors=errors)
         proposed, combined, repeats, added = candidate(parsed)
+        for item in parsed.get("set_aside", []):
+            set_aside.setdefault((item["bucket"], item["note"]), dict(item))
         for same in repeats:
             if same not in confirmed_repeats:
                 confirmed_repeats.append(same)
@@ -256,17 +262,16 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         staged = proposed
         last_reply = copy.deepcopy(parsed)
         has_requests = any(parsed[field] for field in lookup_fields)
-        if reviewing and not changed and not has_requests:
+        if not has_requests and (not verify or (reviewing and not changed)):
             combined.pop("withdraw_staged_changes", None)
+            if set_aside:
+                combined["set_aside"] = list(set_aside.values())
             return combined, round(elapsed, 1), current
         if has_requests:
             try:
                 results.append(copy.deepcopy(resolve_lookups(parsed)))
             except Exception as exc:
                 raise DraftLoopError(f"{label}: lookup failed: {exc}", reply=parsed, messages=current, kind="lookup") from exc
-        if not has_requests and not verify:
-            combined.pop("withdraw_staged_changes", None)
-            return combined, round(elapsed, 1), current
         if not has_requests:
             reviewing = True
         try:

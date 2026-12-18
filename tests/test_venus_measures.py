@@ -69,6 +69,53 @@ def test_report_fixture(tmp_path):
     assert '## Voice' in m.markdown(report)
 
 
+def test_leak_triage_reports_every_note_once_with_provenance(tmp_path, monkeypatch, capsys):
+    def put(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    run = tmp_path / "replay"
+    legacy = tmp_path / "legacy"
+    put(run / "world/story/state/ledger.json", {"last_episode": 2})
+    put(legacy / "world/story/state/ledger.json", {"last_episode": 0})
+
+    weather = "Passing rain left no mark."
+    passing = "The echo faded before dawn."
+    resident = "The cat glanced at **glass**.\nA  second line with two spaces."
+    episode_one = {
+        "episode": 1,
+        "set_aside": {
+            "world_record": [{"bucket": "sky_or_weather", "note": weather}],
+            "world_growth": [{"bucket": "passing_detail", "note": passing}],
+            "resident_growth": {},
+        },
+    }
+    put(run / "world/story/archive/episode-001/before/manifest.json", {"files": []})
+    put(run / "world/story/archive/episode-001/chronicler-summary.json", episode_one)
+    put(run / "runs/episode-001-test/episode/chronicler-summary.json", episode_one)
+    put(run / "runs/episode-002-test/episode/chronicler-summary.json", {
+        "episode": 2,
+        "set_aside": {"world_record": [], "world_growth": [],
+                      "resident_growth": {"cat": [{"bucket": "other", "note": resident}]}},
+    })
+
+    report = m.build_report(run)
+    assert report["set_aside"] == {
+        "world_record": {"sky_or_weather": [{"episode": 1, "note": weather}]},
+        "world_growth": {"passing_detail": [{"episode": 1, "note": passing}]},
+        "resident_growth": {"other": [{"episode": 2, "resident": "cat", "note": resident}]},
+    }
+    assert m.build_report(legacy)["set_aside"] == {}
+
+    monkeypatch.setattr(sys, "argv", ["venus_measures.py", "compare", str(legacy), str(run)])
+    m.main()
+    comparison = capsys.readouterr().out
+    for output in (m.markdown(report), comparison):
+        assert "## Set-aside / Leak Triage" in output
+        assert output.count(f"> {weather}") == 1
+        assert output.count(f"> {passing}") == 1
+        assert "\n".join(f"> {line}" for line in resident.splitlines()) in output
+
 
 def test_either_or_catches_paired_explanations():
     texts = [

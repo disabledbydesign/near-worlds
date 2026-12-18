@@ -1,4 +1,16 @@
-"""Read-only measurements for finished pilot and replay runs."""
+"""Read-only diagnostic flags for finished pilot and replay runs.
+
+Diagnostic flags only—never pass/fail proof. venus_measures.py uses narrow pattern
+counts (regexes, verb-tense heuristics, word frequencies, and set_aside tallies) to
+point a reviewer toward passages worth reading. Never treat a lower count as proof that
+an underlying creative or continuity problem is fixed, and never tune prompts just to
+push a metric down: models routinely satisfy a surface count while keeping the real
+failure intact (for example, Test 1 dropped "can" counts while preserving the same rigid
+one-night laws without the word "can"). Likewise, a high set_aside count can mean
+genuine discoveries are being discarded, while a low count can mean leaks moved
+elsewhere. Close reading of the actual generated texts and full inputs/outputs always
+governs.
+"""
 from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
@@ -10,6 +22,11 @@ import re
 import tomllib
 
 WORDS = re.compile(r"[\w]+(?:['’][\w]+)?", re.UNICODE)
+SET_ASIDE_ROLES = {
+    "world_record": "World Pass 1",
+    "world_growth": "World Pass 2",
+    "resident_growth": "Resident Growth",
+}
 
 def words(text):
     return WORDS.findall((text or "").lower())
@@ -245,6 +262,33 @@ def vocabulary(texts, nlp=None):
 def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
+
+def set_aside_entries(archives, runs):
+    """Read one Chronicler summary per episode, preferring the applied archive."""
+    summaries = {}
+    for directory, relative_path in ((archives, 'chronicler-summary.json'),
+                                     (runs, 'episode/chronicler-summary.json')):
+        for episode_dir in directory:
+            number = episode_number(episode_dir.name)
+            path = episode_dir / relative_path
+            if number is not None and number not in summaries and path.is_file():
+                summaries[number] = path
+
+    grouped = {}
+    for number, path in sorted(summaries.items()):
+        log = read_json(path).get('set_aside', {})
+        for role in SET_ASIDE_ROLES:
+            records = log.get(role, {} if role == 'resident_growth' else [])
+            groups = sorted(records.items()) if role == 'resident_growth' else [(None, records)]
+            for resident, entries in groups:
+                for item in entries:
+                    entry = {'episode': number, 'note': item['note']}
+                    if resident is not None:
+                        entry['resident'] = resident
+                    grouped.setdefault(role, {}).setdefault(item['bucket'], []).append(entry)
+    return grouped
+
+
 def build_report(root):
     root = Path(root); world = root/'world'; archive = world/'story/archive'
     final = read_json(world/'story/state/ledger.json')
@@ -281,8 +325,9 @@ def build_report(root):
             growth = final.get('continuity', {}).get('residents', {}).get(resident, {}).get('growth_history', [])
             found = single_episode_additions(diff, growth, num)
             if found: singles[str(num)][resident] = found
+    runs = sorted((root/'runs').glob('episode-*'))
     holding = {}; leakage = {}; repeats = {}; resident_episodes = defaultdict(dict)
-    for run in sorted((root/'runs').glob('episode-*')):
+    for run in runs:
         epfile = run/'episode/episode.json'; divfile = run/'diviner/divination.json'
         if not epfile.exists() or not divfile.exists(): continue
         ep = read_json(epfile); num = str(ep.get('episode', episode_number(run.name)))
@@ -293,7 +338,7 @@ def build_report(root):
     voice = {}
     for resident, eps in resident_episodes.items():
         voice[resident] = {'images': voice_images([t for texts in eps.values() for t in texts]), 'phrases': recurring_phrases(eps)}
-    return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries'])}, 'notes': resident_notes(final), 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}}
+    return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries'])}, 'notes': resident_notes(final), 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(archives, runs)}
 
 def headlines(report):
     g=report['generalization']; w=report['world']; n=report['narrator']; notes=report['notes']['total']
@@ -304,10 +349,49 @@ def headlines(report):
                 for op, lines in change.items(): counts[(field,op)] += len(lines)
     return {'holding checks': sum(x['checks'] for x in n['holding'].values()), 'holding rolls': sum(x['rolls'] for x in n['holding'].values()), 'holding failed': sum(x['failed'] for x in n['holding'].values()), 'world active by episode': ', '.join(str(v.get('world_entries', {}).get('active', '?')) for v in w['episode_counts'].values()), 'world inactive at end': list(w['episode_counts'].values())[-1].get('world_entries', {}).get('inactive', 0) if w['episode_counts'] else 0, 'open mysteries at end': list(w['episode_counts'].values())[-1].get('open_mysteries', {}).get('active', 0) if w['episode_counts'] else 0, 'emerging themes at end': list(w['episode_counts'].values())[-1].get('emerging_themes', {}).get('active', 0) if w['episode_counts'] else 0, 'notes started': notes['started'], 'notes quieted': notes['quieted'], 'notes extended': notes['extended'], 'world knowledge added / revised / removed': ' / '.join(str(counts[('world_knowledge', op)]) for op in ('added','revised','removed')), 'emergent traits added': counts[('emergent_traits','added')], 'active entries present / past / mixed / unknown': ' / '.join(str(len(g['present_states'][k])) for k in ('present','past','mixed','unknown'))}
 
+
+MEASURES_GUIDANCE = (
+    "**Diagnostic flags only.** Read the generated passages and their inputs before drawing conclusions."
+)
+SET_ASIDE_HEADING = "## Set-aside / Leak Triage"
+
+
+def set_aside_markdown(grouped, *, heading_level=3):
+    if not grouped:
+        return "No recorded set-aside entries."
+
+    sections = []
+    for role, title in SET_ASIDE_ROLES.items():
+        if role not in grouped:
+            continue
+        sections.append(f"{'#' * heading_level} {title}")
+        for bucket, entries in sorted(grouped[role].items()):
+            sections.append(f"{'#' * (heading_level + 1)} `{bucket}`")
+            for entry in entries:
+                location = f"**Episode {entry['episode']:03d}**"
+                if 'resident' in entry:
+                    location += f" · {entry['resident']}"
+                quote = '\n'.join(f"> {line}" for line in entry['note'].split('\n'))
+                sections.extend((location, quote))
+    return '\n\n'.join(sections)
+
+
 def markdown(report):
     h=headlines(report); g=report['generalization']; n=report['narrator']
     out=['## Generalization', f"- Can lines: {sum(map(len,g['can'].values()))}; conditional lines: {sum(map(len,g['conditional'].values()))}; stale entries: {len(g['stale'])}.", f"- World knowledge added / revised / removed: {h['world knowledge added / revised / removed']}; emergent traits added: {h['emergent traits added']}.", f"- Active entry tense (present / past / mixed / unknown): {h['active entries present / past / mixed / unknown']}.", f"- Single-episode additions: {sum(len(lines) for residents in g['single_episode_additions'].values() for lines in residents.values())}.", '## World chronicler', f"- Active world entries by episode: {h['world active by episode']}; inactive at end: {h['world inactive at end']}.", f"- Final open mysteries: {h['open mysteries at end']}; emerging themes: {h['emerging themes at end']}; either/or matches: {len(report['world']['either_or'])}.", '## Resident notes', f"- Started: {h['notes started']}; quieted: {h['notes quieted']}; extended: {h['notes extended']}.", '## Narrator', f"- Holding checks: {h['holding checks']}; recorded rolls: {h['holding rolls']}; failed: {h['holding failed']}; held: {sum(x['held'] for x in n['holding'].values())}.", f"- Question overlap of at least five words: {sum(x['hit'] for items in n['leakage'].values() for x in items)}; repeated views: {sum(map(len,n['repeated_views'].values()))}.", '## Voice', f"- Residents measured: {len(report['voice']['residents'])}; vocabulary candidates: {len(report['voice']['vocabulary'])}. Full matches and per-episode details are available in JSON."]
-    return '\n'.join(out)
+    return '\n\n'.join((MEASURES_GUIDANCE, '\n'.join(out), SET_ASIDE_HEADING,
+                        set_aside_markdown(report.get('set_aside', {}))))
+
+
+def compare_markdown(report_a, report_b):
+    a, b = headlines(report_a), headlines(report_b)
+    rows = ['| Measure | A | B |', '|---|---:|---:|']
+    rows.extend(f'| {key} | {a[key]} | {b[key]} |' for key in a)
+    return '\n\n'.join((
+        MEASURES_GUIDANCE, '\n'.join(rows), SET_ASIDE_HEADING,
+        '### Run A', set_aside_markdown(report_a.get('set_aside', {}), heading_level=4),
+        '### Run B', set_aside_markdown(report_b.get('set_aside', {}), heading_level=4),
+    ))
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__); sub=parser.add_subparsers(dest='command',required=True)
@@ -318,9 +402,7 @@ def main():
         report=build_report(args.run); print(markdown(report))
         if args.output: Path(args.output).write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
     else:
-        a=headlines(build_report(args.run_a)); b=headlines(build_report(args.run_b))
-        print('| Measure | A | B |\n|---|---:|---:|')
-        for key in a: print(f'| {key} | {a[key]} | {b[key]} |')
+        print(compare_markdown(build_report(args.run_a), build_report(args.run_b)))
 
 if __name__ == '__main__': main()
 

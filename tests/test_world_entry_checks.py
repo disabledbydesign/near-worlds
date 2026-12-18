@@ -204,7 +204,7 @@ def test_sky_only_phenomenon_retries_and_lasting_change_applies(tmp_path):
 
     result = p.run(caller=scripted(seen=seen, override=override), chron_dir=tmp_path,
                    call_with_retry=vchron._call_with_one_retry, max_verifications=3)
-    assert "A phenomenon cannot be anchored only to the sky" in seen[vworld.RECORD_LABEL + ".retry"][-1]["content"]
+    assert "A sky-only phenomenon (A plank split at the dock edge.)" in seen[vworld.RECORD_LABEL + ".retry"][-1]["content"]
     assert result["record_reply"]["world_entries"]["append"] == [kept]
     assert p.check_record(record_with([], revise=[{**rejected, "replace": [1]}]), set(p.authorized))
     mixed = {**rejected, "where": [sky, *KEEPER["where"]]}
@@ -222,7 +222,8 @@ def test_record_labels_show_known_kinds_and_leave_legacy_entries_unlabelled():
     assert "1. Silt. [lasting]\n" in prompt
     assert "2. Mist. [phenomenon]\n" in prompt
     assert "3. An older record.\n" in prompt
-    assert "1. Silt.\n" in passes(original).record_messages()[0]["content"]
+    labels["world_passes"]["entry_kind_lasting_change"] = ""
+    assert "1. Silt.\n" in passes(original, block_text=labels).record_messages()[0]["content"]
 
 
 def test_near_duplicate_retries_and_records_a_distinction_and_lower_band(tmp_path):

@@ -946,7 +946,7 @@ def test_full_pipeline_promotes_a_ready_trait_note(tmp_path):
     assert result["validation"]["passed"] and result["mode"] == "applied"
     notes_input = seen["chronicler.resident.cat"].split("## Your private active developing notes\n", 1)[1].split("\n\n## ", 1)[0]
     shown = json.loads(notes_input)
-    assert shown[0] == {"id": "note-001", "ready_mark": "[ready to promote to emergent_traits — 2 episodes]",
+    assert shown[0] == {"id": "note-001", "ready_mark": "[eligible to review for promotion — 2 episodes]",
                         **{k: v for k, v in ready.items() if k != "id"}}
     assert shown[1] == early  # one episode: no mark
     _, chars = vctx.load_characters(wb)

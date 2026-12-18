@@ -18,6 +18,19 @@ def experiences_schema() -> dict:
         "required": ["episode_id", "experience"], "additionalProperties": False}}
 
 
+def set_aside_schema(*buckets: str) -> dict:
+    """Optional diagnostics reported by a Chronicler, outside its state changes."""
+    return {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"bucket": {"type": "string", "enum": list(buckets)}, "note": {"type": "string"}},
+            "required": ["bucket", "note"],
+            "additionalProperties": False,
+        },
+    }
+
+
 def numbered_schema(*, removable: bool = False, disabled: bool = False, single_revision: bool = False) -> dict:
     source = experiences_schema()
     append = {"type": "object", "properties": {"text": {"type": "string"}, "experiences": source}, "required": ["text", "experiences"], "additionalProperties": False}

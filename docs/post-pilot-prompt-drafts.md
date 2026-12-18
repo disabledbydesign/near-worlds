@@ -1206,3 +1206,187 @@ Replaces the open-ended question prompt (which defaulted to benign-vs-ominous bi
 ```markdown
   - `what_it_leaves_open`: what a resident might wonder about, poke at, play with, share, or keep—framed as one concrete, open curiosity rather than a pair of competing explanations to pick between. Match the happening's own scale: a small, homely, or playful event can leave something light and everyday open, or very little at all.
 ```
+
+---
+
+## 17. Brief 12, Pass 2 & Diviner Separation, Promotion Review, Read Framing, and Leak-Triage Sinks (Handoff for Codex)
+
+Model-facing prompt wording and labels for Codex's `post-pilot-resumed` branch (`9e1227e`) and the post-`g5g6-fixed` follow-ups agreed with the Human. All wording below is written by Gemini; code-side behavior and discoverability notes are flagged separately for Codex.
+
+### 17.1 Codex's waiting Brief 12 labels (`prompts/block-text.toml` on `post-pilot-resumed`)
+
+1. **`[world_passes]` — kind suffixes, near-duplicate retry, and sky-only phenomenon retry:**
+   ```toml
+   # Suffixes next to numbered world_entries in Pass 1:
+   entry_kind_lasting_change = " [lasting change]"
+   entry_kind_phenomenon = " [phenomenon — fades after unseen nights]"
+
+   # Retry message when a proposed append closely matches an active entry ({new}, {close}):
+   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change."
+
+   # Retry message when a phenomenon is anchored only to sky ({text}):
+   sky_only_phenomenon = "A sky-only phenomenon ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `lasting_change` may carry a sky-only anchor."
+   ```
+
+2. **`[consolidation]` — G11 `form_vocabulary` and `place_knowledge` labels and rules:**
+   ```toml
+   group_form_vocabulary = "{name}'s `form_vocabulary`"
+   rules_form_vocabulary = "Fold only descriptions of the exact same learned shape or bodily idiom—never merge two genuinely distinct expressive forms or drop how {name} holds, softens, or borrows shapes. Keep the voice fluid, tactile, and in second person (`you`/`your`)."
+
+   group_place_knowledge = "{name}'s `knowledge` for {place}"
+   rules_place_knowledge = "Fold only overlapping notes about {place} into one clearer memory while preserving {place}'s distinct physical identity, landmarks, and any genuinely separate encounters or open questions. Never merge contradictory impressions into a tidy rule—keep both textures where experience differed, in {name}'s second-person (`you`/`your`) voice."
+   ```
+
+---
+
+### 17.2 Separating earlier nights and Diviner speculation from live outcomes
+
+#### A. Diviner's mental model (`prompts/roles/diviner-job.md` & `prompts/block-text.toml`)
+
+1. **Add to `prompts/roles/diviner-job.md` (`## Where the story stands`, end of line 28):**
+   ```markdown
+   Treat **What the world holds** as standing conditions of the lake, shore, and house, and **Recent happenings** as finished earlier nights—past moments that have already concluded. Where a resident stood, huddled, or wandered in an earlier episode is finished history, not where they are waiting now; every resident rolls a fresh mood and chooses where to go anew at the start of each episode.
+   ```
+
+2. **Clarify `[diviner_story]` sub-headings (`prompts/block-text.toml`, lines 238–242):**
+   ```toml
+   world_entries = "### What the world still holds (standing)"
+   open_mysteries = "### Open mysteries"
+   emerging_themes = "### Emerging themes"
+   deep_signal = "### Unanswered signal from The Deep"
+   recent = "### Earlier nights (finished moments — residents choose anew each episode)"
+   ```
+
+#### B. World Chronicler episode slice framing (`prompts/block-text.toml` & code note for Codex)
+
+- **Code change for Codex:** Strip the Diviner's speculative `woven_into_places_and_residents` strand from the episode slice passed to World Pass 1 and World Pass 2 so neither pass mistakes *"who might notice"* for what actually happened in play. Where Pass 1/Pass 2 receives the Diviner's opening `what_begins` / `episode_weave`, place it under a clearly marked opening sub-heading separated from the round log.
+- **Updated `[chronicler]` `world_episode_intro` (`prompts/block-text.toml`, line 208):**
+  ```toml
+  world_episode_intro = "**Episode {episode}** — first what the Diviner set in motion before play (possibilities, not proof that anyone met them), followed by what actually unfolded in the rounds, outward exchanges, and unattended turns:"
+  ```
+- **Add to both `chronicler-record-world.md` and `chronicler-growth-world.md` (under `## Your knowledge is partial`):**
+  ```markdown
+  - **What was seeded vs. what actually happened:** The Diviner's opening strands describe what was set in motion *before* play began, not what residents actually did. Always verify resident movements, places, and outcomes against the round log and outward exchanges—never cite a Diviner opening guess as an event that happened in the rounds, and never pull an earlier night's recap into tonight's `experiences`.
+  ```
+
+---
+
+### 17.3 World Pass 2 "no bodies" rule (`prompts/roles/chronicler-growth-world.md`)
+
+Add under `## Your knowledge is partial` (matching Pass 1's rule so resident choreography cannot detour into `world_developing_notes` or `emerging_themes`):
+
+```markdown
+- **Tend the world, not residents' bodies or private habits:** A resident's posture, huddle, startle, glow, or way of clinging to a companion or object belongs to the resident Chroniclers, never to `open_mysteries`, `world_developing_notes`, or `emerging_themes`. Even if two residents huddle together or one keeps returning to a corner, track only genuine world-level patterns—shifts in the lake, shore, house, seedling, weather, light, or recurring atmospheric crossings. (Park vivid resident choreography in `set_aside` under `resident_behavior` instead.)
+```
+
+---
+
+### 17.4 Promotion review: eligibility floor, not an automatic trigger
+
+1. **Updated eligibility marks (`prompts/block-text.toml`):**
+   - `[world_passes]` `note_ready_mark` (line 273):
+     ```toml
+     note_ready_mark = "[eligible to review for promotion — {count} episodes]"
+     ```
+   - `[chronicler]` `note_ready_mark` (line 214):
+     ```toml
+     note_ready_mark = "[eligible to review for promotion — {count} episodes]"
+     ```
+
+2. **Updated `[world_passes]` `themes_rule` (`prompts/block-text.toml`, line 271):**
+   ```toml
+   themes_rule = "An `eligible to review for promotion` mark (3+ distinct episodes) is a minimum floor, never a command to promote. Review every cited experience on the note—and request scrolled-out source episodes in `lookup_episodes` if needed—to check whether one consistent world motif truly held across those nights. Promote with `world_developing_notes.promote` only when it genuinely holds together, writing the theme from what actually recurred across all cited episodes; if later nights drifted or the thread is still unfolding, leave it developing or quiet it instead."
+   ```
+
+3. **Updated `world_developing_notes.promote` bullet (`prompts/roles/chronicler-growth-world.md`, line 23):**
+   ```markdown
+   - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active note marked eligible (3+ distinct episodes) into `emerging_themes`—**only after reviewing its full experience trail (and calling `lookup_episodes` for any scrolled-out cited episodes you need to verify)**. Three or more episodes is a floor, not an automatic trigger: a note that simply accrued several loosely related lines—or whose later nights drifted away from its opening premise—should stay developing or be quieted with `set_status`, not forced into a theme. When a genuine singular motif *does* hold across the cited nights, write `text` fresh from what actually recurred across all of them (never copying a stale early opening line). Code carries the note's `experiences` trail onto the new theme and quiets the note automatically—do **not** also call `emerging_themes.append` or `set_status` for it.
+   ```
+
+4. **Updated `developing_notes.promote` bullet (`prompts/roles/chronicler-growth-resident.md`, line 42):**
+   ```markdown
+   - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active `emergent_traits` note marked eligible (2+ distinct episodes) onto {name}'s `emergent_traits`—**only after reviewing its full experience trail (and calling `lookup_episodes` for any scrolled-out cited episodes you need to verify)**. Two episodes is a floor, not an automatic trigger: if the thread is still half-formed, drifted into a different feeling, or only reflects a built-in species startle reflex, leave it developing or quiet it instead. When a genuine new shift in {name}'s personality or way of meeting the world *does* hold across the cited nights, write `text` fresh in second person (`you`/`your`) and past tense from what actually recurred. Code carries the note's `experiences` trail onto the new trait and quiets the note automatically—do **not** also call `emergent_traits.append` or `set_status` for it.
+   ```
+
+---
+
+### 17.5 Code-side read framing overrides for resident sheets (`prompts/block-text.toml`, locked in)
+
+Renders standing sheet entries back to the resident as lived past memories and personal impressions so system framing overrides any rule-like or absolute phrasing a Chronicler may have written:
+
+1. **`[personality]` `emergent_heading` (`prompts/block-text.toml`, line 73):**
+   ```toml
+   emergent_heading = "**Shifts in your personality and habits so far (lived memories, never fixed scripts—even if a line below sounds like a settled rule, tonight's mood and moment can carry you somewhere completely different):**"
+   ```
+
+2. **`[world_knowledge]` `intro` (`prompts/block-text.toml`, line 77):**
+   ```toml
+   intro = "What you currently know, believe, or once guessed about this world (aside from your home and neighbours, treat earlier entries as personal impressions from past nights rather than fixed laws—even if a note sounds certain, the lake, house, and sky can behave differently tonight):"
+   ```
+
+3. **`[character_sheet]` `ways` (`prompts/block-text.toml`, line 100):**
+   ```toml
+   ways = "  - *Ways you have met before (past moments you can lean on or break from tonight):* {items}."
+   ```
+
+---
+
+### 17.6 Reframing `emergent_traits` as acquired personality, not species reflexes (`prompts/roles/chronicler-growth-resident.md`)
+
+Replace line 34 (`emergent_traits` bullet) so the Chronicler distinguishes acquired personality/stances from built-in species reflexes already held on the starting sheet:
+
+```markdown
+- **`emergent_traits`** (`append`, `revise`, `remove`): Acquired shifts in {name}'s **personality, curiosities, stances, or deliberate ways of meeting the world**—genuinely new beyond their starting temperament and backed by **two or more distinct episodes**. Never record built-in species body reflexes or emotional jumps (such as puffing fur, arching a back, whipping a tail into silt, blanching pale, jetting back, or ducking under cover) as emergent traits or developing notes—those already live in {name}'s body vocabulary (park them in `set_aside` under `familiar_seed_reflex` instead). Code rejects any `emergent_traits.append` citing fewer than two distinct episodes; put a first occurrence in `developing_notes` (`start`), extend it with `append_experience` when it returns, and promote it with `developing_notes.promote` only once the full thread genuinely holds together.
+```
+
+---
+
+### 17.7 Leak-Triage & `set_aside` Inert-Sink Wording (plus Codex architecture & discoverability notes)
+
+Uses `"bucket"` (not `"kind"`) inside `set_aside` so it never collides with `world_entries.kind` or `happenings.kind`:
+
+```json
+"set_aside": [
+  { "bucket": "<allowed-bucket>", "note": "Brief concrete line naming what you set aside." }
+]
+```
+
+**Scope boundary (important for both prompts and code):**
+- `set_aside` is **strictly for items from tonight's episode that should NOT be added to standing state.**
+- Retiring an **already-active** item from an earlier episode still uses the real state operations (`fade` on `world_entries` / `open_mysteries`, `remove` on resident sheet lines, `set_status: "quiet"` on developing notes)—never `set_aside`.
+- **Pass 1 keeps its existing `kind` (`lasting_change` | `phenomenon`) on `world_entries`** rather than adding a redundant `gone_in` duration field right now. *(Fallback for later: if replays show Gemma still puts seconds-long wakes into `lasting_change` even with `passing_moment` + `resident_body` available, replace `kind` with a physical duration field `gone_in`: `seconds` | `hours` | `days` | `lasting` where `seconds`/`hours` auto-route into `set_aside`.)*
+- **Code behavior:** optional or default `[]`; validated against each role's allowed `bucket` enum; logged into `chronicler-summary.json` and aggregated automatically in `tools/venus_measures.py report`; **never** written to `ledger.json` or rendered into any future model prompt.
+
+#### A. Model-facing prompt blocks
+
+1. **World Pass 1 (`prompts/roles/chronicler-record-world.md`):**
+   ```markdown
+   - **`set_aside`** (array, `[]` if unused): Items from tonight's archive that should **not** be added as standing `world_entries`, each as `{"bucket": "...", "note": "..."}` (to retire an existing active entry from an earlier episode, still use `world_entries.fade`):
+     - `passing_moment`: an event, ripple, flash, or wake from tonight that already ended or dissipated within the episode (gone in seconds, minutes, or before dawn).
+     - `resident_body`: a resident's own posture, huddle, bioluminescent trail, or bodily movement (owned by resident Chroniclers, not the world board).
+     - `sky_or_weather`: tonight's opening sky, starlight, or passing weather already held in the episode's sky record.
+     - `other`: anything else from tonight that does not belong as a standing world entry.
+   ```
+
+2. **World Pass 2 (`prompts/roles/chronicler-growth-world.md`):**
+   ```markdown
+   - **`set_aside`** (array, `[]` if unused): Items from tonight's archive that should **not** be added to `open_mysteries`, `world_developing_notes`, or `emerging_themes`, each as `{"bucket": "...", "note": "..."}` (to retire an existing active mystery or note from an earlier episode, still use `open_mysteries.fade` or `world_developing_notes.set_status`):
+     - `resident_behavior`: residents' huddles, movements, moods, or motives (owned by resident Chroniclers, not world-level themes or mysteries).
+     - `passing_detail`: a detail from tonight that already settled cleanly and leaves no open world question or recurring thread.
+     - `other`: anything else from tonight that does not belong in mysteries, world notes, or themes.
+   ```
+
+3. **Resident Growth (`prompts/roles/chronicler-growth-resident.md`):**
+   ```markdown
+   - **`set_aside`** (array, `[]` if unused): Items from tonight that should **not** be added to {name}'s standing sheet or `developing_notes`, each as `{"bucket": "...", "note": "..."}` (to retire an existing sheet line or active note from an earlier episode, still use `remove`, `ways_remove`, or `developing_notes.set_status`):
+     - `familiar_seed_reflex`: a startle or bodily reaction already built into {name}'s starting sheet or species body vocabulary.
+     - `passing_one_off`: a one-off moment from tonight that already passed and is neither an ongoing state nor a budding personality shift or hunch.
+     - `other`: anything else from tonight that does not belong on the sheet or in a developing note.
+   ```
+
+#### B. Agent-discoverability & measures-caution requirements (for Codex)
+
+1. **Searchable output in `tools/venus_measures.py`:** Add a `Set-aside / Leak Triage` section to `venus_measures.py report` (and `compare`) that lists `set_aside` entries across episodes by role and `bucket`, printing verbatim entries (especially `other`) so any agent reviewing a pilot or replay can inspect what got caught and what new patterns are emerging without the Human having to remember to ask.
+2. **Permanent pointer in `machinery/README.md`:** Once merged with `post-pilot-resumed`, add a short note under `tools/venus_chronicler.py` (and `## Documents` pointing to the Leak-Triage protocol in `docs/post-pilot-tuning-plan.md` / `docs/story-machinery.md`) explaining the 3-way triage rule: *(1) inert `set_aside` sink for things already over or owned elsewhere, (2) new wired bucket when an emerging pattern proves useful (like `hunch`), (3) code-side read framing when valid entries sound overly rule-like.*
+3. **Explicit caution against instrumentalizing `venus_measures.py` (add to `machinery/README.md` under `tools/venus_measures.py`, the `tools/venus_measures.py` module docstring, and `docs/post-pilot-tuning-plan.md`):**
+   > **Diagnostic flags only—never pass/fail proof.** `venus_measures.py` uses narrow pattern counts (regexes, verb-tense heuristics, word frequencies, and `set_aside` tallies) to *point a reviewer toward passages worth reading*. Never treat a lower count as proof that an underlying creative or continuity problem is fixed, and never tune prompts just to push a metric down: models routinely satisfy a surface count while keeping the real failure intact (for example, Test 1 dropped `"can"` counts while preserving the same rigid one-night laws without the word `"can"`). Likewise, a high `set_aside` count can mean genuine discoveries are being discarded, while a low count can mean leaks moved elsewhere. Close reading of the actual generated texts and full inputs/outputs always governs.

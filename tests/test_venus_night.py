@@ -87,7 +87,7 @@ def test_night_n_fixture_assembles_evolved_state_holding_and_visibility_gated_ra
         resident_story_override=fx["standing_state"],
     )
     assert "Four nights have passed" in sys_p.verbatim
-    assert "Ways you tend to be together" in sys_p.verbatim
+    assert "Ways you have met before" in sys_p.verbatim
     assert "soaked" in sys_p.verbatim.lower()
 
     rnd_p = vctx.assemble_context(

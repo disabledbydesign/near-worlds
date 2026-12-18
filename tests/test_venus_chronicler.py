@@ -401,9 +401,12 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
     #    NEVER private resident journals or host-PC current labels!
     for world_prompt in world_prompts:
         assert "UNCAUGHT_FOREST_HAPPENING" in world_prompt
+        assert world_prompt.count("UNCAUGHT_FOREST_HAPPENING") == 1
+        assert world_prompt.index("### Diviner opening before play") < world_prompt.index(
+            "UNCAUGHT_FOREST_HAPPENING") < world_prompt.index("### How the rounds unfolded")
         assert "## Narrative Themes" in world_prompt
         assert "Threshold quiet." in world_prompt  # woven_into_the_soul preserved!
-        assert "Reaches dock and porch." in world_prompt  # woven_into_places_and_residents preserved!
+        assert "Reaches dock and porch." not in world_prompt
         assert "Three slow cyan-teal lure pulses" in world_prompt
         assert "CAT_PRIVATE_JOURNAL_SECRET" not in world_prompt
         assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" not in world_prompt
@@ -423,6 +426,7 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
     assert "Your gills flattened and your tail whipped silt." in story_prompt
     assert "CAT_PRIVATE_JOURNAL_SECRET" in story_prompt
     assert "UNCAUGHT_FOREST_HAPPENING" in story_prompt
+    assert "Reaches dock and porch." in story_prompt
     assert "HOST_PC_SECRET_CURRENT_ALPHA" not in story_prompt
     assert "HOST_PC_SECRET_WORK_NOTE" not in story_prompt
 

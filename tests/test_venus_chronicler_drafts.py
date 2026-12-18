@@ -189,3 +189,42 @@ def test_identical_resend_logs_only_after_validation_and_keeps_ids_contiguous(ca
         change_fields=("world_entries",))
     assert '"id": "change-002"' in seen_msgs[2]
     assert '"id": "change-003"' not in seen_msgs[2]
+
+
+def test_set_aside_is_validated_deduplicated_and_absent_from_followup_prompts():
+    import venus_chronicler as chronicler
+    import venus_growth_contract as growth
+    import venus_world_passes as world
+
+    schema = world.record_schema([], [], [], has_entries=False)
+    empty = {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []},
+             "lookup_episodes": [], "withdraw_staged_changes": []}
+    invalid = {"bucket": "resident_behavior", "note": "Draft diagnostic rejected."}
+    passing = {"bucket": "passing_moment", "note": "Draft diagnostic accepted."}
+    other = {"bucket": "other", "note": "Draft diagnostic added at verification."}
+    replies = iter([[invalid], [passing], [passing, other]])
+    labels = []
+    attempts = []
+
+    def caller(label, messages, _schema):
+        assert "Draft diagnostic" not in json.dumps(messages)
+        labels.append(label)
+        return {"parsed": {**empty, "set_aside": next(replies)}, "seconds": 0}
+
+    def check_state(obj):
+        assert "set_aside" not in obj
+        return []
+
+    result, _, _ = drafts.run_incremental_loop(
+        label="world.record", messages=[{"role": "system", "content": "context"}],
+        call=lambda label, messages, check: chronicler._call_with_one_retry(
+            caller, label, messages, schema, check, attempts=attempts),
+        input_check=lambda obj: growth.validate_schema(obj, schema),
+        check=check_state, lookup_fields=["lookup_episodes"], resolve_lookups=lambda obj: [],
+        preview=lambda obj: {"world_entries": obj["world_entries"]},
+        verify=True, change_fields=("world_entries", "entry_checks"),
+    )
+    assert labels == ["world.record", "world.record.retry", "world.record.verify"]
+    assert attempts[0]["reply"]["set_aside"] == [invalid]
+    assert attempts[0]["errors"] == ["response.set_aside, the 1st item you sent > bucket has invalid value"]
+    assert result["set_aside"] == [passing, other]

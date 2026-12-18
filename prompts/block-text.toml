@@ -70,11 +70,11 @@ surface = "- **The Water's Surface (far above):** A bright, thin, shimmering cei
 heading = "### Your temperament, voice, and growing personality"
 intro = "This is where your personality and inner voice stand right now—not a fixed cage; let them shift, surprise you, and deepen through what you live:"
 voice = "**Your inner voice & cadence:** {voice}"
-emergent_heading = "**Habits and traits you have developed so far:**"
+emergent_heading = "**Shifts in your personality and habits so far (lived memories, never fixed scripts—even if a line below sounds like a settled rule, tonight's mood and moment can carry you somewhere completely different):**"
 item = "- {text}"
 
 [world_knowledge]
-intro = "What you currently know and believe about this world (this grows and shifts as you experience more):"
+intro = "What you currently know, believe, or once guessed about this world (aside from your home and neighbours, treat earlier entries as personal impressions from past nights rather than fixed laws—even if a note sounds certain, the lake, house, and sky can behave differently tonight):"
 item = "- {text}"
 
 [body_vocab]
@@ -97,7 +97,7 @@ others_heading = "### Others you know"
 other = "- **{name}.**"
 observe = "  - *At a glance:* {text}"
 regard = "  - *Your relationship:* {text}"
-ways = "  - *Ways you tend to be together:* {items}."
+ways = "  - *Ways you have met before (past moments you can lean on or break from tonight):* {items}."
 nobody_known = "You do not know anyone here yet."
 tonight_heading = "### This episode"
 # `mood`: {frame} is the mood's frame from moods.toml; with none, code drops the slot and its colon.
@@ -205,13 +205,15 @@ active_pull_item = "- {text}"
 active_conditions_heading = "### Cross-episode conditions entering this episode"
 active_conditions_none = "None."
 resident_episode_intro = "**Episode {episode}** — strictly what **{name}** chose, perceived, and wrote:"
-world_episode_intro = "**Episode {episode}** — Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
+world_episode_intro = "**Episode {episode}** — first what the Diviner set in motion before play (possibilities, not proof that anyone met them), followed by what actually unfolded in the rounds, outward exchanges, and unattended turns:"
+world_episode_opening_heading = "### Diviner opening before play"
+world_episode_unattended_heading = "### Recorded turns for happenings no resident caught"
 # Labels before a failed holding roll's reaction in the resident and story Chronicler episode inputs.
 holding_reaction_resident = "*Caught off guard (failed Holding roll):*"
 holding_reaction_story = "Sudden jolt (failed Holding roll):"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
 # Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
-note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
+note_ready_mark = "[eligible to review for promotion — {count} episodes]"
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
@@ -235,11 +237,11 @@ resident_deep_reply_heading = "### Waiting for you in The Deep"
 [diviner_story]
 # Sub-headings of the Diviner's "Where the story stands", built from the world ledger
 # (tools/venus_context.py _gen_diviner_story_so_far). Residents' records never appear here.
-world_entries = "### What the world holds"
+world_entries = "### What the world still holds (standing)"
 open_mysteries = "### Open mysteries"
 emerging_themes = "### Emerging themes"
 deep_signal = "### Unanswered signal from The Deep"
-recent = "### Recent happenings"
+recent = "### Earlier nights (finished moments — residents choose anew each episode)"
 # Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
 recent_episode = "Episode {episode}:"
 recent_episode_other_mode = "Episode {episode} (told in {mode} mode):"
@@ -256,12 +258,12 @@ record_request = "Tend `world_entries` for Episode {episode} and return JSON."
 growth_request = "Tend the world's open mysteries, developing notes, emerging themes, signals, and proposals for Episode {episode} and return JSON."
 world_entries_heading = "## What the world holds now (numbered `world_entries`)"
 # Gemini brief 12 §3: optional suffixes next to numbered entries.
-entry_kind_lasting_change = ""
-entry_kind_phenomenon = ""
+entry_kind_lasting_change = " [lasting change]"
+entry_kind_phenomenon = " [phenomenon — fades after unseen nights]"
 # Gemini brief 12 §4: retry label with {new} (append text) and {close} (entry number and text).
-near_duplicate_append = ""
+near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change."
 # Gemini brief 12 §5: retry label for a sky-only phenomenon, optionally with {text}.
-sky_only_phenomenon = ""
+sky_only_phenomenon = "A sky-only phenomenon ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `lasting_change` may carry a sky-only anchor."
 none_yet = "None yet."
 anchors_heading = "## Exact IDs for `where`"
 episodes_heading = "## World-authorized episode IDs"
@@ -275,9 +277,9 @@ staged_entries_intro = "What the world holds after this episode once the World R
 mysteries_heading = "## Current numbered `open_mysteries`"
 world_developing_notes_heading = "## Current active `world_developing_notes`"
 themes_heading = "## Current numbered `emerging_themes`"
-themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
+themes_rule = "An `eligible to review for promotion` mark (3+ distinct episodes) is a minimum floor, never a command to promote. Review every cited experience on the note—and request scrolled-out source episodes in `lookup_episodes` if needed—to check whether one consistent world motif truly held across those nights. Promote with `world_developing_notes.promote` only when it genuinely holds together, writing the theme from what actually recurred across all cited episodes; if later nights drifted or the thread is still unfolding, leave it developing or quiet it instead."
 item_episodes = "   Episodes: {citations}"
-note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
+note_ready_mark = "[eligible to review for promotion — {count} episodes]"
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
 turns_heading = "## Current happening turns (read-only)"
@@ -381,10 +383,10 @@ group_world_knowledge = "{name}'s `world_knowledge`"
 group_emergent_traits = "{name}'s `emergent_traits`"
 group_ways = "{name}'s relationship `ways` with {who}"
 # Gemini brief 12 §6. The rules label enables each group. Place labels may use {place}.
-group_form_vocabulary = ""
-rules_form_vocabulary = ""
-group_place_knowledge = ""
-rules_place_knowledge = ""
+group_form_vocabulary = "{name}'s `form_vocabulary`"
+rules_form_vocabulary = "Fold only descriptions of the exact same learned shape or bodily idiom—never merge two genuinely distinct expressive forms or drop how {name} holds, softens, or borrows shapes. Keep the voice fluid, tactile, and in second person (`you`/`your`)."
+group_place_knowledge = "{name}'s `knowledge` for {place}"
+rules_place_knowledge = "Fold only overlapping notes about {place} into one clearer memory while preserving {place}'s distinct physical identity, landmarks, and any genuinely separate encounters or open questions. Never merge contradictory impressions into a tidy rule—keep both textures where experience differed, in {name}'s second-person (`you`/`your`) voice."
 # Heading over the numbered entries (shown as JSON with each entry's recorded experiences). Empty: no heading line.
 entries_heading = "## Numbered entries to review"
 # The recent episode IDs that may also be cited ({authorized}). Empty: only the IDs shown on the entries may be cited.

@@ -525,34 +525,40 @@ def _section_10_blocks() -> list[str]:
     return blocks
 
 
-def test_section_10_prompt_text_is_in_place_verbatim():
+def test_section_10_examples_remain_after_promotion_review_update():
     root = Path(__file__).resolve().parent.parent / "prompts"
     blocks = _section_10_blocks()
     assert len(blocks) == 11
     resident = (root / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8").splitlines()
     world = (root / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     diviner = (root / "roles" / "diviner-job.md").read_text(encoding="utf-8")
-    # 10.1: lines 11, 33 and 75 of the resident prompt.
-    # Line 11 and the emergent_traits bullet are replaced in place (positions shift as other drafts add lines).
-    assert resident[10] == blocks[0] and blocks[1] in resident and blocks[2] in resident
+    # Section 17 supersedes the promotion instructions and eligibility labels.
     assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
-    # 10.2: both ready-mark labels.
-    labels = context.load_block_text()
-    assert labels["world_passes"]["note_ready_mark"] == "[ready to promote to emerging_themes — {count} episodes]"
-    assert labels["chronicler"]["note_ready_mark"] == "[ready to promote to emergent_traits — {count} episodes]"
-    # 10.3 A: world promote bullet right after append_experience, example, themes bullet, illustration.
-    at = next(i for i, line in enumerate(world) if line.startswith("  - `append_experience`:"))
-    assert world[at + 1] == blocks[4]
-    assert blocks[5] in world and blocks[6] in world and blocks[7] in world
+    assert blocks[7] in world
+    for index, lines in ((5, world), (9, resident)):
+        example = blocks[index].split(": `{", 1)[1]
+        assert any(line.endswith(": `{" + example) for line in lines)
     assert any("(`start`, `append_experience`, `promote`, `set_status`)" in line for line in world)
     first = next(line for line in world if line.startswith('{"open_mysteries":{"append":[{"text":"Pale light'))
     assert '"world_developing_notes":{"start":[],"append_experience":[' in first and '"promote":[],"set_status":[]}' in first
-    # 10.3 B: resident promote bullet right after append_experience; promotion guidance; example.
-    promote_bullet, *guidance = blocks[8].splitlines()
-    at = next(i for i, line in enumerate(resident) if line.startswith("  - `append_experience`:"))
-    assert resident[at + 1] == promote_bullet
-    start = resident.index(guidance[0])
-    assert resident[start:start + 3] == guidance
-    assert blocks[9] in resident
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
+
+
+def test_section_17_promotion_review_is_in_place_verbatim():
+    import re
+    import textwrap
+    import tomllib
+
+    root = Path(__file__).resolve().parent.parent
+    drafts = (root / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    review = drafts.split("### 17.4 ", 1)[1].split("### 17.5 ", 1)[0]
+    blocks = re.findall(r"^[ \t]*```(?:toml|markdown)\n(.*?)^[ \t]*```[ \t]*$", review, re.M | re.S)
+    world_mark, resident_mark, themes, world_rule, resident_rule = map(textwrap.dedent, blocks)
+    labels = context.load_block_text()
+    assert labels["world_passes"]["note_ready_mark"] == tomllib.loads(world_mark)["note_ready_mark"]
+    assert labels["chronicler"]["note_ready_mark"] == tomllib.loads(resident_mark)["note_ready_mark"]
+    assert labels["world_passes"]["themes_rule"] == tomllib.loads(themes)["themes_rule"]
+    for role, rule in (("world", world_rule), ("resident", resident_rule)):
+        prompt = (root / "prompts" / "roles" / f"chronicler-growth-{role}.md").read_text(encoding="utf-8")
+        assert rule.strip() in prompt

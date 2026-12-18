@@ -386,18 +386,28 @@ def test_cli_diviner_rejects_extra_day_outside_private(tmp_path, monkeypatch):
 
 def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, monkeypatch):
     from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir
-    from test_world_passes import DOCK_ENTRY, empty_record, resident_and_story_reply, scripted, source
+    from test_world_passes import DOCK_ENTRY, empty_growth, empty_record, resident_and_story_reply, scripted, source
 
     pilot = tmp_path / "p"
     wb, story = _copy_world_sandbox(pilot / "world")
     _stage_structured_maps(wb)
     write(pilot / "pilot.json", json.dumps({"episodes": [1, 2]}))
 
+    def diagnostics(number, role, selected=False):
+        prefix = "selected" if selected else "full"
+        buckets = {"world_record": "sky_or_weather", "world_growth": "resident_behavior",
+                   "resident_growth": "familiar_seed_reflex"}
+        return [{"bucket": buckets[role], "note": f"Triage sentinel for {prefix} {role}, passage {number}."}]
+
     def replies(number, calls=None, allowed=replay.CHRONICLE_PASSES, original_pilot=False):
         entry = dict(DOCK_ENTRY, text=f"Faint ripples under the dock, passage {number}.",
                      experiences=source(f"episode-{number:03d}"))
+        selected = allowed != replay.CHRONICLE_PASSES
         record = empty_record()
         record["world_entries"]["append"].append(entry)
+        record["set_aside"] = diagnostics(number, "world_record", selected)
+        growth = empty_growth()
+        growth["set_aside"] = diagnostics(number, "world_growth", selected)
 
         def override(label):
             group = "world" if ".world" in label else "story" if label == "chronicler.story" else "resident"
@@ -408,12 +418,19 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
                 reply["world_knowledge"]["append"] = [
                     {"text": f"The {piling} piling stirred in passage {number}.", "experiences": source(f"episode-{number:03d}")}
                 ]
+                reply["set_aside"] = diagnostics(number, "resident_growth", selected)
                 return reply
             if label == "chronicler.story":
                 return {"episode_story": f"Ripples rose under the dock, passage {number}."}
             return None
 
-        return scripted(record=record, calls=calls, override=override)
+        model = scripted(record=record, growth=growth, calls=calls, override=override)
+
+        def caller(label, messages, schema):
+            assert "Triage sentinel" not in json.dumps(messages)
+            return model(label, messages, schema)
+
+        return caller
 
     for n in (1, 2):
         run = pilot / "runs" / f"episode-{n:03d}-day"
@@ -456,17 +473,23 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
         for n in (1, 2):
             summary_path = Path("runs") / f"episode-{n:03d}-day" / "episode/chronicler-summary.json"
             summary = replay._read_json(subset / summary_path)
+            source_summary = replay._read_json(base / summary_path)
+            archived_summary = replay._read_json(
+                subset / "world/story/archive" / f"episode-{n:03d}" / "chronicler-summary.json"
+            )
             assert summary["episode_digest"] == f"Ripples rose under the dock, passage {n}."
             if "world" not in passes:
-                source_summary = replay._read_json(base / summary_path)
-                archived_summary = replay._read_json(
-                    subset / "world/story/archive" / f"episode-{n:03d}" / "chronicler-summary.json"
-                )
                 for key in ("world_entry_checks", "world_code_fades"):
                     assert summary[key] == archived_summary[key] == source_summary[key]
+            assert summary["set_aside"] == archived_summary["set_aside"] == {
+                "world_record": diagnostics(n, "world_record", "world" in passes),
+                "world_growth": diagnostics(n, "world_growth", "world" in passes),
+                "resident_growth": {"cat": diagnostics(n, "resident_growth", "resident" in passes)},
+            }
             ledger_path = (subset / "runs" / f"episode-{n:03d}-day" /
                            "episode/chronicler/chronicler-preview/state/ledger.json")
             ledger = replay._read_json(ledger_path)
+            assert "Triage sentinel" not in json.dumps(ledger)
             resident_history = ledger["continuity"]["residents"]["cat"]["episodes"]
             assert [episode["episode"] for episode in resident_history] == list(range(1, n + 1))
     assert tree(base) == previous

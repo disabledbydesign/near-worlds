@@ -766,10 +766,10 @@ def test_world_promote_carries_experiences_and_quiets_the_note():
 
 def test_world_ready_mark_in_input_and_preview():
     label = vctx.load_block_text()["world_passes"]["note_ready_mark"]
-    assert label == "[ready to promote to emerging_themes — {count} episodes]"
+    assert label == "[eligible to review for promotion — {count} episodes]"
     passes = make_passes(episode=5, world_state={"world_developing_notes": [READY_NOTE, TWO_NOTE, QUIET_NOTE]})
     system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
-    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]: Glass fogged whenever mist lay on the water." in system
+    assert "- wnote-003 [eligible to review for promotion — 3 episodes]: Glass fogged whenever mist lay on the water." in system
     assert "- wnote-004: Reeds leaned toward the house." in system
     assert "wnote-002" not in system
     # Preview: a promoted note leaves the active list as quiet and its theme appears;
@@ -779,7 +779,7 @@ def test_world_ready_mark_in_input_and_preview():
     preview = passes.growth_preview(draft)
     shown = {n["id"]: n for n in preview["world_developing_notes_after_this_episode"]}
     assert shown["wnote-003"]["status"] == "quiet" and "ready_mark" not in shown["wnote-003"]
-    assert shown["wnote-004"]["ready_mark"] == "[ready to promote to emerging_themes — 3 episodes]"
+    assert shown["wnote-004"]["ready_mark"] == "[eligible to review for promotion — 3 episodes]"
     assert preview["emerging_themes_after_this_episode"] == [
         {"text": "Glass and water keep answering.", "experiences": three_sources(1, 2, 3)}]
 
@@ -795,7 +795,7 @@ def test_world_promote_applies_through_a_full_run(sandbox):
     seen = {}
     summary = run(sandbox, scripted(growth=growth, seen=seen))
     assert summary["mode"] == "applied" and not summary["contained_failures"]
-    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]:" in seen["chronicler.growth.world"][0]["content"]
+    assert "- wnote-003 [eligible to review for promotion — 3 episodes]:" in seen["chronicler.growth.world"][0]["content"]
     after = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))["world_state"]
     assert after["emerging_themes"] == [{"text": "PROMOTED_THEME glass and water keep answering.",
                                          "experiences": three_sources(1, 2, 3), "history": []}]

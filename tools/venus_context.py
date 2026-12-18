@@ -1828,9 +1828,9 @@ def _gen_chronicler_resident_episode(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"episode {ep_num} sealed resident slice ({res_id})", {"episode": ep_num, "resident_id": res_id}
 
 
-def _render_chronicler_divination_lines(div: dict) -> list[str]:
+def _render_chronicler_divination_lines(div: dict, *, world_heading: str | None = None) -> list[str]:
     weave = (div.get("episode_weave") or div.get("tonights_weave") or "").strip()
-    lines = ["### What stirred in the world (Divination, in-world thematic & sensory fields)"]
+    lines = [world_heading or "### What stirred in the world (Divination, in-world thematic & sensory fields)"]
     if weave:
         lines.append(f"- **Episode weave:** {weave}")
     if div.get("venus_message"):
@@ -1845,7 +1845,7 @@ def _render_chronicler_divination_lines(div: dict) -> list[str]:
             lines.append(f"  - *Soul & themes:* {h['woven_into_the_soul'].strip()}")
         if h.get("woven_into_the_cosmology"):
             lines.append(f"  - *Cosmology:* {h['woven_into_the_cosmology'].strip()}")
-        if h.get("woven_into_places_and_residents"):
+        if world_heading is None and h.get("woven_into_places_and_residents"):
             lines.append(f"  - *Places & residents:* {h['woven_into_places_and_residents'].strip()}")
         if h.get("what_it_leaves_open"):
             lines.append(f"  - *Leaves open:* {h['what_it_leaves_open'].strip()}")
@@ -1857,14 +1857,16 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     ep_num = cd.get("episode", 1)
     div = cd.get("divination") or {}
 
-    lines = [_t(ctx, "chronicler.world_episode_intro", episode=ep_num), ""]
+    lines = []
     if cd.get("prior_deep_signal"):
         lines.append(f"**Prior unanswered signal from The Deep:** {cd['prior_deep_signal']}")
         lines.append("")
+    lines.extend([_t(ctx, "chronicler.world_episode_intro", episode=ep_num), ""])
 
     # The standing numbered lists each world pass tends are added by
     # tools/venus_world_passes.py, so each appears once per input.
-    lines.extend(_render_chronicler_divination_lines(div))
+    lines.extend(_render_chronicler_divination_lines(
+        div, world_heading=_t(ctx, "chronicler.world_episode_opening_heading")))
     lines.append("")
 
     lines.append("### Active and away cast")
@@ -1896,12 +1898,12 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
             lines.append(f"  - *Visible event at {ev['place']}:* {ev['event']}")
         for act in r_sum.get("outward_outcomes") or []:
             lines.append(f"  - *{act['name']} ({act['place']}):* {act['visible_activity']}")
-    if cd.get("unnoticed_happenings"):
+    unattended_turns = [item for item in cd.get("unnoticed_happenings") or [] if item.get("closing_turn")]
+    if unattended_turns:
         lines.append("")
-        lines.append("### Happenings no resident directly caught (still unfolded and left traces)")
-        for u in cd["unnoticed_happenings"]:
-            turn_note = f" (closing turn: `{u['closing_turn']}`)" if u.get("closing_turn") else ""
-            lines.append(f"- **{u['name']}** at {u.get('where', '?')}{turn_note}: {u.get('what_begins', '')}")
+        lines.append(_t(ctx, "chronicler.world_episode_unattended_heading"))
+        for u in unattended_turns:
+            lines.append(f"- **{u['name']}** at {u.get('where', '?')} (closing turn: `{u['closing_turn']}`)")
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"
@@ -1909,6 +1911,7 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     ctx["withheld"].append(
         "Residents' private end-of-episode journals and secret inner thoughts withheld from World Chronicler (except outward Anglerfish deep_signal)"
     )
+    ctx["withheld"].append("The Diviner's guesses about which residents might notice or take part are withheld")
     return "\n".join(lines), f"episode {ep_num} world continuity input", {"episode": ep_num}
 
 

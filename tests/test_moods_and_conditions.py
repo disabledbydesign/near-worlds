@@ -445,7 +445,7 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert b[15] in resident and b[16] in resident
     assert any(l.startswith("- Quieting a spent or relationship note (`set_status`)") for l in resident)
     assert not any("Quieting a promoted or spent note" in l for l in resident)
-    assert b[17] in block_text
+    assert b[17] not in block_text  # §17.4 replaces the themes rule.
     # Old wording is gone.
     everything = "\n".join(block_text + round_lines + exchange + _lines("explain", "dice.md"))
     for old in ("Startled by the sudden movement", "where you start, not where you must stay",

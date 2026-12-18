@@ -273,7 +273,7 @@ def test_promote_rejects_unready_unknown_quiet_untagged_and_double_use():
 def test_ready_marks_show_only_on_active_trait_notes_with_two_episodes():
     import venus_context as vctx
     label = vctx.load_block_text()["chronicler"]["note_ready_mark"]
-    assert label == "[ready to promote to emergent_traits — {count} episodes]"
+    assert label == "[eligible to review for promotion — {count} episodes]"
     ready = two_episode_note(1)
     three = two_episode_note(2)
     three["experiences"].append({"episode_id": "episode-003", "experience": "You paused a third time."})
@@ -284,8 +284,8 @@ def test_ready_marks_show_only_on_active_trait_notes_with_two_episodes():
     quiet = two_episode_note(6, status="quiet")
     marked = dn.with_ready_marks([ready, three, one, repeated, relationship, quiet], label)
     assert list(marked[0])[:2] == ["id", "ready_mark"]
-    assert marked[0]["ready_mark"] == "[ready to promote to emergent_traits — 2 episodes]"
-    assert marked[1]["ready_mark"] == "[ready to promote to emergent_traits — 3 episodes]"
+    assert marked[0]["ready_mark"] == "[eligible to review for promotion — 2 episodes]"
+    assert marked[1]["ready_mark"] == "[eligible to review for promotion — 3 episodes]"
     assert all("ready_mark" not in item for item in marked[2:])
     assert {k: v for k, v in marked[0].items() if k != "ready_mark"} == ready  # nothing else changes
     assert dn.with_ready_marks([], label) == []

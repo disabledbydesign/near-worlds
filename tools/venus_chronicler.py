@@ -773,6 +773,7 @@ def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[st
         schema["properties"]["relationship_updates"] = vgrowth.relationship_schema(targets)
         import venus_developing_notes as vnotes
         schema["properties"]["developing_notes"] = vnotes.edit_schema()
+        schema["properties"]["set_aside"] = vgrowth.set_aside_schema("familiar_seed_reflex", "passing_one_off", "other")
         schema["properties"]["search_quiet_notes"] = vnotes.search_schema()
         schema["properties"]["lookup_episodes"] = {"type": "array", "items": {"type": "string"}}
         schema["properties"]["withdraw_staged_changes"] = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
@@ -1057,6 +1058,7 @@ def build_world_chronicler_slice(
     clean_div = _sanitize_divination_for_world_chronicler(divination, valid_places)
     ids = {h.get("name"): h.get("id") for h in ep.get("happenings") or []}
     for happening in clean_div.get("happenings") or []:
+        happening.pop("woven_into_places_and_residents", None)
         if ids.get(happening["name"]):
             happening["happening_id"] = ids[happening["name"]]
     caught_happenings: set[str] = set()
@@ -2252,8 +2254,11 @@ def _call_with_one_retry(
             return parsed, round(total_sec, 1), []
         last_errors = errs
         if attempt == 1:
+            retry_reply = parsed
+            if isinstance(parsed, dict) and "set_aside" in parsed:
+                retry_reply = {key: value for key, value in parsed.items() if key != "set_aside"}
             messages = list(base_messages) + [
-                {"role": "assistant", "content": json.dumps(parsed, ensure_ascii=False)},
+                {"role": "assistant", "content": json.dumps(retry_reply, ensure_ascii=False)},
                 {"role": "user", "content": "Rule check failed:\n- " + "\n- ".join(errs) + "\nRevise and return valid JSON matching every rule."},
             ]
     return parsed if isinstance(locals().get("parsed"), dict) else None, round(total_sec, 1), last_errors
@@ -2773,6 +2778,7 @@ def run_chronicler(
 
     # ---- Step A: Per-Resident Chronicler calls ----
     resident_replies: dict[str, dict[str, Any]] = {}
+    set_aside: dict[str, Any] = {"world_record": [], "world_growth": [], "resident_growth": {}}
     call_timings: dict[str, float] = {}
     retry_notes: list[str] = []
 
@@ -2970,6 +2976,9 @@ def run_chronicler(
                     history.append({"episode_id": f"episode-{episode_num:03d}", "field": "developing_notes",
                                     "before": private_notes, "change": copy.deepcopy(parsed["developing_notes"])})
             _write_json(chron_dir / f"chronicler-resident-{res_id}-reply.json", parsed)
+            notes_set_aside = parsed.pop("set_aside", [])
+            if notes_set_aside:
+                set_aside["resident_growth"][res_id] = notes_set_aside
             resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"]),
                                         "_promoted_traits": copy.deepcopy(opts["result"]["promoted_traits"])}
         if verbose:
@@ -2980,6 +2989,9 @@ def run_chronicler(
         world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
                                      max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
         world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
+        set_aside["world_record"] = world_record_reply.pop("set_aside", [])
+        if world_reply is not None:
+            set_aside["world_growth"] = world_reply.pop("set_aside", [])
         world_diagnostics = {
             "world_entry_checks": world_run["entry_checks"],
             "world_code_fades": {
@@ -3005,6 +3017,9 @@ def run_chronicler(
     else:
         world_record_reply = reused_world["summary"]["world_record_reply"]
         world_reply = reused_world["summary"]["world_reply"]
+        archived_set_aside = reused_world["summary"].get("set_aside", {})
+        for role in ("world_record", "world_growth"):
+            set_aside[role] = archived_set_aside.get(role, [])
         world_diagnostics = {key: reused_world["summary"][key]
                              for key in ("world_entry_checks", "world_code_fades")
                              if key in reused_world["summary"]}
@@ -3044,6 +3059,7 @@ def run_chronicler(
     if reused_residents is not None:
         resident_replies = reused_residents["summary"]["resident_replies"]
         record_replies = reused_residents["summary"]["resident_record_replies"]
+        set_aside["resident_growth"] = reused_residents["summary"].get("set_aside", {}).get("resident_growth", {})
     prepared_world_reply = None if reused_world is not None else {
         **copy.deepcopy(world_reply),
         "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
@@ -3255,6 +3271,7 @@ def run_chronicler(
                 **world_diagnostics,
                 "world_reply": world_reply,
                 "story_reply": story_reply,
+                "set_aside": set_aside,
                 "proposals": prepared["proposals"],
                 "validation": validation,
                 "file_diffs": file_diffs,
@@ -3278,6 +3295,7 @@ def run_chronicler(
             **world_diagnostics,
             "world_reply": world_reply,
             "story_reply": story_reply,
+            "set_aside": set_aside,
             "proposals": prepared["proposals"],
             "validation": {
                 "passed": validation["passed"],
@@ -3321,6 +3339,7 @@ def run_chronicler(
         **world_diagnostics,
         "world_reply": world_reply,
         "story_reply": story_reply,
+        "set_aside": set_aside,
         "proposals": prepared["proposals"],
         "validation": validation,
         "file_diffs": file_diffs,

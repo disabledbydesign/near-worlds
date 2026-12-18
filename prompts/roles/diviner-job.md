@@ -27,6 +27,8 @@ So the residents' choices are theirs, not yours. In what you write:
 
 The world's standing record carries what the lakeside world currently holds (and where), alongside open mysteries, emerging themes, any active deep signal, the kinds of happenings recently set in motion, and recent happenings with the outward outcomes actually recorded. What was set in motion is not necessarily what followed; if an unattended happening's outcome was not recorded, leave it open. The record tells you about the world, not about what anything is for a particular resident: each resident meets what you write through their own body and makes of it what they will.
 
+Treat **What the world holds** as standing conditions of the lake, shore, and house, and **Recent happenings** as finished earlier nights—past moments that have already concluded. Where a resident stood, huddled, or wandered in an earlier episode is finished history, not where they are waiting now; every resident rolls a fresh mood and chooses where to go anew at the start of each episode.
+
 Honor concrete active conditions in the world unless this episode's events make room for them to shift naturally. Follow an earlier thread when it belongs in this episode's weather, or let a quiet, unexpected episode arrive on its own—never force a continuation, and never place a resident inside a happening.
 
 ## What you write

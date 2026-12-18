@@ -431,6 +431,7 @@ def record_schema(places, reaches, residents, *, has_entries: bool, active_count
     return {"type": "object", "properties": {
         "entry_checks": entry_checks_schema(active_count),
         "world_entries": {"type": "object", "properties": ops, "required": ["append", "revise", "fade"], "additionalProperties": False},
+        "set_aside": vgrowth.set_aside_schema("passing_moment", "resident_body", "sky_or_weather", "other"),
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
         "required": ["entry_checks", "world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
@@ -478,6 +479,7 @@ def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] 
         "open_mysteries": mysteries, "world_developing_notes": notes_schema(note_ids or []),
         "emerging_themes": themes, "deep_signal_update": signal,
         "world_proposals": {"type": "array", "items": proposal},
+        "set_aside": vgrowth.set_aside_schema("resident_behavior", "passing_detail", "other"),
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
         "required": ["open_mysteries", "world_developing_notes", "emerging_themes", "deep_signal_update",
