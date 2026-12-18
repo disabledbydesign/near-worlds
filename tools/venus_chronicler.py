@@ -75,7 +75,8 @@ HOUSEMATE_SET = frozenset({"cat", "octopus", "inkblob"})
 
 def cross_episode_conditions() -> list[str]:
     """Conditions the growth Chronicler may set across episodes: `set_by` includes "growth" in
-    prompts/conditions.toml (today emboldened and uneasy)."""
+    prompts/conditions.toml. Today none: conditions keep one owner, the narrator, which carries
+    them across episodes with `future_episodes`. The route stays in code, unused."""
     return vctx.condition_names_set_by("growth")
 
 

@@ -153,8 +153,8 @@ def mood_as_condition(mood_defs: dict[str, dict], mood: str | None) -> dict[str,
 def materialize_condition(cond_defs: dict[str, dict], name: str, place: str | None = None,
                           who: str | None = None) -> dict[str, Any]:
     """Build a runtime condition dict from prompts/conditions.toml. A named place fills a
-    place-scoped condition's `place_frame` / `place_<modifier>` ({place}, e.g. uneasy, drawn_to); a
-    named companion fills `who_frame` / `who_<modifier>` ({who}, e.g. fond). Without one, or where
+    place-scoped condition's `place_frame` / `place_<modifier>` ({place}, e.g. uneasy); a
+    named companion fills `who_frame` / `who_<modifier>` ({who}; no table uses it today). Without one, or where
     the table has no such key, the plain `frame` and modifiers stand."""
     if name not in cond_defs:
         raise KeyError(f"Unknown condition {name!r}; available in conditions.toml: {sorted(cond_defs)}")

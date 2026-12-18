@@ -3,18 +3,18 @@
 # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
 # under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
 # applied only where it plainly bears. Code sets tired from the late-night flag.
-# During an episode the Narrator can add conditions and clear active ones.
-# After an episode the resident's growth Chronicler can set its conditions
-# for one or two of that resident's played episodes.
+# During an episode the Narrator chooses conditions and their duration (`future_episodes`),
+# and clears temporary conditions added during the current episode.
 # A table may also give `place_frame` / `place_<modifier>` ({place}) or `who_frame` /
-# `who_<modifier>` ({who}), used when the condition names a place or a companion.
+# `who_<modifier>` ({who}) where code expands a named place or companion; when the Narrator
+# sets a companion- or place-specific condition (`fond`, `drawn_to`, `uneasy`), it names that
+# companion or place directly in the `frame` it writes.
 #
-# `set_by` (required) says who may set each condition: "code", "narrator" or "growth".
-# Code reads the roles from here (tools/venus_context.py condition_names_set_by): the
-# growth Chronicler's permitted names, and the standing list the narrator is shown
-# when `[narrator_resolve] standing_conditions` in block-text.toml has a heading. The
-# narrator may still write a condition of its own; naming one of its standing
-# conditions fills in the frame and good-at / poor-at it leaves empty.
+# `set_by` (required) says who may set each condition: "code", "narrator", or (reserved) "growth".
+# Code reads the roles from here (tools/venus_context.py condition_names_set_by) to build the
+# standing list shown to the Narrator under `[narrator_resolve] standing_conditions` in block-text.toml.
+# The Narrator may still write a condition of its own; naming one of its standing conditions fills in
+# any `frame`, `good_at`, or `poor_at` left empty.
 
 [tired]
 set_by = ["code"]
@@ -32,13 +32,13 @@ frame = "Something unsettled you earlier; your nerves stay taut."
 poor_at = "keeping your composure"
 
 [emboldened]
-set_by = ["growth"]
+set_by = ["narrator"]
 frame = "Something went well in a recent episode; you feel steadier than usual."
 good_at = "pressing on toward something uncertain"
 
 [uneasy]
-set_by = ["growth"]
-# Chronicler names the specific place when setting this condition across episodes.
+set_by = ["narrator"]
+# Narrator names the specific place in `frame`.
 frame = "Something about a particular place still sits wrong with you; you are slower to settle there."
 poor_at = "keeping your composure in that place"
 place_frame = "Something about {place} still sits wrong with you; you are slower to settle there."
@@ -86,27 +86,23 @@ frame = "A small want has been answered and your body feels pleasantly settled; 
 good_at = "staying content where you are"
 poor_at = "working up urgency over minor commotion"
 
-# ---- Resident Growth Chronicler-set non-distress conditions (across episodes) ----
+# ---- Narrator-set conditions that often carry across episodes (name the companion or place in `frame`) ----
 
 [fond]
-set_by = ["growth"]
-# Chronicler names the specific companion when setting this condition across episodes.
-frame = "A warm moment with someone lingers in you; you feel softer and easier to draw closer around them."
+set_by = ["narrator"]
+# Narrator sets from a warm shared moment or exchange; name the companion in `frame` and set `future_episodes` if it carries on.
+frame = "A warm moment with a companion lingers in you; you feel softer and easier to draw closer around them."
 good_at = "reading and answering a companion's gentle cues"
-who_frame = "A warm moment with {who} still lingers in you; you feel softer and easier to draw closer around them."
-who_good_at = "reading and answering {who}'s cues"
 
 [drawn_to]
-set_by = ["growth"]
-# Chronicler names the specific place when setting this condition across episodes (positive counterpart to uneasy).
-frame = "A particular place still tugs warmly at your curiosity; you feel glad to wander back there."
+set_by = ["narrator"]
+# Narrator sets when a place tugs warmly at a resident's curiosity; name the place in `frame` and set `future_episodes` if it carries on.
+frame = "A particular place tugs warmly at your curiosity; you feel glad to linger or wander back there."
 good_at = "noticing small changes or hidden corners in that place"
-place_frame = "{place} still tugs warmly at your curiosity; you feel glad to wander back there."
-place_good_at = "noticing small changes or hidden corners at {place}"
 
 [tickled]
-set_by = ["growth"]
-# Chronicler sets across episodes after a quietly funny, mischievous, or absurd night.
-frame = "Something quietly absurd from a recent night still amuses you, leaving a sly, playful glint in how you meet the world."
+set_by = ["narrator"]
+# Narrator sets from a quietly funny, mischievous, or absurd moment (works immediately and can carry across episodes via `future_episodes`).
+frame = "Something quietly absurd still amuses you, leaving a sly, playful glint in how you meet what comes next."
 good_at = "finding the funny or playful angle in a strange moment"
 poor_at = "taking solemn omens seriously"
