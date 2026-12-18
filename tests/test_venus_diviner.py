@@ -226,7 +226,7 @@ def test_section_6_wording_is_in_place_verbatim():
     job = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
     kind_line = blocks[0].rstrip('\n')
     assert job.count(kind_line) == 1
-    assert job.count('  - `name`: a short phrase.\n' + kind_line + '\n  - `carries`:') == 1
+    assert job.count(kind_line + '\n  - `name`: a short phrase.\n  - `carries`:') == 1  # kind moved before name
     old_tie, new_tie = quotes
     assert job.count(new_tie) == 1 and old_tie not in job
     labels = vd.vctx.load_block_text()['diviner_story']
@@ -236,12 +236,12 @@ def test_section_6_wording_is_in_place_verbatim():
     assert all(block_text.count(line) == 1 for line in blocks[1].strip().splitlines())
 
 
-def test_kind_is_a_required_string_right_after_name():
+def test_kind_is_a_required_string_before_name():
     happening = vd.build_schema(['Porch'])['properties']['happenings']['items']
     assert happening['properties']['kind'] == {'type': 'string'}
     assert 'kind' in happening['required']
     order = list(happening['properties'])
-    assert order.index('kind') == order.index('name') + 1
+    assert order.index('kind') == 0 and order.index('name') == 1  # chosen before it is named (D1a review)
 
 
 def test_kind_is_checked_for_leaks_like_the_other_text_fields():

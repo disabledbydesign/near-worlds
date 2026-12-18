@@ -48,7 +48,8 @@ QUIET_DAY = {"note": "Nothing happened on Venus today: the PC was not used, or n
 WOVEN = ("woven_into_the_currents", "woven_into_the_soul", "woven_into_the_cosmology", "woven_into_places_and_residents")
 # `kind` (D1a) follows `name`, as in diviner-job.md: the Diviner labels the sort of event before
 # writing it. Code keeps it in the world record and lists recent kinds back to the Diviner only.
-HAPPENING_FIELDS = ("name", "kind", "carries") + WOVEN + ("what_begins", "where", "how_it_can_be_sensed", "what_it_leaves_open")
+# `kind` comes first so the sort of event is chosen before it is named and imagined (D1a review).
+HAPPENING_FIELDS = ("kind", "name", "carries") + WOVEN + ("what_begins", "where", "how_it_can_be_sensed", "what_it_leaves_open")
 
 
 def build_schema(places: list) -> dict:
