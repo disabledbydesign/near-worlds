@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, Brief 7 S1/S-1 holding-mood & comedy wording, and Brief 8 `moods.toml`, non-distress `conditions.toml`, remaining startle wording, and `promote` consistency fixes) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, Brief 7 S1/S-1 holding-mood & comedy wording, Brief 8 `moods.toml` / non-distress `conditions.toml` / startle & `promote` cleanups, and Brief 9 wider-register examples, condition cues, standing-conditions heading, and narrator-set `fond`/`drawn_to`/`tickled`) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -22,7 +22,8 @@
 | **10. §4.7 — 2-ep traits, note `promote`, Diviner silt** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.7 / Brief 4) |
 | **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5; 1B + 2B selected) |
 | **12. S1 holding follows mood, S-1 comedy, Brief 6 fixes** | `prompts/block-text.toml`, `prompts/roles/narrator-judge.md`, `prompts/roles/narrator-job.md`, `prompts/roles/narrator-resolve.md`, `prompts/roles/chronicler-growth-resident.md` | Agreed (§4.8 / Briefs 6 & 7) |
-| **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Agreed (Brief 8; per-resident `[mood_tells]` staged for `world/`) |
+| **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Built & merged (Brief 8) |
+| **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Agreed 1–5; item 6 pending Human confirm (Brief 9) |
 
 ---
 
@@ -1000,4 +1001,100 @@ poor_at = "taking solemn omens seriously"
 4. **`prompts/block-text.toml` (`[world_passes]` `themes_rule`, line 256):**
    ```toml
    themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
+   ```
+
+---
+
+## 14. Wider-Register Examples, Condition Cues, Standing-Conditions Heading, and Narrator `fond`/`drawn_to`/`tickled` (Brief 9)
+
+### 14.1 Replacement condition example (`prompts/roles/narrator-resolve.md`, lines 19–23)
+
+Line 19's lead-in sentence stays unchanged (`For example, if \`condition-cat-01\` was added earlier in **this** episode (not marked \`"carried_from_earlier_episode": true\`), the condition fields of their outcome might be:`). Replace the JSON line (line 22) with:
+
+```json
+{"conditions_add": [{"name": "charmed", "frame": "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back.", "good_at": "meeting something strange with open attention", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
+```
+
+### 14.2 Balanced `room_events` bullet (`prompts/roles/narrator-resolve.md`, line 24)
+
+```markdown
+- `room_events`: array (empty `[]` if nothing notable happened in the open) of `{ "place": exact_place, "event": 1 concise outward sentence }` capturing any striking visible moment that anyone awake in that place would witness in real time (for example, someone curling into a warm patch of light, a playful paw-tap sending a pebble skittering across the planks, an ink ribbon stretching to mirror a drifting moth, or a resident suddenly blanching pale and jetting back). Never include private thoughts.
+```
+
+### 14.3 Widened `what_lingers` line (`prompts/roles/resident-journal.md`, line 15)
+
+```markdown
+- `what_lingers`: whatever stays with you into the next episode—a small delight, fondness, quiet want, odd detail you are fixated on, private theory (even a mistaken one), mild amusement, or unease—or a brief note that the night settled cleanly and nothing particular stayed behind. One or two sentences.
+```
+
+### 14.4 Cues tying non-distress conditions to existing moments (`prompts/roles/narrator-resolve.md`, sub-bullet under `conditions_add`, line 16)
+
+Place as a nested sub-bullet immediately beneath line 16 (`conditions_add`):
+
+```markdown
+    - When a non-distress condition fits (always grounded in what happened, and for any feeling, only when the resident's own reply expressed it):
+      - a natural 20 (`critical success`) or *"works, with something extra"* can leave a resident `charmed`, `giddy`, or `emboldened`;
+      - a harmless comic natural 1 (`critical failure`) can leave a light-hearted resident `giddy` or `tickled` rather than `shaken`;
+      - curling into warmth, lingering in stillness, or finishing a small routine can leave a resident `warmed`, `at_ease`, or `sated`;
+      - staying absorbed in one texture, curio, or detail over several rounds can leave a resident `absorbed`;
+      - a warm exchange or a place that keeps drawing them back can leave a resident `fond` or `drawn_to` (name the companion or place inside `frame`, and set `future_episodes` if it carries past tonight).
+```
+*(If Item 6 below is not adopted, drop `"or tickled"` and the fifth sub-bullet.)*
+
+### 14.5 Standing-conditions heading (`prompts/block-text.toml` & `prompts/roles/narrator-resolve.md`)
+
+1. **`prompts/block-text.toml` (`[narrator_resolve]` `standing_conditions`, line 287):**
+   ```toml
+   standing_conditions = "### Standing conditions you may draw on"
+   ```
+
+2. **Updated sentence inside `conditions_add` (`prompts/roles/narrator-resolve.md`, line 16 — replaces `You may create a fitting condition or draw on an existing one.`):**
+   ```markdown
+   You may draw on any name listed under `### Standing conditions you may draw on` (code fills in its default `frame` and `good_at` / `poor_at` wherever you leave them empty, or you may customize `frame` to name a specific companion or place) or create a fitting condition of your own.
+   ```
+
+### 14.6 Moving `fond`, `drawn_to`, and `tickled` to Narrator conditions (`prompts/conditions.toml`, pending Human confirmation)
+
+1. **Revised header (`prompts/conditions.toml`, lines 1–17):**
+   ```toml
+   # Conditions a resident can carry through an episode (agreed in docs/story-machinery.md, "Conditions").
+   #
+   # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
+   # under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
+   # applied only where it plainly bears. Code sets tired from the late-night flag.
+   # During an episode the Narrator chooses conditions and their duration (`future_episodes`),
+   # and clears temporary conditions added during the current episode.
+   # A table may also give `place_frame` / `place_<modifier>` ({place}) or `who_frame` /
+   # `who_<modifier>` ({who}) where code expands a named place or companion; when the Narrator
+   # sets a companion- or place-specific condition (`fond`, `drawn_to`, `uneasy`), it names that
+   # companion or place directly in the `frame` it writes.
+   #
+   # `set_by` (required) says who may set each condition: "code", "narrator", or (reserved) "growth".
+   # Code reads the roles from here (tools/venus_context.py condition_names_set_by) to build the
+   # standing list shown to the Narrator under `[narrator_resolve] standing_conditions` in block-text.toml.
+   # The Narrator may still write a condition of its own; naming one of its standing conditions fills in
+   # any `frame`, `good_at`, or `poor_at` left empty.
+   ```
+   *(Note for the Human: `emboldened` and `uneasy` currently also have `set_by = ["growth"]`—if the Chronicler never sets conditions, adding `"narrator"` to those two as well will surface them under `### Standing conditions you may draw on` too.)*
+
+2. **Revised tables (`prompts/conditions.toml`):**
+   ```toml
+   [fond]
+   set_by = ["narrator"]
+   # Narrator sets from a warm shared moment or exchange; name the companion in `frame` and set `future_episodes` if it carries on.
+   frame = "A warm moment with a companion lingers in you; you feel softer and easier to draw closer around them."
+   good_at = "reading and answering a companion's gentle cues"
+
+   [drawn_to]
+   set_by = ["narrator"]
+   # Narrator sets when a place tugs warmly at a resident's curiosity; name the place in `frame` and set `future_episodes` if it carries on.
+   frame = "A particular place tugs warmly at your curiosity; you feel glad to linger or wander back there."
+   good_at = "noticing small changes or hidden corners in that place"
+
+   [tickled]
+   set_by = ["narrator"]
+   # Narrator sets from a quietly funny, mischievous, or absurd moment (works immediately and can carry across episodes via `future_episodes`).
+   frame = "Something quietly absurd still amuses you, leaving a sly, playful glint in how you meet what comes next."
+   good_at = "finding the funny or playful angle in a strange moment"
+   poor_at = "taking solemn omens seriously"
    ```
