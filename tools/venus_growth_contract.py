@@ -267,6 +267,7 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
         if anchor:
             world["knowledge"].insert(min(1, len(world["knowledge"])), anchor)
     world["known_places"], map_history = resident_map.apply_edits(resident_map.entries(character, resident), draft["known_places"], resident=resident, episode=episode, allowed=allowed, known_residents=targets)
+    map_history.extend(resident_map.dedupe_spatial_relationships(world["known_places"]))
     if resident == "inkblob":
         body = result.setdefault("body", {})
         body["form_vocabulary"] = edit_list(body.get("form_vocabulary") or [], draft["form_vocabulary"],

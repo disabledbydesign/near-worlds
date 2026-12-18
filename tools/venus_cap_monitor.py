@@ -28,6 +28,8 @@ def track_caps(
     active_ids: list[str],
     episode_num: int,
     warn_after: int = 3,
+    *,
+    place_knowledge_cap: int = 15,
 ) -> tuple[dict[str, Any], list[str]]:
     """Return the new monitor and warning strings; never mutate any input.
 
@@ -70,7 +72,7 @@ def track_caps(
             if not isinstance(place, dict) or not isinstance(place.get("id"), str):
                 continue
             key = place["id"]
-            samples.append((f"resident.{rid}.known_places.{key}.knowledge", len(_items(place.get("knowledge"))), 15))
+            samples.append((f"resident.{rid}.known_places.{key}.knowledge", len(_items(place.get("knowledge"))), place_knowledge_cap))
             samples.append((f"resident.{rid}.known_places.{key}.spatial_relationships", len(_items(place.get("spatial_relationships"))), 12))
         if rid == "inkblob":
             samples.append((f"resident.{rid}.body.form_vocabulary", len(_items(_dict(ch.get("body")).get("form_vocabulary"))), 25))

@@ -16,6 +16,7 @@ import venus_chronicler as vchron  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_consolidation as vconsol  # noqa: E402
 import venus_context as vctx  # noqa: E402
+import venus_growth_contract as vgrowth  # noqa: E402
 from test_world_passes import run, sandbox, scripted  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,14 +114,20 @@ def test_threshold_and_groups_come_from_config_and_sheet():
     character["relationships"] = {"octopus": {"ways": ["a"]}}
     assert [g.scope for g in vconsol.resident_groups("cat", character)] == [
         "resident.cat.world.knowledge", SCOPE, "resident.cat.relationships.octopus.ways"]
-    # form_vocabulary is never a group: its revisions target exactly one entry.
-    assert not any("form_vocabulary" in g.scope for g in vconsol.resident_groups("inkblob", {"body": {"form_vocabulary": ["x"] * 30}}))
+    assert {group.kind for group in vconsol.resident_groups("inkblob", character)} == {
+        "world_knowledge", "emergent_traits", "ways", "form_vocabulary"}
 
 
 def test_config_rejects_a_bad_threshold(monkeypatch):
     real = config._merged_section
     monkeypatch.setattr(config, "_merged_section", lambda s: {**real(s), "consolidation_after_observations": 0} if s == "continuity" else real(s))
     with pytest.raises(ValueError, match="consolidation_after_observations"):
+        config.continuity_settings()
+
+
+def test_config_rejects_an_invalid_place_soft_cap(monkeypatch):
+    monkeypatch.setattr(config, "_merged_section", lambda section: {"place_knowledge_soft_cap": True})
+    with pytest.raises(ValueError, match="place_knowledge_soft_cap"):
         config.continuity_settings()
 
 
@@ -299,6 +306,130 @@ def test_failed_call_is_contained(sandbox):
     assert dossier.startswith(f"# Failure dossier: `{LABEL}`") and "- **Outcome:** Contained." in dossier
     assert "Reply field `revise`, verbatim:" in dossier
     assert (ep_dir / "chronicler" / "chronicler-consolidate-resident-cat-emergent_traits-held.json").exists()
+
+
+def test_new_groups_wait_for_their_own_prompt_rules():
+    character = cat([])
+    character["body"] = {"form_vocabulary": ["x"] * 26}
+    character["world"]["known_places"] = [{"id": "first", "place": "The Dock", "knowledge": [{}] * 3},
+                                         {"id": "second", "place": "The Dock", "knowledge": [{}] * 2}]
+    characters = {"inkblob": character}
+    forms = "resident.inkblob.body.form_vocabulary"
+    first_place = "resident.inkblob.known_places.first.knowledge"
+    monitor, _ = vcap.track_caps({}, {}, characters, ["inkblob"], 1, warn_after=1, place_knowledge_cap=2)
+    assert monitor["scopes"][first_place]["soft_cap"] == 2
+
+    labels = unlabelled()
+    def due() -> list[str]:
+        return [group.scope for group in vconsol.due_groups(monitor, characters, ["inkblob"], 1, 1, block_text=labels)]
+
+    assert due() == []
+    labels["consolidation"]["rules_form_vocabulary"] = "FORMS"
+    assert due() == [forms]
+    labels["consolidation"]["rules_place_knowledge"] = "KNOWLEDGE"
+    assert due() == [forms, first_place]
+
+
+def test_consolidation_schema_rejects_removing_forms_or_places():
+    for invalid in (
+        {**reply(), "remove": [{"index": 3, "experiences": FOLD["experiences"]}]},
+        reply(dict(FOLD, place="A new place")),
+        reply(dict(FOLD, known_places={"revise": [{"replace": [1, 2]}]})),
+    ):
+        assert vgrowth.validate_schema(invalid, vconsol.schema())
+    assert vgrowth.validate_schema(reply(dict(FOLD, replace=[3])), vconsol.schema())
+
+
+def test_place_fold_requires_matching_kind_and_source():
+    character = cat([])
+    first = {"id": "heard-one", "description": "A cold floor.", "kind": "heard_of", "heard_from": "octopus",
+             "episode_id": EP1}
+    second = dict(first, id="heard-two", description="Cold boards.", heard_from="inkblob")
+    character["world"]["known_places"] = [{"id": "dock", "place": "The Dock", "knowledge": [first, second]}]
+    group = next(group for group in vconsol.resident_groups("cat", character) if group.kind == "place_knowledge")
+    fold = vconsol.Consolidation(group=group, character=character, history=[], name="the Cat", episode=1,
+                                recent_ids=[], block_text=unlabelled(), template="{group_label}",
+                                apply_edits=vchron.apply_numbered_edits, check_story_dates=vchron._check_story_dates)
+    assert fold.authorized == {EP1}
+    assert "must share the same kind and source" in fold.check(reply(FOLD))[0]
+    second.update(kind="visited", heard_from="octopus")
+    assert "must share the same kind and source" in fold.check(reply(FOLD))[0]
+
+
+def test_form_and_place_folds_apply_through_the_chronicler(sandbox, monkeypatch):
+    wb, story, _, _ = sandbox
+    shared, characters = vctx.load_characters(wb)
+    inkblob, cat_sheet = characters["inkblob"], characters["cat"]
+    forms = ["A small rounded lantern bell.", "A rounded bell like the lantern.", *[f"Shape {i}." for i in range(25)]]
+    inkblob["body"]["form_vocabulary"] = forms
+    places = cat_sheet["world"]["known_places"]
+    first, second = places[:2]
+    first["knowledge"] = [{"id": f"felt-{i}", "kind": "visited", "description": text,
+                           "experiences": [{"episode_id": EP1, "experience": f"Touch {i}."}]}
+                          for i, text in enumerate(("The planks felt damp.", "The boards felt wet.",
+                                                   "A cool breeze came inland.", "The roped post felt rough."))]
+    first["spatial_relationships"] = [
+        {"id": ident, "kind": "visited", "other_place": second["place"],
+         "description": "You followed the way from one place to the next.", "episode_id": ep}
+        for ident, ep in (("path-one", "episode-001"), ("path-two", "episode-002"))
+    ]
+    before = copy.deepcopy(places)
+    for rid in ("inkblob", "cat"):
+        path = wb / "characters" / f"{rid}.toml"
+        path.write_text(vchron.dump_character_toml(characters[rid], shared, path.read_text(encoding="utf-8")),
+                        encoding="utf-8")
+
+    settings = config.continuity_settings()
+    settings["place_knowledge_soft_cap"] = 2
+    monkeypatch.setattr(config, "continuity_settings", lambda: settings)
+    labels = vctx.load_block_text()
+    labels["consolidation"].update(rules_form_vocabulary="FORMS", rules_place_knowledge="KNOWLEDGE {place}")
+    monkeypatch.setattr(vctx, "load_block_text", lambda *args: labels)
+    group_scopes = ("resident.inkblob.body.form_vocabulary", f"resident.cat.known_places.{first['id']}.knowledge")
+    ledger = vchron.default_ledger()
+    ledger["cap_monitor"] = {"scopes": {
+        scope: {"last_episode": 0, "count": count, "episodes_over_cap": 2, "episodes_without_reduction": 2}
+        for scope, count in zip(group_scopes, (len(forms), len(first["knowledge"])))
+    }}
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+
+    fold_forms = dict(FOLD, text="A small rounded bell like the lantern.")
+    fold_knowledge = dict(FOLD, text="The boards felt damp.")
+    seen, calls = {}, []
+
+    def consolidate(label):
+        if label.startswith("chronicler.consolidate"):
+            return reply() if label.endswith(".verify") else reply(fold_forms if "form_vocabulary" in label else fold_knowledge)
+        return None
+
+    summary = run(sandbox, scripted(seen=seen, calls=calls, override=consolidate))
+    assert summary["validation"]["passed"] and not summary["contained_failures"]
+    assert {c["group"] for c in summary["validation"]["consolidations"]} == set(group_scopes)
+    knowledge_label = next(label for label in calls if ".place_knowledge." in label)
+    assert f"KNOWLEDGE {first['place']}" in seen[knowledge_label][0]["content"]
+    assert '"kind": "visited"' in seen[knowledge_label][0]["content"]
+    assert len([label for label in calls if label.startswith("chronicler.consolidate")]) == 4
+
+    _, saved_characters = vctx.load_characters(wb)
+    assert saved_characters["inkblob"]["body"]["form_vocabulary"] == [fold_forms["text"], *forms[2:]]
+    saved_places = saved_characters["cat"]["world"]["known_places"]
+    assert [(p["id"], p["place"]) for p in saved_places] == [(p["id"], p["place"]) for p in before]
+    assert saved_places[1:] == before[1:]
+    combined, *rest = saved_places[0]["knowledge"]
+    assert combined == {**before[0]["knowledge"][0], "description": fold_knowledge["text"],
+                        "experiences": [*before[0]["knowledge"][0]["experiences"],
+                                        *before[0]["knowledge"][1]["experiences"], *fold_knowledge["experiences"]]}
+    assert rest == before[0]["knowledge"][2:]
+    assert saved_places[0]["spatial_relationships"] == before[0]["spatial_relationships"][:1]
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert ledger["continuity"]["residents"]["inkblob"]["growth_history"][-1]["before"] == forms[:2]
+    map_history = ledger["residents"]["cat"]["map_history"]
+    assert any(entry.get("parents") == ["felt-0", "felt-1"] for entry in map_history)
+    assert any(entry.get("parents") == ["path-one", "path-two"] and entry["episode_ids"] == ["episode-001", "episode-002"]
+               for entry in map_history)
+    monitor, _ = vcap.track_caps(ledger, ledger, saved_characters, ["cat", "inkblob"], 2, place_knowledge_cap=2)
+    assert all(monitor["scopes"][scope]["episodes_without_reduction"] == 1 for scope in group_scopes)
 
 
 # ---- Drafts §8 G11 in place, verbatim ------------------------------------------------------

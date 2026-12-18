@@ -1642,6 +1642,7 @@ def validate_and_prepare_updates(
                 known_residents=set(r_slice.get("eligible_relationship_targets") or []),
             )
             world_tbl["known_places"] = updated_map
+            map_changes.extend(vrmap.dedupe_spatial_relationships(updated_map))
             map_history = res_led.setdefault("map_history", [])
             known_ids = {h.get("id") for h in map_history}
             for place in current_map:
@@ -2623,6 +2624,8 @@ def run_chronicler(
     all_places = vctx.seed_places_list(seed_text)
     valid_places = set(all_places)
     block_text = vctx.load_block_text()
+    continuity_settings = config.continuity_settings()
+    place_knowledge_cap = continuity_settings["place_knowledge_soft_cap"]
     prior_ledger = load_ledger(sdir)
     if int(prior_ledger.get("last_episode", 0)) and "continuity" not in prior_ledger:
         raise RuntimeError("Existing story ledger predates the new continuity records; preserve it and migrate its episode history before running the new Chroniclers.")
@@ -2870,7 +2873,7 @@ def run_chronicler(
             item = {**place, "number": number}
             for key in ("knowledge", "spatial_relationships"):
                 item[key] = [{**entry, **({"heard_from": None} if entry.get("kind") == "heard_of" and "heard_from" not in entry else {}), "number": i} for i, entry in enumerate(place.get(key) or [], 1)]
-                if len(item[key]) > (15 if key == "knowledge" else 12):
+                if len(item[key]) > (place_knowledge_cap if key == "knowledge" else 12):
                     item[key + "_consolidation_note"] = "Above the soft guide; weave genuinely overlapping entries when helpful. Nothing is cut automatically."
             numbered_map.append(item)
         growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + json.dumps(numbered_map, ensure_ascii=False, indent=1)
@@ -3081,9 +3084,9 @@ def run_chronicler(
             pending_deep_reply=prepared["next_ledger"].get("pending_deep_reply") if res_id == "anglerfish" else None,
         )
         prepared["resident_states_md"][res_id] = _render_history(scope, resident=True, include_recent=False) + "\n" + state
-    escalate_after = config.continuity_settings()["consolidation_after_observations"]
+    escalate_after = continuity_settings["consolidation_after_observations"]
     cap_monitor, cap_warnings = track_caps(prior_ledger, prepared["next_ledger"], prepared["next_characters"], active_ids,
-                                           episode_num, warn_after=escalate_after)
+                                           episode_num, warn_after=escalate_after, place_knowledge_cap=place_knowledge_cap)
     # Keep archived monitor state for skipped groups, including settled consolidation counts.
     for prefix, saved in (("resident.", reused_residents), ("world.", reused_world)):
         if saved is None:
@@ -3107,7 +3110,8 @@ def run_chronicler(
     consolidations = [] if reused_residents is None else list(
         reused_residents["summary"]["validation"].get("consolidations") or []
     )
-    due = vconsol.due_groups(cap_monitor, prepared["next_characters"], active_ids, episode_num, escalate_after) \
+    due = vconsol.due_groups(cap_monitor, prepared["next_characters"], active_ids, episode_num, escalate_after,
+                            block_text=block_text) \
         if prepared["validation"]["passed"] and reused_residents is None else []
     consolidate_job = (role_dir / "chronicler-consolidate.md").read_text(encoding="utf-8") if due else ""
     for group in due:
@@ -3124,7 +3128,7 @@ def run_chronicler(
         attempts: list[dict[str, Any]] = []
         try:
             result = vconsol.run_group(task, caller=caller, call_with_retry=_call_with_one_retry, chron_dir=chron_dir,
-                                       max_verifications=config.continuity_settings().get("growth_verification_calls", 3),
+                                       max_verifications=continuity_settings["growth_verification_calls"],
                                        attempts=attempts)
         except vdrafts.DraftLoopError as exc:
             failure = _call_failure(group.label, exc, attempts)
@@ -3149,8 +3153,10 @@ def run_chronicler(
         call_timings[group.label] = result["seconds"]
         outcome = "folded" if result["records"] else "nothing_to_fold"
         if result["records"]:
-            vconsol.set_items(character, group, result["after"])
+            vconsol.set_items(character, group, result["after_items"])
             scope.setdefault("growth_history", []).extend(result["records"])
+            if result["map_history"]:
+                prepared["next_ledger"]["residents"][rid].setdefault("map_history", []).extend(result["map_history"])
             prepared["resident_change_notes"].setdefault(rid, []).append(
                 f"{group.fallback_label} consolidated ({count_before} -> {len(result['after'])})")
             try:
