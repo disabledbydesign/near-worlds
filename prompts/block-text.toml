@@ -246,7 +246,7 @@ recent_episode_other_mode = "Episode {episode} (told in {mode} mode):"
 # D1a: the kinds the Diviner gave its own happenings over the last
 # [continuity].recent_kinds_episodes world episodes (tools/venus_context.py _gen_diviner_story_so_far).
 recent_kinds = "### Kinds of happenings recently set in motion"
-recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let tonight span fresh scales and textures:"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
 recent_kinds_item = "- Episode {episode}: {kinds}"
 
 [world_passes]
@@ -370,15 +370,15 @@ multinatural_clause = ", while also recognizing that the material world itself m
 # await wording. Left empty, code leaves the label out as described on each key.
 # {group_label} for each resident sheet list ({name} is the resident, {who} the other resident of a `ways` list).
 # Left empty, code shows the list's field name (`world.knowledge`, `emergent_traits`, `relationships.{who}.ways`).
-group_world_knowledge = ""
-group_emergent_traits = ""
-group_ways = ""
+group_world_knowledge = "{name}'s `world_knowledge`"
+group_emergent_traits = "{name}'s `emergent_traits`"
+group_ways = "{name}'s relationship `ways` with {who}"
 # Heading over the numbered entries (shown as JSON with each entry's recorded experiences). Empty: no heading line.
-entries_heading = ""
+entries_heading = "## Numbered entries to review"
 # The recent episode IDs that may also be cited ({authorized}). Empty: only the IDs shown on the entries may be cited.
-episodes_intro = ""
+episodes_intro = "Cite episode IDs already recorded on the combined entries, or any of these supplied episode IDs when weaving together older entries that carry no recorded sources: {authorized}."
 # The user message that asks for the reply. Empty: the call sends the system message alone.
-request = ""
+request = "Review the numbered entries above, fold only genuinely overlapping items together with `revise`, and return JSON (or empty lists if nothing genuinely overlaps)."
 # The instruction on each preview check. Empty: the resident Chroniclers' preview-check instruction
 # (tools/venus_chronicler_drafts.py RESIDENT_VERIFY_INSTRUCTION) is sent.
-verify = ""
+verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."

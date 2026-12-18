@@ -48,12 +48,19 @@ def observe(monitor_ledger: dict, character: dict, episode: int) -> tuple[dict, 
     return {"cap_monitor": monitor}, warnings
 
 
+def unlabelled():
+    """block-text with every [consolidation] label empty: exercises code's fallbacks."""
+    labels = copy.deepcopy(vctx.load_block_text())
+    labels["consolidation"] = {key: "" for key in labels["consolidation"]}
+    return labels
+
+
 def task(character=None, hist=None, block_text=None) -> vconsol.Consolidation:
     character = character or cat()
     return vconsol.Consolidation(
         group=vconsol.resident_groups("cat", character)[1], character=character,
         history=history() if hist is None else hist, name="the Cat", episode=1, recent_ids=[EP1],
-        block_text=block_text or vctx.load_block_text(), template=(ROOT / "prompts" / "roles" / "chronicler-consolidate.md").read_text(encoding="utf-8"),
+        block_text=block_text or unlabelled(), template=(ROOT / "prompts" / "roles" / "chronicler-consolidate.md").read_text(encoding="utf-8"),
         apply_edits=vchron.apply_numbered_edits, check_story_dates=vchron._check_story_dates)
 
 
@@ -134,7 +141,7 @@ def test_settle_monitor_restarts_after_a_completed_call_and_keeps_the_streak_aft
 
 def test_input_fills_the_prompt_and_shows_entries_with_their_recorded_sources():
     messages = task().messages()
-    assert len(messages) == 1 and messages[0]["role"] == "system"  # [consolidation] request is still empty
+    assert len(messages) == 1 and messages[0]["role"] == "system"  # request label empty: system message only
     system = messages[0]["content"]
     assert system.startswith("You are running a focused consolidation pass on one overgrown list: **`emergent_traits`**.")
     assert "Preserve the Cat's second-person (`you`/`your`) lived perspective in plain, direct words—concrete" in system
@@ -303,5 +310,12 @@ def test_g11_prompt_text_is_in_place_verbatim():
     labels = vctx.load_block_text()["chronicler"]
     assert labels["consolidate_voice_resident"] == "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
     assert labels["consolidate_voice_world"] == "the world chronicler's past-tense, tactile lakeside register"
-    # Labels the drafts do not give stay empty until written.
-    assert set(vctx.load_block_text()["consolidation"].values()) == {""}
+    # Gemini's section 15.4 wording for the [consolidation] labels is in place verbatim.
+    s15 = drafts.split("### 15.4 G11 `[consolidation]` labels", 1)[1]
+    toml_block = re.search(r"```toml\n(.*?)\n```", s15, flags=re.S).group(1)
+    written = block_text.split("[consolidation]\n", 1)[1].split("\n[", 1)[0].splitlines()
+    for line in toml_block.splitlines()[1:]:
+        assert line in written
+    real = task(block_text=vctx.load_block_text()).messages()
+    assert [m["role"] for m in real] == ["system", "user"]
+    assert "**the Cat's `emergent_traits`**" in real[0]["content"] and "## Numbered entries to review" in real[0]["content"]

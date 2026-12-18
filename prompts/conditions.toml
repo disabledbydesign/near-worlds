@@ -33,7 +33,7 @@ poor_at = "keeping your composure"
 
 [emboldened]
 set_by = ["narrator"]
-frame = "Something went well in a recent episode; you feel steadier than usual."
+frame = "Something went cleanly your way, leaving a quiet steadiness in you that makes uncertain ground easier to meet."
 good_at = "pressing on toward something uncertain"
 
 [uneasy]
