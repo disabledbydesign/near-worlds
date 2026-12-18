@@ -1,6 +1,6 @@
-import copy
 """Plan §4.8 (emotional register), code parts: §11 narrator wording in place, S-1 comic natural 1s,
 S6 mood in opening recall, S1 mood plumbing for the failed-holding line, unrequested reactions dropped."""
+import copy
 import json
 import sys
 from pathlib import Path
