@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, and Brief 5 narrator body-not-reaction wording) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, and Brief 7 S1/S-1 holding-mood & comedy wording) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -20,7 +20,8 @@
 | **8. Track D — G1, G2, G3, G4, G5, G6, G7(a), G11** | World & resident chronicler prompts, `prompts/block-text.toml`, Test 1–4 slices | G1–G2, G11 agreed; G3–G6 Tests 1–4; G7(a) in Track C replay |
 | **9. C3 — Carried-in conditions** | `prompts/roles/narrator-resolve.md`, `tools/venus_context.py` | Agreed (C3 code built; narrator marker pending) |
 | **10. §4.7 — 2-ep traits, note `promote`, Diviner silt** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.7 / Brief 4) |
-| **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5) |
+| **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5; 1B + 2B selected) |
+| **12. S1 holding follows mood, S-1 comedy, Brief 6 fixes** | `prompts/block-text.toml`, `prompts/roles/narrator-judge.md`, `prompts/roles/narrator-job.md`, `prompts/roles/narrator-resolve.md`, `prompts/roles/chronicler-growth-resident.md` | Agreed (§4.8 / Briefs 6 & 7) |
 
 ---
 
@@ -276,7 +277,7 @@ Apply these exact edits alongside the `developing_notes` block above so `world_k
 ### Equal-prominence JSON fragments for `developing_notes`
 
 ```markdown
-- Starting a new developing note (`start`): `{"text":"When the overhead glow stalled twice, you held motionless waiting for a third pulse.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
+- Starting a new developing note (`start`): `{"text":"You lingered after the overhead shimmer stalled twice, waiting to see whether a third pulse would follow—too early to tell whether you will keep watching for it.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
 - Extending an existing developing note (`append_experience`): `{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"You paused beside the sill again as the lantern light dipped, waiting to see if the rhythm returned."}]}`
 - Quieting a promoted or spent note (`set_status`): `{"id":"<supplied-note-id>","status":"quiet"}`
 ```
@@ -311,7 +312,7 @@ Add under `## Output rules (JSON)`:
 #### 3. `prompts/roles/chronicler-growth-resident.md`
 Add under `## Your knowledge is partial`:
 ```markdown
-- **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting facts of home (such as who shares The Study).
+- **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
 ```
 
 Update the fictional illustrations (lines 63–65) so `developing_notes`, `ways_append`, and `experiences` all model past tense consistently:
@@ -693,3 +694,61 @@ Choose **2A** or **2B** to replace the second sentence of `conditions_add`:
   ```markdown
   A condition is a temporary circumstance, bodily state, environmental factor, or feeling grounded strictly in what actually happened and what the resident's own reply expressed (whether soaked, chilled, absorbed, emboldened, playful, or unsettled)—never impose an emotional state the resident did not show.
   ```
+
+---
+
+## 12. Failed Holding Follows Mood (S1), Comedy Stays Comic (S-1), and Brief 6 Fixes (Briefs 6 & 7)
+
+### 12.1 Failed holding roll follows the resident's mood (S1)
+
+1. **Resident-facing `[holding]` wrapper (`prompts/block-text.toml`, replacing Option 1B's wrapper with `{mood}`):**
+   ```toml
+   [holding]
+   # A failed holding roll, in a round or an exchange (Option 1B + S1).
+   reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+   ```
+
+2. **Judge's `holding_checks` block (`prompts/roles/narrator-judge.md`, lines 13–17 — combines S1 + S-1 comic mishap rule):**
+   ```markdown
+   - `holding_checks`: array (empty `[]` if none—and `[]` is normal for most rounds) of residents met with a **sharp, sudden, or intense physical jolt or pull** this round strong enough that their body might act on impulse before their mind chooses. Do **not** call for a holding check over ordinary curiosity, ambient hums, slow strangeness, mild eeriness, or another resident's harmless comic mishap (a tumble, slip, or awkward splash stays funny, never a nerve check):
+     - `resident`: resident slug.
+     - `applies`: exact `nerve` or condition exception phrases from their sheet if any bear (`[]` if none).
+     - `touched`: short phrase naming what aspect of their sheet, body, or senses the moment touched.
+     - `what`: short phrase naming the sudden jolt or pull that caught them off guard.
+   ```
+
+3. **Narrator job `reaction` bullet (`prompts/roles/narrator-job.md`, line 15):**
+   ```markdown
+     - **`reaction` (failed Holding roll):** something sharp or sudden hits the resident's body before they can steady themselves—describe only the physical jolt, rush, pressure, or sensory shock that meets their body, leaving the involuntary bodily impulse (shaped by their own mood and nature) for the resident to play next.
+   ```
+
+4. *(Optional alignment for `prompts/explain/dice-resident.md`, line 4):*
+   ```markdown
+   - **Holding (nerve):** Rolled automatically when something sharp or sudden hits you before you can steady yourself. On a fail, your body acts on impulse before you choose—in the direction your current mood and nature lean—and you go on from there.
+   ```
+
+---
+
+### 12.2 Comedy stays comic & held rolls leave no shadow of threat (S-1)
+
+1. **`prompts/roles/narrator-judge.md` (line 13):** Covered directly in §12.1 above (`...or another resident's harmless comic mishap (a tumble, slip, or awkward splash stays funny, never a nerve check)`).
+2. **`prompts/roles/narrator-resolve.md` (add right after `holding_reaction` on line 13, or inside `outcome` on line 12):**
+   ```markdown
+   When a resident **held** a Holding roll (`held`), the moment passes cleanly without rattling them—leave `holding_reaction: null` and keep `outcome` free of lingering threat, dread, or unease.
+   ```
+
+---
+
+### 12.3 Brief 6 leftovers (`prompts/roles/chronicler-growth-resident.md` — also updated in-place in §7 & §8 G1)
+
+1. **G1 "Tense by field" bullet (no place names; safe for Anglerfish visibility):**
+   ```markdown
+   - **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
+   ```
+
+2. **Replacement `start` example for a developing note (open, unfinished thread rather than a habit; no place names):**
+   ```markdown
+   - Starting a new developing note (`start`): `{"text":"You lingered after the overhead shimmer stalled twice, waiting to see whether a third pulse would follow—too early to tell whether you will keep watching for it.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
+   ```
+
+*(Brief 6 item 3 — line 11 applying on every night, coordinated with the 2-episode trait threshold — is already covered by §10.1 above.)*
