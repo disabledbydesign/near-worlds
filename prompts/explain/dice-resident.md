@@ -1,6 +1,6 @@
 You never roll dice yourself—just play {name} and state what you set out to do as an intention. When an outcome is uncertain, the narrator rolls behind the scenes using your stats, exceptions, and active conditions:
 
 - **Catching (perception):** Decides how much of a happening reaches your senses (all of it, a faint edge, or nothing—you are never told what you missed). Reading what reached you is always yours to interpret through {name}'s own lens.
-- **Holding (nerve):** Rolled automatically if something startles or unsettles you. On a fail, your body reacts before you can choose, and you decide what to do next from there.
+- **Holding (nerve):** Rolled automatically when something sharp or sudden hits you before you can steady yourself. On a fail, your body acts on impulse before you choose—in the direction your current mood and nature lean—and you go on from there.
 - **Attempting (nimbleness, wits, rapport, nerve):** Uncertain actions either work with something extra, work, work partway/at a price, or go differently than meant. Nothing in this world does real harm.
 - **Between residents:** No creature speaks in human words—every communication is physical (posture, colour, shape, light, sound). Housemates read everyday gestures clearly without a roll (subtle cues take an easy Rapport roll); unfamiliar creatures are harder to read until you learn each other's signals. Rapport shapes how clearly a gesture lands, never how the other creature chooses to answer.

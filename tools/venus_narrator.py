@@ -155,6 +155,32 @@ def filter_valid_applies(
     return valid
 
 
+def standing_condition_key(name: str) -> str:
+    """A condition name as the narrator's standing list is matched: case, spaces and hyphens set
+    aside, so "At ease", "at-ease" and "at_ease" (or "drawn to") all meet the file's underscored name."""
+    return re.sub(r"[\s_-]+", "_", name.strip().casefold()).strip("_")
+
+
+def _with_standing_condition(added: Any, cond_defs: dict[str, dict], standing: dict[str, str]) -> Any:
+    """A narrator's `conditions_add` item that names one of its standing conditions (conditions.toml
+    `set_by` includes "narrator") takes the file's name, and its frame and good_at / poor_at where the
+    narrator left them empty. Any other item, including a growth- or code-only name, is unchanged.
+    Names match by standing_condition_key()."""
+    if not isinstance(added, dict) or not isinstance(added.get("name"), str):
+        return added
+    keyed = {standing_condition_key(k): v for k, v in standing.items()}
+    name = keyed.get(standing_condition_key(added["name"]))
+    if not name:
+        return added
+    spec = cond_defs[name]
+    filled = dict(added, name=name)
+    if not (isinstance(added.get("frame"), str) and added["frame"].strip()) and spec.get("frame"):
+        filled["frame"] = spec["frame"]
+    if not any(isinstance(added.get(k), str) and added[k].strip() for k in ("good_at", "poor_at")):
+        filled.update({k: spec.get(k) for k in ("good_at", "poor_at")})
+    return filled
+
+
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -354,6 +380,20 @@ def exchange_mediation_schema() -> dict:
         },
         "required": ["what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
     }
+
+
+NATURAL_1_HOLDING_IGNORED = "the speaker's communication roll was a natural 1 (a harmless comic mishap), so no holding roll"
+
+
+def exchange_holding_ignored(mediation: dict, comm_roll: "vdice.Roll | None") -> str | None:
+    """S-1: why an exchange beat's `triggers_holding` is not acted on, or None to roll as asked.
+
+    A natural 1 on the speaker's communication roll is a harmless comic mishap. Whatever the
+    narrator says, it never becomes a holding roll for the listener; the request is kept on record.
+    """
+    if mediation.get("triggers_holding") and comm_roll is not None and comm_roll.natural_1:
+        return NATURAL_1_HOLDING_IGNORED
+    return None
 
 
 def _exchange_relationship(characters: dict, speaker: str, listener: str) -> tuple[str, list[str], str | None, str | None]:
@@ -763,6 +803,13 @@ def run_episode(
     valid_places = set(all_places)
     places_toml = vctx.load_places(wb)
     cond_defs = vctx.load_conditions()
+    narrator_standing = {standing_condition_key(n): n for n in vctx.condition_names_set_by("narrator")}
+    mood_defs = vctx.load_moods(board=shared.get("board"))
+
+    def _roll_conditions(st: dict[str, Any]) -> list[dict[str, Any]]:
+        """Active conditions, plus the starting mood's good_at / poor_at when moods.toml gives them."""
+        mood_cond = vctx.mood_as_condition(mood_defs, st.get("mood"))
+        return [*st["conditions"], *([mood_cond] if mood_cond else [])]
 
     def _starting_conditions(res_id: str) -> list[dict[str, Any]]:
         conds: list[dict[str, Any]] = [dict(cond_defs["tired"])] if tired else []
@@ -825,7 +872,7 @@ def run_episode(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=q_tags, embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
-            max_items=ecfg["max_items"], max_chars=ecfg["max_chars"],
+            **vm.recall_limits(stored_memories, res_id, ecfg),
         )
         for memory in result.memories:
             record = memory.record
@@ -923,7 +970,8 @@ def run_episode(
         eligible = _eligible_places_for(res_id, characters, cast, all_places, forced_place=forced_place)
         common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
         sys_p = vctx.assemble_context("resident.system", **common)
-        mem_open = recall_for(res_id, None, [], [div.get("venus_message", ""), div.get("sky_and_weather", "")])
+        mem_open = recall_for(res_id, None, [], vm.opening_query_texts(
+            mood=st["mood"], venus_message=div.get("venus_message"), sky_and_weather=div.get("sky_and_weather")))
         open_p = vctx.assemble_context(
             "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
             eligible_places=eligible, memory_result=mem_open,
@@ -1219,7 +1267,7 @@ def run_episode(
                 roll_lines.append(f"{r_id}: {aj.get('what', 'ordinary action')} -> **no roll needed (simply happens)**")
                 continue
             ch = characters[r_id]
-            conds = resident_state[r_id]["conditions"]
+            conds = _roll_conditions(resident_state[r_id])
             applies = filter_valid_applies(ch, aj["stat"], aj.get("applies") or [], conds)
             toward = aj.get("toward")
             if toward and (aj["stat"] != "rapport" or toward not in ch.get("relationships", {})):
@@ -1230,7 +1278,7 @@ def run_episode(
         for hc in judgments.get("holding_checks") or []:
             r_id = hc["resident"]
             ch = characters[r_id]
-            conds = resident_state[r_id]["conditions"]
+            conds = _roll_conditions(resident_state[r_id])
             applies = filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds)
             r = dice.hold(r_id, applies=applies, conditions=conds, what=hc.get("what", ""))
             roll_lines.append(format_roll_for_narrator(r) + f" [touched: {hc.get('touched', '')}]")
@@ -1298,6 +1346,7 @@ def run_episode(
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
                 rel_summary, learned_ways, comm_summary, comm_diff = _exchange_relationship(characters, speaker, listener)
+                comm_roll = None
                 if comm_diff:
                     toward_arg = listener if listener in characters[speaker].get("relationships", {}) else None
                     comm_roll = dice.attempt(
@@ -1329,13 +1378,15 @@ def run_episode(
                 )
                 med = med_res["parsed"]
 
-                # Optional Holding check on listener if gesture was startling
+                # Optional Holding check on listener if gesture was startling. A speaker's natural 1
+                # is a harmless comic mishap (S-1): it never becomes the listener's holding roll.
                 ex_holding = None
-                if med.get("triggers_holding"):
+                holding_ignored = exchange_holding_ignored(med, comm_roll)
+                if med.get("triggers_holding") and not holding_ignored:
                     hr = dice.hold(listener, conditions=resident_state[listener]["conditions"], what=f"startled by {speaker}")
                     if hr.outcome == "reaction":
                         ex_holding = {
-                            "reaction": f"Startled by the sudden movement from {resident_state[speaker]['name']}, your body recoiled before you could choose.",
+                            "reaction": vctx.block_text_line("holding.exchange_reaction", speaker=resident_state[speaker]["name"]),
                             "touched": med.get("holding_touched") or "your nerve",
                         }
 
@@ -1379,6 +1430,8 @@ def run_episode(
                     "comm": comm_summary,
                     "what_they_did": med["what_they_did"],
                     "how_it_landed": med["how_it_landed"],
+                    "triggers_holding": bool(med.get("triggers_holding")),
+                    **({"holding_ignored": holding_ignored} if holding_ignored else {}),
                     "listener_reply": l_reply,
                 })
                 if verbose:
@@ -1432,11 +1485,14 @@ def run_episode(
         # 2f. Narrator Step C — Resolve round
         scene_places = {r: resident_state[r]["place"] for r in active_ids}
         scene_ids, scene_texts = [], []
-        entries = (vchron.load_ledger(story_dir).get("world_state") or {}).get("world_entries") or []
+        scene_ledger = vchron.load_ledger(story_dir)
+        entries = (scene_ledger.get("world_state") or {}).get("world_entries") or []
+        world_episodes = ((scene_ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
         for entry in entries:
             rendered = vchron.render_world_entries_prose(
                 [entry], places_toml, audience="narrator", active_places=scene_places.values(),
                 resident_places=scene_places, resident_names={r: cast[r]["name"] for r in active_ids},
+                world_episodes=world_episodes,
             )
             if rendered:
                 scene_ids.append(entry["id"])
@@ -1507,6 +1563,10 @@ def run_episode(
             if r_id in held_residents and out.get("holding_reaction"):
                 rejected_outcome_items.append({"resident": r_id, "holding_reaction": out["holding_reaction"], "reason": "holding roll held"})
                 out["holding_reaction"] = None
+            elif r_id not in failed_residents and out.get("holding_reaction"):
+                # A reaction needs a failed holding roll this round; one written without any roll is not shown.
+                rejected_outcome_items.append({"resident": r_id, "holding_reaction": out["holding_reaction"], "reason": "no holding roll this round"})
+                out["holding_reaction"] = None
             if r_id not in resident_state or not isinstance(out.get("outcome"), str):
                 rejected_outcome_items.append({"item": out, "reason": "unknown resident or missing outcome"})
                 continue
@@ -1529,6 +1589,7 @@ def run_episode(
             existing_names = {c["name"] for c in st["conditions"]}
             existing_ids = {c.get("id") for c in st["conditions"]}
             for idx, added in enumerate(out.get("conditions_add") or [], 1):
+                added = _with_standing_condition(added, cond_defs, narrator_standing)
                 problem = None
                 if not isinstance(added, dict) or not isinstance(added.get("name"), str) or not added["name"].strip() or not isinstance(added.get("frame"), str) or not added["frame"].strip():
                     problem = "name and frame are required"
@@ -2505,6 +2566,7 @@ def render_transcript(
                         "",
                         "> [!note] Author: Python code (`tools/venus_narrator.py` + `venus_dice.py`) · Communication check",
                         f"> {b['comm']}",
+                        *([f"> `triggers_holding` was not acted on: {b['holding_ignored']}."] if b.get("holding_ignored") else []),
                         "",
                         f"> [!info] Author: Narrator model (`narrator.exchange.{ex['id']}.b{b['beat']}`)",
                         f"> Translated **{sp_nm}**'s outward gesture into strictly what **{ls_nm}** visibly perceived (withholding private thoughts). Literal output:",

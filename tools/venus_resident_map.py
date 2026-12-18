@@ -130,7 +130,7 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
         touched: dict[int, str] = {}
         for pos, change in enumerate(value["revise"], 1):
             targets = change.get("replace") if isinstance(change, dict) else None
-            target_errors = vtargets.check_targets(f"{where}.revise[{pos}]", "replace", targets, len(old), touched, list_name=list_name)
+            target_errors = vtargets.check_targets(vtargets.reply_item(f"{where} > revise", pos, change), "replace", targets, len(old), touched, list_name=list_name)
             if target_errors:
                 raise ValueError(" ".join(target_errors))
             targets = sorted(targets)
@@ -143,7 +143,8 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
     touched: dict[int, str] = {}
     for pos, change in enumerate(edits["revise"], 1):
         targets = change.get("replace") if isinstance(change, dict) else None
-        target_errors = vtargets.check_targets(f"known_places.revise[{pos}]", "replace", targets, len(original), touched,
+        where = vtargets.reply_item("known_places.revise", pos, change)
+        target_errors = vtargets.check_targets(where, "replace", targets, len(original), touched,
                                                list_name="The numbered known_places list")
         if target_errors:
             raise ValueError(" ".join(target_errors))
@@ -173,7 +174,7 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             for key in ("knowledge", "spatial_relationships"):
                 if key in change:
                     new[key] = change_list(new.get(key) or [], change[key], key == "spatial_relationships",
-                                           f"known_places.revise[{pos}].{key}",
+                                           f"{where} > {key}",
                                            f"Place {targets[0]}'s numbered `{key}` list")
         refs = _source_refs(change, allowed) if change.get("episode_id") or change.get("experiences") else sorted({r for h in history[start_history:] for r in h.get("episode_ids", [])})
         if not refs:

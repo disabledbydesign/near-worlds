@@ -58,14 +58,19 @@ def test_kind_and_span_come_before_text_in_the_schema():
 def test_span_must_be_null_for_a_lasting_change_and_only_one_may_be_set():
     assert validate({"append": [item("phenomenon", 1), item("phenomenon", None), item("lasting_change", None)]}) == []
     assert validate({"append": [item("lasting_change", 1)]}) == [
-        "world_entries.append[1]: fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
-    assert validate({"append": [item("phenomenon", 3)]}) == ["world_entries.append[1]: fade_after_unseen must be 1 or null"]
-    assert validate({"append": [item("phenomenon", True)]}) == ["world_entries.append[1]: fade_after_unseen must be 1 or null"]
+        'world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
+        "fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
+    assert validate({"append": [item("phenomenon", 3)]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
+        "fade_after_unseen must be 1 or null"]
+    assert validate({"append": [item("phenomenon", True)]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
+        "fade_after_unseen must be 1 or null"]
     missing = item()
     del missing["kind"]
-    assert validate({"append": [missing]}) == ["world_entries.append[1]: kind must be one of ['lasting_change', 'phenomenon']"]
+    assert validate({"append": [missing]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
+        "kind must be one of ['lasting_change', 'phenomenon']"]
     assert validate({"revise": [{**item("lasting_change", 1), "replace": [1]}]}) == [
-        "world_entries.revise[1]: fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
+        'world_entries.revise, the 1st item you sent (text "A pale sheen lay on the planks."): '
+        "fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
 
 
 def test_kind_is_stored_and_revise_keeps_the_earlier_kind_in_history():

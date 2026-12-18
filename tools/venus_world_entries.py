@@ -82,6 +82,48 @@ def check_entry_checks(checks, active_count: int, tonight_slice: str | None) -> 
     return errors, outcomes
 
 
+_EPISODE_NUMBER = re.compile(r"(\d+)$")
+
+
+def _episode_number(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    match = _EPISODE_NUMBER.search(str(value or ""))
+    return int(match.group(1)) if match else None
+
+
+def entry_age_nights(entry: dict, world_episodes: list[dict]) -> int | None:
+    """Nights since an entry was last seen, counted in world episodes (G2).
+
+    `world_episodes` is the ledger's ordered world episode list; the episode
+    being made comes right after it. The entry's newest `experiences` episode
+    is located in that sequence (an ID missing from it is placed by its
+    number), and the age is how many world episodes later the current one is:
+    1 means last night. An entry citing the current episode counts as 1.
+    Returns None when no cited episode can be placed (legacy entries).
+    """
+    order = {str(record.get("id")): index for index, record in enumerate(world_episodes or [])
+             if isinstance(record, dict) and record.get("id")}
+    numbers = [_episode_number(record.get("episode", record.get("id"))) if isinstance(record, dict) else None
+               for record in world_episodes or []]
+    positions = []
+    for experience in entry.get("experiences") or []:
+        if not isinstance(experience, dict):
+            continue
+        episode_id = str(experience.get("episode_id") or "")
+        if episode_id in order:
+            positions.append(order[episode_id])
+            continue
+        number = _episode_number(episode_id)
+        if number is not None:
+            positions.append(sum(1 for n in numbers if n is not None and n < number))
+    if not positions:
+        return None
+    return max(1, len(world_episodes or []) - max(positions))
+
+
 def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
                                  authorized_episode_ids, check_story_dates) -> list[str]:
     """Validate operations against the original active list and caller-supplied vocabularies."""
@@ -99,13 +141,18 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
             errors.append(f"world_entries.{operation}: expected a list")
             continue
         for pos, item in enumerate(items, 1):
-            label = f"world_entries.{operation}[{pos}]"
+            label = vtargets.reply_item(f"world_entries.{operation}", pos, item)
             if not isinstance(item, dict):
                 errors.append(f"{label}: expected an object")
                 continue
             if operation == "revise":
-                errors.extend(vtargets.check_targets(label, "replace", item.get("replace"), count, used,
-                                                     list_name="The numbered `world_entries` list"))
+                target_errors = vtargets.check_targets(label, "replace", item.get("replace"), count, used,
+                                                       list_name="The numbered `world_entries` list")
+                errors.extend(target_errors)
+                if not target_errors:
+                    errors.extend(vtargets.duplicate_errors(label, item.get("text"), item.get("replace"),
+                                                            [str(e.get("text") or "") for e in active_world_entries(world_entries)],
+                                                            list_name="The numbered `world_entries` list"))
             elif operation == "fade":
                 errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                      list_name="The numbered `world_entries` list", single=True))
@@ -150,7 +197,7 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         continue
                     eid, experience = exp.get("episode_id"), exp.get("experience")
                     if not isinstance(eid, str) or eid not in authorized:
-                        errors.append(f"{label}: unauthorized episode {eid!r}")
+                        errors.append(vtargets.uncitable_episode(label, eid, authorized))
                     if not isinstance(experience, str) or not experience.strip():
                         errors.append(f"{label}: experience must be nonempty")
                     else:

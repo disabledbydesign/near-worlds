@@ -22,6 +22,11 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
        applies and the drop is listed under `contained_failures` (summary, validation, transcript).
        A failed world record pass (Pass 1) and structural failures (preview, connection) still hold.
        Every contained or held call failure writes `<stem>-failure.md` (tools/venus_failure_dossier.py).
+     - Escalation consolidation (G11, tools/venus_consolidation.py): a resident sheet list
+       (`world.knowledge`, `emergent_traits`, a relationship's `ways`) that the cap monitor saw above its
+       soft guide without a reduction for `[continuity] consolidation_after_observations` active
+       observations gets one separate call that folds overlapping entries; every earlier wording stays in
+       the resident's `growth_history`. A failed call is contained like a growth call.
   4. Rehearsal by default (`private/night/episode/<run>/chronicler/`); `--apply` snapshots `before/`
      in `world/story/archive/episode-NNN/`, commits & CPU-embeds `world/story/memories/episode-NNN.jsonl`,
      writes `world/story/state/*` and `world/worldbuilding/characters/*.toml`, and refreshes
@@ -60,10 +65,11 @@ import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_failure_dossier as vdossier  # noqa: E402
+import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
-from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops,
+from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops, entry_age_nights,
     render_anchor_vocabulary, render_numbered_world_entries,
     validate_world_entries_reply as _validate_world_entries_reply)  # noqa: E402
 
@@ -71,7 +77,15 @@ REPO = config.REPO
 EPISODE_OUTPUT = REPO / "private" / "night" / "episode"
 
 HOUSEMATE_SET = frozenset({"cat", "octopus", "inkblob"})
-CROSS_EPISODE_CONDITIONS = ("emboldened", "uneasy")
+
+
+def cross_episode_conditions() -> list[str]:
+    """Conditions the growth Chronicler may set across episodes: `set_by` includes "growth" in
+    prompts/conditions.toml. Today none: conditions keep one owner, the narrator, which carries
+    them across episodes with `future_episodes`. The route stays in code, unused."""
+    return vctx.condition_names_set_by("growth")
+
+
 WORLD_PROPOSAL_KINDS = vworld.PROPOSAL_KINDS
 
 # Soft consolidation thresholds (prompted in Chronicler dossiers; never hard-truncated by Python)
@@ -101,8 +115,14 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
                                active_places: Iterable[str] = (),
                                resident_places: dict[str, str] | None = None,
                                resident_names: dict[str, str] | None = None,
-                               ctx: dict | None = None) -> str:
-    """Render active world entries, selecting scene-relevant anchors for a narrator."""
+                               ctx: dict | None = None,
+                               world_episodes: list[dict] | None = None) -> str:
+    """Render active world entries, selecting scene-relevant anchors for a narrator.
+
+    With `world_episodes` (the ledger's ordered world episode list), each entry
+    carries how long ago it was last seen (G2), from its newest `experiences`
+    episode; entries whose episodes can't be placed carry no age.
+    """
     if audience not in {"diviner", "narrator"}:
         raise ValueError("audience must be diviner or narrator")
     resident_places = resident_places or {}
@@ -133,8 +153,26 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
                     locations.append(vctx._t(ctx, f"world_entry_prose.{match['quality']}", place=match["place"]))
         text = str(entry.get("text") or "").strip()
         if text:
-            lines.append(f"{text} ({'; '.join(locations)})" if locations else text)
+            line = f"{text} ({'; '.join(locations)})" if locations else text
+            if world_episodes is not None:
+                line += world_entry_age_suffix(entry, world_episodes, ctx)
+            lines.append(line)
     return "\n\n".join(lines)
+
+
+def world_entry_age_suffix(entry: dict, world_episodes: list[dict], ctx: dict) -> str:
+    """The `[world_entry_age]` suffix for one entry, or "" when its age is unknown."""
+    nights = entry_age_nights(entry, world_episodes)
+    if nights is None:
+        return ""
+    if nights > config.continuity_settings()["entry_age_long_ago_after"]:
+        age = vctx._t(ctx, "world_entry_age.long_ago")
+    elif nights == 1:
+        age = vctx._t(ctx, "world_entry_age.last_night")
+    else:
+        age = vctx._t(ctx, "world_entry_age.nights_ago", n=nights)
+    label = vctx._t(ctx, "world_entry_age.last_seen", age=age)
+    return vctx._t(ctx, "world_entry_age.suffix", label=label)
 
 
 def _recent_window() -> int:
@@ -244,7 +282,7 @@ def active_conditions_for_episode(
         if c.get("frame"):
             item = dict(c)
         elif c.get("name") in defs:
-            item = vctx.materialize_condition(defs, c["name"], place=c.get("place"))
+            item = vctx.materialize_condition(defs, c["name"], place=c.get("place"), who=c.get("who"))
         else:
             raise RuntimeError(f"Cannot restore condition for {resident_id}: missing frame")
         item.update({"id": c.get("id") or f"condition-{resident_id}-legacy-{i+1}", "future_episodes": remaining, "_carried": True})
@@ -360,6 +398,17 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
                 seen_m.add(m)
         lines.append("")
 
+    # 2b. [mood_tells] (optional: the resident's own body tell for each mood, kept as written)
+    if "mood_tells" in data:
+        if comments.get("mood_tells"):
+            lines.extend(comments["mood_tells"])
+        lines.append("[mood_tells]")
+        tells_tbl = data["mood_tells"]
+        board = list(shared.get("board") or tells_tbl.keys())
+        for m in dict.fromkeys([*[b for b in board if b in tells_tbl], *tells_tbl.keys()]):
+            lines.append(f"{_bare_or_quoted_key(m)} = {_toml_value(tells_tbl[m])}")
+        lines.append("")
+
     # 3. [whereabouts] (supporting cast only)
     if "whereabouts" in data:
         if comments.get("whereabouts"):
@@ -473,6 +522,7 @@ def resident_chronicler_schema(
     addable_places: list[str],
     has_scrolling_journal: bool = True,
 ) -> dict[str, Any]:
+    growth_conditions = cross_episode_conditions()
     if eligible_relationship_targets:
         rel_prop: dict[str, Any] = {
             "type": "array",
@@ -510,10 +560,11 @@ def resident_chronicler_schema(
             "form_vocabulary": _numbered_edit_schema(disabled=(resident_id != "inkblob")),
             "conditions_set": {
                 "type": "array",
+                **({} if growth_conditions else {"maxItems": 0}),
                 "items": {
                     "type": "object",
                     "properties": {
-                        "name": {"type": "string", "enum": list(CROSS_EPISODE_CONDITIONS)},
+                        "name": {"type": "string", "enum": growth_conditions or [""]},
                         "place": {"type": ["string", "null"], "enum": list(valid_places) + [None]},
                         "episodes": {"type": "integer", "enum": [1, 2]},
                         "reason": {"type": "string"},
@@ -678,6 +729,26 @@ def _source_for_history(episode_slice: dict[str, Any], *, world: bool) -> dict[s
     if errors:
         raise RuntimeError("Episode history source cannot be safely saved: " + "; ".join(errors))
     return data
+
+
+def _keep_happening_kinds(world_details: dict[str, Any], divination: dict[str, Any]) -> dict[str, Any]:
+    """Store each happening's Diviner `kind` (D1a) in the world episode record.
+
+    Only the stored record carries it: the Chronicler slices and the digest text stay without it,
+    and it is read back solely into the Diviner's own "Where the story stands". Happenings align
+    by position because the world slice keeps the divination's order. A divination from before
+    D1a has no `kind`, so nothing is added.
+    """
+    stored = (world_details.get("divination") or {}).get("happenings") or []
+    for kept, original in zip(stored, divination.get("happenings") or []):
+        kind = original.get("kind") if isinstance(original, dict) else None
+        if isinstance(kind, str) and kind.strip() and kept.get("name") == original.get("name", "Unnamed"):
+            kept["kind"] = kind.strip()
+    errors: list[str] = []
+    _check_story_dates("happening kind", [h.get("kind") for h in stored if h.get("kind")], errors)
+    if errors:
+        raise RuntimeError("Episode history source cannot be safely saved: " + "; ".join(errors))
+    return world_details
 
 
 def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[str, Any]:
@@ -1496,9 +1567,11 @@ def validate_and_prepare_updates(
                 surviving_conds.append(c2)
 
         # Privacy check across all resident-bound strings
+        promoted_traits = [item for item in rep.get("_promoted_traits") or [] if isinstance(item, dict)]
         strings_to_check = [
             rep.get("story_arc", ""),
             *_extract_edit_texts(rep.get("emergent_traits")),
+            *(str(item.get("text") or "") for item in promoted_traits),
             *_extract_edit_texts(rep.get("world_knowledge")),
             *_extract_edit_texts(rep.get("form_vocabulary")),
             json.dumps(rep.get("known_places") or {}, ensure_ascii=False),
@@ -1520,10 +1593,12 @@ def validate_and_prepare_updates(
 
         pers = ch.setdefault("personality", {})
         prev_em = list(pers.get("emergent_traits") or [])
-        if em_obj.get("append") or em_obj.get("revise") or em_obj.get("remove"):
+        # Traits code built from promoted developing notes follow the reply's own appends.
+        em_append = [*(em_obj.get("append") or []), *promoted_traits]
+        if em_append or em_obj.get("revise") or em_obj.get("remove"):
             new_em, em_counts = apply_numbered_edits(
                 prev_em,
-                append=em_obj.get("append"),
+                append=em_append,
                 revise=em_obj.get("revise"),
                 remove=em_obj.get("remove"),
                 label=f"{res_id}.emergent_traits",
@@ -1766,8 +1841,11 @@ def validate_and_prepare_updates(
                 # G6: phenomena unseen for their span, as the world passes computed them.
                 entries = apply_code_fades(entries, world_reply.get("code_fades"), f"episode-{episode_num:03d}")
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
+                # A promoted note becomes a new theme carrying the note's experiences; the note is quieted.
+                promoted = vworld.promoted_themes(world_notes, world_reply.get("world_developing_notes"))
                 world_notes = vworld.apply_notes_ops(world_notes, world_reply.get("world_developing_notes"))
                 themes = vworld.apply_growth_ops(themes, world_reply["emerging_themes"])
+                themes.extend({**theme, "history": []} for theme in promoted)
             except (KeyError, TypeError, IndexError, ValueError) as exc:
                 hard_errors.append(f"world passes: cannot apply confirmed changes ({exc})")
 
@@ -2082,7 +2160,7 @@ def _empty_resident_growth() -> dict[str, Any]:
             "world_knowledge": {"append": [], "revise": [], "remove": []},
             "relationship_updates": [], "known_places": {"append": [], "revise": []},
             "form_vocabulary": {"append": [], "revise": []},
-            "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "_map_allowed": []}
+            "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "_map_allowed": []}
 
 
 def _call_failure(label: str, exc: vdrafts.DraftLoopError, attempts: list[dict[str, Any]]) -> CallFailure:
@@ -2381,11 +2459,15 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
+            result.pop("promoted_traits", None)  # already shown in the sheet's emergent_traits
             # Quiet notes are private to this resident but deliberately absent
             # until surfaced; an unrelated verification must not dump them all.
-            result["developing_notes"] = [note for note in result["developing_notes"]
-                                          if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             original_ids = {note.get("id") for note in opts["notes"]}
+            # An existing note that this draft made ready carries its ready mark.
+            result["developing_notes"] = [
+                vnotes.with_ready_marks([note], opts["ready_mark"])[0] if opts.get("ready_mark") and note.get("id") in original_ids else note
+                for note in result["developing_notes"]
+                if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             started_number = 0
             for note in result["developing_notes"]:
                 if note.get("id") not in original_ids:
@@ -2586,7 +2668,7 @@ def run_chronicler(
     # (plan §2.1); the retired world arc is no longer kept.
     ep_id = f"episode-{episode_num:03d}"
     prior_world_episodes = [r for r in continuity["world"].get("episodes") or [] if r.get("id") != ep_id]
-    world_details = _source_for_history(world_slice, world=True)
+    world_details = _keep_happening_kinds(_source_for_history(world_slice, world=True), div)
     continuity["world"] = {**{k: v for k, v in continuity["world"].items() if k != "arc"},
                            "episodes": prior_world_episodes + [{
                                "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
@@ -2718,7 +2800,9 @@ def run_chronicler(
         growth_prompt += "\n\n" + _resident_episode_context(r_slice)
         growth_prompt += "\n\n## Eligible relationship residents\n" + json.dumps(r_slice["eligible_relationship_targets"], ensure_ascii=False)
         recall_previews = vnotes.recall_matches(private_notes, resident=res_id, recalled_episode_ids=recalled_ids)
-        growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(vnotes.active_notes(private_notes), ensure_ascii=False, indent=1)
+        ready_mark = block_text["chronicler"]["note_ready_mark"]
+        growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(
+            vnotes.with_ready_marks(vnotes.active_notes(private_notes), ready_mark), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Active note soft guides\n" + json.dumps(vnotes.soft_guides(private_notes), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Quiet notes linked to recalled episodes\n" + json.dumps(recall_previews, ensure_ascii=False, indent=1)
         resident_map = vrmap.entries(characters[res_id], res_id)
@@ -2792,7 +2876,7 @@ def run_chronicler(
                                              num_gpu=embedding_cfg["num_gpu"], cache_dir=embedding_cfg["cache_dir"])
         opts = {"resident": res_id, "episode": episode_num, "character": characters[res_id],
                 "notes": private_notes, "targets": set(r_slice["eligible_relationship_targets"]),
-                "recalled_ids": recalled_ids, "embedder": note_embedder,
+                "recalled_ids": recalled_ids, "embedder": note_embedder, "ready_mark": ready_mark,
                 "max_verifications": config.continuity_settings().get("growth_verification_calls", 3),
                 "visible_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)} | {n["id"] for n in recall_previews["quiet_note_matches"]},
                 "full_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)}}
@@ -2825,12 +2909,14 @@ def run_chronicler(
                 for key in ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes"))
             if changed:
                 history = continuity["residents"][res_id].setdefault("growth_history", [])
-                history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num))
+                history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num,
+                                                      promoted=opts["result"]["promoted_traits"]))
                 if any(parsed["developing_notes"].values()):
                     history.append({"episode_id": f"episode-{episode_num:03d}", "field": "developing_notes",
                                     "before": private_notes, "change": copy.deepcopy(parsed["developing_notes"])})
             _write_json(chron_dir / f"chronicler-resident-{res_id}-reply.json", parsed)
-            resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"])}
+            resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"]),
+                                        "_promoted_traits": copy.deepcopy(opts["result"]["promoted_traits"])}
         if verbose:
             print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s)" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 
@@ -2916,10 +3002,77 @@ def run_chronicler(
             pending_deep_reply=prepared["next_ledger"].get("pending_deep_reply") if res_id == "anglerfish" else None,
         )
         prepared["resident_states_md"][res_id] = _render_history(scope, resident=True, include_recent=False) + "\n" + state
-    cap_monitor, cap_warnings = track_caps(prior_ledger, prepared["next_ledger"], prepared["next_characters"], active_ids, episode_num)
+    escalate_after = config.continuity_settings()["consolidation_after_observations"]
+    cap_monitor, cap_warnings = track_caps(prior_ledger, prepared["next_ledger"], prepared["next_characters"], active_ids,
+                                           episode_num, warn_after=escalate_after)
     prepared["next_ledger"]["cap_monitor"] = cap_monitor
     prepared["validation"]["soft_adjustments"].extend(cap_warnings)
-    _write_json(chron_dir / "chronicler-cap-monitor.json", {"monitor": cap_monitor, "warnings": cap_warnings})
+
+    # ---- Step D2: G11 escalation consolidation (resident sheet lists) ----
+    # A list the monitor has seen above its guide without a reduction for `escalate_after` active
+    # observations gets one call whose only job is to fold its overlapping entries. Skipped when
+    # hard errors already hold the episode, since nothing would apply.
+    consolidations: list[dict[str, Any]] = []
+    due = vconsol.due_groups(cap_monitor, prepared["next_characters"], active_ids, episode_num, escalate_after) \
+        if prepared["validation"]["passed"] else []
+    consolidate_job = (role_dir / "chronicler-consolidate.md").read_text(encoding="utf-8") if due else ""
+    for group in due:
+        rid = group.owner
+        character = prepared["next_characters"][rid]
+        scope = continuity["residents"].setdefault(rid, {"episodes": [], "arc": []})
+        task = vconsol.Consolidation(
+            group=group, character=character, history=scope.get("growth_history") or [],
+            name=vctx.display_name(cast[rid]["name"]), episode=episode_num,
+            recent_ids=[r["id"] for r in recent_history(scope.get("episodes") or [], limit=_recent_window())],
+            block_text=block_text, template=consolidate_job, apply_edits=apply_numbered_edits,
+            check_story_dates=_check_story_dates)
+        count_before = len(task.lines)
+        attempts: list[dict[str, Any]] = []
+        try:
+            result = vconsol.run_group(task, caller=caller, call_with_retry=_call_with_one_retry, chron_dir=chron_dir,
+                                       max_verifications=config.continuity_settings().get("growth_verification_calls", 3),
+                                       attempts=attempts)
+        except vdrafts.DraftLoopError as exc:
+            failure = _call_failure(group.label, exc, attempts)
+            if not failure.contained:
+                _held(group.stem, failure)
+                raise failure from exc
+            path = _dossier(group.stem, failure, f"Contained. The consolidation call for {cast[rid]['name']}'s "
+                                                 f"{group.fallback_label} was dropped: the list stays as the growth pass left "
+                                                 "it, and the call is tried again at the resident's next active observation. "
+                                                 "Everything else from this episode applied.")
+            contained_failures.append({"label": group.label, "scope": "resident_consolidation", "resident": rid,
+                                       "group": group.scope, "kind": failure.kind,
+                                       "dropped": f"consolidation of {group.fallback_label}", "errors": failure.errors,
+                                       "dossier": path.name})
+            vconsol.settle_monitor(cap_monitor, group, episode=episode_num, outcome="failed",
+                                   count_before=count_before, count_after=count_before)
+            consolidations.append({"group": group.scope, "label": group.label, "outcome": "failed",
+                                   "count_before": count_before, "count_after": count_before})
+            if verbose:
+                print(f"  [Consolidation] {group.label} CONTAINED FAILURE: list unchanged")
+            continue
+        call_timings[group.label] = result["seconds"]
+        outcome = "folded" if result["records"] else "nothing_to_fold"
+        if result["records"]:
+            vconsol.set_items(character, group, result["after"])
+            scope.setdefault("growth_history", []).extend(result["records"])
+            prepared["resident_change_notes"].setdefault(rid, []).append(
+                f"{group.fallback_label} consolidated ({count_before} -> {len(result['after'])})")
+            try:
+                prepared["rendered_char_tomls"][rid] = dump_character_toml(
+                    character, shared_rules, original_text=original_char_texts.get(rid, ""))
+            except Exception as exc:
+                prepared["validation"]["hard_errors"].append(f"TOML serialization failed for {rid}.toml: {exc}")
+                prepared["validation"]["passed"] = False
+        vconsol.settle_monitor(cap_monitor, group, episode=episode_num, outcome=outcome,
+                               count_before=count_before, count_after=len(result["after"]))
+        consolidations.append({"group": group.scope, "label": group.label, "outcome": outcome,
+                               "count_before": count_before, "count_after": len(result["after"])})
+        if verbose:
+            print(f"  [Consolidation] {group.label} {outcome} ({count_before} -> {len(result['after'])}, {result['seconds']}s)")
+    _write_json(chron_dir / "chronicler-cap-monitor.json",
+                {"monitor": cap_monitor, "warnings": cap_warnings, "consolidations": consolidations})
 
     # Save rehearsal preview files & compute unified diffs against current `world/`
     preview_dir = chron_dir / "chronicler-preview"
@@ -2945,7 +3098,8 @@ def run_chronicler(
         if d:
             file_diffs[f"world/worldbuilding/characters/{res_id}.toml"] = d
 
-    validation = dict(prepared["validation"], timings_seconds=call_timings, contained_failures=contained_failures)
+    validation = dict(prepared["validation"], timings_seconds=call_timings, contained_failures=contained_failures,
+                      consolidations=consolidations)
     _write_json(chron_dir / "chronicler-validation.json", validation)
 
     # Build resident arc overview rows for the top of `EPISODE-TRANSCRIPT.md`

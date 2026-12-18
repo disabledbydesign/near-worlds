@@ -66,7 +66,8 @@ def test_narrator_resolve_input_marks_only_carried_conditions():
         {"id": "c-new", "name": "new", "frame": "f", "good_at": "y", "poor_at": None, "future_episodes": 0, "_carried": False},
     ]}}
     text, _, _ = vctx._gen_narrator_resolve_input({"narrator_data": {"residents": residents}, "perspective_mode": "situated_knowledge",
-                                                    "block_text": vctx.load_block_text(), "block_text_used": set()})
+                                                    "block_text": vctx.load_block_text(), "block_text_used": set(),
+                                                    "prompts_dir": vctx.PROMPTS})  # read for the standing list
     line = next(l for l in text.splitlines() if l.startswith("- **`cat`:** ["))
     import json as _json
     conds = {c["id"]: c for c in _json.loads(line.split(":** ", 1)[1])}
@@ -255,7 +256,7 @@ def test_cat_system_block_order_matches_revisions():
     assert "seed_themes" not in ids  # macro narrative themes stay with diviner & chronicler
     tonight = next(b.text for b in prompt.blocks if b.block_id == "character_tonight")
     assert "starting mood" in tonight.lower()
-    assert "where you start, not where you must stay" in tonight.lower()
+    assert "stay inside it and let it colour how you meet whatever arrives" in tonight  # drafts §13.2
     map_block = next(b.text for b in prompt.blocks if b.block_id == "places_for_resident")
     assert "Connects to:" not in map_block  # natural prose layout, not spreadsheet bullets
     assert "The Study connects to The Porch" not in map_block  # authoritative connections are not resident knowledge
@@ -506,3 +507,20 @@ def test_narrator_story_filters_world_and_never_uses_private_records(monkeypatch
         assert text not in p.verbatim
     p2 = vctx.assemble_context("narrator.system", active_residents=["cat"], divination={"sky_and_weather": "Test weather", "happenings": [{"where": elsewhere}]})
     assert "AWAY_MARK" in p2.verbatim
+
+
+def test_narrator_story_world_entries_carry_their_age(monkeypatch):
+    import venus_chronicler as chronicler
+    places = [p for p in vctx.load_places(WB) if not p.startswith("_")]
+    here = places[0]
+    ledger = {"world_state": {"world_entries": [
+        {"text": "AGED_MARK", "where": [{"type": "place", "id": here}],
+         "experiences": [{"episode_id": "episode-002", "experience": "seen"}]},
+        {"text": "LEGACY_MARK", "where": [{"type": "place", "id": here}]},
+    ]}, "continuity": {"world": {"episodes": [{"id": f"episode-{n:03d}", "episode": n} for n in (1, 2, 3, 4)]}}}
+    monkeypatch.setattr(chronicler, "load_ledger", lambda story: ledger)
+    p = vctx.assemble_context("narrator.system", active_residents=["cat"], resident_places={"cat": here},
+                              divination={"sky_and_weather": "Test weather", "happenings": []})
+    story = next(b.text for b in p.blocks if b.block_id == "narrator_story_so_far")
+    assert f"AGED_MARK ({here}) (last seen 3 nights ago)" in story
+    assert f"LEGACY_MARK ({here})" in story and "LEGACY_MARK (" + here + ") (" not in story

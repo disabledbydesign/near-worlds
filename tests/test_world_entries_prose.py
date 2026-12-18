@@ -44,3 +44,66 @@ def test_world_entries_prose_skips_faded_and_merged():
     for audience in ("diviner", "narrator"):
         out = render_world_entries_prose(entries, places, audience=audience, active_places=["Dock"])
         assert "Still here." in out and "Spent." not in out
+
+
+# G2: entries reach the Diviner and narrator with how long ago they were last seen.
+
+def _world_episodes(count):
+    return [{"id": f"episode-{n:03d}", "episode": n, "text": ""} for n in range(1, count + 1)]
+
+
+def _cited(*episode_ids):
+    return [{"episode_id": e, "experience": "seen"} for e in episode_ids]
+
+
+def test_entry_age_counts_world_episodes_since_newest_experience():
+    from venus_world_entries import entry_age_nights
+    seq = _world_episodes(4)  # the episode being made is the fifth
+    assert entry_age_nights({"experiences": _cited("episode-004")}, seq) == 1
+    assert entry_age_nights({"experiences": _cited("episode-001", "episode-003")}, seq) == 2
+    assert entry_age_nights({"experiences": _cited("episode-001")}, seq) == 4
+    # The sequence decides, not the ID's number: a gap in numbering is not a night.
+    gapped = [{"id": "episode-001", "episode": 1}, {"id": "episode-005", "episode": 5}]
+    assert entry_age_nights({"experiences": _cited("episode-001")}, gapped) == 2
+    # An ID missing from the sequence is placed by its number.
+    assert entry_age_nights({"experiences": _cited("episode-003")}, gapped) == 1
+    # Citing the episode being made counts as last night.
+    assert entry_age_nights({"experiences": _cited("episode-005")}, seq) == 1
+    # Legacy entries: no experiences, or nothing that can be placed.
+    assert entry_age_nights({"text": "old"}, seq) is None
+    assert entry_age_nights({"experiences": [{"episode_id": "", "experience": "?"}]}, seq) is None
+
+
+def test_entry_age_suffix_wording_and_long_ago_threshold(monkeypatch):
+    import config
+    settings = {**config.continuity_settings(), "entry_age_long_ago_after": 10}
+    monkeypatch.setattr(config, "continuity_settings", lambda: settings)
+    places = {"_reaches": {}, "Dock": {"reaches": []}}
+    seq = _world_episodes(20)
+    entries = [
+        {"text": "Fresh.", "where": [{"type": "place", "id": "Dock"}], "experiences": _cited("episode-020")},
+        {"text": "Older.", "where": [{"type": "place", "id": "Dock"}], "experiences": _cited("episode-018")},
+        {"text": "Ten.", "where": [], "experiences": _cited("episode-011")},
+        {"text": "Eleven.", "where": [], "experiences": _cited("episode-010")},
+        {"text": "Legacy.", "where": []},
+    ]
+    out = render_world_entries_prose(entries, places, world_episodes=seq)
+    assert "Fresh. (Dock) (last seen last night)" in out
+    assert "Older. (Dock) (last seen 3 nights ago)" in out
+    assert "Ten. (last seen 10 nights ago)" in out
+    assert "Eleven. (last seen long ago)" in out
+    assert "Legacy." in out and "Legacy. (" not in out
+    settings["entry_age_long_ago_after"] = 2
+    assert "Older. (Dock) (last seen long ago)" in render_world_entries_prose(entries, places, world_episodes=seq)
+    narrator = render_world_entries_prose(entries, places, audience="narrator", active_places=["Dock"], world_episodes=seq)
+    assert "Fresh. (Dock) (last seen last night)" in narrator and "Ten." not in narrator
+
+
+def test_entry_age_absent_without_episode_sequence_and_from_chronicler_inputs():
+    from venus_world_entries import render_numbered_world_entries
+    places = {"_reaches": {}, "Dock": {"reaches": []}}
+    entries = [{"text": "Fresh.", "where": [{"type": "place", "id": "Dock"}], "experiences": _cited("episode-002")}]
+    assert render_world_entries_prose(entries, places) == "Fresh. (Dock)"
+    # The world Chroniclers' numbered list is rendered separately and carries no age.
+    numbered = render_numbered_world_entries(entries)
+    assert "last seen" not in numbered and "Fresh." in numbered

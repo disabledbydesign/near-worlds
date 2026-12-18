@@ -35,9 +35,11 @@ def _change_items(response: dict, *, record: bool,
                   fields: Sequence[str] | None = None) -> list[tuple[str, str, Any, str | None]]:
     """Split a response into separately withdrawable changes.
 
-    ``fields`` names the change fields explicitly (world passes). An operations
-    object stages each item under its operation; a plain list stages each item
-    as ``append``. Without ``fields`` the resident record/growth fields apply.
+    ``fields`` names the change fields explicitly (world passes, consolidation). An
+    operations object stages each item under its operation; a plain list stages each
+    item as ``append``, except a top-level ``revise`` list (the consolidation call),
+    whose items stage as ``revise``. Without ``fields`` the resident record/growth
+    fields apply.
     """
     out = []
     if fields is not None:
@@ -47,7 +49,8 @@ def _change_items(response: dict, *, record: bool,
                 for operation, items in value.items():
                     out.extend((field, operation, copy.deepcopy(item), None) for item in items)
             else:
-                out.extend((field, "append", copy.deepcopy(item), None) for item in value)
+                operation = "revise" if field == "revise" else "append"
+                out.extend((field, operation, copy.deepcopy(item), None) for item in value)
         return out
     fields = ("arc",) if record else ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes")
     for field in fields:
@@ -149,13 +152,14 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     ``whole_fields`` are complete values taken from the latest reply (such as
     the deep signal) and count as a change whenever they differ from the
     previous reply. ``verify_instruction`` is sent verbatim on each preview check.
+    ``lookup_fields`` may be empty for a call that offers no lookups (consolidation).
     """
     if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
         raise ValueError("draft loop needs a system message")
     if verify and (type(max_verifications) is not int or max_verifications < 1):
         raise ValueError("max_verifications must be a positive integer")
-    if not lookup_fields or len(set(lookup_fields)) != len(lookup_fields):
-        raise ValueError("lookup fields must be nonempty and distinct")
+    if len(set(lookup_fields)) != len(lookup_fields):
+        raise ValueError("lookup fields must be distinct")
     base = copy.deepcopy(messages)
     current = copy.deepcopy(base)
     staged: list[dict] = []

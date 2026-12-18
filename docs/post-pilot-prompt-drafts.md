@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including the §4.5 build-readiness decisions: post-B/C G3 table, D1a happening `kind` field, and D6 `{first_place}` departure labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Briefs 2–9, and Brief 10 `emboldened` frame, merged G7(a) resident-growth wording, D1a `"this episode"` wording, and G11 `[consolidation]` labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -18,6 +18,13 @@
 | **6. D1a — Happening `kind` & digest-kinds** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.5); code pending |
 | **7. Track C + D-ii.5** | `prompts/roles/chronicler-growth-resident.md` | Agreed (3-op only; no `correct` op) |
 | **8. Track D — G1, G2, G3, G4, G5, G6, G7(a), G11** | World & resident chronicler prompts, `prompts/block-text.toml`, Test 1–4 slices | G1–G2, G11 agreed; G3–G6 Tests 1–4; G7(a) in Track C replay |
+| **9. C3 — Carried-in conditions** | `prompts/roles/narrator-resolve.md`, `tools/venus_context.py` | Agreed (C3 code built; narrator marker pending) |
+| **10. §4.7 — 2-ep traits, note `promote`, Diviner silt** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.7 / Brief 4) |
+| **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5; 1B + 2B selected) |
+| **12. S1 holding follows mood, S-1 comedy, Brief 6 fixes** | `prompts/block-text.toml`, `prompts/roles/narrator-judge.md`, `prompts/roles/narrator-job.md`, `prompts/roles/narrator-resolve.md`, `prompts/roles/chronicler-growth-resident.md` | Agreed (§4.8 / Briefs 6 & 7) |
+| **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Built & merged (Brief 8) |
+| **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Built (Brief 9) |
+| **15. `emboldened` frame, merged G7(a), D1a `this episode`, G11 `[consolidation]`** | `prompts/conditions.toml`, `prompts/roles/chronicler-growth-resident.md`, `prompts/block-text.toml` | Brief 10 (merged G7(a) awaits replay read) |
 
 ---
 
@@ -37,7 +44,7 @@ The JSON schema is enforced automatically. Every change to `open_mysteries`, `wo
 - **`world_developing_notes`** (`start`, `append_experience`, `set_status`): Your working threads for recurring images, rhythms, or crossings that have not yet gathered three distinct episodes for `emerging_themes`.
   - `start`: `{"text": "...", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` for a genuinely new recurring thread, written in past tense and concrete lakeside prose.
   - `append_experience`: `{"id": "<supplied-note-id>", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` whenever this episode adds a new beat to an existing active note. Prefer extending an existing note over starting a near-duplicate.
-  - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet" | "active"}` to quiet a note once it has been promoted into `emerging_themes` or has clearly run its course (or to reactivate a quiet note if a thread returns).
+  - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet"}` to quiet an active note once it has been promoted into `emerging_themes` or has clearly run its course. (If an earlier thread ever returns later, start a fresh note with `start`.)
 - **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more distinct episodes**. This field is always open once a thread has earned at least three distinct episode IDs in `experiences` (typically after growing across episodes in `world_developing_notes`). Request any scrolled-out earlier episode via `lookup_episodes` before citing it, and quiet the promoted note with `set_status`. Write each theme as a concrete, tactile lakeside motif grounded in recurring images, materials, rhythms, or thresholds—lived sensory texture rather than abstract commentary. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
 - **`deep_signal_update`**: Always return the **complete** values that should remain after this episode (`active_signal_for_diviner` and `pending_reply_for_away_anglerfish`, each a string or `null`). Carry forward any unanswered signal or waiting reply—never clear one merely to match an empty example. (Applied only on final confirmation.)
 - **`world_proposals`**: Rare proposals reported in the episode report; usually `[]`. *(See §2 below for the `happening_turn` kind.)*
@@ -81,9 +88,14 @@ For `prompts/roles/chronicler-growth-world.md` (line 20, once code adds `"happen
 
 ### Fictional fragment for `world_proposals` (`happening_turn`)
 
+Lead-in line (matching the cadence of the full-reply illustrations in `prompts/roles/chronicler-growth-world.md` while keeping clear that this is an item inside `world_proposals`):
+
+````markdown
+Proposing a new `happening_turn` (an entry inside `world_proposals`):
 ```json
 {"kind":"happening_turn","name":"settles into an object","proposal":"Leaves the open air and clings to one nearby object at its current place, sensed only at close range until moved or disturbed.","why":"The pale static gathered onto the brass telescope barrel and stopped carrying across the porch, a shift none of the existing turns describe.","experiences":[{"episode_id":"episode-004","experience":"The static drew inward off the window glass and pooled around the telescope tube."}]}
 ```
+````
 
 ### Companion `prompts/block-text.toml` label (`[world_passes]`)
 
@@ -183,11 +195,18 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 ```
 
-### Optional 1-line note in `prompts/roles/narrator-exchange.md` (if the exchange translator mediates `parting_gesture`)
+### Narrator input & translation cue for `parting_gesture` (`tools/venus_context.py` + `prompts/roles/narrator-exchange.md`)
 
-```markdown
-- When translating an opening `parting_gesture` (rather than a mid-episode exchange), describe strictly what the watcher visibly saw or heard as the other left, leaving whatever it might mean entirely to the watcher.
-```
+When reusing `narrator.exchange` to translate an opening `parting_gesture`:
+- **Replace** the exchange action label `**Speaker's outward intention (`what_i_do`):**` with:
+  ```markdown
+  **Opening parting gesture (`parting_gesture`, as they leave):** {gesture}
+  ```
+- **Omit** the `**Communication roll:**` line on parting-gesture calls. There is no roll for a parting gesture, and showing `clear housemate cue (no roll)` falsely frames an unmediated departure movement as a housemate communicative cue whose meaning landed cleanly.
+- Keep the existing bullet in `prompts/roles/narrator-exchange.md`:
+  ```markdown
+  - When translating an opening `parting_gesture` (rather than a mid-episode exchange), describe strictly what the watcher visibly saw or heard as the other left, leaving whatever it might mean entirely to the watcher.
+  ```
 
 ---
 
@@ -205,7 +224,7 @@ no_leavers = "**Before you chose:** No one else has left yet."
 
 ```toml
 recent_kinds = "### Kinds of happenings recently set in motion"
-recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let tonight span fresh scales and textures:"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
 recent_kinds_item = "- Episode {episode}: {kinds}"
 ```
 
@@ -261,7 +280,7 @@ Apply these exact edits alongside the `developing_notes` block above so `world_k
 ### Equal-prominence JSON fragments for `developing_notes`
 
 ```markdown
-- Starting a new developing note (`start`): `{"text":"When the overhead glow stalled twice, you held motionless waiting for a third pulse.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
+- Starting a new developing note (`start`): `{"text":"You lingered after the overhead shimmer stalled twice, waiting to see whether a third pulse would follow—too early to tell whether you will keep watching for it.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
 - Extending an existing developing note (`append_experience`): `{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"You paused beside the sill again as the lantern light dipped, waiting to see if the rhythm returned."}]}`
 - Quieting a promoted or spent note (`set_status`): `{"id":"<supplied-note-id>","status":"quiet"}`
 ```
@@ -296,7 +315,7 @@ Add under `## Output rules (JSON)`:
 #### 3. `prompts/roles/chronicler-growth-resident.md`
 Add under `## Your knowledge is partial`:
 ```markdown
-- **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting facts of home (such as who shares The Study).
+- **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
 ```
 
 Update the fictional illustrations (lines 63–65) so `developing_notes`, `ways_append`, and `experiences` all model past tense consistently:
@@ -429,6 +448,26 @@ Return only valid JSON matching the schema: `{"checks": [{"index": 1, "status": 
 {"world_entries":{"append":[{"kind":"lasting_change","fade_after_unseen":null,"text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]},{"kind":"phenomenon","fade_after_unseen":1,"text":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared.","where":[{"type":"place","id":"The Dock"}],"experiences":[{"episode_id":"episode-002","experience":"Pale sheen collected on the wet planks as the squall passed."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
 ```
 
+#### Combined G5 + G6 cleanup (when both win their tests and are merged)
+
+1. **Return line (`prompts/roles/chronicler-record-world.md`, line 21):** Update to name `entry_checks` first:
+   ```markdown
+   The JSON schema is enforced automatically. Return `entry_checks`, `world_entries` (`append`, `revise`, `fade`), `lookup_episodes`, and `withdraw_staged_changes`. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
+   ```
+2. **`world_entries.append` shape bullet (`prompts/roles/chronicler-record-world.md`, line 23):** Update to match the schema order (`kind` and `fade_after_unseen` before `text`):
+   ```markdown
+   - **`world_entries.append`:** `{"kind": "lasting_change" | "phenomenon", "fade_after_unseen": 1 | null, "text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}` (`fade_after_unseen` is always `null` for `lasting_change`).
+   ```
+3. **Kind label in Pass 1's numbered list (`prompts/block-text.toml` `[world_entry_labels]`):** Show each entry's kind inline right after the number (e.g. `1. (lasting_change) ...`, `2. (phenomenon) ...`) so Pass 1 immediately sees which entries are phenomena for `entry_checks` and carries the right `kind` on `revise`:
+   ```toml
+   [world_entry_labels]
+   kind = "({kind})"
+   ```
+4. **Combined G5 + G6 fictional illustration** (modeling one `shown` check with a verbatim quote and one `not_shown` check alongside both kinds):
+   ```json
+   {"entry_checks":[{"index":1,"status":"shown","evidence_quote":"The porch lantern flickered along its cracked leeward pane."},{"index":2,"status":"not_shown","evidence_quote":null}],"world_entries":{"append":[{"kind":"lasting_change","fade_after_unseen":null,"text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]},{"kind":"phenomenon","fade_after_unseen":1,"text":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared.","where":[{"type":"place","id":"The Dock"}],"experiences":[{"episode_id":"episode-002","experience":"Pale sheen collected on the wet planks as the squall passed."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+   ```
+
 ---
 
 ### G7(a) — Resident Learned Traits Form & Per-Line Question *(Track C Replay)*
@@ -480,4 +519,649 @@ Return only valid JSON matching the schema (`revise`, `withdraw_staged_changes`)
 ```toml
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
+```
+
+---
+
+## 9. C3 — Marking Carried-In Conditions for the Narrator (`narrator-resolve.md` & `venus_context.py`)
+
+Pairs with the C3 code guard so the narrator knows which conditions came from an earlier episode and does not try to clear them—or narrate them as gone—in Round 1.
+
+### 1. JSON marker in `### Active conditions` (`tools/venus_context.py`)
+
+Prefer a **JSON field** right on each carried-in condition object inside `### Active conditions`:
+
+```json
+"carried_from_earlier_episode": true
+```
+
+- Include `"carried_from_earlier_episode": true` **only** on conditions carried in from an earlier episode (omit it on conditions added during the current episode so carried-in conditions stand out immediately).
+
+### 2. Revised `conditions_clear` line (`prompts/roles/narrator-resolve.md`, line 16)
+
+```markdown
+  - `conditions_clear`: IDs of active conditions added during **this** episode that have ended, or `[]`. Find the IDs and frames in `### Active conditions`, using only IDs shown for this resident (never invent an ID). Never list any condition marked `"carried_from_earlier_episode": true`—conditions carried in from an earlier episode stay through this episode until their episode count runs out, so do not clear them or narrate them as gone tonight (a resident may still meet, steady themselves around, or carry them in their own way). A condition cleared now will not carry forward.
+```
+
+### 3. Revised example lead-in (`prompts/roles/narrator-resolve.md`, lines 18–22)
+
+````markdown
+For example, if `condition-cat-01` was added earlier in **this** episode (not marked `"carried_from_earlier_episode": true`), the condition fields of their outcome might be:
+
+```json
+{"conditions_add": [{"name": "steadied", "frame": "Your breathing has slowed; there is room to try again.", "good_at": "trying that uncertain approach again", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
+```
+````
+
+---
+
+## 10. Trait Threshold, Note Promotion (`promote` + Ready Marks), and Diviner Silt Example (§4.7)
+
+### 10.1 Traits need two episodes (`prompts/roles/chronicler-growth-resident.md`)
+
+Replaces lines 11, 33, and 75 so single-episode traits always start a `developing_notes` entry and only threads lived across 2+ distinct episodes land on `emergent_traits`.
+
+- **Line 11 (under `## Your knowledge is partial`):**
+  ```markdown
+  - **A new trait needs two or more lived episodes—first occurrences start a note.** When {name} shows a genuinely new habit, readiness, or shift for the first time (beyond their starting sheet and base startle habits), record it in `developing_notes` (`start`) and leave `emergent_traits.append` empty. Only once a thread has been lived across **two or more distinct episodes** can it become an `emergent_trait` (preferably by promoting the ready note with `developing_notes.promote`). Route tentative relationship shifts to `developing_notes` as well instead of `closeness_delta`.
+  ```
+- **Line 33 (`emergent_traits` bullet):**
+  ```markdown
+  - **`emergent_traits`** (`append`, `revise`, `remove`): Lived habits, bodily readinesses, or shifts *genuinely new* beyond {name}'s starting temperament and base startle habits, backed by **two or more distinct episodes**. Code rejects any `emergent_traits.append` citing fewer than two distinct episodes—put a first occurrence in `developing_notes` (`start`), extend it with `append_experience` when it returns, and promote it onto `emergent_traits` with `developing_notes.promote` once marked ready. Use `emergent_traits.revise` to attach a new episode's experience or update an existing trait when tonight went differently, and `remove` if {name} has clearly moved past it.
+  ```
+- **Line 75 (`**Before you write:**`):**
+  ```markdown
+  **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. Never append a single-episode trait—start a `developing_notes` entry on a first occurrence, extend existing notes with `append_experience`, and use `developing_notes.promote` once a trait note is marked ready (2+ distinct episodes). Never restate a base startle habit as an emergent trait; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+  ```
+
+---
+
+### 10.2 Ready-mark labels (`prompts/block-text.toml`)
+
+Two explicit labels (one for world notes, one for resident trait notes), naming both the target field and `promote` directly on the note line (e.g. `- wnote-001 [ready to promote to emerging_themes — 3 episodes]: ...`):
+
+```toml
+[world_passes]
+note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
+
+[chronicler]
+# Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
+```
+
+---
+
+### 10.3 `promote` operation & updated promotion guidance
+
+#### A. World growth (`prompts/roles/chronicler-growth-world.md`)
+
+Update the `world_developing_notes` header to include `promote` (`start`, `append_experience`, `promote`, `set_status`) and add this bullet right after `append_experience`:
+
+```markdown
+  - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active note marked ready (3+ distinct episodes) into `emerging_themes`. Write `text` as a concrete, tactile lakeside motif grounded in the note's recurring images, materials, or rhythms. Code automatically carries the note's full `experiences` trail onto the new theme and quiets the note—do **not** also call `emerging_themes.append` or `set_status` for that note.
+```
+
+One-line example fragment:
+```markdown
+- Promoting a ready world note (`promote`): `{"id":"<supplied-note-id>","text":"Shoreline water and indoor glass keep answering each other—damp reflections lingering on windowpanes long after the mist outside has drifted back toward the reeds."}`
+```
+
+**Update `emerging_themes` bullet (line 22) and the second full illustration (lines 38–41)** so the prompt models `world_developing_notes.promote` as the primary promotion path:
+
+```markdown
+- **`emerging_themes`** (`append`, `revise`): Motifs genuinely recurring across **three or more distinct episodes**. The usual way to add a new theme is `world_developing_notes.promote` on a note marked ready (code carries its episodes over and quiets the note automatically). Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (requesting any scrolled-out earlier episode via `lookup_episodes` first). Write each theme as a concrete, tactile lakeside motif grounded in recurring images, materials, rhythms, or thresholds—lived sensory texture rather than abstract commentary. When an episode deepens an existing numbered theme, use `revise` on that number rather than appending a near-duplicate.
+```
+
+Updated second full illustration (`Promoting a ready developing note to emerging_themes and fading a spent mystery:`):
+```json
+{"open_mysteries":{"append":[],"revise":[],"fade":[{"index":1,"experiences":[{"episode_id":"episode-004","experience":"The faint ringing on the porch rail had vanished without a trace over two quiet nights."}]}]},"world_developing_notes":{"start":[],"append_experience":[],"promote":[{"id":"<supplied-note-id>","text":"Shoreline water and indoor glass keep answering each other—damp reflections lingering on windowpanes long after the mist outside has drifted back toward the reeds."}],"set_status":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+```
+*(Also add `"promote":[]` inside `"world_developing_notes"` in the first full illustration.)*
+
+#### B. Resident growth (`prompts/roles/chronicler-growth-resident.md`)
+
+Update the `developing_notes` header to include `promote` (`start`, `append_experience`, `promote`, `set_status`), add the `promote` bullet right after `append_experience`, and update the `Promoting a mature note` bullet (line 43):
+
+```markdown
+  - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an active `emergent_traits` note marked ready (2+ distinct episodes) onto {name}'s `emergent_traits`. Write `text` in second person (`you`/`your`) and past tense as a plain, concrete habit or bodily readiness grounded in what {name} lived. Code automatically carries the note's full `experiences` trail onto the new trait and quiets the note—do **not** also call `emergent_traits.append` or `set_status` for it. (`promote` is for `emergent_traits` only; relationship threads still update through `relationship_updates` and then quiet via `set_status`.)
+  - **Promoting a mature note:**
+    - For an **`emergent_traits`** note marked ready (2+ distinct episodes), use `developing_notes.promote` with the note's ID and the trait wording—code carries its experiences onto `emergent_traits` and quiets the note automatically (call `lookup_episodes` first only if you want to re-read an older episode's full detail before wording the trait).
+    - For a **`relationship_updates`** note ready to land on the sheet, call `lookup_episodes` on any scrolled-out cited episodes if needed, write the update under `relationship_updates`, and quiet the note with `set_status`.
+```
+
+One-line example fragment (add under `Example fragments`, and add `"promote":[]` inside `"developing_notes"` in the empty no-change reply on line 62):
+```markdown
+- Promoting a ready trait note (`promote`): `{"id":"<supplied-note-id>","text":"You lingered still beside the sill as the overhead glow faltered, waiting out the hush to see if the pulse returned."}`
+```
+
+---
+
+### 10.4 Replacing the silt example in the Diviner's job prompt (`prompts/roles/diviner-job.md`, line 24)
+
+Replace `"silt drifting down naturally"` with `"rain easing off the eaves"`:
+
+```markdown
+- **Organic stillness over neat order:** Avoid equating calm, relief, or restoration with tidy geometric order, neat rows, filing things away, or "smoothing over." In this earthy, damp lakeside world, repair and stillness feel organic, mossy, weathered, uneven, and unhurried (mist loosening, rain easing off the eaves, warmth settling). Reserve rigid geometry or unnatural neatness only when you genuinely intend an eerie or uncanny tension.
+```
+
+---
+
+## 11. Narrator: What Happens to the Body, Not the Body's Reaction (Brief 5)
+
+Extends A4's principle from `narrator-first-contact.md` into round outcomes and continuing views so the narrator describes physical contact and external effect while leaving emotional state, meaning, and bodily reaction to each resident.
+
+### 11.1 Resident outcomes (`prompts/roles/narrator-resolve.md`, line 12)
+
+```markdown
+  - `outcome`: 2–3 sentences written consistently in **second person (`You...`)** describing what came of their action, framed strictly from their own sensory perspective (and honoring how any Exchange actually ended—never contradicting a resident who pulled away or fled). Stay with what the world and their own chosen action do **to** their body—contact, pressure, warmth, cold, wetness, sound, being nudged, lifted, or soaked—leaving how their body reacts, what they feel, and what they make of it entirely to the resident.
+```
+
+### 11.2 Continuing views (`prompts/shared/narrator-resolve-views-multinatural.md`, lines 5 & 7)
+
+Line 5 (`experience`):
+```markdown
+  - `experience`: when continuing, 1–3 sentences in second person describing what continues to meet or act on their body and senses—contact, light, sound, temperature, texture, or material change—leaving their bodily reaction, feeling, and meaning to the resident (only reflecting a feeling or gesture the resident's own reply actually expressed); `null` when ending.
+```
+
+Line 7 (tightened `Stay strictly within...` sentence):
+```markdown
+  Stay strictly within what this resident actually caught and lived—never import uncaught Diviner details, and never supply a bodily reaction or feeling the resident did not express.
+```
+
+### 11.3 Open Point 1 — Failed Holding (Nerve) rolls (`narrator-resolve.md`, line 13)
+
+Choose **1A** or **1B**:
+
+- **Option 1A (keep `holding_reaction` as the single explicit exception):**
+  - Append to `outcome` (line 12): `(An involuntary body reaction belongs **only** in \`holding_reaction\` when a Holding roll actually failed.)`
+  - Append to `holding_reaction` (line 13): `(This is the only place you write an involuntary body reaction—stay strictly with the physical reflex from their sheet and leave what they feel or do next to the resident.)`
+- **Option 1B (shrink `holding_reaction` to the physical jolt on the body too):**
+  - Replace `holding_reaction` (line 13):
+    ```markdown
+      - `holding_reaction`: `null` unless they failed a Holding roll (`reaction`); if they failed, an object with `reaction` (1–2 sentences describing strictly the sudden physical jolt, rush, pressure, or sensory shock that hit their body before they could steady themselves—leaving how their body startles and what they feel for the resident to play) and `touched` (short phrase naming what it touched).
+    ```
+  - Companion `prompts/block-text.toml` `[holding]` wrapper if choosing 1B:
+    ```toml
+    reaction = "**Something caught you off guard before you could steady yourself:** {reaction} (This moment touched: {touched}.)"
+    ```
+
+### 11.4 Open Point 2 — Conditions the narrator invents (`narrator-resolve.md`, line 15)
+
+Choose **2A** or **2B** to replace the second sentence of `conditions_add`:
+
+- **Option 2A (bodily states, circumstances, and environmental factors; emotional condition only when the resident expressed it):**
+  ```markdown
+  A condition is a temporary physical circumstance, bodily state, or environmental factor (such as soaked, chilled, weighted down, or dazzled) that changes how they meet the next moment; include an emotional condition **only** when the resident's own reply clearly expressed that feeling—never invent unease, alarm, or distress on their behalf.
+  ```
+- **Option 2B (feelings remain allowed alongside bodily/environmental states, strictly grounded in the resident's own expressed tone across the full range of moods):**
+  ```markdown
+  A condition is a temporary circumstance, bodily state, environmental factor, or feeling grounded strictly in what actually happened and what the resident's own reply expressed (whether soaked, chilled, absorbed, emboldened, playful, or unsettled)—never impose an emotional state the resident did not show.
+  ```
+
+---
+
+## 12. Failed Holding Follows Mood (S1), Comedy Stays Comic (S-1), and Brief 6 Fixes (Briefs 6 & 7)
+
+### 12.1 Failed holding roll follows the resident's mood (S1)
+
+1. **Resident-facing `[holding]` wrapper (`prompts/block-text.toml`, replacing Option 1B's wrapper with `{mood}`):**
+   ```toml
+   [holding]
+   # A failed holding roll, in a round or an exchange (Option 1B + S1).
+   reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+   ```
+
+2. **Judge's `holding_checks` block (`prompts/roles/narrator-judge.md`, lines 13–17 — combines S1 + S-1 comic mishap rule):**
+   ```markdown
+   - `holding_checks`: array (empty `[]` if none—and `[]` is normal for most rounds) of residents met with a **sharp, sudden, or intense physical jolt or pull** this round strong enough that their body might act on impulse before their mind chooses. Do **not** call for a holding check over ordinary curiosity, ambient hums, slow strangeness, mild eeriness, or another resident's harmless comic mishap (a tumble, slip, or awkward splash stays funny, never a nerve check):
+     - `resident`: resident slug.
+     - `applies`: exact `nerve` or condition exception phrases from their sheet if any bear (`[]` if none).
+     - `touched`: short phrase naming what aspect of their sheet, body, or senses the moment touched.
+     - `what`: short phrase naming the sudden jolt or pull that caught them off guard.
+   ```
+
+3. **Narrator job `reaction` bullet (`prompts/roles/narrator-job.md`, line 15):**
+   ```markdown
+     - **`reaction` (failed Holding roll):** something sharp or sudden hits the resident's body before they can steady themselves—describe only the physical jolt, rush, pressure, or sensory shock that meets their body, leaving the involuntary bodily impulse (shaped by their own mood and nature) for the resident to play next.
+   ```
+
+4. *(Optional alignment for `prompts/explain/dice-resident.md`, line 4):*
+   ```markdown
+   - **Holding (nerve):** Rolled automatically when something sharp or sudden hits you before you can steady yourself. On a fail, your body acts on impulse before you choose—in the direction your current mood and nature lean—and you go on from there.
+   ```
+
+---
+
+### 12.2 Comedy stays comic & held rolls leave no shadow of threat (S-1)
+
+1. **`prompts/roles/narrator-judge.md` (line 13):** Covered directly in §12.1 above (`...or another resident's harmless comic mishap (a tumble, slip, or awkward splash stays funny, never a nerve check)`).
+2. **`prompts/roles/narrator-resolve.md` (add right after `holding_reaction` on line 13, or inside `outcome` on line 12):**
+   ```markdown
+   When a resident **held** a Holding roll (`held`), the moment passes cleanly without rattling them—leave `holding_reaction: null` and keep `outcome` free of lingering threat, dread, or unease.
+   ```
+
+---
+
+### 12.3 Brief 6 leftovers (`prompts/roles/chronicler-growth-resident.md` — also updated in-place in §7 & §8 G1)
+
+1. **G1 "Tense by field" bullet (no place names; safe for Anglerfish visibility):**
+   ```markdown
+   - **Tense by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense** (recording what {name} lived, tried, or noticed; code tracks when and how often). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
+   ```
+
+2. **Replacement `start` example for a developing note (open, unfinished thread rather than a habit; no place names):**
+   ```markdown
+   - Starting a new developing note (`start`): `{"text":"You lingered after the overhead shimmer stalled twice, waiting to see whether a third pulse would follow—too early to tell whether you will keep watching for it.","related_fields":["emergent_traits"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The pale shimmer stalled twice in the hush and you held still waiting for a third pulse."}]}`
+   ```
+
+*(Brief 6 item 3 — line 11 applying on every night, coordinated with the 2-episode trait threshold — is already covered by §10.1 above.)*
+
+---
+
+## 13. Moods with Weight, Non-Distress Conditions, Remaining Startle Wording, and `promote` Cleanups (Brief 8)
+
+*(Per-resident `[mood_tells]` tables are creative character-sheet material belonging in `world/worldbuilding/characters/<resident>.toml` and are reviewed separately from `machinery/`.)*
+
+### 13.1 New file: `prompts/moods.toml` (all 14 shared-board moods)
+
+```toml
+# Shared frames and light modifiers for the 14 starting moods on the character mood board
+# (world/worldbuilding/characters/_shared.toml).
+#
+# Each mood reaches the resident under "This episode" alongside that resident's own
+# [mood_tells] line from their character sheet. `good_at` / `poor_at` work as light
+# temporary modifiers applied only where they plainly bear.
+
+[calm]
+frame = "You begin unhurried, level, and unruffled; nothing hurries you or easily shakes your footing."
+good_at = "keeping your bearings when something strange passes"
+
+[content]
+frame = "You feel warm, settled, and quietly pleased with where you already are; small comforts draw you more than chasing after every oddity."
+good_at = "savouring a quiet moment or putting others at ease"
+poor_at = "hurrying after a commotion"
+
+[curious]
+frame = "A bright, attentive interest leads you forward; strange little details tug at you as puzzles to test, taste, or follow rather than threats."
+good_at = "noticing small oddities and trying something new"
+
+[playful]
+frame = "You feel light, mischievous, and ready to treat whatever turns up as a game, a dare, or something worth poking at."
+good_at = "turning a strange thing into a game"
+poor_at = "sitting still and being solemn"
+
+[joyful]
+frame = "You feel buoyant, generous, and easily delighted—the world feels bright and welcoming, and small wonders land with real warmth."
+good_at = "sharing delight and winning others over"
+poor_at = "staying guarded"
+
+[contemplative]
+frame = "Your attention sits unhurried and inward, tuned to slow patterns, echoes, and how one quiet thing answers another."
+good_at = "noticing slow patterns and thinking something through"
+poor_at = "snapping to quick action"
+
+[hyperfixated]
+frame = "Your attention pulls wholly into one texture, detail, or oddity until the rest of your surroundings fade to background noise."
+good_at = "staying absorbed in one specific detail"
+poor_at = "noticing what happens off to the side"
+
+[shy]
+frame = "You feel soft-edged and self-conscious, happier watching from a safe half-step back than stepping straight into the middle of things."
+good_at = "slipping past unnoticed or reading subtle cues from a distance"
+poor_at = "making the first bold move"
+
+[wary]
+frame = "You are watchful and slow to take anything at face value, testing the ground before stepping closer and keeping an easy way back."
+good_at = "spotting sudden changes"
+poor_at = "relaxing into an unfamiliar moment"
+
+[bored]
+frame = "You feel unimpressed, restless, and hard to amuse—a strange light or faint hum has to work hard to earn more than a lazy glance or a turned back."
+good_at = "ignoring what hasn't earned your attention"
+poor_at = "staying patient with slow, ordinary waiting"
+
+[agitated]
+frame = "You feel prickly, keyed-up, and quick to fidget or snap; stillness feels tight rather than soothing."
+good_at = "reacting fast"
+poor_at = "settling still or reading subtle cues patiently"
+
+[longing]
+frame = "You feel tender, wistful, and drawn toward what sits just out of reach—distant light, quiet company, or something half-remembered."
+good_at = "sensing faint or distant things"
+poor_at = "letting go and walking away"
+
+[withdrawn]
+frame = "You are tucked inward and sparing with your company; you want quiet space to yourself more than conversation or commotion."
+good_at = "keeping to yourself and slipping away quietly"
+poor_at = "opening up to others"
+
+[sleepy]
+frame = "You feel heavy-lidded, slow, and half-dreaming—comfortable spots pull hard, and half of what happens around you drifts past like background weather."
+good_at = "dozing through minor commotion"
+poor_at = "staying alert or moving briskly"
+```
+
+---
+
+### 13.2 Mood staying power: `prompts/block-text.toml` & `prompts/roles/resident-round.md`
+
+1. **`prompts/block-text.toml` (`[character_sheet]` `tonight_intro` & mood rendering):**
+   ```toml
+   tonight_intro = "Your **starting mood** is rolled each episode and carries its own frame, bodily tell, and light edge—stay inside it and let it colour how you meet whatever arrives, shifting only when something genuinely moves you. Any **condition** (such as warmed, absorbed, fond, tired, soaked, or uneasy about a place) stays with you through the episode; role-play it, and note that moods and conditions can modify dice rolls where they plainly bear."
+   mood = "- **Starting mood — {mood}:** {frame}"
+   mood_tell = "  - *How it sits in your body:* {tell}"
+   ```
+   *(And if `[holding] reaction` includes `{mood_tells}` from the resident's `[mood_tells]` table:)*
+   ```toml
+   reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**; {mood_tells}) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+   ```
+
+2. **`prompts/roles/resident-round.md` (`meanwhile`, line 11 — plus optional `why` companion tweak on line 8):**
+   ```markdown
+   - `meanwhile`: how your current mood sits in your body this round—holding steady, deepening, or shifting only if something genuinely moved you—alongside any quiet ongoing habit. One or two sentences.
+   ```
+   *(Optional companion tweak to `why`, line 8, so indifference and amusement sit naturally beside wariness:)*
+   ```markdown
+   - `why`: what, if anything, it stirs in your body and mood right now—curiosity, amusement, warmth, indifference, or wariness—and what in you leans in, shrugs it off, or pulls back. One or two sentences.
+   ```
+
+---
+
+### 13.3 New standing conditions beyond distress (`prompts/conditions.toml`)
+
+**Role ownership:**
+- **Code (system flag):** `tired` (unchanged).
+- **Narrator (during an episode):** existing `soaked`, `shaken` + new **`absorbed`**, **`warmed`**, **`giddy`**, **`at_ease`**, **`charmed`**, **`sated`**.
+- **Resident Growth Chronicler (across episodes):** existing `emboldened`, `uneasy` (`{place}`) + new **`fond`** (`{who}`), **`drawn_to`** (`{place}`), **`tickled`**.
+
+*(Note: `warmed` is used in place of `sun-warm` because episodes take place dusk-to-dawn and include aquatic residents; it fits lamp/monitor warmth, sheltered corners, warm currents, or curled company equally well.)*
+
+```toml
+# ---- Narrator-set non-distress conditions (during an episode) ----
+
+[absorbed]
+# Narrator sets when a resident sinks wholly into a puzzle, texture, or curiosity; also counts as engrossed.
+frame = "Something has caught your whole attention; the rest of your surroundings feel far away while you stay with this detail."
+good_at = "studying or working on the thing that holds you"
+poor_at = "noticing what happens off to the side"
+
+[warmed]
+# Narrator sets from pleasant warmth (sheltered spot, lamp or monitor glow, warm current, or company).
+frame = "A pleasant, lingering warmth sits in your body and nothing feels urgent."
+good_at = "resting easy and keeping a steady, unhurried pace"
+poor_at = "hurrying into the cold or dark"
+
+[giddy]
+# Narrator sets from a funny mishap, playful exchange, or stroke of grace (critical success).
+frame = "Something funny, bright, or unexpected left a fizzy lightness in you; you are quick to turn the next small thing into play."
+good_at = "improvising, playing along, or turning a moment light"
+poor_at = "keeping a straight, solemn stillness"
+
+[at_ease]
+# Narrator sets when a moment settles gently or a resident rests comfortably in their own skin.
+frame = "Your body has loosened into quiet comfort; odd sights and sounds drift by without snagging on your nerves."
+good_at = "staying unruffled when something strange happens"
+
+[charmed]
+# Narrator sets when a small beauty, glowing curio, or quiet wonder lands cleanly.
+frame = "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back."
+good_at = "meeting something strange with open attention"
+
+[sated]
+# Narrator sets when a small want or routine is comfortably answered.
+frame = "A small want has been answered and your body feels pleasantly settled; nothing pulls at you to chase after more."
+good_at = "staying content where you are"
+poor_at = "working up urgency over minor commotion"
+
+# ---- Resident Growth Chronicler-set non-distress conditions (across episodes) ----
+
+[fond]
+# Chronicler names the specific companion when setting this condition across episodes.
+frame = "A warm moment with someone lingers in you; you feel softer and easier to draw closer around them."
+good_at = "reading and answering a companion's gentle cues"
+who_frame = "A warm moment with {who} still lingers in you; you feel softer and easier to draw closer around them."
+who_good_at = "reading and answering {who}'s cues"
+
+[drawn_to]
+# Chronicler names the specific place when setting this condition across episodes (positive counterpart to uneasy).
+frame = "A particular place still tugs warmly at your curiosity; you feel glad to wander back there."
+good_at = "noticing small changes or hidden corners in that place"
+place_frame = "{place} still tugs warmly at your curiosity; you feel glad to wander back there."
+place_good_at = "noticing small changes or hidden corners at {place}"
+
+[tickled]
+# Chronicler sets across episodes after a quietly funny, mischievous, or absurd night.
+frame = "Something quietly absurd from a recent night still amuses you, leaving a sly, playful glint in how you meet the world."
+good_at = "finding the funny or playful angle in a strange moment"
+poor_at = "taking solemn omens seriously"
+```
+
+---
+
+### 13.4 Remaining startle wording cleanups (Brief 8 §3)
+
+1. **`prompts/block-text.toml` (`[holding] exchange_reaction`, line 171):**
+   ```toml
+   exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."
+   ```
+
+2. **`prompts/explain/dice.md` (line 5):**
+   ```markdown
+   **Holding (nerve).** Rolled automatically when a sharp, sudden jolt or pull hits you before you can steady yourself; not chosen. If it fails, your body acts on impulse before you can choose—following the direction your current mood and nature lean (pouncing, drifting closer, turning away, curling still, or pulling back). You are told what hit your senses and which part of your sheet the moment touched, you play that involuntary movement in your own reply, and you go on from there.
+   ```
+
+3. **`prompts/roles/resident-how-night-goes.md` (line 4):**
+   ```markdown
+   2. **Rounds.** Each round the narrator tells you where you are, who else is visibly there, what came of your previous action (including any sudden jolt that caught you off guard if a Holding roll failed, so you can play your body's impulse), and what your senses catch. You read what reached you in your own way and state what you set out to do. Everyone answers at once, and the narrator resolves what happens.
+   ```
+
+4. **`prompts/roles/narrator-exchange.md` (lines 6, 12, and 13):**
+   ```markdown
+   - Honor the communication roll: if it was a clear housemate cue or succeeded, the gesture reads cleanly; if `partway, or at a price`, only part of the feeling comes through or it feels slightly ambiguous; if `goes differently`, the visible gesture lands awkwardly, off-beat, or easy to misread (never explaining what was meant); if `critical failure` (natural 1), it turns into a harmless, comic mishap—clumsy, silly, or sideways rather than alarming.
+   ```
+   ```markdown
+   - `how_it_landed`: 1 brief sensory-clarity phrase (roughly 3–10 words) reflecting the communication roll's clarity or awkwardness (e.g., `"steady and clear"`, `"faint and ambiguous"`, `"awkward, sideways, easy to misread"`, `"clumsy and funny"`). Never tell the listener what it means or how they emotionally feel about it—interpretation and feeling belong strictly to the listener.
+   - `triggers_holding`: `true` only if the gesture itself carried a genuinely intense, sudden physical jolt or pull on the listener (never because of a failed or comic communication roll—a clumsy, misread, or funny mishap stays a mishap, not a Holding roll), otherwise `false`.
+   ```
+
+5. **Input labels shown to other roles (`tools/venus_context.py` / `prompts/block-text.toml`):**
+   - Resident chronicler's episode input (replaces `*Involuntary nerve reaction:*`):
+     ```markdown
+     *Caught off guard (failed Holding roll):*
+     ```
+   - Storyteller's input (replaces `Involuntary reaction:`):
+     ```markdown
+     Sudden jolt (failed Holding roll):
+     ```
+
+---
+
+### 13.5 Four small `promote` consistency fixes (Brief 8 §4)
+
+1. **`prompts/roles/chronicler-growth-world.md` (line 14):**
+   ```markdown
+   The JSON schema is enforced automatically. Every change to `open_mysteries`, `world_developing_notes` (`start` and `append_experience`), `emerging_themes`, and `world_proposals` carries its own nonempty `experiences` (or `experiences_append`) list of `{"episode_id", "experience"}` citing **only** episode IDs currently supplied under authorized episodes (`world_developing_notes.promote` carries the note's existing experiences over automatically, and `set_status` needs none). If an older episode has scrolled out of view and you need to cite it, request it in `lookup_episodes` first; once supplied, you may cite it. Code preserves untouched numbered items and active notes automatically—never retype them, and always use **originally supplied 1-based list numbers** (and supplied note IDs).
+   ```
+
+2. **`set_status` bullets in both growth prompts:**
+   - **`prompts/roles/chronicler-growth-world.md` (line 24):**
+     ```markdown
+       - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet"}` to quiet an active note whose thread has clearly run its course (never send `set_status` for a note you are promoting—`promote` quiets it automatically). If an earlier thread ever returns later, start a fresh note with `start`.
+     ```
+   - **`prompts/roles/chronicler-growth-resident.md` (line 43):**
+     ```markdown
+       - `set_status`: `{id, status: "quiet" | "active"}` to quiet a note whose thread has run its course (or a `relationship_updates` note after updating `relationship_updates`), or to reactivate a quiet note you read in full via `search_quiet_notes`. Never send `set_status` for a note you are promoting with `promote`—`promote` quiets it automatically.
+     ```
+   *(Also change line 73's example label in `chronicler-growth-resident.md` from `Quieting a promoted or spent note` to `Quieting a spent or relationship note`.)*
+
+3. **`prompts/roles/chronicler-growth-resident.md` (line 44):**
+   ```markdown
+     - **Only touch IDs actually listed under `## Your private active developing notes`** (or quiet notes you already read in full). If no notes are listed, leave `append_experience`, `promote`, and `set_status` empty.
+   ```
+
+4. **`prompts/block-text.toml` (`[world_passes]` `themes_rule`, line 256):**
+   ```toml
+   themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
+   ```
+
+---
+
+## 14. Wider-Register Examples, Condition Cues, Standing-Conditions Heading, and Narrator `fond`/`drawn_to`/`tickled` (Brief 9)
+
+### 14.1 Replacement condition example (`prompts/roles/narrator-resolve.md`, lines 19–23)
+
+Line 19's lead-in sentence stays unchanged (`For example, if \`condition-cat-01\` was added earlier in **this** episode (not marked \`"carried_from_earlier_episode": true\`), the condition fields of their outcome might be:`). Replace the JSON line (line 22) with:
+
+```json
+{"conditions_add": [{"name": "charmed", "frame": "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back.", "good_at": "meeting something strange with open attention", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
+```
+
+### 14.2 Balanced `room_events` bullet (`prompts/roles/narrator-resolve.md`, line 24)
+
+```markdown
+- `room_events`: array (empty `[]` if nothing notable happened in the open) of `{ "place": exact_place, "event": 1 concise outward sentence }` capturing any striking visible moment that anyone awake in that place would witness in real time (for example, someone curling into a warm patch of light, a playful paw-tap sending a pebble skittering across the planks, an ink ribbon stretching to mirror a drifting moth, or a resident suddenly blanching pale and jetting back). Never include private thoughts.
+```
+
+### 14.3 Widened `what_lingers` line (`prompts/roles/resident-journal.md`, line 15)
+
+```markdown
+- `what_lingers`: whatever stays with you into the next episode—a small delight, fondness, quiet want, odd detail you are fixated on, private theory (even a mistaken one), mild amusement, or unease—or a brief note that the night settled cleanly and nothing particular stayed behind. One or two sentences.
+```
+
+### 14.4 Cues tying non-distress conditions to existing moments (`prompts/roles/narrator-resolve.md`, sub-bullet under `conditions_add`, line 16)
+
+Place as a nested sub-bullet immediately beneath line 16 (`conditions_add`):
+
+```markdown
+    - When a non-distress condition fits (always grounded in what happened, and for any feeling, only when the resident's own reply expressed it):
+      - a natural 20 (`critical success`) or *"works, with something extra"* can leave a resident `charmed`, `giddy`, or `emboldened`;
+      - a harmless comic natural 1 (`critical failure`) can leave a light-hearted resident `giddy` or `tickled` rather than `shaken`;
+      - curling into warmth, lingering in stillness, or finishing a small routine can leave a resident `warmed`, `at_ease`, or `sated`;
+      - staying absorbed in one texture, curio, or detail over several rounds can leave a resident `absorbed`;
+      - a warm exchange or a place that keeps drawing them back can leave a resident `fond` or `drawn_to` (name the companion or place inside `frame`, and set `future_episodes` if it carries past tonight).
+```
+*(If Item 6 below is not adopted, drop `"or tickled"` and the fifth sub-bullet.)*
+
+### 14.5 Standing-conditions heading (`prompts/block-text.toml` & `prompts/roles/narrator-resolve.md`)
+
+1. **`prompts/block-text.toml` (`[narrator_resolve]` `standing_conditions`, line 287):**
+   ```toml
+   standing_conditions = "### Standing conditions you may draw on"
+   ```
+
+2. **Updated sentence inside `conditions_add` (`prompts/roles/narrator-resolve.md`, line 16 — replaces `You may create a fitting condition or draw on an existing one.`):**
+   ```markdown
+   You may draw on any name listed under `### Standing conditions you may draw on` (code fills in its default `frame` and `good_at` / `poor_at` wherever you leave them empty, or you may customize `frame` to name a specific companion or place) or create a fitting condition of your own.
+   ```
+
+### 14.6 Moving `fond`, `drawn_to`, and `tickled` to Narrator conditions (`prompts/conditions.toml`, pending Human confirmation)
+
+1. **Revised header (`prompts/conditions.toml`, lines 1–17):**
+   ```toml
+   # Conditions a resident can carry through an episode (agreed in docs/story-machinery.md, "Conditions").
+   #
+   # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
+   # under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
+   # applied only where it plainly bears. Code sets tired from the late-night flag.
+   # During an episode the Narrator chooses conditions and their duration (`future_episodes`),
+   # and clears temporary conditions added during the current episode.
+   # A table may also give `place_frame` / `place_<modifier>` ({place}) or `who_frame` /
+   # `who_<modifier>` ({who}) where code expands a named place or companion; when the Narrator
+   # sets a companion- or place-specific condition (`fond`, `drawn_to`, `uneasy`), it names that
+   # companion or place directly in the `frame` it writes.
+   #
+   # `set_by` (required) says who may set each condition: "code", "narrator", or (reserved) "growth".
+   # Code reads the roles from here (tools/venus_context.py condition_names_set_by) to build the
+   # standing list shown to the Narrator under `[narrator_resolve] standing_conditions` in block-text.toml.
+   # The Narrator may still write a condition of its own; naming one of its standing conditions fills in
+   # any `frame`, `good_at`, or `poor_at` left empty.
+   ```
+   *(Note for the Human: `emboldened` and `uneasy` currently also have `set_by = ["growth"]`—if the Chronicler never sets conditions, adding `"narrator"` to those two as well will surface them under `### Standing conditions you may draw on` too.)*
+
+2. **Revised tables (`prompts/conditions.toml`):**
+   ```toml
+   [fond]
+   set_by = ["narrator"]
+   # Narrator sets from a warm shared moment or exchange; name the companion in `frame` and set `future_episodes` if it carries on.
+   frame = "A warm moment with a companion lingers in you; you feel softer and easier to draw closer around them."
+   good_at = "reading and answering a companion's gentle cues"
+
+   [drawn_to]
+   set_by = ["narrator"]
+   # Narrator sets when a place tugs warmly at a resident's curiosity; name the place in `frame` and set `future_episodes` if it carries on.
+   frame = "A particular place tugs warmly at your curiosity; you feel glad to linger or wander back there."
+   good_at = "noticing small changes or hidden corners in that place"
+
+   [tickled]
+   set_by = ["narrator"]
+   # Narrator sets from a quietly funny, mischievous, or absurd moment (works immediately and can carry across episodes via `future_episodes`).
+   frame = "Something quietly absurd still amuses you, leaving a sly, playful glint in how you meet what comes next."
+   good_at = "finding the funny or playful angle in a strange moment"
+   poor_at = "taking solemn omens seriously"
+   ```
+
+---
+
+## 15. `emboldened` Frame, Merged G7(a) Wording, D1a `"this episode"`, and G11 `[consolidation]` Labels (Brief 10)
+
+### 15.1 Revised `emboldened` frame (`prompts/conditions.toml`)
+
+Works from the moment the Narrator sets it during an episode and still reads naturally if carried into a later episode:
+
+```toml
+[emboldened]
+set_by = ["narrator"]
+frame = "Something went cleanly your way, leaving a quiet steadiness in you that makes uncertain ground easier to meet."
+good_at = "pressing on toward something uncertain"
+```
+
+### 15.2 Merged, non-overlapping G7(a) wording (`prompts/roles/chronicler-growth-resident.md`, for use if G7(a) wins its replay)
+
+Removes all five overlaps/gaps so each rule appears once in the right section:
+
+1. **Line 14 under `## Your knowledge is partial`** — merges G1 `"Tense by field"` and G7(a) `"Record lived history and current beliefs, not scripts"` (dropping the repeated second-person clause, which stays on line 9):
+   ```markdown
+   - **Tense and form by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense**—as lived history or current beliefs {name} can lean on or break from, rather than rigid reaction scripts (code renders how often and how recently each sheet line was met). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
+   ```
+
+2. **Under `## How standing fields work` (placed right after line 21, before `### Character sheet fields`)** — single home for the per-line check, explicitly covering `world_knowledge`, `emergent_traits`, **and** relationship `ways`:
+   ```markdown
+   - **Check each existing sheet line against tonight:** Before appending anything new, look over each numbered line already in `world_knowledge`, `emergent_traits`, and relationship `ways` and ask whether tonight bore on it:
+     - If tonight confirmed it, revise that line (`revise` / `ways_revise`) to attach tonight's experience (code updates its count and recency).
+     - If tonight went differently or unsettled an earlier belief or habit, revise the line to reflect what shifted—or remove it (`remove` / `ways_remove`) if it no longer fits or {name} has clearly moved past it (never remove foundational baseline entries from {name}'s starting home).
+     - If tonight did not touch it, leave the line alone.
+   ```
+
+3. **Trimmed field bullets (lines 25 and 34)** — drops the duplicated revise/remove tails now handled once above:
+   - **`world_knowledge` (line 25):**
+     ```markdown
+     - **`world_knowledge`** (`append`, `revise`, `remove`): Specific lasting discoveries, recurring patterns, or {name}'s own settled private hunches—in {name}'s voice (`you`/`your`). Do **not** add a one-off sound, shadow, or passing weather as `"X can happen"`—leave `world_knowledge` empty instead.
+     ```
+     *(If G3 / Test 1 is also merged, use G3's positive replacement for the second sentence.)*
+   - **`emergent_traits` (line 34):**
+     ```markdown
+     - **`emergent_traits`** (`append`, `revise`, `remove`): Lived habits, bodily readinesses, or shifts *genuinely new* beyond {name}'s starting temperament and base startle habits, backed by **two or more distinct episodes**. Code rejects any `emergent_traits.append` citing fewer than two distinct episodes—put a first occurrence in `developing_notes` (`start`), extend it with `append_experience` when it returns, and promote it onto `emergent_traits` with `developing_notes.promote` once marked ready.
+     ```
+
+### 15.3 D1a: remove `"tonight"` from `[diviner_story] recent_kinds_intro` (`prompts/block-text.toml`, line 249)
+
+*(Also updated in-place in §6 above.)*
+
+```toml
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
+```
+
+### 15.4 G11 `[consolidation]` labels (`prompts/block-text.toml`, lines 373–384)
+
+Uses the exact code placeholders documented in `prompts/block-text.toml` (`{name}`, `{who}`, `{authorized}`):
+
+```toml
+[consolidation]
+group_world_knowledge = "{name}'s `world_knowledge`"
+group_emergent_traits = "{name}'s `emergent_traits`"
+group_ways = "{name}'s relationship `ways` with {who}"
+entries_heading = "## Numbered entries to review"
+episodes_intro = "Cite episode IDs already recorded on the combined entries, or any of these supplied episode IDs when weaving together older entries that carry no recorded sources: {authorized}."
+request = "Review the numbered entries above, fold only genuinely overlapping items together with `revise`, and return JSON (or empty lists if nothing genuinely overlaps)."
+verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."
 ```

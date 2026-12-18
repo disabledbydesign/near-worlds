@@ -100,14 +100,18 @@ regard = "  - *Your relationship:* {text}"
 ways = "  - *Ways you tend to be together:* {items}."
 nobody_known = "You do not know anyone here yet."
 tonight_heading = "### This episode"
-tonight_intro = "Your **starting mood** is rolled each episode to colour how you begin—it is where you start, not where you must stay; let it shift naturally with what happens. Any **condition** (such as tired, soaked, shaken, emboldened, or uneasy about a place) stays with you through the episode; role-play it, and note that some conditions modify dice rolls."
-mood = "- **Starting mood:** {mood}."
+# `mood`: {frame} is the mood's frame from moods.toml; with none, code drops the slot and its colon.
+tonight_intro = "Your **starting mood** is rolled each episode and carries its own frame, bodily tell, and light edge—stay inside it and let it colour how you meet whatever arrives, shifting only when something genuinely moves you. Any **condition** (such as warmed, absorbed, fond, tired, soaked, or uneasy about a place) stays with you through the episode; role-play it, and note that moods and conditions can modify dice rolls where they plainly bear."
+mood = "- **Starting mood — {mood}:** {frame}"
 condition = "- **Condition — {name}:** {frame}"
 condition_default_frame = "Carry this through the episode."
 # Added after a condition's frame when it works as a temporary good-at or poor-at.
 condition_mods = " ({mods}.)"
 condition_good_at = "Good at: {what}"
 condition_poor_at = "Poor at: {what}"
+# Label for the sheet's own [mood_tells] line, after the starting mood ({mood}, {tell}; several lines are joined).
+# Left empty, code shows no tell here (tells still reach a failed holding roll as {mood_tells}).
+mood_tell = "  - *How it sits in your body:* {tell}"
 
 [evening]
 venus = "**Venus (the morning/evening star):** {venus_message}"
@@ -165,8 +169,10 @@ what = "**What you visibly saw and caught from them:** {what}"
 landed = "**How the gesture landed for you:** {landed}"
 
 [holding]
-# A failed holding roll, in a round or an exchange.
-reaction = "**Your body reacted before you could choose:** {reaction} (This moment touched: {touched}.)"
+# A failed holding roll, in a round or an exchange (Option 1B + S1). With no tells, code drops "; {mood_tells}".
+reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**; {mood_tells}) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+# The `reaction` code writes for an exchange's failed holding roll (no narrator call writes one there).
+exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."
 
 [journal]
 place = "You are ending this episode at **{place}**."
@@ -200,7 +206,15 @@ active_conditions_heading = "### Cross-episode conditions entering this episode"
 active_conditions_none = "None."
 resident_episode_intro = "**Episode {episode}** — strictly what **{name}** chose, perceived, and wrote:"
 world_episode_intro = "**Episode {episode}** — Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
+# Labels before a failed holding roll's reaction in the resident and story Chronicler episode inputs.
+holding_reaction_resident = "*Caught off guard (failed Holding roll):*"
+holding_reaction_story = "Sudden jolt (failed Holding roll):"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
+# Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
+# The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
+consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
+consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.
@@ -229,6 +243,11 @@ recent = "### Recent happenings"
 # Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
 recent_episode = "Episode {episode}:"
 recent_episode_other_mode = "Episode {episode} (told in {mode} mode):"
+# D1a: the kinds the Diviner gave its own happenings over the last
+# [continuity].recent_kinds_episodes world episodes (tools/venus_context.py _gen_diviner_story_so_far).
+recent_kinds = "### Kinds of happenings recently set in motion"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
+recent_kinds_item = "- Episode {episode}: {kinds}"
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
@@ -249,8 +268,9 @@ staged_entries_intro = "What the world holds after this episode once the World R
 mysteries_heading = "## Current numbered `open_mysteries`"
 world_developing_notes_heading = "## Current active `world_developing_notes`"
 themes_heading = "## Current numbered `emerging_themes`"
-themes_rule = "Promote a motif to `emerging_themes` only once it cites three or more distinct supplied episode IDs (request scrolled-out episodes in `lookup_episodes` first if needed)."
+themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
 item_episodes = "   Episodes: {citations}"
+note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
 turns_heading = "## Current happening turns (read-only)"
@@ -270,6 +290,9 @@ views = "Active continuing views"
 scene_world_entries = "### What the world holds in this round's scene"
 scene_empty = "No world entries reach this scene."
 none = "none"
+# Heading over the standing conditions the narrator may set (conditions.toml `set_by`), shown as JSON.
+# Left empty, code shows no list.
+standing_conditions = "### Standing conditions you may draw on"
 
 [world_entry_prose]
 # Resident anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
@@ -290,6 +313,20 @@ looking_down = "looking down from {place}"
 from_below = "from below at {place}"
 # Refracted reach in narrator world-entry prose (tools/venus_chronicler.py render_world_entries_prose).
 refracted = "refracted down to {place}"
+
+[world_entry_age]
+# Code-computed recency appended to world entries for the Diviner and Narrator (G2),
+# and to resident sheet lines when rendering frequency/recency (G7a).
+last_night = "last night"
+nights_ago = "{n} nights ago"
+long_ago = "long ago"
+
+# Default wrapper (pre-G6, or for phenomena once G6 lands):
+last_seen = "last seen {age}"
+# Lasting-change wrapper (once G6 separates lasting changes from phenomena):
+lasting_change = "recorded {age}"
+# Full suffix placed after an entry line:
+suffix = " ({label})"
 
 [world_digest]
 # Happening line in stored world digest (tools/venus_chronicler.py world_history_digest).
@@ -326,3 +363,22 @@ unknown = "Unknown: unknown"
 [perspective]
 # World Record job clause in multinatural mode (tools/venus_context.py assemble_context).
 multinatural_clause = ", while also recognizing that the material world itself may vary across residents' embodied perspectives"
+
+[consolidation]
+# Labels around the G11 escalation consolidation call (chronicler.consolidate.*; tools/venus_consolidation.py).
+# Drafts §8 G11 gives only the prompt file and the two [chronicler] consolidate_voice_* values; these keys
+# await wording. Left empty, code leaves the label out as described on each key.
+# {group_label} for each resident sheet list ({name} is the resident, {who} the other resident of a `ways` list).
+# Left empty, code shows the list's field name (`world.knowledge`, `emergent_traits`, `relationships.{who}.ways`).
+group_world_knowledge = "{name}'s `world_knowledge`"
+group_emergent_traits = "{name}'s `emergent_traits`"
+group_ways = "{name}'s relationship `ways` with {who}"
+# Heading over the numbered entries (shown as JSON with each entry's recorded experiences). Empty: no heading line.
+entries_heading = "## Numbered entries to review"
+# The recent episode IDs that may also be cited ({authorized}). Empty: only the IDs shown on the entries may be cited.
+episodes_intro = "Cite episode IDs already recorded on the combined entries, or any of these supplied episode IDs when weaving together older entries that carry no recorded sources: {authorized}."
+# The user message that asks for the reply. Empty: the call sends the system message alone.
+request = "Review the numbered entries above, fold only genuinely overlapping items together with `revise`, and return JSON (or empty lists if nothing genuinely overlaps)."
+# The instruction on each preview check. Empty: the resident Chroniclers' preview-check instruction
+# (tools/venus_chronicler_drafts.py RESIDENT_VERIFY_INSTRUCTION) is sent.
+verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."

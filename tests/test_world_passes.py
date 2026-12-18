@@ -23,7 +23,7 @@ def empty_record() -> dict:
 
 def empty_growth(signal: dict | None = None) -> dict:
     return {"open_mysteries": {"append": [], "revise": [], "fade": []},
-            "world_developing_notes": {"start": [], "append_experience": [], "set_status": []},
+            "world_developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
             "emerging_themes": {"append": [], "revise": []},
             "deep_signal_update": copy.deepcopy(signal or NO_SIGNAL), "world_proposals": [],
             "lookup_episodes": [], "withdraw_staged_changes": []}
@@ -46,7 +46,7 @@ def resident_and_story_reply(label: str) -> dict:
         return {"emergent_traits": {"append": [], "revise": [], "remove": []},
                 "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                 "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": []}
     if label.startswith("chronicler.story"):
         return {"episode_story": "Mist lay over the dock."}
@@ -256,7 +256,7 @@ def test_emerging_themes_need_three_distinct_episodes_in_any_episode(sandbox):
     two = empty_growth()
     two["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": three_sources(1, 2, 2)}]
     errors = vworld.validate_growth_reply(two, [], [], visible, check)
-    assert errors == ["emerging_themes.append[1]: a theme must cite 3 or more distinct episode IDs in experiences (found 2); "
+    assert errors == ['emerging_themes.append, the 1st item you sent (text "Glass answering water."): a theme must cite 3 or more distinct episode IDs in experiences (found 2); '
                       "request a scrolled-out episode in lookup_episodes before citing it, or keep the thread in world_developing_notes"]
     three = empty_growth()
     three["emerging_themes"]["append"] = [{"text": "Glass answering water.", "experiences": three_sources(1, 2, 3)}]
@@ -309,7 +309,8 @@ def test_theme_may_cite_a_looked_up_scrolled_out_episode(tmp_path):
     assert result["growth_reply"]["emerging_themes"]["append"][0]["experiences"] == three_sources(1, 4, 5)
     # Without the lookup the same citation is unauthorized.
     errors = vworld.validate_growth_reply(theme, [], [], set(passes.authorized), vchron._check_story_dates)
-    assert "emerging_themes.append[1]: unauthorized episode 'episode-001'" in errors
+    assert any(e.startswith('emerging_themes.append, the 1st item you sent (text "Glass and water keep answering."): '
+                            "experiences cite episode 'episode-001', which is not an episode ID this call can cite") for e in errors)
 
 
 NOTE = {"id": "wnote-001", "status": "active", "text": "Reeds bent shoreward on still evenings.",
@@ -338,7 +339,7 @@ def test_world_developing_notes_start_append_and_set_status_apply():
     assert after[1] == QUIET_NOTE  # untouched notes are kept
     assert after[2] == {"id": "wnote-003", "status": "active", "text": "Mist pooled in the porch corners.",
                         "experiences": source("episode-002", "Mist pooled by the rail.")}
-    assert vworld.apply_notes_ops([], {"start": ops["start"], "append_experience": [], "set_status": []})[0]["id"] == "wnote-001"
+    assert vworld.apply_notes_ops([], {"start": ops["start"], "append_experience": [], "promote": [], "set_status": []})[0]["id"] == "wnote-001"
     assert vworld.apply_notes_ops(None, None) == []
 
 
@@ -350,17 +351,21 @@ def test_world_developing_notes_validation():
         return vworld.validate_growth_reply(notes_reply(**ops), [], [], visible, check, notes=notes)
     assert errors(start=[{"text": "A thread.", "experiences_append": source("episode-002")}]) == []
     assert errors(append_experience=[{"id": "wnote-009", "experiences_append": source()}]) == [
-        "world_developing_notes.append_experience[1]: unknown note ID 'wnote-009'; use only the supplied active note IDs (['wnote-001'])"]
+        "world_developing_notes.append_experience, the 1st item you sent (id 'wnote-009'): unknown note ID 'wnote-009'; "
+        "use only the supplied active note IDs (['wnote-001'])"]
     # A quiet note was not supplied, so it cannot be touched.
     assert errors(set_status=[{"id": "wnote-002", "status": "active"}])[0].startswith(
-        "world_developing_notes.set_status[1]: unknown note ID 'wnote-002'")
+        "world_developing_notes.set_status, the 1st item you sent (id 'wnote-002'): unknown note ID 'wnote-002'")
     assert errors(append_experience=[{"id": "wnote-001", "experiences_append": source("episode-007")}]) == [
-        "world_developing_notes.append_experience[1]: unauthorized episode 'episode-007'"]
+        "world_developing_notes.append_experience, the 1st item you sent (id 'wnote-001'): experiences cite episode "
+        "'episode-007', which is not an episode ID this call can cite; citable episode IDs: ['episode-001', 'episode-002']. "
+        "An earlier episode becomes citable once it is requested in lookup_episodes and supplied."]
     assert errors(start=[{"text": "A thread.", "experiences_append": []}]) == [
-        "world_developing_notes.start[1]: experiences_append must be a nonempty list"]
+        'world_developing_notes.start, the 1st item you sent (text "A thread."): experiences_append must be a nonempty list']
     assert errors(append_experience=[{"id": "wnote-001", "experiences_append": []}]) == [
-        "world_developing_notes.append_experience[1]: experiences_append must be a nonempty list"]
-    assert errors(start=[{"text": " ", "experiences_append": source()}]) == ["world_developing_notes.start[1]: text must be nonempty"]
+        "world_developing_notes.append_experience, the 1st item you sent (id 'wnote-001'): experiences_append must be a nonempty list"]
+    assert errors(start=[{"text": " ", "experiences_append": source()}]) == [
+        "world_developing_notes.start, the 1st item you sent (experience \"Silt clouded the water under the dock post.\"): text must be nonempty"]
     twice = [{"id": "wnote-001", "experiences_append": source()}, {"id": "wnote-001", "experiences_append": source("episode-002")}]
     # Two append_experience items on one note merge (gemma did this in the B+C replay).
     assert errors(append_experience=twice) == []
@@ -368,9 +373,9 @@ def test_world_developing_notes_validation():
     assert [e["episode_id"] for e in merged[0]["experiences"]][-2:] == ["episode-001", "episode-002"]
     assert merged[0]["text"] == notes[0]["text"]
     assert errors(set_status=[{"id": "wnote-001", "status": "quiet"}, {"id": "wnote-001", "status": "active"}]) == [
-        "world_developing_notes.set_status[2]: note ID 'wnote-001' used more than once in set_status"]
+        "world_developing_notes.set_status, the 2nd item you sent (id 'wnote-001'): note ID 'wnote-001' used more than once in set_status"]
     assert errors(set_status=[{"id": "wnote-001", "status": "gone"}]) == [
-        "world_developing_notes.set_status[1]: status must be one of ['active', 'quiet']"]
+        "world_developing_notes.set_status, the 1st item you sent (id 'wnote-001'): status must be one of ['active', 'quiet']"]
     # One append and one status change on the same note in one reply is fine.
     assert errors(append_experience=[{"id": "wnote-001", "experiences_append": source("episode-002")}],
                   set_status=[{"id": "wnote-001", "status": "quiet"}]) == []
@@ -427,12 +432,14 @@ def test_mystery_fade_keeps_the_item_inactive():
     bad = empty_growth()
     bad["open_mysteries"]["fade"] = [{"index": 2, "experiences": source()}]
     assert vworld.validate_growth_reply(bad, after, [], {"episode-001"}, check) == [
-        "open_mysteries.fade[1]: index is 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number."]
+        'open_mysteries.fade, the 1st item you sent (experience "Silt clouded the water under the dock post."): index is 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number.']
     both = empty_growth()
     both["open_mysteries"]["fade"] = [{"index": 1, "experiences": source()}]
     both["open_mysteries"]["revise"] = [{"replace": [1], "text": "Deeper.", "experiences": source()}]
     assert vworld.validate_growth_reply(both, mysteries, [], {"episode-001"}, check) == [
-        "open_mysteries.fade[1]: index is 1, which open_mysteries.revise[1] in this draft already targets. Each numbered item can be the target of one edit per draft."]
+        'open_mysteries.fade, the 1st item you sent (experience "Silt clouded the water under the dock post."): index is 1, '
+        'which is already targeted by open_mysteries.revise, the 1st item you sent (text "Deeper."). '
+        "Each numbered item can be the target of one edit per draft."]
     revised = vworld.apply_growth_ops(after, {"append": [], "revise": [{"replace": [1], "text": "Deeper tapping.", "experiences": source()}], "fade": []})
     assert revised[0]["active"] is False and revised[1]["text"] == "Deeper tapping."
     passes = make_passes(world_state={"open_mysteries": after})
@@ -538,13 +545,16 @@ def test_experiences_are_required_and_must_be_authorized():
             reply[field] = value
         return reply
     assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": []}], "revise": [], "fade": []}),
-                                        [], [], {"episode-001"}, check) == ["open_mysteries.append[1]: experiences must be a nonempty list"]
+                                        [], [], {"episode-001"}, check) == ['open_mysteries.append, the 1st item you sent (text "A question."): experiences must be a nonempty list']
     assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": source("episode-009")}], "revise": [], "fade": []}),
-                                        [], [], {"episode-001"}, check) == ["open_mysteries.append[1]: unauthorized episode 'episode-009'"]
+                                        [], [], {"episode-001"}, check) == [
+        'open_mysteries.append, the 1st item you sent (text "A question."): experiences cite episode \'episode-009\', '
+        "which is not an episode ID this call can cite; citable episode IDs: ['episode-001']. "
+        "An earlier episode becomes citable once it is requested in lookup_episodes and supplied."]
     assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "text": "Deeper.", "experiences": source()}], "fade": []}),
-                                        mysteries, [], {"episode-001"}, check) == ["open_mysteries.revise[1]: replace contains 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number."]
+                                        mysteries, [], {"episode-001"}, check) == ['open_mysteries.revise, the 1st item you sent (text "Deeper."): replace contains 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number.']
     assert vworld.validate_growth_reply(reply_with(world_proposals=[{"kind": "new_place", "name": "A", "proposal": "B", "why": "C", "experiences": []}]),
-                                        [], [], {"episode-001"}, check) == ["world_proposals[1]: experiences must be a nonempty list"]
+                                        [], [], {"episode-001"}, check) == ["world_proposals, the 1st item you sent (name \"A\"): experiences must be a nonempty list"]
     assert vworld.validate_growth_reply(reply_with(deep_signal_update={"active_signal_for_diviner": None}),
                                         [], [], {"episode-001"}, check)
     # Revise keeps earlier text and sources in the item's history.
@@ -607,7 +617,7 @@ def test_lookups_are_served_from_world_history_and_authorize_after_supply(tmp_pa
     result = passes.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
     assert calls[:4] == ["chronicler.record.world", "chronicler.record.world.retry",
                          "chronicler.record.world.with_history", "chronicler.record.world.verify"]
-    assert "unauthorized episode 'episode-001'" in seen["chronicler.record.world.retry"][-1]["content"]
+    assert "experiences cite episode 'episode-001', which is not an episode ID this call can cite" in seen["chronicler.record.world.retry"][-1]["content"]
     material = seen["chronicler.record.world.with_history"][0]["content"]
     assert "## Requested world episode records" in material and "DIGEST_1" in material and "DETAIL_1" not in material
     assert [e["text"] for e in result["record_reply"]["world_entries"]["append"]] == [DOCK_ENTRY["text"], "An older mark remains."]
@@ -687,4 +697,109 @@ def test_world_proposals_experience_rejects_story_dates():
         "experiences": [{"episode_id": "episode-001", "experience": "On 2026-12-01 spores reached the reeds."}],
     }]
     errors = vworld.validate_growth_reply(reply, [], [], {"episode-001"}, vchron._check_story_dates)
-    assert any("world_proposals[1]" in e for e in errors)
+    assert any(e.startswith('world_proposals, the 1st item you sent (name "The Creek Mouth"): contains date') for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# promote and ready marks for world notes (plan §4.7, drafts §10.2-10.3)
+# ---------------------------------------------------------------------------
+
+READY_NOTE = {"id": "wnote-003", "status": "active", "text": "Glass fogged whenever mist lay on the water.",
+              "experiences": three_sources(1, 2, 3)}
+TWO_NOTE = {"id": "wnote-004", "status": "active", "text": "Reeds leaned toward the house.",
+            "experiences": three_sources(2, 3)}
+
+
+def test_world_promote_validation_readiness_and_conflicts():
+    check = vchron._check_story_dates
+    notes = [READY_NOTE, TWO_NOTE, QUIET_NOTE]
+    visible = {"episode-002", "episode-003", "episode-004"}
+
+    def errors(**ops):
+        return vworld.validate_growth_reply(notes_reply(**ops), [], [], visible, check, notes=notes)
+    assert errors(promote=[{"id": "wnote-003", "text": "Glass and water keep answering."}]) == []
+    assert errors(promote=[{"id": "wnote-004", "text": "Reeds lean."}]) == [
+        "world_developing_notes.promote, the 1st item you sent (id 'wnote-004'): note ID 'wnote-004' cites 2 distinct episode ID(s) ['episode-002', 'episode-003'], "
+        "counting this reply's append_experience; promote needs 3 or more"]
+    # Decision: promote + append_experience on one note in one reply is allowed, and the append counts.
+    grown = [{"id": "wnote-004", "experiences_append": source("episode-004", "The reeds leaned again.")}]
+    assert errors(append_experience=grown, promote=[{"id": "wnote-004", "text": "Reeds lean."}]) == []
+    assert errors(promote=[{"id": "wnote-009", "text": "Unknown."}])[0].startswith(
+        "world_developing_notes.promote, the 1st item you sent (id 'wnote-009'): unknown note ID 'wnote-009'")
+    assert errors(promote=[{"id": "wnote-002", "text": "Quiet."}])[0].startswith(
+        "world_developing_notes.promote, the 1st item you sent (id 'wnote-002'): unknown note ID 'wnote-002'")  # quiet notes are not supplied
+    assert errors(promote=[{"id": "wnote-003", "text": " "}]) == [
+        "world_developing_notes.promote, the 1st item you sent (id 'wnote-003'): text must be nonempty"]
+    assert errors(promote=[{"id": "wnote-003", "text": "A."}, {"id": "wnote-003", "text": "B."}]) == [
+        "world_developing_notes.promote, the 2nd item you sent (id 'wnote-003'): note ID 'wnote-003' used more than once in promote"]
+    assert errors(promote=[{"id": "wnote-003", "text": "A."}], set_status=[{"id": "wnote-003", "status": "quiet"}]) == [
+        "world_developing_notes.set_status, the 1st item you sent (id 'wnote-003'): note ID 'wnote-003' is promoted in this reply, and promote quiets it; "
+        "one note takes promote or set_status, not both"]
+    assert any("contains date or clock time" in e for e in errors(promote=[{"id": "wnote-003", "text": "On 2026-12-01 glass fogged."}]))
+    # A reply saved before promote existed still validates and applies.
+    legacy = empty_growth()
+    legacy["world_developing_notes"] = {"start": [], "append_experience": [], "set_status": []}
+    assert vworld.validate_growth_reply(legacy, [], [], visible, check, notes=notes) == []
+    assert vworld.apply_notes_ops(notes, legacy["world_developing_notes"]) == vworld.normalize_notes(notes)
+    # The schema offers promote for supplied IDs and closes it when there are no active notes.
+    schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-003"])["properties"]["world_developing_notes"]
+    assert schema["required"] == ["start", "append_experience", "promote", "set_status"]
+    assert schema["properties"]["promote"]["items"]["properties"]["id"]["enum"] == ["wnote-003"]
+    assert schema["properties"]["promote"]["items"]["required"] == ["id", "text"]
+    closed = vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["world_developing_notes"]
+    assert closed["properties"]["promote"] == {"type": "array", "maxItems": 0}
+
+
+def test_world_promote_carries_experiences_and_quiets_the_note():
+    ops = {"start": [], "append_experience": [{"id": "wnote-003", "experiences_append": source("episode-004", "Glass fogged again.")}],
+           "promote": [{"id": "wnote-003", "text": " Glass and water keep answering. "}], "set_status": []}
+    notes = [READY_NOTE, TWO_NOTE]
+    themes = vworld.promoted_themes(notes, ops)
+    assert themes == [{"text": "Glass and water keep answering.",
+                       "experiences": three_sources(1, 2, 3) + source("episode-004", "Glass fogged again.")}]
+    after = vworld.apply_notes_ops(notes, ops)
+    assert after[0]["status"] == "quiet" and after[0]["text"] == READY_NOTE["text"]
+    assert after[0]["experiences"] == themes[0]["experiences"]
+    assert after[1] == TWO_NOTE
+    assert notes[0] == READY_NOTE  # inputs untouched
+
+
+def test_world_ready_mark_in_input_and_preview():
+    label = vctx.load_block_text()["world_passes"]["note_ready_mark"]
+    assert label == "[ready to promote to emerging_themes — {count} episodes]"
+    passes = make_passes(episode=5, world_state={"world_developing_notes": [READY_NOTE, TWO_NOTE, QUIET_NOTE]})
+    system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
+    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]: Glass fogged whenever mist lay on the water." in system
+    assert "- wnote-004: Reeds leaned toward the house." in system
+    assert "wnote-002" not in system
+    # Preview: a promoted note leaves the active list as quiet and its theme appears;
+    # a note this draft made ready carries the mark.
+    draft = notes_reply(append_experience=[{"id": "wnote-004", "experiences_append": source("episode-004", "The reeds leaned again.")}],
+                        promote=[{"id": "wnote-003", "text": "Glass and water keep answering."}])
+    preview = passes.growth_preview(draft)
+    shown = {n["id"]: n for n in preview["world_developing_notes_after_this_episode"]}
+    assert shown["wnote-003"]["status"] == "quiet" and "ready_mark" not in shown["wnote-003"]
+    assert shown["wnote-004"]["ready_mark"] == "[ready to promote to emerging_themes — 3 episodes]"
+    assert preview["emerging_themes_after_this_episode"] == [
+        {"text": "Glass and water keep answering.", "experiences": three_sources(1, 2, 3)}]
+
+
+def test_world_promote_applies_through_a_full_run(sandbox):
+    _, story, _, _ = sandbox
+    ledger = vchron.default_ledger()
+    ledger["world_state"]["world_developing_notes"] = [READY_NOTE, TWO_NOTE]
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    growth = empty_growth()
+    growth["world_developing_notes"]["promote"] = [{"id": "wnote-003", "text": "PROMOTED_THEME glass and water keep answering."}]
+    seen = {}
+    summary = run(sandbox, scripted(growth=growth, seen=seen))
+    assert summary["mode"] == "applied" and not summary["contained_failures"]
+    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]:" in seen["chronicler.growth.world"][0]["content"]
+    after = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))["world_state"]
+    assert after["emerging_themes"] == [{"text": "PROMOTED_THEME glass and water keep answering.",
+                                         "experiences": three_sources(1, 2, 3), "history": []}]
+    notes = {n["id"]: n for n in after["world_developing_notes"]}
+    assert notes["wnote-003"]["status"] == "quiet" and notes["wnote-003"]["experiences"] == READY_NOTE["experiences"]
+    assert notes["wnote-004"]["status"] == "active"
+    assert summary["world_reply"]["world_developing_notes"]["promote"] == growth["world_developing_notes"]["promote"]

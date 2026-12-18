@@ -188,3 +188,183 @@ def test_narrate_wiring(pilot, tmp_path, monkeypatch):
     assert calls[0]['out_dir'] == out / 'runs/episode-001-day/episode'
     assert calls[0]['diviner_check'] == {'check': True}
     assert calls[0]['no_embed'] and calls[0]['dry_run'] and calls[0]['caller'] is None
+
+
+# ---------- Diviner-only replay (D1a kinds) ----------
+
+KIND_SEED = """# The World Seed
+
+## 1. Premise
+A lake under Venus.
+
+## 5. The Map
+1. **The Dock:** planks over water.
+2. **The Shore:** wet sand.
+
+## 6. Residents
+None here.
+
+## 7. Guardrails
+Keep it open.
+
+## 8. Visual & Mockup Spec
+Palette.
+"""
+
+
+def kinds_ledger(n):
+    records = [{'id': f'episode-{k:03d}', 'episode': k, 'text': f'Pilot digest {k}.', 'perspective_mode': 'multinatural',
+                'details': {'divination': {'happenings': [{'name': f'Pilot happening {k}'}]}}} for k in range(1, n + 1)]
+    return json.dumps({'continuity_format': 'stage2-v1', 'last_episode': n,
+                       'world_state': {'world_entries': [], 'open_mysteries': [], 'emerging_themes': []},
+                       'continuity': {'world': {'episodes': records}, 'residents': {}}})
+
+
+@pytest.fixture
+def kinds_pilot(tmp_path):
+    root = tmp_path / 'kpilot'
+    story, wb = root / 'world' / 'story', root / 'world' / 'worldbuilding'
+    write(root / 'pilot.json', json.dumps({'episodes': [1, 2, 3], 'days': ['a', 'b', 'c']}))
+    write(story / 'state' / 'ledger.json', kinds_ledger(3))
+    write(wb / 'seed.md', KIND_SEED)
+    for n in (1, 2, 3):
+        before = story / 'archive' / f'episode-{n:03d}' / 'before'
+        write(before / 'manifest.json', json.dumps({'episode': n, 'created_memory_file': False,
+                                                    'files': [{'root': 'story', 'rel_path': 'state/ledger.json', 'existed_before': True}]}))
+        write(before / 'story' / 'state' / 'ledger.json', kinds_ledger(n - 1))
+        run = root / 'runs' / f'episode-{n:03d}-day'
+        write(run / 'currents' / 'day-on-venus.json', json.dumps({'note': f'READING_{n}', 'venus_currents': []}))
+        write(run / 'currents' / 'input.json', json.dumps({'items': []}))
+        write(run / 'diviner' / 'model-input.txt', f'original input {n}\n')
+        write(run / 'diviner' / 'divination.json', json.dumps({'original': n}))
+    return root
+
+
+def replay_divination(n, kinds):
+    return {'episode_weave': 'w', 'venus_message': 'm', 'sky_and_weather': 's',
+            'happenings': [{'name': f'Replay H{n}{i}', 'kind': kind, 'carries': [], 'what_begins': 'b', 'where': 'The Dock',
+                            'how_it_can_be_sensed': [{'from': 'The Dock', 'what': 'a hum', 'edge': 'a buzz'}],
+                            'what_it_leaves_open': 'o'} for i, kind in enumerate(kinds)]}
+
+
+@pytest.fixture
+def real_assembly(monkeypatch):
+    """Assemble with the real context code over the isolated story; the cast and places come
+    from the configured worldbuilding, as in tests/test_venus_diviner.py."""
+    real = replay.diviner.assemble_diviner_system
+    monkeypatch.setattr(replay.diviner, 'assemble_diviner_system', lambda **kw: real(**{**kw, 'worldbuilding': None}))
+    monkeypatch.setattr(replay.config, 'perspective_mode', lambda: 'multinatural')
+    monkeypatch.setattr(replay.subprocess, 'check_output', lambda *a, **k: 'revision')
+
+
+def stub_caller(replies, calls):
+    def call(messages, schema):
+        calls.append(messages)
+        reply = replies[len(calls) - 1]
+        return {'message': {'content': reply if isinstance(reply, str) else json.dumps(reply)}, 'done_reason': 'stop'}
+    return call
+
+
+def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, real_assembly, monkeypatch):
+    labels = replay.vctx.load_block_text()['diviner_story']
+    monkeypatch.setattr(replay.config, 'continuity_settings', lambda: {'recent_episodes': 3, 'recent_kinds_episodes': 2})
+    original = tree(kinds_pilot)
+    calls = []
+    replies = [replay_divination(1, ['tender', 'comic']), replay_divination(2, ['eerie']), replay_divination(3, ['small'])]
+    out = tmp_path / 'div'
+    meta = replay.divine(kinds_pilot, out, [1, 2, 3], dry_run=False, settings={'model': 'stub'},
+                         caller_factory=lambda: stub_caller(replies, calls))
+    assert [r['status'] for r in meta['chained']] == ['completed'] * 3
+    assert [r['kinds'] for r in meta['chained']] == [['tender', 'comic'], ['eerie'], ['small']]
+    systems = [m[0]['content'] for m in calls]
+    assert labels['recent_kinds'] not in systems[0]
+    assert labels['recent_kinds_intro'] + '\n- Episode 1: tender; comic\n\n' in systems[1]
+    # The configured window (2) holds Episodes 1 and 2 before Episode 3.
+    assert labels['recent_kinds_intro'] + '\n- Episode 1: tender; comic\n- Episode 2: eerie\n\n' in systems[2]
+    # The pilot's own digests stay; only the kinds come from the replay.
+    assert 'Pilot digest 1.' in systems[1] and 'Pilot digest 2.' in systems[2]
+    assert [json.loads(m[1]['content'].split('\n\n', 1)[1])['note'] for m in calls] == ['READING_1', 'READING_2', 'READING_3']
+    ep2 = out / 'ep002-diviner'
+    assert json.loads((ep2 / 'divination.json').read_text(encoding='utf-8')) == replies[1]
+    assert json.loads((ep2 / 'raw-response.json').read_text(encoding='utf-8'))['message']['content'] == json.dumps(replies[1])
+    assert (ep2 / 'model-input.txt').read_text(encoding='utf-8') == replay.currents.model_input_text(calls[1])
+    assert (ep2 / 'original-input.txt').read_text(encoding='utf-8') == 'original input 2\n'
+    assert json.loads((ep2 / 'original-divination.json').read_text(encoding='utf-8')) == {'original': 2}
+    run = json.loads((out / 'ep003-diviner' / 'run.json').read_text(encoding='utf-8'))
+    assert run['injected_kinds'] == [{'episode': 1, 'kinds': ['tender', 'comic']}, {'episode': 2, 'kinds': ['eerie']}]
+    assert run['model'] == 'stub' and run['temperature'] == 0.5 and run['num_ctx'] == replay.pilot.NUM_CTX
+    assert (out / 'ep001-diviner' / 'checks.json').is_file()
+    assert json.loads((out / 'replay.json').read_text(encoding='utf-8')) == meta
+    assert {p.name for p in out.iterdir()} == {'ep001-diviner', 'ep002-diviner', 'ep003-diviner', 'replay.json'}
+    assert tree(kinds_pilot) == original
+
+
+def test_injected_record_matches_what_the_chronicler_keeps(kinds_pilot, tmp_path):
+    world = tmp_path / 'w'
+    replay.rebuild_world(kinds_pilot, world, 3)
+    div = replay_divination(1, ['tender', 'comic'])
+    injected = replay.inject_kinds(world / 'story', world / 'worldbuilding', {1: div})
+    assert injected == [{'episode': 1, 'kinds': ['tender', 'comic']}]
+    records = json.loads((world / 'story/state/ledger.json').read_text(encoding='utf-8'))['continuity']['world']['episodes']
+    clean = replay.chronicler._sanitize_divination_for_world_chronicler(div, {'The Dock', 'The Shore'})
+    clean.pop('episode_weave')
+    expected = replay.chronicler._keep_happening_kinds({'divination': clean}, div)['divination']
+    assert records[0]['details']['divination'] == expected
+    assert [h['kind'] for h in expected['happenings']] == ['tender', 'comic'] and 'carries' not in expected['happenings'][0]
+    assert records[1]['details']['divination'] == {'happenings': [{'name': 'Pilot happening 2'}]}
+    with pytest.raises(RuntimeError, match='episode 9'):
+        replay.inject_kinds(world / 'story', world / 'worldbuilding', {9: div})
+
+
+def test_divine_stops_chain_on_failure_and_runs_unchained_days(kinds_pilot, tmp_path, real_assembly):
+    labels = replay.vctx.load_block_text()['diviner_story']
+    old = tmp_path / 'old' / 'currents' / 'day-on-venus.json'
+    write(old, json.dumps({'note': 'OLD_READING', 'venus_currents': []}))
+    write(tmp_path / 'old' / 'diviner' / 'divination.json', json.dumps({'old': True}))
+    calls = []
+    replies = [replay_divination(1, ['tender']), 'not json', replay_divination(9, ['wondrous'])]
+    out = tmp_path / 'div'
+    meta = replay.divine(kinds_pilot, out, [1, 2, 3], dry_run=False, settings={},
+                         extra_days=[{'label': 'older-a', 'reading': old, 'originals': [tmp_path / 'old/diviner/divination.json']}],
+                         caller_factory=lambda: stub_caller(replies, calls))
+    assert [r['status'] for r in meta['chained']] == ['completed', 'failed']
+    assert 'valid JSON' in meta['chained'][1]['error']
+    assert not (out / 'ep003-diviner').exists()
+    assert meta['unchained'][0]['status'] == 'completed' and meta['unchained'][0]['kinds'] == ['wondrous']
+    older = out / 'unchained' / 'older-a-diviner'
+    # Unchained: the world before Episode 1, so the agreed start and no kinds from the chain.
+    assert labels['recent_kinds'] not in calls[2][0]['content'] and 'Pilot digest' not in calls[2][0]['content']
+    assert 'OLD_READING' in calls[2][1]['content']
+    assert json.loads((older / 'run.json').read_text(encoding='utf-8'))['world_before_episode'] == 1
+    assert json.loads((older / 'original-divination.json').read_text(encoding='utf-8')) == {'old': True}
+
+
+def test_divine_dry_run_chains_stub_kinds_without_a_caller(kinds_pilot, tmp_path, real_assembly):
+    def forbidden():
+        raise AssertionError('caller constructed during dry run')
+    out = tmp_path / 'dry'
+    meta = replay.divine(kinds_pilot, out, [1, 2, 3], dry_run=True, settings={}, caller_factory=forbidden)
+    assert [r['status'] for r in meta['chained']] == ['dry_run'] * 3
+    text = (out / 'ep003-diviner' / 'model-input.txt').read_text(encoding='utf-8')
+    assert '- Episode 1: DRY-RUN STUB KIND 1 OF EPISODE 1; DRY-RUN STUB KIND 2 OF EPISODE 1' in text
+    assert '- Episode 2: DRY-RUN STUB KIND 1 OF EPISODE 2' in text
+    for n in (1, 2, 3):
+        names = {p.name for p in (out / f'ep{n:03d}-diviner').iterdir()}
+        assert 'divination.json' not in names and 'raw-response.json' not in names
+        assert 'dry-run-stub-divination.json' in names
+
+
+def test_divine_rejects_bad_extra_days(kinds_pilot, tmp_path):
+    with pytest.raises(ValueError, match='labels'):
+        replay.divine(kinds_pilot, tmp_path / 'a', [1], dry_run=True, settings={}, caller_factory=None,
+                      extra_days=[{'label': 'x/y', 'reading': tmp_path}])
+    with pytest.raises(FileNotFoundError):
+        replay.divine(kinds_pilot, tmp_path / 'b', [1], dry_run=True, settings={}, caller_factory=None,
+                      extra_days=[{'label': 'x', 'reading': tmp_path / 'missing.json'}])
+
+
+def test_cli_diviner_rejects_extra_day_outside_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.config, 'REPO', tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        replay.main(['diviner', '--pilot', 'safe', '--name', 'safe', '--extra-day', 'old=../../outside/day-on-venus.json'])
+    assert exc.value.code == 2

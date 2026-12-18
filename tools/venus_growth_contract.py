@@ -7,6 +7,10 @@ from typing import Any
 
 import venus_numbered_targets as vtargets
 
+# An emergent trait must cite this many distinct episodes (plan §4.7); a first
+# occurrence goes to developing_notes, and a ready trait note can be promoted.
+TRAIT_MIN_EPISODES = 2
+
 
 def experiences_schema() -> dict:
     return {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {
@@ -51,14 +55,37 @@ def relationship_schema(targets: list[str], *, existing: set[str] | None = None)
     return {"type": "array", "items": {"anyOf": variants}}
 
 
-def validate_experiences(item: Any, allowed: set[str], label: str) -> list[str]:
+def validate_experiences(item: Any, allowed: set[str], label: str, *, lookup: bool = True) -> list[str]:
+    """``lookup`` marks a call where ``lookup_episodes`` can make an earlier episode citable."""
     src = item.get("experiences") if isinstance(item, dict) else None
     if not isinstance(src, list) or not src:
-        return [f"{label} needs supporting experiences"]
+        return [f"{label}: experiences must be a nonempty list"]
     for s in src:
-        if not isinstance(s, dict) or s.get("episode_id") not in allowed or not isinstance(s.get("experience"), str) or not s["experience"].strip():
-            return [f"{label} has an invalid or unavailable experience"]
+        if not isinstance(s, dict):
+            return [f"{label}: each experience must be an object with episode_id and experience"]
+        if s.get("episode_id") not in allowed:
+            return [vtargets.uncitable_episode(label, s.get("episode_id"), allowed, lookup=lookup)]
+        if not isinstance(s.get("experience"), str) or not s["experience"].strip():
+            return [f"{label}: experience must be nonempty"]
     return []
+
+
+def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove: Any = None) -> list[str]:
+    """A housemate's foundational seedling line in `world.knowledge` may be revised but not removed or revised away."""
+    if resident not in {"cat", "octopus", "inkblob"}:
+        return []
+    errors: list[str] = []
+    for item in remove or []:
+        index = item.get("index") if isinstance(item, dict) else None
+        if type(index) is int and 1 <= index <= len(existing) and "seedling" in existing[index - 1].lower():
+            errors.append("cannot remove foundational seedling knowledge")
+    for item in revise or []:
+        if not isinstance(item, dict):
+            continue
+        indexes = item.get("replace") or []
+        if any(type(i) is int and 1 <= i <= len(existing) and "seedling" in existing[i - 1].lower() for i in indexes) and "seedling" not in str(item.get("text") or "").lower():
+            errors.append("cannot revise away foundational seedling knowledge")
+    return errors
 
 
 def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str]) -> list[str]:
@@ -74,40 +101,45 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
         for op in ops:
             op_label = f"{label}.{names.get(op, op)}"
             for pos, item in enumerate(value[op], 1):
-                errors.extend(validate_experiences(item, allowed, op_label))
+                where = vtargets.reply_item(op_label, pos, item)
+                errors.extend(validate_experiences(item, allowed, where))
                 if not isinstance(item, dict):
                     continue
                 if op != "remove" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
-                    errors.append(f"{op_label} needs text")
+                    errors.append(f"{where}: text must be nonempty")
                 if op == "revise":
-                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "replace", item.get("replace"),
-                                                         len(current), touched, list_name=list_name))
+                    target_errors = vtargets.check_targets(where, "replace", item.get("replace"),
+                                                           len(current), touched, list_name=list_name)
+                    errors.extend(target_errors)
+                    if not target_errors:
+                        errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
+                                                                [str(line) for line in current], list_name=list_name))
                 elif op == "remove":
-                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "index", item.get("index"),
+                    errors.extend(vtargets.check_targets(where, "index", item.get("index"),
                                                          len(current), touched, list_name=list_name, single=True))
     numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
              "The numbered `world.knowledge` list")
-    if resident in {"cat", "octopus", "inkblob"}:
-        existing = (character.get("world") or {}).get("knowledge") or []
-        for item in (obj.get("world_knowledge") or {}).get("remove") or []:
-            index = item.get("index") if isinstance(item, dict) else None
-            if type(index) is int and 1 <= index <= len(existing) and "seedling" in existing[index - 1].lower():
-                errors.append("cannot remove foundational seedling knowledge")
-        for item in (obj.get("world_knowledge") or {}).get("revise") or []:
-            if not isinstance(item, dict):
-                continue
-            indexes = item.get("replace") or []
-            if any(type(i) is int and 1 <= i <= len(existing) and "seedling" in existing[i - 1].lower() for i in indexes) and "seedling" not in str(item.get("text") or "").lower():
-                errors.append("cannot revise away foundational seedling knowledge")
+    wk = obj.get("world_knowledge") if isinstance(obj.get("world_knowledge"), dict) else {}
+    errors.extend(seedling_errors(resident, (character.get("world") or {}).get("knowledge") or [],
+                                  revise=wk.get("revise"), remove=wk.get("remove")))
     numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True,
              "The numbered `emergent_traits` list")
+    traits = obj.get("emergent_traits")
+    for pos, item in enumerate((traits.get("append") if isinstance(traits, dict) else None) or [], 1):
+        if not isinstance(item, dict) or not isinstance(item.get("experiences"), list):
+            continue
+        cited = sorted({e["episode_id"] for e in item["experiences"] if isinstance(e, dict) and isinstance(e.get("episode_id"), str)})
+        if len(cited) < TRAIT_MIN_EPISODES:
+            errors.append(f"{vtargets.reply_item('emergent_traits.append', pos, item)}: an emergent trait must cite {TRAIT_MIN_EPISODES} or more distinct "
+                          f"episode IDs in experiences (found {len(cited)}: {cited}); request a scrolled-out episode in "
+                          "lookup_episodes before citing it, or keep the thread in developing_notes")
     fv = obj.get("form_vocabulary")
     numbered(fv, (character.get("body") or {}).get("form_vocabulary") or [], "form_vocabulary", False,
              "The numbered `form_vocabulary` list")
     if isinstance(fv, dict):
         for pos, item in enumerate(fv.get("revise") or [], 1):
             if isinstance(item, dict) and isinstance(item.get("replace"), list) and len(item["replace"]) != 1:
-                errors.append(f"form_vocabulary.revise[{pos}]: replace must hold exactly one number; "
+                errors.append(f"{vtargets.reply_item('form_vocabulary.revise', pos, item)}: replace must hold exactly one number; "
                               f"received {len(item['replace'])} ({item['replace']}).")
     if isinstance(fv, dict):
         for item in (fv.get("append") or []) + (fv.get("revise") or []):
@@ -166,7 +198,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
         errors = [f"{path} is missing {k}" for k in schema.get("required", []) if k not in value]
         for key, child in schema.get("properties", {}).items():
             if key in value:
-                errors.extend(validate_schema(value[key], child, f"{path}.{key}"))
+                # After an item label (which ends in a quote), `>` marks the key inside that item.
+                errors.extend(validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}"))
         if schema.get("additionalProperties") is False:
             errors.extend(f"{path} has unknown field {k}" for k in value if k not in schema.get("properties", {}))
         return errors
@@ -177,8 +210,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
         if schema.get("uniqueItems") and any(value[i] == value[j] for i in range(len(value)) for j in range(i)):
             errors.append(f"{path} contains duplicate items")
         if "items" in schema:
-            for i, item in enumerate(value):
-                errors.extend(validate_schema(item, schema["items"], f"{path}[{i}]") )
+            for i, item in enumerate(value, 1):
+                errors.extend(validate_schema(item, schema["items"], vtargets.reply_item(path, i, item)))
         return errors
     if type(value) in (int, float) and value < schema.get("minimum", float("-inf")):
         return [f"{path} is below minimum"]
@@ -216,9 +249,15 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
                 result.append(text)
         return result
 
+    # A promoted trait note becomes an emergent trait carrying the note's experiences.
+    proposed_notes, promoted = note_store.apply_edits_with_promotions(
+        notes, draft["developing_notes"], allowed_episodes=allowed, eligible_residents=targets,
+        visible_quiet_ids=visible_quiet_ids)
     result = copy.deepcopy(character)
     personality = result.setdefault("personality", {})
-    personality["emergent_traits"] = edit_list(personality.get("emergent_traits") or [], draft["emergent_traits"])
+    traits = dict(draft["emergent_traits"])
+    traits["append"] = [*(traits.get("append") or []), *promoted]
+    personality["emergent_traits"] = edit_list(personality.get("emergent_traits") or [], traits)
     world = result.setdefault("world", {})
     world["knowledge"] = edit_list(world.get("knowledge") or [], draft["world_knowledge"])
     if resident in {"cat", "octopus", "inkblob"} and not any("seedling" in item.lower() for item in world["knowledge"]):
@@ -245,8 +284,8 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
         delta = rel["closeness_delta"]
         current["closeness"] = max(-2, min(3, int(old.get("closeness", 0)) + (delta["value"] if delta else 0)))
         relationships[who] = current
-    proposed_notes = note_store.apply_edits(notes, draft["developing_notes"], allowed_episodes=allowed, eligible_residents=targets, visible_quiet_ids=visible_quiet_ids)
-    return {"character": result, "developing_notes": proposed_notes, "map_history": map_history}
+    return {"character": result, "developing_notes": proposed_notes, "map_history": map_history,
+            "promoted_traits": promoted}
 
 
 def resident_visible_sheet(character: dict) -> dict:
@@ -277,8 +316,12 @@ def resident_visible_sheet(character: dict) -> dict:
     return visible
 
 
-def change_history(character: dict, draft: dict, *, episode: int) -> list[dict]:
-    """Build private audit records from an already validated draft and original state."""
+def change_history(character: dict, draft: dict, *, episode: int, promoted: list[dict] | None = None) -> list[dict]:
+    """Build private audit records from an already validated draft and original state.
+
+    ``promoted`` holds the traits code built from promoted notes (``preview``'s
+    ``promoted_traits``); each is recorded as an ``emergent_traits`` ``promote``.
+    """
     records = []
 
     def add(field: str, operation: str, change: dict, before: Any) -> None:
@@ -295,6 +338,8 @@ def change_history(character: dict, draft: dict, *, episode: int) -> list[dict]:
 
     edits("world_knowledge", (character.get("world") or {}).get("knowledge") or [], draft["world_knowledge"])
     edits("emergent_traits", (character.get("personality") or {}).get("emergent_traits") or [], draft["emergent_traits"])
+    for item in promoted or []:
+        add("emergent_traits", "promote", item, [])
     edits("form_vocabulary", (character.get("body") or {}).get("form_vocabulary") or [], draft["form_vocabulary"])
     for rel in draft["relationship_updates"]:
         who = rel["who"]

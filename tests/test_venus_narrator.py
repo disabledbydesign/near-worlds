@@ -91,7 +91,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     places = vctx.load_places(worldbuilding)
     destination = places["The Study"]["neighbours"][0]
     ledger = vnarr.vchron.default_ledger()
-    ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}]}]
+    ledger["world_state"]["world_entries"] = [{"id": "we-001", "text": "NEW_PLACE_MARKER", "where": [{"type": "place", "id": destination}],
+                                               "experiences": [{"episode_id": "episode-001", "experience": "Left there."}]}]
     ledger.setdefault("residents", {}).setdefault("cat", {})["conditions"] = [{
         "id": "condition-cat-carried-01", "name": "CARRIED_COND", "frame": "You still feel it.",
         "good_at": "waiting", "poor_at": "rushing", "future_episodes": 2}]
@@ -301,7 +302,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert marks["condition-cat-002-01-01"] is None
     assert "Never list any condition marked `\"carried_from_earlier_episode\": true`" in resolve_r2
     exchange_prompt = prompts_by_label["octopus.exchange.ex1.b1"]
-    assert ("sudden movement" in exchange_prompt) == (holding_outcome == "reaction")
+    assert ("close movement from" in exchange_prompt) == (holding_outcome == "reaction")  # [holding] exchange_reaction
     _, characters = vctx.load_characters(worldbuilding)
     for rnd in ep["rounds"]:
         for kind in ("judge", "resolve"):
@@ -317,7 +318,9 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert "NEW_PLACE_MARKER" not in prompts_by_label["narrator.resolve.r1"]
     assert "NEW_PLACE_MARKER" in prompts_by_label["narrator.resolve.r2"]
     assert ep["rounds"][0]["scene_world_entries"]["ids"] == []
-    assert ep["rounds"][1]["scene_world_entries"] == {"ids": ["we-001"], "text": f"NEW_PLACE_MARKER ({destination})"}
+    # G2: scene entries carry their age (an empty world sequence places episode-001 as last night).
+    assert ep["rounds"][1]["scene_world_entries"] == {"ids": ["we-001"], "text": f"NEW_PLACE_MARKER ({destination}) (last seen last night)"}
+    assert "(last seen last night)" in prompts_by_label["narrator.resolve.r2"]
     saved_rounds = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["rounds"]
     for saved_round, rnd in zip(saved_rounds, ep["rounds"]):
         assert saved_round["established_by_resident"] == rnd["established_by_resident"]
@@ -544,15 +547,53 @@ def test_first_contact_retries_and_records_fallback(tmp_path, failure):
     assert (tmp_path / "narrator-first-contact-r1-retry-reply.txt").exists()
 
 
-def test_first_contact_inkblob_vocabulary_and_no_private_material():
+@pytest.mark.parametrize("sensing_only", [True, False])
+def test_first_contact_inkblob_vocabulary_and_no_private_material(monkeypatch, sensing_only):
+    monkeypatch.setattr(vctx.config, "narrator_settings", lambda: {"first_contact_sensing_only": sensing_only})
     catch = {"resident": "inkblob", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
     _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
     chars["inkblob"]["world"]["knowledge"].append("PRIVATE_MEMORY_MARKER")
     prompt = vctx.assemble_context("narrator.first_contact", characters_override=chars,
         narrator_data={"catches": [catch], "memories": ["SECRET_MEMORY"], "journals": ["SECRET_JOURNAL"]}).verbatim
-    assert "How this form moves and senses:" in prompt
-    assert chars["inkblob"]["body"]["form_vocabulary"][0] in prompt
+    # S2: the Inkblob's form vocabulary is all feeling-shapes, so sensing-only shows only what it senses.
+    assert ("How this form moves and senses:" in prompt) is not sensing_only
+    assert all((line in prompt) is not sensing_only for line in chars["inkblob"]["body"]["form_vocabulary"])
+    assert "Senses well:" in prompt and chars["inkblob"]["stats"]["perception"]["good_at"][0] in prompt
     assert all(marker not in prompt for marker in ("PRIVATE_MEMORY_MARKER", "SECRET_MEMORY", "SECRET_JOURNAL"))
+
+
+@pytest.mark.parametrize("sensing_only", [True, False])
+def test_first_contact_sensing_only_drops_startle_lines_whole(monkeypatch, sensing_only):
+    monkeypatch.setattr(vctx.config, "narrator_settings", lambda: {"first_contact_sensing_only": sensing_only})
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars["cat"]["body"]["physical_vocabulary"] = [
+        "look: COAT", "ears: SENSING_EARS", "posture & startle: STARTLE_LINE", "voice: ALARM_FREE", "STARTLE or Alarm: CAPS_LINE"]
+    catch = {"resident": "cat", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
+    assembled = vctx.assemble_context("narrator.first_contact", characters_override=chars, narrator_data={"catches": [catch]})
+    prompt = assembled.verbatim
+    assert "COAT" not in prompt and "ears: SENSING_EARS" in prompt and "voice: ALARM_FREE" in prompt
+    assert ("STARTLE_LINE" in prompt) is not sensing_only and ("CAPS_LINE" in prompt) is not sensing_only
+    assert any("withheld from first contact" in w for w in assembled.withheld) is sensing_only
+
+
+def test_first_contact_sensing_only_on_the_real_sheets():
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    for rid, character in chars.items():
+        kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
+        kept, dropped = vctx.first_contact_body_lines(character, kind, True)
+        every = [str(i) for i in (character.get("body") or {}).get(kind) or [] if not str(i).lower().startswith("look:")]
+        assert sorted(kept + dropped) == sorted(every)  # whole lines, wording untouched
+        assert not any(vctx._REACTION_LABEL.search(line.partition(":")[0]) for line in kept)
+        if rid == "inkblob":
+            assert kept == []
+
+
+def test_narrator_settings_default_and_validation(monkeypatch):
+    monkeypatch.setattr(vnarr.config, "_merged_section", lambda section: {})
+    assert vnarr.config.narrator_settings() == {"first_contact_sensing_only": False}
+    monkeypatch.setattr(vnarr.config, "_merged_section", lambda section: {"first_contact_sensing_only": "yes"})
+    with pytest.raises(ValueError):
+        vnarr.config.narrator_settings()
 
 
 def test_first_contact_example_input():
@@ -793,7 +834,7 @@ def test_old_unseen_destination_wording_is_gone():
 
 # ---- D6: parting gesture, translated once per watcher who saw the leaver go ----
 
-def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None):
+def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None, ledger=None):
     """One-round core-only episode with stubbed callers. `gestures` maps resident -> parting_gesture;
     `parting_reply(leaver, watcher)` returns the parsed parting reply; `missed_by` misses every departure."""
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
@@ -812,7 +853,7 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
     story = tmp_path / "story"
     (story / "memories").mkdir(parents=True)
     (story / "state").mkdir(parents=True)
-    (story / "state" / "ledger.json").write_text(json.dumps(vnarr.vchron.default_ledger()), encoding="utf-8")
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger or vnarr.vchron.default_ledger()), encoding="utf-8")
     calls: list[str] = []
     prompts: dict[str, str] = {}
 
@@ -967,3 +1008,40 @@ def test_gesture_labels_for_place_and_direction(shown, label):
     assert f"- The Octopus {label} {own}. As they went: It curled one arm." in text
     assert f"- The Inkblob {label} {own}." in text
     assert "The Inkblob" in text and text.count("As they went:") == 1
+
+
+# ---- D1a: a happening's `kind` is the Diviner's own label and reaches no resident or narrator ----
+
+def test_happening_kind_never_reaches_residents_or_narrator(tmp_path, monkeypatch):
+    marker = "KIND_MARKER_D1A"
+    original = vn.sample_divination
+
+    def with_kinds():
+        div = original()
+        for h in div["happenings"]:
+            h["kind"] = marker
+        return div
+
+    monkeypatch.setattr(vn, "sample_divination", with_kinds)
+    # Last episode's world record also carries kinds, as the Chronicler now stores them.
+    ledger = vnarr.vchron.default_ledger()
+    ledger["continuity"] = {"residents": {}, "world": {"episodes": [{
+        "id": "episode-001", "episode": 1, "text": "A ripple crossed the lake.", "perspective_mode": vnarr.config.perspective_mode(),
+        "details": {"divination": {"happenings": [{"name": "A ripple", "kind": marker}]}}}]}}
+    ep, calls, prompts, out_dir = _run_parting_episode(
+        tmp_path, monkeypatch, gestures={"cat": None, "octopus": None, "inkblob": None},
+        parting_reply=lambda l, w: pytest.fail("no parting call expected"), ledger=ledger)
+    assert all(h.get("kind") == marker for h in ep["happenings"])  # kept in the episode record itself
+    assert any(c.endswith(".opening") for c in calls) and any(".round" in c for c in calls)
+    assert any(c.startswith("narrator.judge") for c in calls) and any(c.startswith("narrator.resolve") for c in calls)
+    assert any(c.endswith(".journal") for c in calls)
+    for label, prompt in prompts.items():
+        assert marker not in prompt, label
+    div = with_kinds()
+    for name, kwargs in (("narrator.system", {"active_residents": ["cat", "anglerfish"]}),
+                         ("resident.opening", {"resident_id": "cat", "eligible_places": ["The Study"]}),
+                         ("resident.opening", {"resident_id": "anglerfish", "eligible_places": ["The Deep"]})):
+        text = vctx.assemble_context(name, divination=div, story_dir=tmp_path / "story", **kwargs).verbatim
+        assert marker not in text, name
+    # The Human's transcript shows the whole divination, kind included: it is review material, not model input.
+    assert marker in vnarr.render_transcript(ep, div)

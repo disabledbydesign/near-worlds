@@ -3,31 +3,106 @@
 # Each is a frame and a modifier. `frame` reaches the resident's model as written, in its sheet
 # under "This episode". `good_at` / `poor_at` make the condition work as a temporary good-at or poor-at,
 # applied only where it plainly bears. Code sets tired from the late-night flag.
-# During an episode the Narrator can add soaked or shaken and clear active conditions.
-# After an episode the resident's growth Chronicler can set emboldened or uneasy
-# for one or two of that resident's played episodes. The permitted names are also
-# defined in the Narrator and Chronicler schemas; adding a table here alone does not
-# make a new condition available to those roles.
+# During an episode the Narrator chooses conditions and their duration (`future_episodes`),
+# and clears temporary conditions added during the current episode.
+# A table may also give `place_frame` / `place_<modifier>` ({place}) or `who_frame` /
+# `who_<modifier>` ({who}) where code expands a named place or companion; when the Narrator
+# sets a companion- or place-specific condition (`fond`, `drawn_to`, `uneasy`), it names that
+# companion or place directly in the `frame` it writes.
+#
+# `set_by` (required) says who may set each condition: "code", "narrator", or (reserved) "growth".
+# Code reads the roles from here (tools/venus_context.py condition_names_set_by) to build the
+# standing list shown to the Narrator under `[narrator_resolve] standing_conditions` in block-text.toml.
+# The Narrator may still write a condition of its own; naming one of its standing conditions fills in
+# any `frame`, `good_at`, or `poor_at` left empty.
 
 [tired]
+set_by = ["code"]
 frame = "You are low on energy and move at an unhurried, heavy-lidded pace; warm quiet spots pull harder, though your distinct starting mood still colours how you feel and notice things."
 poor_at = "staying alert"
 
 [soaked]
+set_by = ["narrator"]
 frame = "Wet fur or slick limbs make you chilled, prickly, and keen to dry off."
 poor_at = "keeping still in the cold"
 
 [shaken]
+set_by = ["narrator"]
 frame = "Something unsettled you earlier; your nerves stay taut."
 poor_at = "keeping your composure"
 
 [emboldened]
-frame = "Something went well in a recent episode; you feel steadier than usual."
+set_by = ["narrator"]
+frame = "Something went cleanly your way, leaving a quiet steadiness in you that makes uncertain ground easier to meet."
 good_at = "pressing on toward something uncertain"
 
 [uneasy]
-# Chronicler names the specific place when setting this condition across episodes.
+set_by = ["narrator"]
+# Narrator names the specific place in `frame`.
 frame = "Something about a particular place still sits wrong with you; you are slower to settle there."
 poor_at = "keeping your composure in that place"
 place_frame = "Something about {place} still sits wrong with you; you are slower to settle there."
 place_poor_at = "keeping your composure at {place}"
+
+# ---- Narrator-set non-distress conditions (during an episode) ----
+
+[absorbed]
+set_by = ["narrator"]
+# Narrator sets when a resident sinks wholly into a puzzle, texture, or curiosity; also counts as engrossed.
+frame = "Something has caught your whole attention; the rest of your surroundings feel far away while you stay with this detail."
+good_at = "studying or working on the thing that holds you"
+poor_at = "noticing what happens off to the side"
+
+[warmed]
+set_by = ["narrator"]
+# Narrator sets from pleasant warmth (sheltered spot, lamp or monitor glow, warm current, or company).
+frame = "A pleasant, lingering warmth sits in your body and nothing feels urgent."
+good_at = "resting easy and keeping a steady, unhurried pace"
+poor_at = "hurrying into the cold or dark"
+
+[giddy]
+set_by = ["narrator"]
+# Narrator sets from a funny mishap, playful exchange, or stroke of grace (critical success).
+frame = "Something funny, bright, or unexpected left a fizzy lightness in you; you are quick to turn the next small thing into play."
+good_at = "improvising, playing along, or turning a moment light"
+poor_at = "keeping a straight, solemn stillness"
+
+[at_ease]
+set_by = ["narrator"]
+# Narrator sets when a moment settles gently or a resident rests comfortably in their own skin.
+frame = "Your body has loosened into quiet comfort; odd sights and sounds drift by without snagging on your nerves."
+good_at = "staying unruffled when something strange happens"
+
+[charmed]
+set_by = ["narrator"]
+# Narrator sets when a small beauty, glowing curio, or quiet wonder lands cleanly.
+frame = "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back."
+good_at = "meeting something strange with open attention"
+
+[sated]
+set_by = ["narrator"]
+# Narrator sets when a small want or routine is comfortably answered.
+frame = "A small want has been answered and your body feels pleasantly settled; nothing pulls at you to chase after more."
+good_at = "staying content where you are"
+poor_at = "working up urgency over minor commotion"
+
+# ---- Narrator-set conditions that often carry across episodes (name the companion or place in `frame`) ----
+
+[fond]
+set_by = ["narrator"]
+# Narrator sets from a warm shared moment or exchange; name the companion in `frame` and set `future_episodes` if it carries on.
+frame = "A warm moment with a companion lingers in you; you feel softer and easier to draw closer around them."
+good_at = "reading and answering a companion's gentle cues"
+
+[drawn_to]
+set_by = ["narrator"]
+# Narrator sets when a place tugs warmly at a resident's curiosity; name the place in `frame` and set `future_episodes` if it carries on.
+frame = "A particular place tugs warmly at your curiosity; you feel glad to linger or wander back there."
+good_at = "noticing small changes or hidden corners in that place"
+
+[tickled]
+set_by = ["narrator"]
+# Narrator sets from a quietly funny, mischievous, or absurd moment (works immediately and can carry across episodes via `future_episodes`).
+frame = "Something quietly absurd still amuses you, leaving a sly, playful glint in how you meet what comes next."
+good_at = "finding the funny or playful angle in a strange moment"
+poor_at = "taking solemn omens seriously"
