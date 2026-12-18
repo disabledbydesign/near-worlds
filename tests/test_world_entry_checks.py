@@ -58,7 +58,7 @@ def test_quote_must_appear_word_for_word_with_only_whitespace_and_quote_marks_no
     # Case and wording are not normalised; an empty quote is not evidence.
     for quote in ("the silt swirled again", "The silt swirled once more", "   "):
         errors, outcomes = check([shown(1, quote)])
-        assert len(errors) == 1 and errors[0].startswith("entry_checks[1]: ")
+        assert len(errors) == 1 and errors[0].startswith("entry_checks, the 1st item you sent (index 1): ")
         assert outcomes[0]["outcome"] in ("quote_not_found", "missing_quote")
     errors, _ = check([shown(1, "The silt swirled once more")])
     assert "does not appear word for word in tonight's episode slice" in errors[0]
@@ -71,25 +71,25 @@ def test_not_shown_needs_a_null_quote_and_unchecked_entries_are_allowed():
     errors, outcomes = vwe.check_entry_checks([not_shown(1)], 2, SLICE)
     assert errors == [] and outcomes[0]["outcome"] == "not_shown"
     errors, outcomes = vwe.check_entry_checks([not_shown(1, "The silt")], 2, SLICE)
-    assert errors == ["entry_checks[1]: a not_shown check must have evidence_quote null"]
+    assert errors == ["entry_checks, the 1st item you sent (index 1): a not_shown check must have evidence_quote null"]
     assert outcomes[0]["outcome"] == "not_shown_with_quote"
     assert vwe.check_entry_checks([], 2, SLICE) == ([], [])
     errors, _ = vwe.check_entry_checks([{"index": 1, "status": "seen", "evidence_quote": None}], 2, SLICE)
-    assert errors == ["entry_checks[1]: status must be one of ['shown', 'not_shown']"]
+    assert errors == ["entry_checks, the 1st item you sent (index 1): status must be one of ['shown', 'not_shown']"]
     assert vwe.check_entry_checks(None, 2, SLICE)[0] == ["entry_checks: expected a list"]
 
 
 def test_unknown_and_duplicate_indices_are_rejected():
     errors, outcomes = vwe.check_entry_checks([not_shown(3), not_shown(0), not_shown(True)], 2, SLICE)
-    assert errors == ["entry_checks[1]: index 3 is not a numbered active entry (1..2)",
-                      "entry_checks[2]: index 0 is not a numbered active entry (1..2)",
-                      "entry_checks[3]: index True is not a numbered active entry (1..2)"]
+    assert errors == ["entry_checks, the 1st item you sent (index 3): index 3 is not a numbered active entry (1..2)",
+                      "entry_checks, the 2nd item you sent (index 0): index 0 is not a numbered active entry (1..2)",
+                      "entry_checks, the 3rd item you sent (index True): index True is not a numbered active entry (1..2)"]
     assert {o["outcome"] for o in outcomes} == {"unknown_index"}
     errors, outcomes = vwe.check_entry_checks([not_shown(1), shown(1, "The silt")], 2, SLICE)
-    assert errors == ["entry_checks[2]: entry 1 is checked more than once; give one check per entry"]
+    assert errors == ["entry_checks, the 2nd item you sent (index 1): entry 1 is checked more than once; give one check per entry"]
     assert outcomes[1]["outcome"] == "duplicate_index"
     errors, _ = vwe.check_entry_checks([not_shown(1)], 0, SLICE)
-    assert errors == ["entry_checks[1]: index 1 is not a numbered active entry (there are no numbered active entries)"]
+    assert errors == ["entry_checks, the 1st item you sent (index 1): index 1 is not a numbered active entry (there are no numbered active entries)"]
 
 
 def test_schema_puts_entry_checks_first_and_limits_indices_to_active_entries():
@@ -155,7 +155,8 @@ def test_pass1_retries_a_failed_quote_and_logs_every_check(tmp_path):
     assert "The silt swirled again under the dock post." in seen["chronicler.record.world.verify"][0]["content"]
     assert "The silt swirled again under the dock post." in seen["chronicler.growth.world"][0]["content"]
     report = result["entry_checks"]
-    assert report["counts"] == {"shown": 1, "not_shown": 1, "unchecked": 0, "failed_attempts": 1, "failed_quotes": 1}
+    assert report["counts"] == {"shown": 1, "not_shown": 1, "unchecked": 0, "failed_attempts": 1, "failed_quotes": 1,
+                               "converted": 0}
     assert [(c["index"], c["entry_id"], c["status"]) for c in report["confirmed"]] == [(1, "we-001", "shown"), (2, "we-002", "not_shown")]
     assert [a["outcome"] for a in report["attempts"]] == ["quote_not_found", "not_shown", "verified"]
     saved = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
@@ -163,8 +164,11 @@ def test_pass1_retries_a_failed_quote_and_logs_every_check(tmp_path):
 
 
 def test_held_pass1_still_logs_its_failed_checks(tmp_path):
+    """A failed check beside an error elsewhere in the draft still holds the pass, as before."""
     p = passes()
-    bad = record_with([shown(1, "Nothing like this was said.")])
+    stray = {"kind": "phenomenon", "fade_after_unseen": None, "text": "A hum rose.",
+             "where": [{"type": "place", "id": "Nowhere"}], "experiences": source()}
+    bad = record_with([shown(1, "Nothing like this was said.")], append=[stray])
 
     def caller(label, messages, schema):
         return {"parsed": copy.deepcopy(bad if label.startswith(vworld.RECORD_LABEL) else world_pass_reply(label)),
@@ -174,6 +178,129 @@ def test_held_pass1_still_logs_its_failed_checks(tmp_path):
         p.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
     saved = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
     assert saved["confirmed"] == [] and saved["counts"]["failed_quotes"] == 1
+    assert saved["failed_checks_converted"] == [] and saved["counts"]["converted"] == 0
+
+
+# ---- Fail soft: a check that still fails after the retry becomes not_shown ----
+
+KEEPER = {"kind": "lasting_change", "fade_after_unseen": None, "text": "A plank split at the dock edge.",
+          "where": [{"type": "place", "id": "The Dock"}], "experiences": source("episode-002", "A plank split.")}
+
+
+def test_a_bad_quote_after_the_retry_becomes_not_shown_and_the_rest_applies(tmp_path):
+    """Test 3, Episode 4: one bad quote among the checks held the whole night."""
+    p = passes()
+    bad_quote = "In the deepest parts of the lake, the thrum went on."
+    bad = record_with([shown(1, bad_quote), not_shown(2)], append=[KEEPER])
+    calls = []
+
+    def caller(label, messages, schema):
+        calls.append(label)
+        parsed = bad if label.startswith(vworld.RECORD_LABEL) and not label.endswith(".verify") else world_pass_reply(label)
+        return {"parsed": copy.deepcopy(parsed), "raw": {}, "seconds": 0.0}
+
+    result = p.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert calls[:2] == ["chronicler.record.world", "chronicler.record.world.retry"]  # the normal retry came first
+    record = result["record_reply"]
+    assert record["entry_checks"] == [not_shown(1), not_shown(2)]
+    assert record["world_entries"]["append"] == [KEEPER]
+    report = result["entry_checks"]
+    assert report["counts"]["converted"] == 1 and report["counts"]["not_shown"] == 2
+    [converted] = report["failed_checks_converted"]
+    assert converted["evidence_quote"] == bad_quote and converted["converted_to"] == "not_shown"
+    assert converted["outcome"] == "quote_not_found" and converted["reply_used"] == "the last reply"
+    assert converted["errors"] == [
+        'entry_checks, the 1st item you sent (index 1, entry text "Silt."): evidence_quote '
+        f'"{bad_quote}" does not appear word for word in tonight\'s episode slice; copy the words exactly as they '
+        "stand there, or mark the entry not_shown with evidence_quote null."]
+    saved = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
+    assert saved == report
+    # Pass 2 reads the record with the kept append.
+    assert "A plank split at the dock edge." in json.dumps(p.record_preview(record))
+
+
+def test_an_invalid_json_retry_falls_back_to_the_first_reply(tmp_path):
+    """Test 4 fade1, Episode 2: the retry returned invalid JSON after a first reply whose only fault was a quote."""
+    p = passes()
+    first = record_with([shown(1, "The silt swirled again under the dock post..."), not_shown(2)], append=[KEEPER])
+
+    def caller(label, messages, schema):
+        if label == "chronicler.record.world.retry":
+            raise ValueError("Unterminated string starting at: line 1 column 300")
+        parsed = first if label == vworld.RECORD_LABEL else world_pass_reply(label)
+        return {"parsed": copy.deepcopy(parsed), "raw": {}, "seconds": 0.0}
+
+    result = p.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert result["record_reply"]["entry_checks"] == [not_shown(1), not_shown(2)]
+    assert result["record_reply"]["world_entries"]["append"] == [KEEPER]
+    [converted] = result["entry_checks"]["failed_checks_converted"]
+    assert converted["reply_used"] == "the first reply (the retry reply was not valid JSON)"
+    assert converted["evidence_quote"] == "The silt swirled again under the dock post..."
+
+
+def test_an_invalid_json_retry_still_holds_when_the_first_reply_had_other_errors(tmp_path):
+    p = passes()
+    stray = {**KEEPER, "where": [{"type": "place", "id": "Nowhere"}]}
+    first = record_with([shown(1, "Not in the slice.")], append=[stray])
+
+    def caller(label, messages, schema):
+        if label == "chronicler.record.world.retry":
+            raise ValueError("Expecting ',' delimiter")
+        parsed = first if label == vworld.RECORD_LABEL else world_pass_reply(label)
+        return {"parsed": copy.deepcopy(parsed), "raw": {}, "seconds": 0.0}
+
+    with pytest.raises(vworld.WorldPassHeld):
+        p.run(caller=caller, chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+
+
+def test_checks_naming_no_entry_or_a_checked_entry_are_dropped(tmp_path):
+    p = passes()
+    reply = record_with([not_shown(1), shown(1, "Not in the slice."), shown(5, "Nor this.")])
+    out = p.salvage_record(reply, lambda obj: p.check_record(obj, set(p.authorized)), "chronicler.record.world", "the last reply")
+    assert out["entry_checks"] == [not_shown(1)]
+    assert [c["converted_to"] for c in p.failed_checks_converted] == ["dropped", "dropped"]
+    # Nothing to convert, or another error left: no salvage.
+    assert p.salvage_record(record_with([not_shown(1)]), lambda obj: ["other"], "x", "y") is None
+    assert p.salvage_record(record_with([shown(2, "Nope.")]), lambda obj: ["other"], "x", "y") is None
+    assert p.salvage_record(None, lambda obj: [], "x", "y") is None
+
+
+def test_chronicler_applies_the_episode_when_a_quote_never_verifies(sandbox):
+    wb, story, ep_dir, _ = sandbox
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps({
+        "last_episode": 0, "continuity_format": "stage2-v1",
+        "world_state": {"world_entries": entries("Silt hung under the dock post.")}}), encoding="utf-8")
+
+    def override(label):
+        if label.startswith(vworld.RECORD_LABEL) and not label.endswith(".verify"):
+            return record_with([shown(1, "A line no one wrote.")])
+        return None
+
+    summary = run(sandbox, scripted(override=override))
+    assert summary["mode"] == "applied" and summary["validation"]["passed"]
+    assert summary["world_record_reply"]["entry_checks"] == [not_shown(1)]
+    assert summary["world_entry_checks"]["failed_checks_converted"][0]["evidence_quote"] == "A line no one wrote."
+
+
+# ---- The retry message shows the whole quote ----
+
+def test_the_retry_message_shows_the_whole_quote_and_names_a_trailing_ellipsis():
+    """Test 4 fade1, Episode 2: the message cut the quote at 160 characters, hiding its "..."."""
+    long_quote = ("In the depths of the lake, a heavy, rhythmic thrumming from the silt suddenly changes character. "
+                  "Instead of a steady pulse, it begins to stutter\u2014a heavy, structural thud followed by a series "
+                  "of rapid, micro-vibrations...")
+    errors, _ = vwe.check_entry_checks([shown(1, long_quote)], 2, SLICE, ["Silt.", "Mist."])
+    assert errors == [
+        'entry_checks, the 1st item you sent (index 1, entry text "Silt."): evidence_quote '
+        f'"{long_quote}" does not appear word for word in tonight\'s episode slice; copy the words exactly as they '
+        'stand there, or mark the entry not_shown with evidence_quote null. The quote ends with "...", and the '
+        "episode text has no ellipsis there; a quote can stop partway through a sentence without one."]
+    errors, _ = vwe.check_entry_checks([shown(2, "The silt swirled again\u2026")], 2, SLICE)
+    assert errors[0].endswith('The quote ends with "\u2026", and the episode text has no ellipsis there; '
+                              "a quote can stop partway through a sentence without one.")
+    errors, _ = vwe.check_entry_checks([shown(1, "The silt swirled once more")], 2, SLICE)
+    assert "ellipsis" not in errors[0]
 
 
 def test_chronicler_checks_against_the_episode_block_applies_and_logs(sandbox, monkeypatch):

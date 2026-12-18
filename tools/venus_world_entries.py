@@ -34,12 +34,39 @@ def quote_in_slice(quote: str, tonight_slice: str) -> bool:
     return bool(needle) and needle in normalize_quote_text(tonight_slice)
 
 
-def check_entry_checks(checks, active_count: int, tonight_slice: str | None) -> tuple[list[str], list[dict]]:
+_ELLIPSES = ("...", "\u2026")
+
+
+def _check_label(pos: int, check, entry_texts: list[str] | None) -> str:
+    """Name one entry check by its place among the checks sent and the entry it checks."""
+    label = f"entry_checks, the {vtargets.ordinal(pos)} item you sent"
+    index = check.get("index") if isinstance(check, dict) else None
+    if type(index) is int and entry_texts and 1 <= index <= len(entry_texts):
+        return f"{label} (index {index}, entry text {vtargets.quote(entry_texts[index - 1])})"
+    return f"{label} (index {index!r})" if isinstance(check, dict) and "index" in check else label
+
+
+def _quote_not_found(label: str, quote: str) -> str:
+    """The whole failed quote, and a plain note when it ends with an ellipsis."""
+    flat = " ".join(quote.split())
+    message = (f'{label}: evidence_quote "{flat}" does not appear word for word in tonight\'s episode slice; '
+               "copy the words exactly as they stand there, or mark the entry not_shown with evidence_quote null.")
+    tail = next((mark for mark in _ELLIPSES if flat.endswith(mark)), None)
+    if tail:
+        message += (f' The quote ends with "{tail}", and the episode text has no ellipsis there; '
+                    "a quote can stop partway through a sentence without one.")
+    return message
+
+
+def check_entry_checks(checks, active_count: int, tonight_slice: str | None,
+                       entry_texts: list[str] | None = None) -> tuple[list[str], list[dict]]:
     """Validate ``entry_checks`` (G5, show the line) and say what each check came to.
 
     Returns ``(errors, outcomes)``. Each outcome is the check as given plus an
     ``outcome``: ``verified`` (shown, quote found), ``not_shown``, or the reason it
-    failed. Entries left unchecked are allowed.
+    failed, with that check's ``errors``. Entries left unchecked are allowed.
+    ``entry_texts`` (the numbered active entries' texts) lets a message quote the
+    entry a check names.
     """
     if not isinstance(checks, list):
         return ["entry_checks: expected a list"], []
@@ -47,38 +74,43 @@ def check_entry_checks(checks, active_count: int, tonight_slice: str | None) -> 
     outcomes: list[dict] = []
     used: set[int] = set()
     for pos, check in enumerate(checks, 1):
-        label = f"entry_checks[{pos}]"
+        label = _check_label(pos, check, entry_texts)
         if not isinstance(check, dict):
-            errors.append(f"{label}: expected an object")
-            outcomes.append({"check": check, "outcome": "invalid"})
+            message = f"{label}: expected an object"
+            errors.append(message)
+            outcomes.append({"check": check, "outcome": "invalid", "errors": [message]})
             continue
         index, status, quote = check.get("index"), check.get("status"), check.get("evidence_quote")
         failed = None
+        own: list[str] = []
         if type(index) is not int or not 1 <= index <= active_count:
             failed = "unknown_index"
-            errors.append(f"{label}: index {index!r} is not a numbered active entry"
-                          + (f" (1..{active_count})" if active_count else " (there are no numbered active entries)"))
+            own.append(f"{label}: index {index!r} is not a numbered active entry"
+                       + (f" (1..{active_count})" if active_count else " (there are no numbered active entries)"))
         elif index in used:
             failed = "duplicate_index"
-            errors.append(f"{label}: entry {index} is checked more than once; give one check per entry")
+            own.append(f"{label}: entry {index} is checked more than once; give one check per entry")
         else:
             used.add(index)
         if status not in ENTRY_CHECK_STATUSES:
             failed = failed or "invalid_status"
-            errors.append(f"{label}: status must be one of {list(ENTRY_CHECK_STATUSES)}")
+            own.append(f"{label}: status must be one of {list(ENTRY_CHECK_STATUSES)}")
         elif status == "not_shown":
             if quote is not None:
                 failed = failed or "not_shown_with_quote"
-                errors.append(f"{label}: a not_shown check must have evidence_quote null")
+                own.append(f"{label}: a not_shown check must have evidence_quote null")
         elif not isinstance(quote, str) or not quote.strip():
             failed = failed or "missing_quote"
-            errors.append(f"{label}: a shown check needs an evidence_quote copied word for word from tonight's episode slice")
+            own.append(f"{label}: a shown check needs an evidence_quote copied word for word from tonight's episode slice")
         elif tonight_slice is None or not quote_in_slice(quote, tonight_slice):
             failed = failed or "quote_not_found"
-            errors.append(f"{label}: evidence_quote {quote[:160]!r} does not appear word for word in tonight's episode slice; "
-                          "copy the words exactly as they stand there, or mark the entry not_shown with evidence_quote null")
-        outcomes.append({"index": index, "status": status, "evidence_quote": quote,
-                         "outcome": failed or ("verified" if status == "shown" else "not_shown")})
+            own.append(_quote_not_found(label, quote))
+        errors.extend(own)
+        outcome = {"index": index, "status": status, "evidence_quote": quote,
+                   "outcome": failed or ("verified" if status == "shown" else "not_shown")}
+        if own:
+            outcome["errors"] = own
+        outcomes.append(outcome)
     return errors, outcomes
 
 
@@ -203,6 +235,9 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                     else:
                         texts.append(experience)
             check_story_dates(label, texts, errors)
+    errors.extend(vtargets.append_duplicate_errors(
+        "world_entries", ops, [str(e.get("text") or "") for e in active_world_entries(world_entries)],
+        list_name="The numbered `world_entries` list"))
     return errors
 
 

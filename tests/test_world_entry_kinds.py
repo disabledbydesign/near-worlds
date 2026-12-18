@@ -56,7 +56,8 @@ def test_kind_and_span_come_before_text_in_the_schema():
 
 
 def test_span_must_be_null_for_a_lasting_change_and_only_one_may_be_set():
-    assert validate({"append": [item("phenomenon", 1), item("phenomenon", None), item("lasting_change", None)]}) == []
+    assert validate({"append": [item("phenomenon", 1), item("phenomenon", None, text="A hum rose."),
+                                item("lasting_change", None, text="A plank split.")]}) == []
     assert validate({"append": [item("lasting_change", 1)]}) == [
         'world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
         "fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]

@@ -346,6 +346,8 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                                       f"(found {len(cited)}); request a scrolled-out episode in lookup_episodes before citing it, "
                                       "or keep the thread in world_developing_notes")
                 check_story_dates(label, [str(item.get("text") or ""), *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
+        errors.extend(vtargets.append_duplicate_errors(field, ops, [item_text(i) for i in active_items(current)],
+                                                       list_name=f"The numbered `{field}` list"))
     note_ops = reply.get("world_developing_notes")
     if isinstance(note_ops, dict) and "promote" not in note_ops and set(note_ops) == set(NOTE_OPERATIONS) - {"promote"}:
         note_ops = {**note_ops, "promote": []}  # a reply saved before promote existed
@@ -539,6 +541,9 @@ class WorldPasses:
         # are verified against it (G5).
         self.tonight_slice = tonight_slice
         self.entry_check_attempts: list[dict] = []
+        # Checks that still failed after the retry, turned into not_shown (or dropped)
+        # so the rest of Pass 1 applies; listed in the entry-checks report.
+        self.failed_checks_converted: list[dict] = []
         # G6: code fades a phenomenon unseen for this many episodes (config default,
         # overridable by VENUS_PHENOMENON_FADE) unless the entry set a shorter span.
         if phenomenon_fade_after_unseen is None:
@@ -714,7 +719,10 @@ class WorldPasses:
     # -- one pass --------------------------------------------------------------
     def _pass(self, *, label: str, messages: list[dict], schema: dict, check: Callable, preview: Callable,
               change_fields: list[str], whole_fields: tuple[str, ...], verify_instruction: str,
-              caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int) -> tuple[dict, float]:
+              caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int,
+              salvage: Callable | None = None) -> tuple[dict, float]:
+        """One pass through the draft loop. ``salvage(reply, checker, call, source)`` may turn a
+        reply that still failed after the retry into a passing one (Pass 1's entry checks)."""
         stem = label.replace(".", "-")
         _write(Path(chron_dir) / f"{stem}-schema.json", _json(schema))
         log = _CallLog(chron_dir, stem)
@@ -747,10 +755,34 @@ class WorldPasses:
             return [{key: self.by_id[i].get(key) for key in ("id", "episode", "perspective_mode", "text")} for i in ids]
 
         attempts: list[dict] = []
+
+        def call(name: str, msgs: list[dict], checker: Callable) -> tuple[Any, float, list[str]]:
+            if salvage is None:
+                return call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
+            replies: list[Any] = []
+
+            def recording(call_label: str, call_messages: list[dict], call_schema: dict) -> dict:
+                result = logged(call_label, call_messages, call_schema)
+                replies.append(result.get("parsed") if isinstance(result, dict) else None)
+                return result
+
+            parsed, seconds, errors = call_with_retry(recording, name, msgs, schema, checker, attempts=attempts)
+            if not errors:
+                return parsed, seconds, errors
+            if isinstance(parsed, dict):
+                candidates = [(parsed, "the last reply")]
+            else:
+                # The retry reply was not valid JSON: fall back to the first reply.
+                candidates = [(replies[0], "the first reply (the retry reply was not valid JSON)")] if replies else []
+            for reply, source in candidates:
+                fixed = salvage(reply, checker, name, source)
+                if fixed is not None:
+                    return fixed, seconds, []
+            return parsed, seconds, errors
+
         try:
             reply, seconds, _ = vdrafts.run_incremental_loop(
-                label=label, messages=messages,
-                call=lambda name, msgs, checker: call_with_retry(logged, name, msgs, schema, checker, attempts=attempts),
+                label=label, messages=messages, call=call,
                 check=lambda combined: check(combined, visible), input_check=input_check,
                 lookup_fields=["lookup_episodes"], resolve_lookups=resolve, preview=preview, verify=True,
                 max_verifications=max_verifications, change_fields=change_fields, whole_fields=whole_fields,
@@ -769,13 +801,59 @@ class WorldPasses:
     def check_record(self, combined: dict, visible: set[str]) -> list[str]:
         errors = validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
                                               self.residents, visible, self.check_story_dates)
-        check_errors, outcomes = check_entry_checks(combined.get("entry_checks"), len(active_world_entries(self.entries)),
-                                                    self.tonight_slice)
+        active = active_world_entries(self.entries)
+        check_errors, outcomes = check_entry_checks(combined.get("entry_checks"), len(active), self.tonight_slice,
+                                                    [str(e.get("text") or "") for e in active])
         # Every distinct check the model offered, verified or not, for the episode report.
         for outcome in outcomes:
             if outcome not in self.entry_check_attempts:
                 self.entry_check_attempts.append(outcome)
         return errors + check_errors
+
+    def salvage_record(self, reply: Any, checker: Callable, call: str, source: str) -> dict | None:
+        """Pass 1 fails soft on entry checks: after the retry, a reply whose only failing part
+        is ``entry_checks`` passes with each failing check turned into ``not_shown`` (evidence
+        null). A check naming no entry, or an entry already checked, is dropped instead. Every
+        change is logged in ``failed_checks_converted``. Returns None when anything else in the
+        reply still fails, so the pass fails as before.
+        """
+        if not isinstance(reply, dict):
+            return None
+        active = active_world_entries(self.entries)
+        checks = reply.get("entry_checks")
+        kept: list[Any] = []
+        converted: list[dict] = []
+        if isinstance(checks, list):
+            _, outcomes = check_entry_checks(checks, len(active), self.tonight_slice,
+                                             [str(e.get("text") or "") for e in active])
+            for check, outcome in zip(checks, outcomes):
+                if outcome["outcome"] in ("verified", "not_shown"):
+                    kept.append(check)
+                    continue
+                entry = {"call": call, "reply_used": source, "check": copy.deepcopy(check),
+                         "evidence_quote": check.get("evidence_quote") if isinstance(check, dict) else None,
+                         "outcome": outcome["outcome"], "errors": list(outcome.get("errors") or [])}
+                if outcome["outcome"] in ("invalid", "unknown_index", "duplicate_index"):
+                    entry["converted_to"] = "dropped"
+                else:
+                    kept.append({"index": outcome["index"], "status": "not_shown", "evidence_quote": None})
+                    entry["converted_to"] = "not_shown"
+                converted.append(entry)
+        else:
+            converted.append({"call": call, "reply_used": source, "check": copy.deepcopy(checks), "evidence_quote": None,
+                              "outcome": "invalid", "errors": ["entry_checks: expected a list"], "converted_to": "dropped"})
+        if not converted:
+            return None
+        candidate = {**copy.deepcopy(reply), "entry_checks": kept}
+        try:
+            if checker(candidate):
+                return None
+        except (TypeError, ValueError, KeyError, AttributeError):
+            return None
+        self.failed_checks_converted.extend(converted)
+        print(f"  [{call}] {len(converted)} entry check(s) still failed after the retry; converted to not_shown "
+              f"and the rest of the reply kept (see {RECORD_LABEL.replace('.', '-')}-entry-checks.json)")
+        return candidate
 
     def entry_checks_report(self, record: dict | None) -> dict:
         """What the reviewer counts: confirmed checks by status, and every attempt including failed quotes."""
@@ -793,8 +871,10 @@ class WorldPasses:
                        "not_shown": sum(c["status"] == "not_shown" for c in confirmed),
                        "unchecked": len(active) - len(confirmed),
                        "failed_attempts": len(failed),
-                       "failed_quotes": sum(a["outcome"] == "quote_not_found" for a in failed)},
+                       "failed_quotes": sum(a["outcome"] == "quote_not_found" for a in failed),
+                       "converted": len(self.failed_checks_converted)},
             "attempts": copy.deepcopy(self.entry_check_attempts),
+            "failed_checks_converted": copy.deepcopy(self.failed_checks_converted),
         }
 
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
@@ -831,7 +911,7 @@ class WorldPasses:
             record, record_seconds = self._pass(
                 label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
                 check=self.check_record, preview=self.record_preview, change_fields=["entry_checks", "world_entries"],
-                whole_fields=(), verify_instruction=RECORD_VERIFY, **common)
+                whole_fields=(), verify_instruction=RECORD_VERIFY, salvage=self.salvage_record, **common)
         except WorldPassHeld as exc:
             self._dossier(exc, chron_dir, "Held. The world record pass (Pass 1) failed, so nothing from this episode was applied: "
                                           "no world, resident or story changes, and the ledger is unchanged.")
