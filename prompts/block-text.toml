@@ -212,6 +212,9 @@ holding_reaction_story = "Sudden jolt (failed Holding roll):"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
 # Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
 note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
+# The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
+consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
+consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.
@@ -355,3 +358,22 @@ unknown = "Unknown: unknown"
 [perspective]
 # World Record job clause in multinatural mode (tools/venus_context.py assemble_context).
 multinatural_clause = ", while also recognizing that the material world itself may vary across residents' embodied perspectives"
+
+[consolidation]
+# Labels around the G11 escalation consolidation call (chronicler.consolidate.*; tools/venus_consolidation.py).
+# Drafts §8 G11 gives only the prompt file and the two [chronicler] consolidate_voice_* values; these keys
+# await wording. Left empty, code leaves the label out as described on each key.
+# {group_label} for each resident sheet list ({name} is the resident, {who} the other resident of a `ways` list).
+# Left empty, code shows the list's field name (`world.knowledge`, `emergent_traits`, `relationships.{who}.ways`).
+group_world_knowledge = ""
+group_emergent_traits = ""
+group_ways = ""
+# Heading over the numbered entries (shown as JSON with each entry's recorded experiences). Empty: no heading line.
+entries_heading = ""
+# The recent episode IDs that may also be cited ({authorized}). Empty: only the IDs shown on the entries may be cited.
+episodes_intro = ""
+# The user message that asks for the reply. Empty: the call sends the system message alone.
+request = ""
+# The instruction on each preview check. Empty: the resident Chroniclers' preview-check instruction
+# (tools/venus_chronicler_drafts.py RESIDENT_VERIFY_INSTRUCTION) is sent.
+verify = ""

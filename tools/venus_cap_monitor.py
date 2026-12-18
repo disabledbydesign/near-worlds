@@ -4,6 +4,8 @@ Counts use *active observations*: world lists are observed for every processed
 episode; a resident's lists are observed only when that resident plays. A
 decrease while still above the cap starts a fresh streak. The monitor belongs
 in the staged/applied ledger and is not itself a reason to block an episode.
+The same streak triggers the G11 escalation consolidation call for resident
+sheet lists (tools/venus_consolidation.py), which restarts it after a call.
 """
 from __future__ import annotations
 
@@ -25,12 +27,14 @@ def track_caps(
     characters: dict[str, dict[str, Any]],
     active_ids: list[str],
     episode_num: int,
+    warn_after: int = 3,
 ) -> tuple[dict[str, Any], list[str]]:
     """Return the new monitor and warning strings; never mutate any input.
 
     The caller stores the returned monitor under ``next_ledger['cap_monitor']``.
     Each scope is sampled at most once for a given episode. A warning is emitted
-    after three consecutive over-cap active observations without a decrease;
+    after ``warn_after`` (config ``[continuity] consolidation_after_observations``,
+    default three) consecutive over-cap active observations without a decrease;
     this is advisory and never prunes the content.
     """
     prior_monitor = _dict(prior_ledger.get("cap_monitor"))
@@ -95,7 +99,7 @@ def track_caps(
                 "episodes_without_reduction": streak,
             }
             scopes[scope] = entry
-        if int(entry.get("episodes_without_reduction", 0)) >= 3:
+        if int(entry.get("episodes_without_reduction", 0)) >= warn_after:
             warnings.append(
                 f"Soft cap: {scope} has {entry['count']} entries (guide {entry['soft_cap']}); "
                 f"no reduction across {entry['episodes_without_reduction']} active observations. "
