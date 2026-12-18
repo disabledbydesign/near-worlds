@@ -26,7 +26,8 @@ import venus_currents as vc
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
-from venus_world_entries import (ENTRY_KINDS, active_world_entries, apply_code_fades, apply_world_entries_ops,
+from venus_memory import OllamaEmbedder
+from venus_world_entries import (ENTRY_KINDS, NearDuplicateEntries, active_world_entries, apply_code_fades, apply_world_entries_ops,
                                  check_entry_checks, render_anchor_vocabulary, render_numbered_world_entries,
                                  unseen_phenomena, validate_world_entries_reply)
 
@@ -413,6 +414,13 @@ def record_schema(places, reaches, residents, *, has_entries: bool, active_count
     revision = copy.deepcopy(entry)
     revision["properties"]["replace"] = {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}
     revision["required"] = ["replace", "kind", "fade_after_unseen", "text", "where", "experiences"]
+    if has_entries:
+        entry["properties"]["differs_from"] = {
+            "type": ["object", "null"], "properties": {
+                "index": {"type": "integer", "minimum": 1},
+                "difference": {"type": "string"},
+            }, "required": ["index", "difference"], "additionalProperties": False,
+        }
     fade = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": vgrowth.experiences_schema()},
             "required": ["index", "experiences"], "additionalProperties": False}
     ops = {"append": {"type": "array", "items": entry},
@@ -534,7 +542,7 @@ class WorldPasses:
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
                  happening_turns: list[str] | None = None, tonight_slice: str | None = None,
-                 phenomenon_fade_after_unseen: int | None = None) -> None:
+                 phenomenon_fade_after_unseen: int | None = None, entry_embedder: OllamaEmbedder | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
         # Tonight's outward episode slice exactly as Pass 1 receives it (the
         # assembled "This episode across the world" block); entry_checks quotes
@@ -546,9 +554,9 @@ class WorldPasses:
         self.failed_checks_converted: list[dict] = []
         # G6: code fades a phenomenon unseen for this many episodes (config default,
         # overridable by VENUS_PHENOMENON_FADE) unless the entry set a shorter span.
-        if phenomenon_fade_after_unseen is None:
-            phenomenon_fade_after_unseen = config.world_entries_settings()["phenomenon_fade_after_unseen"]
-        self.phenomenon_fade = int(phenomenon_fade_after_unseen)
+        entry_settings = config.world_entries_settings()
+        self.phenomenon_fade = int(entry_settings["phenomenon_fade_after_unseen"] if phenomenon_fade_after_unseen is None
+                                   else phenomenon_fade_after_unseen)
         self.episode, self.episode_id = int(episode), f"episode-{int(episode):03d}"
         self.places, self.residents = places, dict(residents)
         self.place_names = [name for name in places if not name.startswith("_")]
@@ -557,6 +565,9 @@ class WorldPasses:
         self.labels, self.notes = block_text["world_passes"], block_text["chronicler"]
         self.check_story_dates = check_story_dates
         self.entries = copy.deepcopy(world_state.get("world_entries") or [])
+        self.near_duplicates = NearDuplicateEntries(
+            active_world_entries(self.entries), entry_embedder, entry_settings["near_duplicate_threshold"],
+            entry_settings["near_duplicate_note_threshold"], self.labels.get("near_duplicate_append", ""))
         self.mysteries = normalize_items(world_state.get("open_mysteries"))
         self.themes = normalize_items(world_state.get("emerging_themes"))
         # Pass 2's own working threads; an older ledger without them starts with none.
@@ -800,7 +811,10 @@ class WorldPasses:
 
     def check_record(self, combined: dict, visible: set[str]) -> list[str]:
         errors = validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
-                                              self.residents, visible, self.check_story_dates)
+                                              self.residents, visible, self.check_story_dates,
+                                              sky_only_phenomenon=self.labels.get("sky_only_phenomenon", ""))
+        if not errors:
+            errors.extend(self.near_duplicates.check(combined["world_entries"]["append"]))
         active = active_world_entries(self.entries)
         check_errors, outcomes = check_entry_checks(combined.get("entry_checks"), len(active), self.tonight_slice,
                                                     [str(e.get("text") or "") for e in active])
@@ -875,6 +889,7 @@ class WorldPasses:
                        "converted": len(self.failed_checks_converted)},
             "attempts": copy.deepcopy(self.entry_check_attempts),
             "failed_checks_converted": copy.deepcopy(self.failed_checks_converted),
+            "near_duplicates": copy.deepcopy(self.near_duplicates.report),
         }
 
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:

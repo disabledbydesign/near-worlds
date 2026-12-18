@@ -86,6 +86,7 @@ def test_chronicle_chains_and_stops_on_hold(pilot, tmp_path, monkeypatch):
         assert not (kw['ep_dir'] / 'chronicler').exists()
         assert not (kw['ep_dir'] / 'chronicler-summary.json').exists()
         assert kw['no_embed'] and kw['apply'] and not kw['dry_run']
+        assert not kw['embed_world_entries']
         assert kw['caller'] == 'caller'
         return {'mode': 'applied' if len(calls) == 1 else 'held', 'validation': {'passed': len(calls) == 1}}
     monkeypatch.setattr(replay.chronicler, 'run_chronicler', fake)
@@ -94,6 +95,20 @@ def test_chronicle_chains_and_stops_on_hold(pilot, tmp_path, monkeypatch):
     assert [r['status'] for r in result['results']] == ['applied', 'held']
     assert json.loads((out / 'replay.json').read_text()) == result
     assert result['git']['commit']
+
+
+def test_chronicle_can_enable_world_entry_embeddings_without_resident_embeddings(pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.chronicler, 'check_mode_change', lambda *a, **k: None)
+
+    def fake(**kwargs):
+        assert kwargs['no_embed'] and kwargs['embed_world_entries']
+        return {'mode': 'applied', 'validation': {'passed': True}}
+
+    monkeypatch.setattr(replay.chronicler, 'run_chronicler', fake)
+    result = replay.chronicle(pilot, tmp_path / 'out', [1], dry_run=False, caller_factory=lambda: 'caller',
+                              embed_world_entries=True)
+    assert result['embed_world_entries']
+    assert result['results'][0]['status'] == 'applied'
 
 
 def test_dry_run_never_constructs_caller(pilot, tmp_path, monkeypatch):

@@ -2549,6 +2549,7 @@ def run_chronicler(
     force: bool = False,
     dry_run: bool = False,
     no_embed: bool = False,
+    embed_world_entries: bool | None = None,
     caller: ModelCaller | None = None,
     model_name: str = "gemma4:26b",
     rerender_transcript: bool = True,
@@ -2673,6 +2674,11 @@ def run_chronicler(
                            "episodes": prior_world_episodes + [{
                                "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
                                "details": world_details, "perspective_mode": perspective_mode}]}
+    entry_embedder = None
+    check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
+    if check_entry_meaning and not dry_run:
+        embedding_cfg = config.embedding_settings()
+        entry_embedder = vm.OllamaEmbedder(model=embedding_cfg["model"], url=embedding_cfg["url"], num_gpu=0)
     world_passes = vworld.WorldPasses(
         record_prompt=world_prompts[vworld.RECORD_LABEL].verbatim,
         growth_prompt=world_prompts[vworld.GROWTH_LABEL].verbatim,
@@ -2682,6 +2688,7 @@ def run_chronicler(
                 "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
         places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
         recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
+        entry_embedder=entry_embedder,
         tonight_slice=next(b.text for b in world_prompts[vworld.RECORD_LABEL].blocks if b.block_id == "chronicler_world_episode"))
     role_dir = REPO / "prompts" / "roles"
     record_resident_job = (role_dir / "chronicler-record-resident.md").read_text(encoding="utf-8")

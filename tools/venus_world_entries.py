@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 
+from venus_memory import OllamaEmbedder, cosine_similarity
 import venus_numbered_targets as vtargets
 
 
@@ -13,6 +15,7 @@ ENTRY_CHECK_STATUSES = ("shown", "not_shown")
 # before kinds existed has no kind and is never faded by code.
 ENTRY_KINDS = ("lasting_change", "phenomenon")
 ENTRY_FIELDS = ("kind", "fade_after_unseen", "text", "where", "experiences")
+MAX_DISTINCTION_CHARS = 240
 # Straight and curly quote marks compare equal when a quote is checked against
 # tonight's slice; nothing else but whitespace is normalised.
 _QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
@@ -21,6 +24,78 @@ _QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u20
 
 def active_world_entries(entries: list[dict]) -> list[dict]:
     return [entry for entry in entries if entry.get("active", True)]
+
+
+class NearDuplicateEntries:
+    """Compare appended text against the original numbered list for this pass."""
+
+    def __init__(self, active: list[dict], embedder: OllamaEmbedder | None, threshold: float,
+                 note_threshold: float, retry_text: str) -> None:
+        self.active = [(index, entry.get("text", "")) for index, entry in enumerate(active, 1) if entry.get("text")]
+        self.embedder = embedder
+        self.retry_text = retry_text
+        self.vectors: dict[str, list[float]] = {}
+        self.report = {
+            "status": "not_needed", "threshold": threshold, "note_threshold": note_threshold, "comparisons": [],
+        }
+        self.threshold = threshold
+        self.note_threshold = note_threshold
+
+    def _embed_missing(self, texts: list[str], embedder: OllamaEmbedder) -> None:
+        missing = [text for text in dict.fromkeys(texts) if text not in self.vectors]
+        if not missing:
+            return
+        vectors = embedder.embed(missing)
+        if len(vectors) != len(missing):
+            raise ValueError("Embedding model returned the wrong number of vectors")
+        dimension = len(next(iter(self.vectors.values()))) if self.vectors else len(vectors[0])
+        if not dimension or any(
+            len(vector) != dimension or not all(math.isfinite(value) for value in vector) or not any(vector)
+            for vector in vectors
+        ):
+            raise ValueError("Embedding model returned invalid vectors")
+        self.vectors.update(zip(missing, vectors))
+
+    def check(self, appends: list[dict]) -> list[str]:
+        if not self.active or not appends or self.report["status"] == "skipped":
+            return []
+        if self.embedder is None:
+            self.report.update(status="skipped", reason="Embeddings disabled for this run")
+            return []
+        try:
+            self._embed_missing([text for _, text in self.active] + [item["text"] for item in appends], self.embedder)
+        except Exception as exc:
+            self.report.update(status="skipped", reason=str(exc) or type(exc).__name__)
+            return []
+        self.report["status"] = "checked"
+        errors = []
+        for item in appends:
+            new = item["text"]
+            comparisons = [(cosine_similarity(self.vectors[new], self.vectors[text]), index, text)
+                           for index, text in self.active]
+            best_score, best_index, best_text = max(comparisons, key=lambda comparison: comparison[0])
+            proposed = item.get("differs_from") or {}
+            distinguished = proposed.get("index") == best_index and bool(proposed.get("difference", "").strip())
+            for score, index, text in comparisons:
+                if score < self.note_threshold:
+                    continue
+                attempt = {"new": new, "index": index, "close": text, "cosine": score,
+                           "outcome": "noted"}
+                if index == best_index and score >= self.threshold:
+                    attempt["outcome"] = "distinguished" if distinguished else "retry_required"
+                    if distinguished:
+                        attempt["difference"] = proposed["difference"]
+                if attempt not in self.report["comparisons"]:
+                    self.report["comparisons"].append(attempt)
+            if best_score >= self.threshold and not distinguished:
+                close = f"{best_index}. {best_text}"
+                # Gemini brief 12 §4 will supply the retry wording.
+                template = self.retry_text or (
+                    "The proposed entry {new} is very close in meaning to {close}. Revise that numbered entry "
+                    'or set differs_from to {"index": NUMBER, "difference": "one short phrase"} to explain the distinction.'
+                )
+                errors.append(re.sub(r"\{(new|close)\}", lambda match: {"new": new, "close": close}[match[1]], template))
+        return errors
 
 
 def normalize_quote_text(text: str) -> str:
@@ -157,7 +232,7 @@ def entry_age_nights(entry: dict, world_episodes: list[dict]) -> int | None:
 
 
 def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
-                                 authorized_episode_ids, check_story_dates) -> list[str]:
+                                 authorized_episode_ids, check_story_dates, *, sky_only_phenomenon: str = "") -> list[str]:
     """Validate operations against the original active list and caller-supplied vocabularies."""
     errors = []
     ops = reply.get("world_entries") if isinstance(reply, dict) else None
@@ -189,6 +264,19 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                 errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                      list_name="The numbered `world_entries` list", single=True))
             texts = []
+            distinction = item.get("differs_from")
+            if operation == "append" and distinction is not None:
+                if not isinstance(distinction, dict) or not (
+                    type(distinction.get("index")) is int and 1 <= distinction["index"] <= count
+                ):
+                    errors.append(f"{label}: differs_from.index must name an active numbered world entry")
+                else:
+                    difference = distinction.get("difference")
+                    phrase = difference.strip() if isinstance(difference, str) else ""
+                    if not phrase or len(phrase) > MAX_DISTINCTION_CHARS or len(phrase.splitlines()) != 1:
+                        errors.append(f"{label}: differs_from.difference must be a short, nonempty phrase")
+                    else:
+                        texts.append(phrase)
             if operation != "fade":
                 kind = item.get("kind")
                 if kind not in ENTRY_KINDS:
@@ -219,6 +307,10 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                             errors.append(f"{label}: duplicate anchor {kind}:{ident}")
                         seen.add((kind, ident))
                         texts.extend([kind, ident])
+                    if item.get("kind") == "phenomenon" and seen and seen <= {("place", "sky"), ("reach", "sky")}:
+                        # Gemini brief 12 §5 will supply the retry wording.
+                        message = sky_only_phenomenon or "A phenomenon cannot be anchored only to the sky."
+                        errors.append(f"{label}: {message.replace('{text}', str(value))}")
             experiences = item.get("experiences")
             if not isinstance(experiences, list) or not experiences:
                 errors.append(f"{label}: experiences must be a nonempty list")
@@ -338,10 +430,16 @@ def render_numbered_world_entries(world_entries: list[dict], block_text: dict | 
     import venus_context as vctx
     ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(), "block_text_used": set()}
     lines = []
+    kind_labels = ctx["block_text"].get("world_passes", {})
     for number, entry in enumerate(active_world_entries(world_entries), 1):
+        kind = entry.get("kind")
+        kind_label = kind_labels.get(f"entry_kind_{kind}", "").strip() if kind in ENTRY_KINDS else ""
+        header = f"{number}. {entry['text']}"
+        if kind_label:
+            header += f" {kind_label}"
         anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or vctx._t(ctx, "world_entry_labels.none")
         citations = "; ".join(f"{e['episode_id']}: {e['experience']}" for e in entry.get("experiences", [])) or vctx._t(ctx, "world_entry_labels.none")
-        lines.append(f"{number}. {entry['text']}\n" + vctx._t(ctx, "world_entry_labels.where", anchors=anchors) + "\n" + vctx._t(ctx, "world_entry_labels.episodes", citations=citations))
+        lines.append(header + "\n" + vctx._t(ctx, "world_entry_labels.where", anchors=anchors) + "\n" + vctx._t(ctx, "world_entry_labels.episodes", citations=citations))
     return "\n".join(lines)
 
 

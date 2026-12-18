@@ -104,7 +104,7 @@ def _runs(pilot_dir, episodes):
     return runs
 
 
-def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None):
+def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None, embed_world_entries=False):
     """Replay consecutive episodes, stopping at the first hold or preview.
 
     An episode that applied with contained failures (a call's own changes dropped, its
@@ -121,7 +121,8 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
         _inside(config.embedding_settings()['cache_dir'], config.REPO / 'private')
     out_dir.mkdir(parents=True, exist_ok=True)
     metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
-                'perspective_mode': config.perspective_mode(), 'settings': settings or {}, 'results': []}
+                'perspective_mode': config.perspective_mode(), 'settings': settings or {},
+                'embed_world_entries': embed_world_entries, 'results': []}
     def save():
         (out_dir / 'replay.json').write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     try:
@@ -137,7 +138,11 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
                 ep_dir.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(run / 'episode', ep_dir, ignore=shutil.ignore_patterns('chronicler', 'chronicler-summary.json'))
                 div = json.loads((run / 'diviner' / 'divination.json').read_text(encoding='utf-8'))
-                result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding', story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True, caller=None if dry_run else caller_factory(), confirm_mode_change=False)
+                result = chronicler.run_chronicler(
+                    ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding',
+                    story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
+                    embed_world_entries=embed_world_entries, caller=None if dry_run else caller_factory(),
+                    confirm_mode_change=False)
                 if dry_run:
                     entry['status'] = 'dry_run'
                 elif isinstance(result, dict) and result.get('mode') == 'applied' and result.get('validation', {}).get('passed'):
@@ -535,6 +540,8 @@ def main(argv=None):
     p.add_argument('--name', required=True)
     p.add_argument('--episodes', type=_episode_range)
     p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--embed-world-entries', action='store_true',
+                   help='check for near-duplicate world entries with the local CPU embedding model')
     p.add_argument('--model', default='gemma4:26b')
     p.add_argument('--num-ctx', type=int, default=65536)
     p.add_argument('--temperature', type=float, default=0.5)
@@ -603,6 +610,7 @@ def main(argv=None):
             return 1 if failed else 0
         episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
         result = chronicle(pilot, output, episodes, dry_run=args.dry_run,
+                           embed_world_entries=args.embed_world_entries,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")
         for r in result['results']:
