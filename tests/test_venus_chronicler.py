@@ -36,7 +36,7 @@ def _with_continuity(caller):
                                                          for x in (legacy.get(key) or {}).get("append", [])],
                             "revise": []} for key in ("open_mysteries", "emerging_themes")}
             growth["open_mysteries"]["fade"] = []
-            growth["world_developing_notes"] = {"start": [], "append_experience": [], "set_status": []}
+            growth["world_developing_notes"] = {"start": [], "append_experience": [], "promote": [], "set_status": []}
             growth.update({"deep_signal_update": copy.deepcopy(legacy["deep_signal_update"]),
                            "world_proposals": [] if verify else [{**p, "experiences": copy.deepcopy(src)} for p in legacy.get("world_proposals") or []],
                            "lookup_episodes": [], "withdraw_staged_changes": []})
@@ -49,7 +49,7 @@ def _with_continuity(caller):
                                "emergent_traits": {"append": [], "revise": [], "remove": []},
                                "form_vocabulary": {"append": [], "revise": []},
                                "relationship_updates": [], "known_places": {"append": [], "revise": []},
-                               "developing_notes": {"start": [], "append_experience": [], "set_status": []},
+                               "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
                                "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
                                "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
         # Scenario responders are keyed by their base role. Retry labels are
@@ -77,7 +77,7 @@ def _with_continuity(caller):
                              "ways_remove": [], "closeness_delta": None})
             result["parsed"] = {**nested, "relationship_updates": rels,
                                 "known_places": {"append": [], "revise": []},
-                                "developing_notes": {"start": [], "append_experience": [], "set_status": []},
+                                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
                                 "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
             return result
         return result
@@ -523,11 +523,8 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
                             "status": "new",
                         }
                     ],
-                    # A significant first-episode meeting can support lasting change.
-                    "emergent_traits": {
-                        "append": ["After a peaceful meeting by the dock, you seek quiet moments to meet unfamiliar lake creatures."],
-                        "revise": [],
-                    },
+                    # An emergent trait needs two distinct episodes (plan §4.7), so episode 1 adds none.
+                    "emergent_traits": {"append": [], "revise": []},
                     "world_knowledge": {
                         "append": [
                             "Beneath the weathered pilings of The Dock lives a pale, gilled creature who answered your slow blink with two rising bubbles."
@@ -710,9 +707,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     assert updated_chars["cat"]["relationships"]["axolotl"]["closeness"] == 0
     assert "group" not in updated_chars["cat"]["relationships"]["axolotl"]
     assert updated_chars["cat"]["relationships"]["octopus"]["group"] == "housemate"
-    assert updated_chars["cat"]["personality"]["emergent_traits"] == [
-        "After a peaceful meeting by the dock, you seek quiet moments to meet unfamiliar lake creatures."
-    ]
+    assert updated_chars["cat"]["personality"].get("emergent_traits", []) == initial_chars["cat"]["personality"].get("emergent_traits", [])
     assert len(updated_chars["cat"]["world"]["knowledge"]) >= len(cat_init_k) + 1
     assert any("seedling" in k.lower() for k in updated_chars["cat"]["world"]["knowledge"])
     assert any("pale, gilled creature" in k for k in updated_chars["cat"]["world"]["knowledge"])
@@ -867,7 +862,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     cat_sys2 = ep2_system_prompts["cat.opening"]
     assert "### Earlier in your story" not in cat_sys2
     assert "CAT_PRIVATE_JOURNAL_SECRET: I met a pale gilled creature" in cat_sys2
-    assert "seek quiet moments to meet unfamiliar lake creatures" in cat_sys2  # supported first-episode trait carries forward
+    assert "seek quiet moments to meet unfamiliar lake creatures" not in cat_sys2  # a one-episode trait is not added (plan §4.7)
     assert "Condition — emboldened:" in cat_sys2
     assert "**The Axolotl.**" in cat_sys2
 

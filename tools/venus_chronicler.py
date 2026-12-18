@@ -1520,9 +1520,11 @@ def validate_and_prepare_updates(
                 surviving_conds.append(c2)
 
         # Privacy check across all resident-bound strings
+        promoted_traits = [item for item in rep.get("_promoted_traits") or [] if isinstance(item, dict)]
         strings_to_check = [
             rep.get("story_arc", ""),
             *_extract_edit_texts(rep.get("emergent_traits")),
+            *(str(item.get("text") or "") for item in promoted_traits),
             *_extract_edit_texts(rep.get("world_knowledge")),
             *_extract_edit_texts(rep.get("form_vocabulary")),
             json.dumps(rep.get("known_places") or {}, ensure_ascii=False),
@@ -1544,10 +1546,12 @@ def validate_and_prepare_updates(
 
         pers = ch.setdefault("personality", {})
         prev_em = list(pers.get("emergent_traits") or [])
-        if em_obj.get("append") or em_obj.get("revise") or em_obj.get("remove"):
+        # Traits code built from promoted developing notes follow the reply's own appends.
+        em_append = [*(em_obj.get("append") or []), *promoted_traits]
+        if em_append or em_obj.get("revise") or em_obj.get("remove"):
             new_em, em_counts = apply_numbered_edits(
                 prev_em,
-                append=em_obj.get("append"),
+                append=em_append,
                 revise=em_obj.get("revise"),
                 remove=em_obj.get("remove"),
                 label=f"{res_id}.emergent_traits",
@@ -1787,8 +1791,11 @@ def validate_and_prepare_updates(
             try:
                 entries = apply_world_entries_ops(entries, world_reply["world_entries"])
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
+                # A promoted note becomes a new theme carrying the note's experiences; the note is quieted.
+                promoted = vworld.promoted_themes(world_notes, world_reply.get("world_developing_notes"))
                 world_notes = vworld.apply_notes_ops(world_notes, world_reply.get("world_developing_notes"))
                 themes = vworld.apply_growth_ops(themes, world_reply["emerging_themes"])
+                themes.extend({**theme, "history": []} for theme in promoted)
             except (KeyError, TypeError, IndexError, ValueError) as exc:
                 hard_errors.append(f"world passes: cannot apply confirmed changes ({exc})")
 
@@ -2103,7 +2110,7 @@ def _empty_resident_growth() -> dict[str, Any]:
             "world_knowledge": {"append": [], "revise": [], "remove": []},
             "relationship_updates": [], "known_places": {"append": [], "revise": []},
             "form_vocabulary": {"append": [], "revise": []},
-            "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "_map_allowed": []}
+            "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "_map_allowed": []}
 
 
 def _call_failure(label: str, exc: vdrafts.DraftLoopError, attempts: list[dict[str, Any]]) -> CallFailure:
@@ -2402,11 +2409,15 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
+            result.pop("promoted_traits", None)  # already shown in the sheet's emergent_traits
             # Quiet notes are private to this resident but deliberately absent
             # until surfaced; an unrelated verification must not dump them all.
-            result["developing_notes"] = [note for note in result["developing_notes"]
-                                          if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             original_ids = {note.get("id") for note in opts["notes"]}
+            # An existing note that this draft made ready carries its ready mark.
+            result["developing_notes"] = [
+                vnotes.with_ready_marks([note], opts["ready_mark"])[0] if opts.get("ready_mark") and note.get("id") in original_ids else note
+                for note in result["developing_notes"]
+                if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             started_number = 0
             for note in result["developing_notes"]:
                 if note.get("id") not in original_ids:
@@ -2738,7 +2749,9 @@ def run_chronicler(
         growth_prompt += "\n\n" + _resident_episode_context(r_slice)
         growth_prompt += "\n\n## Eligible relationship residents\n" + json.dumps(r_slice["eligible_relationship_targets"], ensure_ascii=False)
         recall_previews = vnotes.recall_matches(private_notes, resident=res_id, recalled_episode_ids=recalled_ids)
-        growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(vnotes.active_notes(private_notes), ensure_ascii=False, indent=1)
+        ready_mark = block_text["chronicler"]["note_ready_mark"]
+        growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(
+            vnotes.with_ready_marks(vnotes.active_notes(private_notes), ready_mark), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Active note soft guides\n" + json.dumps(vnotes.soft_guides(private_notes), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Quiet notes linked to recalled episodes\n" + json.dumps(recall_previews, ensure_ascii=False, indent=1)
         resident_map = vrmap.entries(characters[res_id], res_id)
@@ -2812,7 +2825,7 @@ def run_chronicler(
                                              num_gpu=embedding_cfg["num_gpu"], cache_dir=embedding_cfg["cache_dir"])
         opts = {"resident": res_id, "episode": episode_num, "character": characters[res_id],
                 "notes": private_notes, "targets": set(r_slice["eligible_relationship_targets"]),
-                "recalled_ids": recalled_ids, "embedder": note_embedder,
+                "recalled_ids": recalled_ids, "embedder": note_embedder, "ready_mark": ready_mark,
                 "max_verifications": config.continuity_settings().get("growth_verification_calls", 3),
                 "visible_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)} | {n["id"] for n in recall_previews["quiet_note_matches"]},
                 "full_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)}}
@@ -2845,12 +2858,14 @@ def run_chronicler(
                 for key in ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes"))
             if changed:
                 history = continuity["residents"][res_id].setdefault("growth_history", [])
-                history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num))
+                history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num,
+                                                      promoted=opts["result"]["promoted_traits"]))
                 if any(parsed["developing_notes"].values()):
                     history.append({"episode_id": f"episode-{episode_num:03d}", "field": "developing_notes",
                                     "before": private_notes, "change": copy.deepcopy(parsed["developing_notes"])})
             _write_json(chron_dir / f"chronicler-resident-{res_id}-reply.json", parsed)
-            resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"])}
+            resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"]),
+                                        "_promoted_traits": copy.deepcopy(opts["result"]["promoted_traits"])}
         if verbose:
             print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s)" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 

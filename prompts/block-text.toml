@@ -201,6 +201,8 @@ active_conditions_none = "None."
 resident_episode_intro = "**Episode {episode}** — strictly what **{name}** chose, perceived, and wrote:"
 world_episode_intro = "**Episode {episode}** — Diviner thematic/cosmological strands, outward round movements, exchanges, and unseen happenings:"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
+# Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+note_ready_mark = "[ready to promote to emergent_traits — {count} episodes]"
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.
@@ -251,6 +253,7 @@ world_developing_notes_heading = "## Current active `world_developing_notes`"
 themes_heading = "## Current numbered `emerging_themes`"
 themes_rule = "Promote a motif to `emerging_themes` only once it cites three or more distinct supplied episode IDs (request scrolled-out episodes in `lookup_episodes` first if needed)."
 item_episodes = "   Episodes: {citations}"
+note_ready_mark = "[ready to promote to emerging_themes — {count} episodes]"
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
 turns_heading = "## Current happening turns (read-only)"

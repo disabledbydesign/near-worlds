@@ -515,7 +515,7 @@ def test_storyteller_can_use_ordinary_word_matching_a_current_label(tmp_path):
             parsed = {"emergent_traits": {"append": [], "revise": [], "remove": []},
                       "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                       "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                      "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
+                      "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
                       "lookup_episodes": [], "lookup_map_history": []}
         elif label.startswith("chronicler.story"):
             parsed = {"episode_story": "The light had a gentle weight across the lake."}
@@ -552,12 +552,14 @@ def test_full_pipeline_keeps_mixed_draft_and_quiet_note_private_through_review(t
                 "arc": [], "developing_notes": [quiet]}}}
     (story / "state").mkdir(parents=True, exist_ok=True)
     (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
-    source = [{"episode_id": "episode-002", "experience": "You approached the water."}]
+    # An emergent trait cites two distinct episodes (plan §4.7).
+    source = [{"episode_id": "episode-001", "experience": "You paused by the water."},
+              {"episode_id": "episode-002", "experience": "You approached the water."}]
     blank = {"world_knowledge": {"append": [], "revise": [], "remove": []},
              "known_places": {"append": [], "revise": []}, "relationship_updates": [],
              "emergent_traits": {"append": [], "revise": [], "remove": []},
              "form_vocabulary": {"append": [], "revise": []},
-             "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
+             "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
              "lookup_episodes": [], "lookup_map_history": []}
     first = copy.deepcopy(blank)
     first["emergent_traits"]["append"] = [{"text": "You approach water with curiosity.", "experiences": source}]
@@ -745,7 +747,7 @@ def test_two_pass_records_are_used_in_next_episode_with_sealed_perspectives(tmp_
                 "world_knowledge": {"append": [], "revise": [], "remove": []},
                 "relationship_updates": [], "known_places": {"append": [], "revise": []},
                 "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": [],
             }
         elif label == "chronicler.story":
@@ -889,3 +891,70 @@ def test_changed_resend_of_a_staged_index_still_holds():
             label="chronicler.test", messages=[{"role": "system", "content": "S"}, {"role": "user", "content": "U"}],
             call=call, check=lambda obj: [], input_check=lambda obj: [], lookup_fields=["lookup"],
             resolve_lookups=lambda obj: {}, preview=lambda draft: draft, verify=True, change_fields=["notes"])
+
+
+def test_full_pipeline_promotes_a_ready_trait_note(tmp_path):
+    """A ready note is marked in the growth input; promote lands a trait with the note's experiences and quiets the note."""
+    wb, story = _copy_world_sandbox(tmp_path)
+    _stage_structured_maps(wb)
+    ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
+    ep_path = ep_dir / "episode.json"
+    ep = json.loads(ep_path.read_text(encoding="utf-8"))
+    ep["episode"] = 3
+    ep_path.write_text(json.dumps(ep), encoding="utf-8")
+    trail = [{"episode_id": "episode-001", "experience": "You held still as the glow faltered."},
+             {"episode_id": "episode-002", "experience": "You held still again by the sill."}]
+    ready = {"id": "note-001", "status": "active", "text": "You held still when the glow faltered.",
+             "related_fields": ["emergent_traits"], "related_residents": [], "experiences": trail}
+    early = {"id": "note-002", "status": "active", "text": "You sniffed at the reeds.",
+             "related_fields": ["emergent_traits"], "related_residents": [], "experiences": trail[:1]}
+    ledger = engine.default_ledger()
+    ledger["last_episode"] = 2
+    ledger["continuity"] = {"world": {"episodes": [], "arc": []}, "residents": {
+        "cat": {"episodes": [{"id": f"episode-00{n}", "episode": n, "text": f"Night {n} by the sill."} for n in (1, 2)],
+                "arc": [], "developing_notes": [ready, early]}}}
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    blank = {"world_knowledge": {"append": [], "revise": [], "remove": []},
+             "known_places": {"append": [], "revise": []}, "relationship_updates": [],
+             "emergent_traits": {"append": [], "revise": [], "remove": []},
+             "form_vocabulary": {"append": [], "revise": []},
+             "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
+             "lookup_episodes": [], "lookup_map_history": []}
+    promote = copy.deepcopy(blank)
+    promote["developing_notes"]["promote"] = [{"id": "note-001", "text": "PROMOTED_TRAIT: you wait out a faltering glow."}]
+    seen = {}
+
+    def caller(label, messages, schema):
+        seen[label] = messages[0]["content"]
+        if label.startswith("chronicler.record.resident."):
+            parsed = {"arc": {"append": [], "revise": []}, "lookup_episodes": []}
+        elif world_pass_reply(label) is not None:
+            parsed = world_pass_reply(label)
+        elif label == "chronicler.resident.cat":
+            parsed = promote
+        elif label.startswith("chronicler.resident."):
+            parsed = blank
+        elif label == "chronicler.story":
+            parsed = {"episode_story": "The lake was quiet."}
+        else:
+            raise AssertionError(label)
+        return {"parsed": copy.deepcopy(parsed), "raw": {}, "seconds": 0.01}
+
+    result = engine.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb,
+                                   story_dir=story, apply=True, no_embed=True, caller=caller, verbose=False)
+    assert result["validation"]["passed"] and result["mode"] == "applied"
+    notes_input = seen["chronicler.resident.cat"].split("## Your private active developing notes\n", 1)[1].split("\n\n## ", 1)[0]
+    shown = json.loads(notes_input)
+    assert shown[0] == {"id": "note-001", "ready_mark": "[ready to promote to emergent_traits — 2 episodes]",
+                        **{k: v for k, v in ready.items() if k != "id"}}
+    assert shown[1] == early  # one episode: no mark
+    _, chars = vctx.load_characters(wb)
+    assert "PROMOTED_TRAIT: you wait out a faltering glow." in chars["cat"]["personality"]["emergent_traits"]
+    stored = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    cat = stored["continuity"]["residents"]["cat"]
+    assert cat["developing_notes"] == [{**ready, "status": "quiet"}, early]
+    assert {"episode_id": "episode-003", "field": "emergent_traits", "operation": "promote", "before": [],
+            "change": {"text": "PROMOTED_TRAIT: you wait out a faltering glow.", "experiences": trail,
+                       "note_id": "note-001"}} in cat["growth_history"]
+    assert result["resident_replies"]["cat"]["_promoted_traits"][0]["note_id"] == "note-001"

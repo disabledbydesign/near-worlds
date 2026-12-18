@@ -12,6 +12,11 @@ import venus_growth_contract as growth  # noqa: E402
 import venus_context as context  # noqa: E402
 
 
+# An emergent trait must cite two distinct episodes (plan §4.7).
+TWO_EPISODES = [{"episode_id": "episode-004", "experience": "You held back."},
+                {"episode_id": "episode-005", "experience": "You approached."}]
+
+
 def empty_reply():
     return {
         "world_knowledge": {"append": [], "revise": [], "remove": []},
@@ -19,13 +24,14 @@ def empty_reply():
         "relationship_updates": [],
         "emergent_traits": {"append": [], "revise": [], "remove": []},
         "form_vocabulary": {"append": [], "revise": []},
-        "developing_notes": {"start": [], "append_experience": [], "set_status": []},
+        "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
         "lookup_episodes": [], "lookup_map_history": [], "search_quiet_notes": [],
     }
 
 
 def setup_resident(monkeypatch):
-    monkeypatch.setattr(chronicler, "_recent_window", lambda: 1)
+    # Two recent episodes are visible, so a trait can cite the two distinct episodes it needs.
+    monkeypatch.setattr(chronicler, "_recent_window", lambda: 2)
     character = {"personality": {"emergent_traits": []}, "world": {"knowledge": [], "known_places": []}}
     notes = [{"id": "note-001", "status": "quiet", "text": "CAT_PRIVATE_QUIET water",
               "related_fields": ["emergent_traits"], "related_residents": [],
@@ -61,8 +67,7 @@ def test_mixed_lookup_and_incremental_review(monkeypatch):
     character, notes, scope, schema, opts = setup_resident(monkeypatch)
     original = copy.deepcopy((character, notes))
     first = empty_reply()
-    first["emergent_traits"]["append"] = [{"text": "You approach slowly.", "experiences": [
-        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    first["emergent_traits"]["append"] = [{"text": "You approach slowly.", "experiences": TWO_EPISODES}]
     first["lookup_episodes"] = ["episode-001"]
     first["search_quiet_notes"] = [{"query": "water", "cursor": None}]
     next_changes = empty_reply()
@@ -129,10 +134,10 @@ def test_growth_prompt_carries_the_three_note_operations():
     assert len(fragments) == 3
     for line in fragments:
         assert line in prompt.splitlines()
-    assert "**`developing_notes`** (`start`, `append_experience`, `set_status`)" in prompt
+    assert "**`developing_notes`** (`start`, `append_experience`, `promote`, `set_status`)" in prompt
     assert "(`append`, `revise`): Your private working notes" not in prompt
     assert "developing_notes.revise" not in prompt and "Quieting a note (`revise`" not in prompt
-    assert '"developing_notes":{"start":[],"append_experience":[],"set_status":[]}' in prompt
+    assert '"developing_notes":{"start":[],"append_experience":[],"promote":[],"set_status":[]}' in prompt
     assert '"developing_notes":{"append":[],"revise":[]}' not in prompt
     assert "8 `world_knowledge`" not in prompt
 
@@ -140,8 +145,7 @@ def test_growth_prompt_carries_the_three_note_operations():
 def test_incremental_corrections_keep_earlier_changes_after_rejected_response(monkeypatch):
     _, _, scope, schema, opts = setup_resident(monkeypatch)
     first = empty_reply()
-    first["emergent_traits"]["append"] = [{"text": "A lasting habit.", "experiences": [
-        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    first["emergent_traits"]["append"] = [{"text": "A lasting habit.", "experiences": TWO_EPISODES}]
     first["lookup_episodes"] = ["episode-001"]
     invalid = empty_reply()
     invalid["withdraw_staged_changes"] = ["change-999"]
@@ -160,8 +164,7 @@ def test_incremental_corrections_keep_earlier_changes_after_rejected_response(mo
 def test_invalid_later_map_edit_can_be_retried_without_losing_staged_change(monkeypatch):
     _, _, scope, schema, opts = setup_resident(monkeypatch)
     first = empty_reply()
-    first["emergent_traits"]["append"] = [{"text": "A lasting habit.", "experiences": [
-        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    first["emergent_traits"]["append"] = [{"text": "A lasting habit.", "experiences": TWO_EPISODES}]
     first["lookup_episodes"] = ["episode-001"]
     invalid = empty_reply()
     invalid["known_places"]["revise"] = [{"replace": [1], "place": "Unknown place",
@@ -238,8 +241,7 @@ def test_quiet_note_id_requires_prior_visible_match(monkeypatch):
 def test_clear_draft_requires_review_against_unchanged_sheet(monkeypatch):
     character, _, scope, schema, opts = setup_resident(monkeypatch)
     first = empty_reply()
-    first["emergent_traits"]["append"] = [{"text": "A tentative change.", "experiences": [
-        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    first["emergent_traits"]["append"] = [{"text": "A tentative change.", "experiences": TWO_EPISODES}]
     clear = empty_reply()
     clear["withdraw_staged_changes"] = ["change-001"]
     caller, calls = scripted(first, clear, empty_reply())
@@ -292,8 +294,7 @@ def test_model_visible_preview_excludes_internal_state(monkeypatch):
     character["whereabouts"] = {"HIDDEN_WHEREABOUTS": 7}
     character["relationships"] = {"moth": {"closeness": 42, "regard": "My friend", "ways": []}}
     draft = empty_reply()
-    draft["emergent_traits"]["append"] = [{"text": "VISIBLE_TRAIT", "experiences": [
-        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    draft["emergent_traits"]["append"] = [{"text": "VISIBLE_TRAIT", "experiences": TWO_EPISODES}]
     caller, calls = scripted(draft, empty_reply())
     run(caller, scope, schema, opts)
     verification = json.dumps(calls[1][1])
@@ -448,3 +449,107 @@ def test_preview_matches_apply_and_preserves_duplicate_slots(with_changes):
         assert preview["body"]["form_vocabulary"][-1] == "a lantern"
         assert preview["relationships"]["cat"]["closeness"] == 3
     assert character == before
+
+
+def test_one_episode_trait_is_rejected_and_a_looked_up_episode_counts(monkeypatch):
+    _, _, scope, schema, opts = setup_resident(monkeypatch)
+    one = empty_reply()
+    one["emergent_traits"]["append"] = [{"text": "You approach slowly.", "experiences": [
+        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    caller, calls = scripted(one, one)
+    with pytest.raises(RuntimeError, match="must cite 2 or more distinct episode IDs"):
+        run(caller, scope, schema, opts)
+    assert "keep the thread in developing_notes" in json.dumps(calls[1][1])  # the retry names the rule
+    # episode-001 has scrolled out; once looked up it can be cited alongside a recent one.
+    _, _, scope, schema, opts = setup_resident(monkeypatch)
+    lookup = empty_reply()
+    lookup["lookup_episodes"] = ["episode-001"]
+    trait = empty_reply()
+    trait["emergent_traits"]["append"] = [{"text": "You approach slowly.", "experiences": [
+        {"episode_id": "episode-001", "experience": "You held back."},
+        {"episode_id": "episode-005", "experience": "You approached."}]}]
+    caller, calls = scripted(lookup, trait, empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    assert result["emergent_traits"] == trait["emergent_traits"]
+    assert opts["result"]["character"]["personality"]["emergent_traits"] == ["You approach slowly."]
+
+
+def test_promote_in_the_growth_loop_and_ready_mark_in_the_preview(monkeypatch):
+    character, notes, scope, schema, opts = setup_resident(monkeypatch)
+    label = context.load_block_text()["chronicler"]["note_ready_mark"]
+    opts["ready_mark"] = label
+    notes.append({"id": "note-002", "status": "active", "text": "You waited by the sill.",
+                  "related_fields": ["emergent_traits"], "related_residents": [],
+                  "experiences": [{"episode_id": "episode-004", "experience": "You waited by the sill."}]})
+    opts["visible_note_ids"].add("note-002")
+    opts["full_note_ids"].add("note-002")
+    extend = empty_reply()
+    extend["developing_notes"]["append_experience"] = [{"id": "note-002", "experiences_append": [
+        {"episode_id": "episode-005", "experience": "You waited by the sill again."}]}]
+    promote = empty_reply()
+    promote["developing_notes"]["promote"] = [{"id": "note-002", "text": "You wait out a faltering glow by the sill."}]
+    caller, calls = scripted(extend, promote, empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    # The first preview shows the note, now citing two episodes, as ready.
+    first_preview = json.dumps(calls[1][1], ensure_ascii=False)
+    assert label.replace("{count}", "2") in first_preview
+    assert result["developing_notes"]["append_experience"] == extend["developing_notes"]["append_experience"]
+    assert result["developing_notes"]["promote"] == promote["developing_notes"]["promote"]
+    assert opts["result"]["character"]["personality"]["emergent_traits"] == ["You wait out a faltering glow by the sill."]
+    assert opts["result"]["promoted_traits"][0]["experiences"] == [
+        {"episode_id": "episode-004", "experience": "You waited by the sill."},
+        {"episode_id": "episode-005", "experience": "You waited by the sill again."}]
+    assert next(n for n in opts["result"]["developing_notes"] if n["id"] == "note-002")["status"] == "quiet"
+    # The model-visible preview carries the trait on the sheet, not a separate internal list.
+    assert "promoted_traits" not in json.dumps(calls[2][1])
+    assert "You wait out a faltering glow by the sill." in json.dumps(calls[2][1])
+
+
+def _section_10_blocks() -> list[str]:
+    """The code blocks of drafts §10 in order, with list indentation removed."""
+    import re
+    drafts = (Path(__file__).resolve().parent.parent / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    lines = drafts.split("## 10. Trait Threshold", 1)[1].split("## 11. ", 1)[0].splitlines()
+    blocks, i = [], 0
+    while i < len(lines):
+        opening = re.match(r"^(\s*)```\w*\s*$", lines[i])
+        if opening:
+            indent, body, i = len(opening.group(1)), [], i + 1
+            while not re.match(r"^\s*```\s*$", lines[i]):
+                body.append(lines[i][indent:])
+                i += 1
+            blocks.append("\n".join(body))
+        i += 1
+    return blocks
+
+
+def test_section_10_prompt_text_is_in_place_verbatim():
+    root = Path(__file__).resolve().parent.parent / "prompts"
+    blocks = _section_10_blocks()
+    assert len(blocks) == 11
+    resident = (root / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8").splitlines()
+    world = (root / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
+    diviner = (root / "roles" / "diviner-job.md").read_text(encoding="utf-8")
+    # 10.1: lines 11, 33 and 75 of the resident prompt.
+    assert resident[10] == blocks[0] and resident[32] == blocks[1] and blocks[2] in resident
+    assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
+    # 10.2: both ready-mark labels.
+    labels = context.load_block_text()
+    assert labels["world_passes"]["note_ready_mark"] == "[ready to promote to emerging_themes — {count} episodes]"
+    assert labels["chronicler"]["note_ready_mark"] == "[ready to promote to emergent_traits — {count} episodes]"
+    # 10.3 A: world promote bullet right after append_experience, example, themes bullet, illustration.
+    at = next(i for i, line in enumerate(world) if line.startswith("  - `append_experience`:"))
+    assert world[at + 1] == blocks[4]
+    assert blocks[5] in world and blocks[6] in world and blocks[7] in world
+    assert any("(`start`, `append_experience`, `promote`, `set_status`)" in line for line in world)
+    first = next(line for line in world if line.startswith('{"open_mysteries":{"append":[{"text":"Pale light'))
+    assert '"world_developing_notes":{"start":[],"append_experience":[' in first and '"promote":[],"set_status":[]}' in first
+    # 10.3 B: resident promote bullet right after append_experience; promotion guidance; example.
+    promote_bullet, *guidance = blocks[8].splitlines()
+    at = next(i for i, line in enumerate(resident) if line.startswith("  - `append_experience`:"))
+    assert resident[at + 1] == promote_bullet
+    start = resident.index(guidance[0])
+    assert resident[start:start + 3] == guidance
+    assert blocks[9] in resident
+    # 10.4: the Diviner's organic-stillness example no longer offers silt.
+    assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner

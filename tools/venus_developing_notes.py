@@ -13,11 +13,14 @@ import re
 from typing import Any, Iterable
 
 import venus_memory as memory
+from venus_growth_contract import TRAIT_MIN_EPISODES
 
 # Fields a new note may tag. `world_knowledge` no longer uses developing notes
 # (tuning plan D-ii.5); notes already tagged with it stay readable and usable.
 FIELDS = frozenset({"emergent_traits", "relationship_updates"})
-OPERATIONS = ("start", "append_experience", "set_status")
+OPERATIONS = ("start", "append_experience", "promote", "set_status")
+# A reply saved before `promote` existed has only these three.
+LEGACY_OPERATIONS = ("start", "append_experience", "set_status")
 STATUSES = ("active", "quiet")
 PAGE_SIZE = 5
 PREVIEW_LENGTH = 240
@@ -29,7 +32,7 @@ def _experience_schema() -> dict:
 
 
 def edit_schema() -> dict:
-    """Schema for the three note operations: start, append_experience and set_status."""
+    """Schema for the note operations: start, append_experience, promote and set_status."""
     fields = {"type": "array", "items": {"type": "string", "enum": sorted(FIELDS)}, "minItems": 1, "uniqueItems": True}
     residents = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     experiences = {"type": "array", "items": _experience_schema(), "minItems": 1}
@@ -42,10 +45,45 @@ def edit_schema() -> dict:
               "required": ["id", "experiences_append"], "additionalProperties": False}
     status = {"type": "object", "properties": {"id": {"type": "string"}, "status": {"type": "string", "enum": list(STATUSES)}},
               "required": ["id", "status"], "additionalProperties": False}
+    promote = {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}},
+               "required": ["id", "text"], "additionalProperties": False}
     return {"type": "object", "properties": {"start": {"type": "array", "items": start},
                                                 "append_experience": {"type": "array", "items": append},
+                                                "promote": {"type": "array", "items": promote},
                                                 "set_status": {"type": "array", "items": status}},
             "required": list(OPERATIONS), "additionalProperties": False}
+
+
+def distinct_episodes(note: dict) -> list[str]:
+    """The distinct episode IDs a note's experiences cite, sorted."""
+    return sorted({e["episode_id"] for e in note.get("experiences") or []
+                   if isinstance(e, dict) and isinstance(e.get("episode_id"), str)})
+
+
+def ready_count(note: dict) -> int | None:
+    """The episode count to show in a ready mark, or None.
+
+    A note is ready to promote when it is active, tagged ``emergent_traits``, and its
+    experiences cite ``TRAIT_MIN_EPISODES`` or more distinct episodes.
+    """
+    if note.get("status") != "active" or "emergent_traits" not in (note.get("related_fields") or []):
+        return None
+    count = len(distinct_episodes(note))
+    return count if count >= TRAIT_MIN_EPISODES else None
+
+
+def with_ready_marks(notes: list[dict], mark: str) -> list[dict]:
+    """Copies of the notes with ``ready_mark`` (the filled ``mark`` label) right after the ID of each ready note."""
+    out = []
+    for note in notes:
+        count = ready_count(note) if isinstance(note, dict) and "id" in note else None
+        if count is None:
+            out.append(copy.deepcopy(note))
+            continue
+        marked = {"id": note["id"], "ready_mark": mark.replace("{count}", str(count))}
+        marked.update({key: copy.deepcopy(value) for key, value in note.items() if key not in marked})
+        out.append(marked)
+    return out
 
 
 def search_schema() -> dict:
@@ -110,16 +148,33 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
 
     ``start`` adds a note with the next code-assigned ID. ``append_experience`` adds
     experiences (and may extend related tags) without changing a note's text.
-    ``set_status`` quiets or reactivates a note. A quiet note must already have been
-    read in full (``visible_quiet_ids``), not just matched by a preview. Repeated
+    ``promote`` turns a ready active ``emergent_traits`` note into a trait (see
+    ``apply_edits_with_promotions``) and quiets it. ``set_status`` quiets or
+    reactivates a note. A quiet note must already have been read in full
+    (``visible_quiet_ids``), not just matched by a preview. Repeated
     append_experience items on one note are merged in order; one note takes at most
-    one set_status per draft.
+    one set_status or one promote per draft, not both.
     Notes tagged ``world_knowledge`` before D-ii.5 keep that tag and stay usable.
     """
+    return apply_edits_with_promotions(notes, edits, allowed_episodes=allowed_episodes,
+                                       eligible_residents=eligible_residents, visible_quiet_ids=visible_quiet_ids)[0]
+
+
+def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
+                                eligible_residents: set[str], visible_quiet_ids: set[str]) -> tuple[list[dict], list[dict]]:
+    """``apply_edits``, also returning the traits built by ``promote``.
+
+    Each promoted trait is ``{"text", "experiences", "note_id"}``: the model's text and
+    the note's full experience trail, including this draft's ``append_experience``
+    items on that note, which apply first. A note is ready when, after those appends,
+    its experiences cite ``TRAIT_MIN_EPISODES`` or more distinct episodes.
+    """
+    if isinstance(edits, dict) and set(edits) == set(LEGACY_OPERATIONS):
+        edits = {**edits, "promote": []}
     if not isinstance(notes, list) or not isinstance(edits, dict) or set(edits) != set(OPERATIONS):
-        raise ValueError("developing_notes requires start, append_experience and set_status arrays")
+        raise ValueError("developing_notes requires start, append_experience, promote and set_status arrays")
     if any(not isinstance(edits[op], list) for op in OPERATIONS):
-        raise ValueError("developing_notes requires start, append_experience and set_status arrays")
+        raise ValueError("developing_notes requires start, append_experience, promote and set_status arrays")
     result = copy.deepcopy(notes)
     by_id = {}
     for note in result:
@@ -161,14 +216,37 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
                 raise ValueError("related_residents must be [] unless related_fields lists relationship_updates")
             note["related_fields"], note["related_residents"] = fields, residents
         note["experiences"].extend(additions)
+    promoted: list[dict] = []
+    promoting: set[str] = set()
+    for change in edits["promote"]:
+        if not isinstance(change, dict) or set(change) != {"id", "text"}:
+            raise ValueError("developing_notes.promote requires id and text")
+        note = target(change, "promote", {"id", "text"}, promoting)
+        ident = note["id"]
+        if note.get("status") != "active":
+            raise ValueError(f"developing_notes.promote: note {ident!r} is quiet; promote applies only to active notes")
+        if "emergent_traits" not in (note.get("related_fields") or []):
+            raise ValueError(f"developing_notes.promote: note {ident!r} is tagged {note.get('related_fields')}; "
+                             "promote applies only to notes tagged emergent_traits")
+        cited = distinct_episodes(note)
+        if len(cited) < TRAIT_MIN_EPISODES:
+            raise ValueError(f"developing_notes.promote: note {ident!r} cites {len(cited)} distinct episode ID(s) {cited}, "
+                             f"counting this reply's append_experience; promote needs {TRAIT_MIN_EPISODES} or more")
+        promoted.append({"text": _check_text(change["text"], "promote text"),
+                         "experiences": copy.deepcopy(note["experiences"]), "note_id": ident})
     statused: set[str] = set()
     for change in edits["set_status"]:
         note = target(change, "set_status", {"id", "status"}, statused)
+        if note["id"] in promoting:
+            raise ValueError(f"developing_notes.set_status: note {note['id']!r} is promoted in this reply, "
+                             "and promote quiets it; one note takes promote or set_status, not both")
         if change.get("status") not in STATUSES:
             raise ValueError("set_status requires id and a status of active or quiet")
         if note.get("status") == change["status"]:
             raise ValueError(f"developing note {note['id']!r} is already {change['status']}")
         note["status"] = change["status"]
+    for ident in promoting:
+        by_id[ident]["status"] = "quiet"
     number = max((int(m.group(1)) for ident in by_id if (m := re.fullmatch(r"note-(\d+)", ident))), default=0)
     for addition in edits["start"]:
         if not isinstance(addition, dict) or set(addition) != {"text", "related_fields", "related_residents", "experiences_append"}:
@@ -181,7 +259,7 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
         number += 1
         result.append({"id": f"note-{number:03d}", "status": "active", "text": text,
                        "related_fields": fields, "related_residents": residents, "experiences": experiences})
-    return result
+    return result, promoted
 
 
 def active_notes(notes: list[dict]) -> list[dict]:

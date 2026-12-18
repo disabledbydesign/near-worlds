@@ -23,7 +23,7 @@ def empty_record() -> dict:
 
 def empty_growth(signal: dict | None = None) -> dict:
     return {"open_mysteries": {"append": [], "revise": [], "fade": []},
-            "world_developing_notes": {"start": [], "append_experience": [], "set_status": []},
+            "world_developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
             "emerging_themes": {"append": [], "revise": []},
             "deep_signal_update": copy.deepcopy(signal or NO_SIGNAL), "world_proposals": [],
             "lookup_episodes": [], "withdraw_staged_changes": []}
@@ -46,7 +46,7 @@ def resident_and_story_reply(label: str) -> dict:
         return {"emergent_traits": {"append": [], "revise": [], "remove": []},
                 "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                 "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"start": [], "append_experience": [], "set_status": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": []}
     if label.startswith("chronicler.story"):
         return {"episode_story": "Mist lay over the dock."}
@@ -338,7 +338,7 @@ def test_world_developing_notes_start_append_and_set_status_apply():
     assert after[1] == QUIET_NOTE  # untouched notes are kept
     assert after[2] == {"id": "wnote-003", "status": "active", "text": "Mist pooled in the porch corners.",
                         "experiences": source("episode-002", "Mist pooled by the rail.")}
-    assert vworld.apply_notes_ops([], {"start": ops["start"], "append_experience": [], "set_status": []})[0]["id"] == "wnote-001"
+    assert vworld.apply_notes_ops([], {"start": ops["start"], "append_experience": [], "promote": [], "set_status": []})[0]["id"] == "wnote-001"
     assert vworld.apply_notes_ops(None, None) == []
 
 
@@ -688,3 +688,107 @@ def test_world_proposals_experience_rejects_story_dates():
     }]
     errors = vworld.validate_growth_reply(reply, [], [], {"episode-001"}, vchron._check_story_dates)
     assert any("world_proposals[1]" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# promote and ready marks for world notes (plan §4.7, drafts §10.2-10.3)
+# ---------------------------------------------------------------------------
+
+READY_NOTE = {"id": "wnote-003", "status": "active", "text": "Glass fogged whenever mist lay on the water.",
+              "experiences": three_sources(1, 2, 3)}
+TWO_NOTE = {"id": "wnote-004", "status": "active", "text": "Reeds leaned toward the house.",
+            "experiences": three_sources(2, 3)}
+
+
+def test_world_promote_validation_readiness_and_conflicts():
+    check = vchron._check_story_dates
+    notes = [READY_NOTE, TWO_NOTE, QUIET_NOTE]
+    visible = {"episode-002", "episode-003", "episode-004"}
+
+    def errors(**ops):
+        return vworld.validate_growth_reply(notes_reply(**ops), [], [], visible, check, notes=notes)
+    assert errors(promote=[{"id": "wnote-003", "text": "Glass and water keep answering."}]) == []
+    assert errors(promote=[{"id": "wnote-004", "text": "Reeds lean."}]) == [
+        "world_developing_notes.promote[1]: note ID 'wnote-004' cites 2 distinct episode ID(s) ['episode-002', 'episode-003'], "
+        "counting this reply's append_experience; promote needs 3 or more"]
+    # Decision: promote + append_experience on one note in one reply is allowed, and the append counts.
+    grown = [{"id": "wnote-004", "experiences_append": source("episode-004", "The reeds leaned again.")}]
+    assert errors(append_experience=grown, promote=[{"id": "wnote-004", "text": "Reeds lean."}]) == []
+    assert errors(promote=[{"id": "wnote-009", "text": "Unknown."}])[0].startswith(
+        "world_developing_notes.promote[1]: unknown note ID 'wnote-009'")
+    assert errors(promote=[{"id": "wnote-002", "text": "Quiet."}])[0].startswith(
+        "world_developing_notes.promote[1]: unknown note ID 'wnote-002'")  # quiet notes are not supplied
+    assert errors(promote=[{"id": "wnote-003", "text": " "}]) == ["world_developing_notes.promote[1]: text must be nonempty"]
+    assert errors(promote=[{"id": "wnote-003", "text": "A."}, {"id": "wnote-003", "text": "B."}]) == [
+        "world_developing_notes.promote[2]: note ID 'wnote-003' used more than once in promote"]
+    assert errors(promote=[{"id": "wnote-003", "text": "A."}], set_status=[{"id": "wnote-003", "status": "quiet"}]) == [
+        "world_developing_notes.set_status[1]: note ID 'wnote-003' is promoted in this reply, and promote quiets it; "
+        "one note takes promote or set_status, not both"]
+    assert any("contains date or clock time" in e for e in errors(promote=[{"id": "wnote-003", "text": "On 2026-12-01 glass fogged."}]))
+    # A reply saved before promote existed still validates and applies.
+    legacy = empty_growth()
+    legacy["world_developing_notes"] = {"start": [], "append_experience": [], "set_status": []}
+    assert vworld.validate_growth_reply(legacy, [], [], visible, check, notes=notes) == []
+    assert vworld.apply_notes_ops(notes, legacy["world_developing_notes"]) == vworld.normalize_notes(notes)
+    # The schema offers promote for supplied IDs and closes it when there are no active notes.
+    schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-003"])["properties"]["world_developing_notes"]
+    assert schema["required"] == ["start", "append_experience", "promote", "set_status"]
+    assert schema["properties"]["promote"]["items"]["properties"]["id"]["enum"] == ["wnote-003"]
+    assert schema["properties"]["promote"]["items"]["required"] == ["id", "text"]
+    closed = vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["world_developing_notes"]
+    assert closed["properties"]["promote"] == {"type": "array", "maxItems": 0}
+
+
+def test_world_promote_carries_experiences_and_quiets_the_note():
+    ops = {"start": [], "append_experience": [{"id": "wnote-003", "experiences_append": source("episode-004", "Glass fogged again.")}],
+           "promote": [{"id": "wnote-003", "text": " Glass and water keep answering. "}], "set_status": []}
+    notes = [READY_NOTE, TWO_NOTE]
+    themes = vworld.promoted_themes(notes, ops)
+    assert themes == [{"text": "Glass and water keep answering.",
+                       "experiences": three_sources(1, 2, 3) + source("episode-004", "Glass fogged again.")}]
+    after = vworld.apply_notes_ops(notes, ops)
+    assert after[0]["status"] == "quiet" and after[0]["text"] == READY_NOTE["text"]
+    assert after[0]["experiences"] == themes[0]["experiences"]
+    assert after[1] == TWO_NOTE
+    assert notes[0] == READY_NOTE  # inputs untouched
+
+
+def test_world_ready_mark_in_input_and_preview():
+    label = vctx.load_block_text()["world_passes"]["note_ready_mark"]
+    assert label == "[ready to promote to emerging_themes — {count} episodes]"
+    passes = make_passes(episode=5, world_state={"world_developing_notes": [READY_NOTE, TWO_NOTE, QUIET_NOTE]})
+    system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
+    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]: Glass fogged whenever mist lay on the water." in system
+    assert "- wnote-004: Reeds leaned toward the house." in system
+    assert "wnote-002" not in system
+    # Preview: a promoted note leaves the active list as quiet and its theme appears;
+    # a note this draft made ready carries the mark.
+    draft = notes_reply(append_experience=[{"id": "wnote-004", "experiences_append": source("episode-004", "The reeds leaned again.")}],
+                        promote=[{"id": "wnote-003", "text": "Glass and water keep answering."}])
+    preview = passes.growth_preview(draft)
+    shown = {n["id"]: n for n in preview["world_developing_notes_after_this_episode"]}
+    assert shown["wnote-003"]["status"] == "quiet" and "ready_mark" not in shown["wnote-003"]
+    assert shown["wnote-004"]["ready_mark"] == "[ready to promote to emerging_themes — 3 episodes]"
+    assert preview["emerging_themes_after_this_episode"] == [
+        {"text": "Glass and water keep answering.", "experiences": three_sources(1, 2, 3)}]
+
+
+def test_world_promote_applies_through_a_full_run(sandbox):
+    _, story, _, _ = sandbox
+    ledger = vchron.default_ledger()
+    ledger["world_state"]["world_developing_notes"] = [READY_NOTE, TWO_NOTE]
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    growth = empty_growth()
+    growth["world_developing_notes"]["promote"] = [{"id": "wnote-003", "text": "PROMOTED_THEME glass and water keep answering."}]
+    seen = {}
+    summary = run(sandbox, scripted(growth=growth, seen=seen))
+    assert summary["mode"] == "applied" and not summary["contained_failures"]
+    assert "- wnote-003 [ready to promote to emerging_themes — 3 episodes]:" in seen["chronicler.growth.world"][0]["content"]
+    after = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))["world_state"]
+    assert after["emerging_themes"] == [{"text": "PROMOTED_THEME glass and water keep answering.",
+                                         "experiences": three_sources(1, 2, 3), "history": []}]
+    notes = {n["id"]: n for n in after["world_developing_notes"]}
+    assert notes["wnote-003"]["status"] == "quiet" and notes["wnote-003"]["experiences"] == READY_NOTE["experiences"]
+    assert notes["wnote-004"]["status"] == "active"
+    assert summary["world_reply"]["world_developing_notes"]["promote"] == growth["world_developing_notes"]["promote"]

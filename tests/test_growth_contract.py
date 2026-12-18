@@ -55,9 +55,9 @@ def test_map_stores_nested_experience_and_keeps_source_in_history():
 def test_preview_uses_original_state_and_does_not_mutate_inputs():
     character = {"personality": {"emergent_traits": ["You hesitate."]}, "world": {"knowledge": []}}
     obj = _response()
-    obj.update({"known_places": {"append": [], "revise": []}, "developing_notes": {"start": [], "append_experience": [], "set_status": []}})
-    obj["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE}]
-    preview = growth.preview(character, [], obj, resident="cat", episode=1, allowed={"episode-001"}, targets=set(), visible_quiet_ids=set())
+    obj.update({"known_places": {"append": [], "revise": []}, "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}})
+    obj["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE + [{"episode_id": "episode-002", "experience": "You tried once more."}]}]
+    preview = growth.preview(character, [], obj, resident="cat", episode=2, allowed={"episode-001", "episode-002"}, targets=set(), visible_quiet_ids=set())
     assert preview["character"]["personality"]["emergent_traits"] == ["You hesitate.", "You try again."]
     assert character["personality"]["emergent_traits"] == ["You hesitate."]
 
@@ -65,14 +65,14 @@ def test_preview_uses_original_state_and_does_not_mutate_inputs():
 def test_schema_checker_rejects_extra_note_fields_and_duplicate_tags():
     import venus_developing_notes as notes
     schema = notes.edit_schema()
-    obj = {"start": [{"text": "You pause.", "related_fields": ["emergent_traits", "emergent_traits"], "related_residents": [], "experiences_append": SOURCE, "unexpected": True}], "append_experience": [], "set_status": []}
+    obj = {"start": [{"text": "You pause.", "related_fields": ["emergent_traits", "emergent_traits"], "related_residents": [], "experiences_append": SOURCE, "unexpected": True}], "append_experience": [], "promote": [], "set_status": []}
     assert growth.validate_schema(obj, schema)
 
 
 def test_note_schema_has_no_text_rewrite_and_append_needs_new_experience():
     import venus_developing_notes as notes
     schema = notes.edit_schema()
-    empty = {"start": [], "append_experience": [], "set_status": []}
+    empty = {"start": [], "append_experience": [], "promote": [], "set_status": []}
     assert growth.validate_schema({**empty, "append_experience": [{"id": "note-001", "text": "Changed.", "experiences_append": SOURCE}]}, schema)
     assert growth.validate_schema({**empty, "append_experience": [{"id": "note-001", "experiences_append": []}]}, schema)
     assert growth.validate_schema({**empty, "set_status": [{"id": "note-001", "status": "quiet", "text": "Changed."}]}, schema)
@@ -103,3 +103,52 @@ def test_map_rename_uses_episode_experience_and_preserves_history():
     assert history[-1]["episode_ids"] == ["episode-001"]
     with pytest.raises(ValueError):
         resident_map.apply_edits(old, edit, resident="cat", episode=1, allowed=set(), known_residents=set())
+
+
+TWO = SOURCE + [{"episode_id": "episode-002", "experience": "You tried once more."}]
+
+
+def test_emergent_trait_append_needs_two_distinct_episodes():
+    character = {"personality": {"emergent_traits": ["You hesitate."]}}
+    allowed = {"episode-001", "episode-002"}
+    one = _response()
+    one["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE}]
+    assert growth.validate_growth(one, allowed, character, "cat", set()) == [
+        "emergent_traits.append[1]: an emergent trait must cite 2 or more distinct episode IDs in experiences "
+        "(found 1: ['episode-001']); request a scrolled-out episode in lookup_episodes before citing it, "
+        "or keep the thread in developing_notes"]
+    same_twice = _response()
+    same_twice["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE * 2}]
+    assert any("found 1" in e for e in growth.validate_growth(same_twice, allowed, character, "cat", set()))
+    two = _response()
+    two["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": TWO}]
+    assert growth.validate_growth(two, allowed, character, "cat", set()) == []
+    # An episode the call has not been given (or has not looked up) is still unavailable.
+    assert growth.validate_growth(two, {"episode-002"}, character, "cat", set())
+    # Revise and remove keep their one-source rule.
+    revise = _response()
+    revise["emergent_traits"]["revise"] = [{"replace": [1], "text": "You hesitate less.", "experiences": SOURCE}]
+    assert growth.validate_growth(revise, allowed, character, "cat", set()) == []
+    # Other fields are unaffected.
+    knowledge = _response()
+    knowledge["world_knowledge"]["append"] = [{"text": "The path bends.", "experiences": SOURCE}]
+    assert growth.validate_growth(knowledge, allowed, {}, "cat", set()) == []
+
+
+def test_preview_and_history_carry_a_promoted_trait():
+    character = {"personality": {"emergent_traits": ["You hesitate."]}, "world": {"knowledge": []}}
+    notes = [{"id": "note-001", "status": "active", "text": "You paused by water.", "related_fields": ["emergent_traits"],
+              "related_residents": [], "experiences": TWO}]
+    obj = _response()
+    obj.update({"known_places": {"append": [], "revise": []},
+                "developing_notes": {"start": [], "append_experience": [], "set_status": [],
+                                     "promote": [{"id": "note-001", "text": "You wait out the water's pause."}]}})
+    preview = growth.preview(character, notes, obj, resident="cat", episode=2, allowed={"episode-001", "episode-002"},
+                             targets=set(), visible_quiet_ids=set())
+    assert preview["character"]["personality"]["emergent_traits"] == ["You hesitate.", "You wait out the water's pause."]
+    assert preview["developing_notes"][0]["status"] == "quiet"
+    assert preview["promoted_traits"] == [{"text": "You wait out the water's pause.", "experiences": TWO, "note_id": "note-001"}]
+    history = growth.change_history(character, obj, episode=2, promoted=preview["promoted_traits"])
+    assert history == [{"episode_id": "episode-002", "field": "emergent_traits", "operation": "promote", "before": [],
+                        "change": {"text": "You wait out the water's pause.", "experiences": TWO, "note_id": "note-001"}}]
+    assert growth.change_history(character, obj, episode=2) == []

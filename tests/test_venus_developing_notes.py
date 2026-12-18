@@ -103,10 +103,10 @@ def test_unknown_and_duplicate_ids_are_rejected():
 
 
 def test_old_append_and_revise_shape_is_rejected():
-    with pytest.raises(ValueError, match="start, append_experience and set_status"):
+    with pytest.raises(ValueError, match="start, append_experience, promote and set_status"):
         apply([note(1, status="active")], {"append": [], "revise": [{"id": "note-001", "status": "quiet"}]})
     schema = dn.edit_schema()
-    assert set(schema["properties"]) == {"start", "append_experience", "set_status"}
+    assert set(schema["properties"]) == {"start", "append_experience", "promote", "set_status"}
     assert "text" not in schema["properties"]["append_experience"]["items"]["properties"]
     assert "revise" not in json.dumps(schema)
 
@@ -202,3 +202,98 @@ def test_search_fallback_and_stale_query_cursor():
     changed[0]["text"] = "A changed note by water"
     with pytest.raises(ValueError, match="cursor"):
         dn.search_quiet(changed, [{"query": "water", "cursor": first["next_cursor"]}], resident="cat", recalled_episode_ids=set(), visible_note_ids=set(), embedder=Unavailable())
+
+
+# ---------------------------------------------------------------------------
+# promote and ready marks (plan §4.7, drafts §10.2-10.3)
+# ---------------------------------------------------------------------------
+
+def promote_ops(promote=(), append=(), status=(), start=()):
+    return {**ops(start=start, append=append, status=status), "promote": list(promote)}
+
+
+def two_episode_note(number=1, fields=("emergent_traits",), residents=(), status="active"):
+    item = note(number, status=status)
+    item["related_fields"], item["related_residents"] = list(fields), list(residents)
+    item["experiences"] = item["experiences"] + EP2
+    return item
+
+
+def test_promote_builds_a_trait_with_the_notes_experiences_and_quiets_the_note():
+    before = [two_episode_note(1), note(2, status="active")]
+    original = copy.deepcopy(before)
+    after, promoted = dn.apply_edits_with_promotions(
+        before, promote_ops(promote=[{"id": "note-001", "text": " You waited by water. "}]),
+        allowed_episodes={"episode-001", "episode-002"}, eligible_residents=set(), visible_quiet_ids=set())
+    assert before == original
+    assert promoted == [{"text": "You waited by water.", "experiences": original[0]["experiences"], "note_id": "note-001"}]
+    assert after[0] == {**original[0], "status": "quiet"}  # text and experiences kept
+    assert after[1] == original[1]
+    # apply_edits gives the same notes.
+    assert apply(before, promote_ops(promote=[{"id": "note-001", "text": "You waited by water."}])) == after
+
+
+def test_promote_and_append_experience_on_one_note_in_one_reply():
+    """Decision: allowed. The append applies first; readiness and the carried trail include it."""
+    before = [note(1, status="active")]  # one episode: not ready on its own
+    after, promoted = dn.apply_edits_with_promotions(
+        before, promote_ops(append=[{"id": "note-001", "experiences_append": EP2}],
+                            promote=[{"id": "note-001", "text": "You waited by water."}]),
+        allowed_episodes={"episode-001", "episode-002"}, eligible_residents=set(), visible_quiet_ids=set())
+    assert [e["episode_id"] for e in promoted[0]["experiences"]] == ["episode-001", "episode-002"]
+    assert after[0]["status"] == "quiet" and after[0]["experiences"] == promoted[0]["experiences"]
+
+
+def test_promote_rejects_unready_unknown_quiet_untagged_and_double_use():
+    ready = two_episode_note(1)
+    with pytest.raises(ValueError, match=r"note 'note-001' cites 1 distinct episode ID\(s\) \['episode-001'\].*promote needs 2 or more"):
+        apply([note(1, status="active")], promote_ops(promote=[{"id": "note-001", "text": "Too early."}]))
+    with pytest.raises(ValueError, match="is not one of this resident.s notes"):
+        apply([ready], promote_ops(promote=[{"id": "note-009", "text": "Unknown."}]))
+    quiet = two_episode_note(1, status="quiet")
+    with pytest.raises(ValueError, match="read in full"):
+        apply([quiet], promote_ops(promote=[{"id": "note-001", "text": "Quiet."}]))
+    with pytest.raises(ValueError, match="is quiet; promote applies only to active notes"):
+        apply([quiet], promote_ops(promote=[{"id": "note-001", "text": "Quiet."}]), full={"note-001"})
+    relationship = two_episode_note(1, fields=("relationship_updates",), residents=("moth",))
+    with pytest.raises(ValueError, match="promote applies only to notes tagged emergent_traits"):
+        apply([relationship], promote_ops(promote=[{"id": "note-001", "text": "Bond."}]))
+    with pytest.raises(ValueError, match="more than once in promote"):
+        apply([ready], promote_ops(promote=[{"id": "note-001", "text": "A."}, {"id": "note-001", "text": "B."}]))
+    with pytest.raises(ValueError, match="promote or set_status, not both"):
+        apply([ready], promote_ops(promote=[{"id": "note-001", "text": "A."}], status=[{"id": "note-001", "status": "quiet"}]))
+    with pytest.raises(ValueError, match="nonempty"):
+        apply([ready], promote_ops(promote=[{"id": "note-001", "text": " "}]))
+    with pytest.raises(ValueError, match="requires id and text"):
+        apply([ready], promote_ops(promote=[{"id": "note-001"}]))
+    schema = dn.edit_schema()["properties"]["promote"]["items"]
+    assert schema["required"] == ["id", "text"] and schema["additionalProperties"] is False
+
+
+def test_ready_marks_show_only_on_active_trait_notes_with_two_episodes():
+    import venus_context as vctx
+    label = vctx.load_block_text()["chronicler"]["note_ready_mark"]
+    assert label == "[ready to promote to emergent_traits — {count} episodes]"
+    ready = two_episode_note(1)
+    three = two_episode_note(2)
+    three["experiences"].append({"episode_id": "episode-003", "experience": "You paused a third time."})
+    one = note(3, status="active")
+    repeated = note(4, status="active")
+    repeated["experiences"] = repeated["experiences"] * 2  # one episode cited twice is still one episode
+    relationship = two_episode_note(5, fields=("relationship_updates",), residents=("moth",))
+    quiet = two_episode_note(6, status="quiet")
+    marked = dn.with_ready_marks([ready, three, one, repeated, relationship, quiet], label)
+    assert list(marked[0])[:2] == ["id", "ready_mark"]
+    assert marked[0]["ready_mark"] == "[ready to promote to emergent_traits — 2 episodes]"
+    assert marked[1]["ready_mark"] == "[ready to promote to emergent_traits — 3 episodes]"
+    assert all("ready_mark" not in item for item in marked[2:])
+    assert {k: v for k, v in marked[0].items() if k != "ready_mark"} == ready  # nothing else changes
+    assert dn.with_ready_marks([], label) == []
+
+
+def test_a_reply_saved_before_promote_still_applies():
+    before = [note(1, status="active")]
+    legacy = {"start": [], "append_experience": [{"id": "note-001", "experiences_append": EP2}], "set_status": []}
+    assert apply(before, legacy)[0]["experiences"][-1] == EP2[0]
+    with pytest.raises(ValueError, match="start, append_experience, promote and set_status"):
+        apply(before, {"start": [], "promote": []})

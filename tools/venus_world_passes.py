@@ -4,8 +4,9 @@ Pass 1, ``chronicler.record.world`` (temperature 0.4), tends ``world_entries``.
 Pass 2, ``chronicler.growth.world`` (temperature 0.55), runs after Pass 1
 confirms and reads Pass 1's staged entries as read-only context; it tends
 ``open_mysteries``, its own ``world_developing_notes`` (working threads kept in
-the ledger and shown to no other role), ``emerging_themes`` (three or more
-distinct cited episodes), the deep signal and report-only ``world_proposals``. Both read the outward world only and are driven by
+the ledger and shown to no other role; a note citing three or more distinct
+episodes is marked ready and can be promoted into a theme), ``emerging_themes``
+(three or more distinct cited episodes), the deep signal and report-only ``world_proposals``. Both read the outward world only and are driven by
 ``venus_chronicler_drafts.run_incremental_loop``. Nothing is applied here: the
 caller applies both confirmed replies together inside the ``before/`` boundary.
 Every call's verbatim input and reply is saved beside the other Chronicler files.
@@ -37,7 +38,7 @@ SOFT_EMERGING_THEMES = 8
 THEME_MIN_EPISODES = 3
 PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening", "happening_turn")
 GROWTH_FIELDS = ("open_mysteries", "world_developing_notes", "emerging_themes", "world_proposals")
-NOTE_OPERATIONS = ("start", "append_experience", "set_status")
+NOTE_OPERATIONS = ("start", "append_experience", "promote", "set_status")
 NOTE_STATUSES = ("active", "quiet")
 
 # Plan §3.8, gentle verification for both world passes. Pass 2 adds the
@@ -156,16 +157,50 @@ def active_notes(notes: list | None) -> list[dict]:
     return [note for note in normalize_notes(notes) if note["status"] == "active"]
 
 
+def note_episodes(note: dict) -> list[str]:
+    """The distinct episode IDs a note's experiences cite, sorted."""
+    return sorted({e["episode_id"] for e in note.get("experiences") or []
+                   if isinstance(e, dict) and isinstance(e.get("episode_id"), str)})
+
+
+def ready_count(note: dict) -> int | None:
+    """The episode count for a ready mark: an active note citing THEME_MIN_EPISODES or more distinct episodes; else None."""
+    if note.get("status") != "active":
+        return None
+    count = len(note_episodes(note))
+    return count if count >= THEME_MIN_EPISODES else None
+
+
+def _with_appends(notes: list | None, ops: dict | None) -> list[dict]:
+    """The notes after this reply's append_experience items, before any status change."""
+    result = normalize_notes(notes)
+    by_id = {note["id"]: note for note in result}
+    for change in (ops or {}).get("append_experience") or []:
+        by_id[change["id"]]["experiences"].extend(copy.deepcopy(change["experiences_append"]))
+    return result
+
+
+def promoted_themes(notes: list | None, ops: dict | None) -> list[dict]:
+    """The themes built by validated ``promote`` items: the model's text and the note's
+    full experience trail, including this reply's append_experience items on that note."""
+    by_id = {note["id"]: note for note in _with_appends(notes, ops)}
+    return [{"text": change["text"].strip(), "experiences": copy.deepcopy(by_id[change["id"]]["experiences"])}
+            for change in (ops or {}).get("promote") or []]
+
+
 def apply_notes_ops(notes: list | None, ops: dict | None) -> list[dict]:
     """Apply validated note operations; untouched notes and every note's text are kept.
 
-    A started note gets the next code-assigned ``wnote-NNN`` ID for this collection.
+    ``append_experience`` applies first; a promoted note is then quieted (its theme
+    comes from ``promoted_themes``). A started note gets the next code-assigned
+    ``wnote-NNN`` ID for this collection. A reply saved before ``promote`` existed
+    has none.
     """
-    result = normalize_notes(notes)
     ops = ops or {}
+    result = _with_appends(notes, ops)
     by_id = {note["id"]: note for note in result}
-    for change in ops.get("append_experience") or []:
-        by_id[change["id"]]["experiences"].extend(copy.deepcopy(change["experiences_append"]))
+    for change in ops.get("promote") or []:
+        by_id[change["id"]]["status"] = "quiet"
     for change in ops.get("set_status") or []:
         by_id[change["id"]]["status"] = change["status"]
     number = max((int(m.group(1)) for ident in by_id if (m := re.fullmatch(r"wnote-(\d+)", ident))), default=0)
@@ -184,6 +219,7 @@ def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
         return [f"{field}: expected an operations object"]
     supplied = {note["id"] for note in active_notes(notes)}
     errors: list[str] = []
+    promoting = {item.get("id") for item in ops.get("promote") or [] if isinstance(item, dict)} if isinstance(ops.get("promote"), list) else set()
     for operation in NOTE_OPERATIONS:
         entries = ops.get(operation)
         if not isinstance(entries, list):
@@ -205,15 +241,33 @@ def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
                 ident = item.get("id")
                 if not isinstance(ident, str) or ident not in supplied:
                     errors.append(f"{label}: unknown note ID {ident!r}; use only the supplied active note IDs ({sorted(supplied)})")
-                elif ident in used and operation == "set_status":
+                elif ident in used and operation in ("set_status", "promote"):
                     # Repeated append_experience items on one note are merged in order;
-                    # two status changes for one note are ambiguous.
+                    # two status changes or promotions for one note are ambiguous.
                     errors.append(f"{label}: note ID {ident!r} used more than once in {operation}")
+                elif operation == "set_status" and ident in promoting:
+                    errors.append(f"{label}: note ID {ident!r} is promoted in this reply, and promote quiets it; "
+                                  "one note takes promote or set_status, not both")
                 else:
                     used.add(ident)
             if operation == "set_status":
                 if item.get("status") not in NOTE_STATUSES:
                     errors.append(f"{label}: status must be one of {list(NOTE_STATUSES)}")
+            elif operation == "promote":
+                if not isinstance(item.get("text"), str) or not item["text"].strip():
+                    errors.append(f"{label}: text must be nonempty")
+                else:
+                    texts.append(item["text"])
+                if isinstance(ident, str) and ident in supplied:
+                    appends = [change for change in ops.get("append_experience") or []
+                               if isinstance(change, dict) and change.get("id") == ident
+                               and isinstance(change.get("experiences_append"), list)]
+                    note = next(n for n in active_notes(notes) if n["id"] == ident)
+                    cited = note_episodes({"experiences": [*note["experiences"],
+                                                           *(e for change in appends for e in change["experiences_append"])]})
+                    if len(cited) < THEME_MIN_EPISODES:
+                        errors.append(f"{label}: note ID {ident!r} cites {len(cited)} distinct episode ID(s) {cited}, counting "
+                                      f"this reply's append_experience; promote needs {THEME_MIN_EPISODES} or more")
             else:
                 errors.extend(_experience_errors(item, authorized, label, key="experiences_append"))
                 texts.extend(str(e.get("experience") or "") for e in item.get("experiences_append") or [] if isinstance(e, dict))
@@ -279,7 +333,10 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                                       f"(found {len(cited)}); request a scrolled-out episode in lookup_episodes before citing it, "
                                       "or keep the thread in world_developing_notes")
                 check_story_dates(label, [str(item.get("text") or ""), *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
-    errors.extend(validate_notes_ops(reply.get("world_developing_notes"), notes, authorized, check_story_dates))
+    note_ops = reply.get("world_developing_notes")
+    if isinstance(note_ops, dict) and "promote" not in note_ops and set(note_ops) == set(NOTE_OPERATIONS) - {"promote"}:
+        note_ops = {**note_ops, "promote": []}  # a reply saved before promote existed
+    errors.extend(validate_notes_ops(note_ops, notes, authorized, check_story_dates))
     proposals = reply.get("world_proposals")
     if not isinstance(proposals, list):
         errors.append("world_proposals: expected a list")
@@ -337,7 +394,7 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
 
 
 def notes_schema(note_ids: list[str]) -> dict:
-    """``world_developing_notes``: start, append_experience and set_status (IDs from the supplied notes)."""
+    """``world_developing_notes``: start, append_experience, promote and set_status (IDs from the supplied notes)."""
     experiences = vgrowth.experiences_schema()
     start = {"type": "object", "properties": {"text": {"type": "string"}, "experiences_append": experiences},
              "required": ["text", "experiences_append"], "additionalProperties": False}
@@ -346,9 +403,12 @@ def notes_schema(note_ids: list[str]) -> dict:
               "required": ["id", "experiences_append"], "additionalProperties": False}
     status = {"type": "object", "properties": {"id": ident, "status": {"type": "string", "enum": list(NOTE_STATUSES)}},
               "required": ["id", "status"], "additionalProperties": False}
+    promote = {"type": "object", "properties": {"id": ident, "text": {"type": "string"}},
+               "required": ["id", "text"], "additionalProperties": False}
     closed = {"type": "array", "maxItems": 0}
     props = {"start": {"type": "array", "items": start},
              "append_experience": {"type": "array", "items": append} if note_ids else closed,
+             "promote": {"type": "array", "items": promote} if note_ids else closed,
              "set_status": {"type": "array", "items": status} if note_ids else closed}
     return {"type": "object", "properties": props, "required": list(NOTE_OPERATIONS), "additionalProperties": False}
 
@@ -496,7 +556,9 @@ class WorldPasses:
             return self.labels["none_yet"]
         lines = []
         for note in notes:
-            lines.append(f"- {note['id']}: {note['text']}")
+            count = ready_count(note)
+            mark = " " + self._fill("note_ready_mark", count=count) if count is not None else ""
+            lines.append(f"- {note['id']}{mark}: {note['text']}")
             citations = "; ".join(f"{e.get('episode_id')}: {e.get('experience')}" for e in note["experiences"])
             if citations:
                 lines.append(self._fill("item_episodes", citations=citations))
@@ -568,12 +630,19 @@ class WorldPasses:
     def growth_preview(self, draft: dict) -> dict:
         shown = lambda items: [{"text": i["text"], "experiences": i["experiences"]} for i in active_items(items)]
         before = {note["id"]: note["status"] for note in self.dev_notes}
-        notes = [note for note in apply_notes_ops(self.dev_notes, draft["world_developing_notes"])
-                 if note["status"] == "active" or before.get(note["id"]) != note["status"]]
+        notes = []
+        for note in apply_notes_ops(self.dev_notes, draft["world_developing_notes"]):
+            if note["status"] != "active" and before.get(note["id"]) == note["status"]:
+                continue
+            count = ready_count(note) if note["id"] in before else None
+            notes.append({"id": note["id"], "ready_mark": self._fill("note_ready_mark", count=count), **note}
+                         if count is not None else note)
+        themes = apply_growth_ops(self.themes, draft["emerging_themes"])
+        themes.extend({**theme, "history": []} for theme in promoted_themes(self.dev_notes, draft["world_developing_notes"]))
         return {
             "open_mysteries_after_this_episode": shown(apply_growth_ops(self.mysteries, draft["open_mysteries"])),
             "world_developing_notes_after_this_episode": notes,
-            "emerging_themes_after_this_episode": shown(apply_growth_ops(self.themes, draft["emerging_themes"])),
+            "emerging_themes_after_this_episode": shown(themes),
             "signal_values": copy.deepcopy(draft["deep_signal_update"]),
             "world_proposals_for_the_episode_report": copy.deepcopy(draft["world_proposals"]),
         }
