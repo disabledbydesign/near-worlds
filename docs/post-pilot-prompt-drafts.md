@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, and Brief 7 S1/S-1 holding-mood & comedy wording) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, Brief 7 S1/S-1 holding-mood & comedy wording, and Brief 8 `moods.toml`, non-distress `conditions.toml`, remaining startle wording, and `promote` consistency fixes) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -22,6 +22,7 @@
 | **10. §4.7 — 2-ep traits, note `promote`, Diviner silt** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/roles/diviner-job.md`, `prompts/block-text.toml` | Agreed (§4.7 / Brief 4) |
 | **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5; 1B + 2B selected) |
 | **12. S1 holding follows mood, S-1 comedy, Brief 6 fixes** | `prompts/block-text.toml`, `prompts/roles/narrator-judge.md`, `prompts/roles/narrator-job.md`, `prompts/roles/narrator-resolve.md`, `prompts/roles/chronicler-growth-resident.md` | Agreed (§4.8 / Briefs 6 & 7) |
+| **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Agreed (Brief 8; per-resident `[mood_tells]` staged for `world/`) |
 
 ---
 
@@ -752,3 +753,251 @@ Choose **2A** or **2B** to replace the second sentence of `conditions_add`:
    ```
 
 *(Brief 6 item 3 — line 11 applying on every night, coordinated with the 2-episode trait threshold — is already covered by §10.1 above.)*
+
+---
+
+## 13. Moods with Weight, Non-Distress Conditions, Remaining Startle Wording, and `promote` Cleanups (Brief 8)
+
+*(Per-resident `[mood_tells]` tables are creative character-sheet material belonging in `world/worldbuilding/characters/<resident>.toml` and are reviewed separately from `machinery/`.)*
+
+### 13.1 New file: `prompts/moods.toml` (all 14 shared-board moods)
+
+```toml
+# Shared frames and light modifiers for the 14 starting moods on the character mood board
+# (world/worldbuilding/characters/_shared.toml).
+#
+# Each mood reaches the resident under "This episode" alongside that resident's own
+# [mood_tells] line from their character sheet. `good_at` / `poor_at` work as light
+# temporary modifiers applied only where they plainly bear.
+
+[calm]
+frame = "You begin unhurried, level, and unruffled; nothing hurries you or easily shakes your footing."
+good_at = "keeping your bearings when something strange passes"
+
+[content]
+frame = "You feel warm, settled, and quietly pleased with where you already are; small comforts draw you more than chasing after every oddity."
+good_at = "savouring a quiet moment or putting others at ease"
+poor_at = "hurrying after a commotion"
+
+[curious]
+frame = "A bright, attentive interest leads you forward; strange little details tug at you as puzzles to test, taste, or follow rather than threats."
+good_at = "noticing small oddities and trying something new"
+
+[playful]
+frame = "You feel light, mischievous, and ready to treat whatever turns up as a game, a dare, or something worth poking at."
+good_at = "turning a strange thing into a game"
+poor_at = "sitting still and being solemn"
+
+[joyful]
+frame = "You feel buoyant, generous, and easily delighted—the world feels bright and welcoming, and small wonders land with real warmth."
+good_at = "sharing delight and winning others over"
+poor_at = "staying guarded"
+
+[contemplative]
+frame = "Your attention sits unhurried and inward, tuned to slow patterns, echoes, and how one quiet thing answers another."
+good_at = "noticing slow patterns and thinking something through"
+poor_at = "snapping to quick action"
+
+[hyperfixated]
+frame = "Your attention pulls wholly into one texture, detail, or oddity until the rest of your surroundings fade to background noise."
+good_at = "staying absorbed in one specific detail"
+poor_at = "noticing what happens off to the side"
+
+[shy]
+frame = "You feel soft-edged and self-conscious, happier watching from a safe half-step back than stepping straight into the middle of things."
+good_at = "slipping past unnoticed or reading subtle cues from a distance"
+poor_at = "making the first bold move"
+
+[wary]
+frame = "You are watchful and slow to take anything at face value, testing the ground before stepping closer and keeping an easy way back."
+good_at = "spotting sudden changes"
+poor_at = "relaxing into an unfamiliar moment"
+
+[bored]
+frame = "You feel unimpressed, restless, and hard to amuse—a strange light or faint hum has to work hard to earn more than a lazy glance or a turned back."
+good_at = "ignoring what hasn't earned your attention"
+poor_at = "staying patient with slow, ordinary waiting"
+
+[agitated]
+frame = "You feel prickly, keyed-up, and quick to fidget or snap; stillness feels tight rather than soothing."
+good_at = "reacting fast"
+poor_at = "settling still or reading subtle cues patiently"
+
+[longing]
+frame = "You feel tender, wistful, and drawn toward what sits just out of reach—distant light, quiet company, or something half-remembered."
+good_at = "sensing faint or distant things"
+poor_at = "letting go and walking away"
+
+[withdrawn]
+frame = "You are tucked inward and sparing with your company; you want quiet space to yourself more than conversation or commotion."
+good_at = "keeping to yourself and slipping away quietly"
+poor_at = "opening up to others"
+
+[sleepy]
+frame = "You feel heavy-lidded, slow, and half-dreaming—comfortable spots pull hard, and half of what happens around you drifts past like background weather."
+good_at = "dozing through minor commotion"
+poor_at = "staying alert or moving briskly"
+```
+
+---
+
+### 13.2 Mood staying power: `prompts/block-text.toml` & `prompts/roles/resident-round.md`
+
+1. **`prompts/block-text.toml` (`[character_sheet]` `tonight_intro` & mood rendering):**
+   ```toml
+   tonight_intro = "Your **starting mood** is rolled each episode and carries its own frame, bodily tell, and light edge—stay inside it and let it colour how you meet whatever arrives, shifting only when something genuinely moves you. Any **condition** (such as warmed, absorbed, fond, tired, soaked, or uneasy about a place) stays with you through the episode; role-play it, and note that moods and conditions can modify dice rolls where they plainly bear."
+   mood = "- **Starting mood — {mood}:** {frame}"
+   mood_tell = "  - *How it sits in your body:* {tell}"
+   ```
+   *(And if `[holding] reaction` includes `{mood_tells}` from the resident's `[mood_tells]` table:)*
+   ```toml
+   reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**; {mood_tells}) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+   ```
+
+2. **`prompts/roles/resident-round.md` (`meanwhile`, line 11 — plus optional `why` companion tweak on line 8):**
+   ```markdown
+   - `meanwhile`: how your current mood sits in your body this round—holding steady, deepening, or shifting only if something genuinely moved you—alongside any quiet ongoing habit. One or two sentences.
+   ```
+   *(Optional companion tweak to `why`, line 8, so indifference and amusement sit naturally beside wariness:)*
+   ```markdown
+   - `why`: what, if anything, it stirs in your body and mood right now—curiosity, amusement, warmth, indifference, or wariness—and what in you leans in, shrugs it off, or pulls back. One or two sentences.
+   ```
+
+---
+
+### 13.3 New standing conditions beyond distress (`prompts/conditions.toml`)
+
+**Role ownership:**
+- **Code (system flag):** `tired` (unchanged).
+- **Narrator (during an episode):** existing `soaked`, `shaken` + new **`absorbed`**, **`warmed`**, **`giddy`**, **`at_ease`**, **`charmed`**, **`sated`**.
+- **Resident Growth Chronicler (across episodes):** existing `emboldened`, `uneasy` (`{place}`) + new **`fond`** (`{who}`), **`drawn_to`** (`{place}`), **`tickled`**.
+
+*(Note: `warmed` is used in place of `sun-warm` because episodes take place dusk-to-dawn and include aquatic residents; it fits lamp/monitor warmth, sheltered corners, warm currents, or curled company equally well.)*
+
+```toml
+# ---- Narrator-set non-distress conditions (during an episode) ----
+
+[absorbed]
+# Narrator sets when a resident sinks wholly into a puzzle, texture, or curiosity; also counts as engrossed.
+frame = "Something has caught your whole attention; the rest of your surroundings feel far away while you stay with this detail."
+good_at = "studying or working on the thing that holds you"
+poor_at = "noticing what happens off to the side"
+
+[warmed]
+# Narrator sets from pleasant warmth (sheltered spot, lamp or monitor glow, warm current, or company).
+frame = "A pleasant, lingering warmth sits in your body and nothing feels urgent."
+good_at = "resting easy and keeping a steady, unhurried pace"
+poor_at = "hurrying into the cold or dark"
+
+[giddy]
+# Narrator sets from a funny mishap, playful exchange, or stroke of grace (critical success).
+frame = "Something funny, bright, or unexpected left a fizzy lightness in you; you are quick to turn the next small thing into play."
+good_at = "improvising, playing along, or turning a moment light"
+poor_at = "keeping a straight, solemn stillness"
+
+[at_ease]
+# Narrator sets when a moment settles gently or a resident rests comfortably in their own skin.
+frame = "Your body has loosened into quiet comfort; odd sights and sounds drift by without snagging on your nerves."
+good_at = "staying unruffled when something strange happens"
+
+[charmed]
+# Narrator sets when a small beauty, glowing curio, or quiet wonder lands cleanly.
+frame = "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back."
+good_at = "meeting something strange with open attention"
+
+[sated]
+# Narrator sets when a small want or routine is comfortably answered.
+frame = "A small want has been answered and your body feels pleasantly settled; nothing pulls at you to chase after more."
+good_at = "staying content where you are"
+poor_at = "working up urgency over minor commotion"
+
+# ---- Resident Growth Chronicler-set non-distress conditions (across episodes) ----
+
+[fond]
+# Chronicler names the specific companion when setting this condition across episodes.
+frame = "A warm moment with someone lingers in you; you feel softer and easier to draw closer around them."
+good_at = "reading and answering a companion's gentle cues"
+who_frame = "A warm moment with {who} still lingers in you; you feel softer and easier to draw closer around them."
+who_good_at = "reading and answering {who}'s cues"
+
+[drawn_to]
+# Chronicler names the specific place when setting this condition across episodes (positive counterpart to uneasy).
+frame = "A particular place still tugs warmly at your curiosity; you feel glad to wander back there."
+good_at = "noticing small changes or hidden corners in that place"
+place_frame = "{place} still tugs warmly at your curiosity; you feel glad to wander back there."
+place_good_at = "noticing small changes or hidden corners at {place}"
+
+[tickled]
+# Chronicler sets across episodes after a quietly funny, mischievous, or absurd night.
+frame = "Something quietly absurd from a recent night still amuses you, leaving a sly, playful glint in how you meet the world."
+good_at = "finding the funny or playful angle in a strange moment"
+poor_at = "taking solemn omens seriously"
+```
+
+---
+
+### 13.4 Remaining startle wording cleanups (Brief 8 §3)
+
+1. **`prompts/block-text.toml` (`[holding] exchange_reaction`, line 171):**
+   ```toml
+   exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."
+   ```
+
+2. **`prompts/explain/dice.md` (line 5):**
+   ```markdown
+   **Holding (nerve).** Rolled automatically when a sharp, sudden jolt or pull hits you before you can steady yourself; not chosen. If it fails, your body acts on impulse before you can choose—following the direction your current mood and nature lean (pouncing, drifting closer, turning away, curling still, or pulling back). You are told what hit your senses and which part of your sheet the moment touched, you play that involuntary movement in your own reply, and you go on from there.
+   ```
+
+3. **`prompts/roles/resident-how-night-goes.md` (line 4):**
+   ```markdown
+   2. **Rounds.** Each round the narrator tells you where you are, who else is visibly there, what came of your previous action (including any sudden jolt that caught you off guard if a Holding roll failed, so you can play your body's impulse), and what your senses catch. You read what reached you in your own way and state what you set out to do. Everyone answers at once, and the narrator resolves what happens.
+   ```
+
+4. **`prompts/roles/narrator-exchange.md` (lines 6, 12, and 13):**
+   ```markdown
+   - Honor the communication roll: if it was a clear housemate cue or succeeded, the gesture reads cleanly; if `partway, or at a price`, only part of the feeling comes through or it feels slightly ambiguous; if `goes differently`, the visible gesture lands awkwardly, off-beat, or easy to misread (never explaining what was meant); if `critical failure` (natural 1), it turns into a harmless, comic mishap—clumsy, silly, or sideways rather than alarming.
+   ```
+   ```markdown
+   - `how_it_landed`: 1 brief sensory-clarity phrase (roughly 3–10 words) reflecting the communication roll's clarity or awkwardness (e.g., `"steady and clear"`, `"faint and ambiguous"`, `"awkward, sideways, easy to misread"`, `"clumsy and funny"`). Never tell the listener what it means or how they emotionally feel about it—interpretation and feeling belong strictly to the listener.
+   - `triggers_holding`: `true` only if the gesture itself carried a genuinely intense, sudden physical jolt or pull on the listener (never because of a failed or comic communication roll—a clumsy, misread, or funny mishap stays a mishap, not a Holding roll), otherwise `false`.
+   ```
+
+5. **Input labels shown to other roles (`tools/venus_context.py` / `prompts/block-text.toml`):**
+   - Resident chronicler's episode input (replaces `*Involuntary nerve reaction:*`):
+     ```markdown
+     *Caught off guard (failed Holding roll):*
+     ```
+   - Storyteller's input (replaces `Involuntary reaction:`):
+     ```markdown
+     Sudden jolt (failed Holding roll):
+     ```
+
+---
+
+### 13.5 Four small `promote` consistency fixes (Brief 8 §4)
+
+1. **`prompts/roles/chronicler-growth-world.md` (line 14):**
+   ```markdown
+   The JSON schema is enforced automatically. Every change to `open_mysteries`, `world_developing_notes` (`start` and `append_experience`), `emerging_themes`, and `world_proposals` carries its own nonempty `experiences` (or `experiences_append`) list of `{"episode_id", "experience"}` citing **only** episode IDs currently supplied under authorized episodes (`world_developing_notes.promote` carries the note's existing experiences over automatically, and `set_status` needs none). If an older episode has scrolled out of view and you need to cite it, request it in `lookup_episodes` first; once supplied, you may cite it. Code preserves untouched numbered items and active notes automatically—never retype them, and always use **originally supplied 1-based list numbers** (and supplied note IDs).
+   ```
+
+2. **`set_status` bullets in both growth prompts:**
+   - **`prompts/roles/chronicler-growth-world.md` (line 24):**
+     ```markdown
+       - `set_status`: `{"id": "<supplied-note-id>", "status": "quiet"}` to quiet an active note whose thread has clearly run its course (never send `set_status` for a note you are promoting—`promote` quiets it automatically). If an earlier thread ever returns later, start a fresh note with `start`.
+     ```
+   - **`prompts/roles/chronicler-growth-resident.md` (line 43):**
+     ```markdown
+       - `set_status`: `{id, status: "quiet" | "active"}` to quiet a note whose thread has run its course (or a `relationship_updates` note after updating `relationship_updates`), or to reactivate a quiet note you read in full via `search_quiet_notes`. Never send `set_status` for a note you are promoting with `promote`—`promote` quiets it automatically.
+     ```
+   *(Also change line 73's example label in `chronicler-growth-resident.md` from `Quieting a promoted or spent note` to `Quieting a spent or relationship note`.)*
+
+3. **`prompts/roles/chronicler-growth-resident.md` (line 44):**
+   ```markdown
+     - **Only touch IDs actually listed under `## Your private active developing notes`** (or quiet notes you already read in full). If no notes are listed, leave `append_experience`, `promote`, and `set_status` empty.
+   ```
+
+4. **`prompts/block-text.toml` (`[world_passes]` `themes_rule`, line 256):**
+   ```toml
+   themes_rule = "To promote a ready note (3+ distinct episodes) into `emerging_themes`, use `world_developing_notes.promote`—code carries its episodes over and quiets the note automatically. Use `emerging_themes.append` only when adding a 3+ episode motif directly without a note (request scrolled-out episodes in `lookup_episodes` first if needed)."
+   ```
