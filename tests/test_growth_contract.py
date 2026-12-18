@@ -114,7 +114,7 @@ def test_emergent_trait_append_needs_two_distinct_episodes():
     one = _response()
     one["emergent_traits"]["append"] = [{"text": "You try again.", "experiences": SOURCE}]
     assert growth.validate_growth(one, allowed, character, "cat", set()) == [
-        "emergent_traits.append[1]: an emergent trait must cite 2 or more distinct episode IDs in experiences "
+        'emergent_traits.append, the 1st item you sent (text "You try again."): an emergent trait must cite 2 or more distinct episode IDs in experiences '
         "(found 1: ['episode-001']); request a scrolled-out episode in lookup_episodes before citing it, "
         "or keep the thread in developing_notes"]
     same_twice = _response()

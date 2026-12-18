@@ -67,9 +67,12 @@ def field_of(error: str) -> str | None:
         if text.startswith(prefix):
             return field
     head = text.split(":", 1)[0]
-    for field in FIELDS:
-        if re.search(rf"(^|[^a-z_]){field}([^a-z_]|$)", head):
-            return field
+    # The earliest field named in the head wins: an item label can quote the item's
+    # own text, which may name another field later on.
+    found = [(m.start(), FIELDS.index(field), field) for field in FIELDS
+             if (m := re.search(rf"(^|[^a-z_]){field}([^a-z_]|$)", head))]
+    if found:
+        return min(found)[2]
     for field in FIELDS:
         if re.search(rf"(^|[^a-z_]){field}([^a-z_]|$)", text):
             return field

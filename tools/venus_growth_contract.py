@@ -55,13 +55,18 @@ def relationship_schema(targets: list[str], *, existing: set[str] | None = None)
     return {"type": "array", "items": {"anyOf": variants}}
 
 
-def validate_experiences(item: Any, allowed: set[str], label: str) -> list[str]:
+def validate_experiences(item: Any, allowed: set[str], label: str, *, lookup: bool = True) -> list[str]:
+    """``lookup`` marks a call where ``lookup_episodes`` can make an earlier episode citable."""
     src = item.get("experiences") if isinstance(item, dict) else None
     if not isinstance(src, list) or not src:
-        return [f"{label} needs supporting experiences"]
+        return [f"{label}: experiences must be a nonempty list"]
     for s in src:
-        if not isinstance(s, dict) or s.get("episode_id") not in allowed or not isinstance(s.get("experience"), str) or not s["experience"].strip():
-            return [f"{label} has an invalid or unavailable experience"]
+        if not isinstance(s, dict):
+            return [f"{label}: each experience must be an object with episode_id and experience"]
+        if s.get("episode_id") not in allowed:
+            return [vtargets.uncitable_episode(label, s.get("episode_id"), allowed, lookup=lookup)]
+        if not isinstance(s.get("experience"), str) or not s["experience"].strip():
+            return [f"{label}: experience must be nonempty"]
     return []
 
 
@@ -96,16 +101,21 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
         for op in ops:
             op_label = f"{label}.{names.get(op, op)}"
             for pos, item in enumerate(value[op], 1):
-                errors.extend(validate_experiences(item, allowed, op_label))
+                where = vtargets.reply_item(op_label, pos, item)
+                errors.extend(validate_experiences(item, allowed, where))
                 if not isinstance(item, dict):
                     continue
                 if op != "remove" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
-                    errors.append(f"{op_label} needs text")
+                    errors.append(f"{where}: text must be nonempty")
                 if op == "revise":
-                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "replace", item.get("replace"),
-                                                         len(current), touched, list_name=list_name))
+                    target_errors = vtargets.check_targets(where, "replace", item.get("replace"),
+                                                           len(current), touched, list_name=list_name)
+                    errors.extend(target_errors)
+                    if not target_errors:
+                        errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
+                                                                [str(line) for line in current], list_name=list_name))
                 elif op == "remove":
-                    errors.extend(vtargets.check_targets(f"{op_label}[{pos}]", "index", item.get("index"),
+                    errors.extend(vtargets.check_targets(where, "index", item.get("index"),
                                                          len(current), touched, list_name=list_name, single=True))
     numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
              "The numbered `world.knowledge` list")
@@ -120,7 +130,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
             continue
         cited = sorted({e["episode_id"] for e in item["experiences"] if isinstance(e, dict) and isinstance(e.get("episode_id"), str)})
         if len(cited) < TRAIT_MIN_EPISODES:
-            errors.append(f"emergent_traits.append[{pos}]: an emergent trait must cite {TRAIT_MIN_EPISODES} or more distinct "
+            errors.append(f"{vtargets.reply_item('emergent_traits.append', pos, item)}: an emergent trait must cite {TRAIT_MIN_EPISODES} or more distinct "
                           f"episode IDs in experiences (found {len(cited)}: {cited}); request a scrolled-out episode in "
                           "lookup_episodes before citing it, or keep the thread in developing_notes")
     fv = obj.get("form_vocabulary")
@@ -129,7 +139,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
     if isinstance(fv, dict):
         for pos, item in enumerate(fv.get("revise") or [], 1):
             if isinstance(item, dict) and isinstance(item.get("replace"), list) and len(item["replace"]) != 1:
-                errors.append(f"form_vocabulary.revise[{pos}]: replace must hold exactly one number; "
+                errors.append(f"{vtargets.reply_item('form_vocabulary.revise', pos, item)}: replace must hold exactly one number; "
                               f"received {len(item['replace'])} ({item['replace']}).")
     if isinstance(fv, dict):
         for item in (fv.get("append") or []) + (fv.get("revise") or []):
@@ -188,7 +198,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
         errors = [f"{path} is missing {k}" for k in schema.get("required", []) if k not in value]
         for key, child in schema.get("properties", {}).items():
             if key in value:
-                errors.extend(validate_schema(value[key], child, f"{path}.{key}"))
+                # After an item label (which ends in a quote), `>` marks the key inside that item.
+                errors.extend(validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}"))
         if schema.get("additionalProperties") is False:
             errors.extend(f"{path} has unknown field {k}" for k in value if k not in schema.get("properties", {}))
         return errors
@@ -199,8 +210,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
         if schema.get("uniqueItems") and any(value[i] == value[j] for i in range(len(value)) for j in range(i)):
             errors.append(f"{path} contains duplicate items")
         if "items" in schema:
-            for i, item in enumerate(value):
-                errors.extend(validate_schema(item, schema["items"], f"{path}[{i}]") )
+            for i, item in enumerate(value, 1):
+                errors.extend(validate_schema(item, schema["items"], vtargets.reply_item(path, i, item)))
         return errors
     if type(value) in (int, float) and value < schema.get("minimum", float("-inf")):
         return [f"{path} is below minimum"]

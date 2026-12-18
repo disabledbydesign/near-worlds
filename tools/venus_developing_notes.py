@@ -23,6 +23,11 @@ OPERATIONS = ("start", "append_experience", "promote", "set_status")
 LEGACY_OPERATIONS = ("start", "append_experience", "set_status")
 STATUSES = ("active", "quiet")
 PAGE_SIZE = 5
+# Added to an unknown-ID append_experience error when the same draft starts a note.
+STARTED_NOTE_FACT = (" A note started in this reply has no ID until code assigns one after the reply, so no item in the "
+                     "reply can name it: a started note takes all of tonight's experiences in its own start item's "
+                     "experiences_append list. append_experience targets only note IDs listed under the supplied active "
+                     "notes, or quiet notes read in full with search_quiet_notes.")
 PREVIEW_LENGTH = 240
 
 
@@ -188,8 +193,11 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
         ident = _check_text(change.get("id"), "note id")
         if ident not in by_id:
             shown = sorted(n for n, item in by_id.items() if item.get("status") == "active" or n in visible_quiet_ids)
-            raise ValueError(f"developing_notes.{operation}: note ID {ident!r} is not one of this resident's notes; "
-                             f"the note IDs supplied so far are {shown}.")
+            message = (f"developing_notes.{operation}: note ID {ident!r} is not one of this resident's notes; "
+                       f"the note IDs supplied so far are {shown}.")
+            if operation == "append_experience" and edits.get("start"):
+                message += STARTED_NOTE_FACT
+            raise ValueError(message)
         if seen is not None and ident in seen:
             raise ValueError(f"developing note ID {ident!r} appears more than once in {operation}")
         if seen is not None:

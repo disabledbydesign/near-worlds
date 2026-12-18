@@ -70,13 +70,18 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
             errors.append(f"world_entries.{operation}: expected a list")
             continue
         for pos, item in enumerate(items, 1):
-            label = f"world_entries.{operation}[{pos}]"
+            label = vtargets.reply_item(f"world_entries.{operation}", pos, item)
             if not isinstance(item, dict):
                 errors.append(f"{label}: expected an object")
                 continue
             if operation == "revise":
-                errors.extend(vtargets.check_targets(label, "replace", item.get("replace"), count, used,
-                                                     list_name="The numbered `world_entries` list"))
+                target_errors = vtargets.check_targets(label, "replace", item.get("replace"), count, used,
+                                                       list_name="The numbered `world_entries` list")
+                errors.extend(target_errors)
+                if not target_errors:
+                    errors.extend(vtargets.duplicate_errors(label, item.get("text"), item.get("replace"),
+                                                            [str(e.get("text") or "") for e in active_world_entries(world_entries)],
+                                                            list_name="The numbered `world_entries` list"))
             elif operation == "fade":
                 errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                      list_name="The numbered `world_entries` list", single=True))
@@ -113,7 +118,7 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         continue
                     eid, experience = exp.get("episode_id"), exp.get("experience")
                     if not isinstance(eid, str) or eid not in authorized:
-                        errors.append(f"{label}: unauthorized episode {eid!r}")
+                        errors.append(vtargets.uncitable_episode(label, eid, authorized))
                     if not isinstance(experience, str) or not experience.strip():
                         errors.append(f"{label}: experience must be nonempty")
                     else:

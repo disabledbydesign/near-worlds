@@ -244,15 +244,18 @@ class Consolidation:
             return ["revise must be an array"]
         used: dict[int, str] = {}
         for pos, item in enumerate(revise, 1):
-            where = f"revise[{pos}]"
-            errors.extend(vgrowth.validate_experiences(item, self.authorized, where))
+            where = vtargets.reply_item("revise", pos, item)
+            errors.extend(vgrowth.validate_experiences(item, self.authorized, where, lookup=False))
             if not isinstance(item, dict):
                 continue
             if not isinstance(item.get("text"), str) or not item["text"].strip():
-                errors.append(f"{where} needs text")
+                errors.append(f"{where}: text must be nonempty")
             target_errors = vtargets.check_targets(where, "replace", item.get("replace"), len(self.lines), used,
                                                    list_name=self.group.list_name)
             errors.extend(target_errors)
+            if not target_errors:
+                errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
+                                                        [str(line) for line in self.lines], list_name=self.group.list_name))
             if not target_errors and len(item["replace"]) < MIN_FOLD:
                 errors.append(f"{where}: replace must hold {MIN_FOLD} or more numbers; "
                               f"received {len(item['replace'])} ({item['replace']}).")

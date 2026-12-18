@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Iterable, Mapping, Sequence
 
-from venus_numbered_targets import check_targets
+from venus_numbered_targets import check_targets, reply_item
 
 
 def recent_resident_journals(ledger: Mapping[str, Any], resident_id: str, *, limit: int,
@@ -95,7 +95,7 @@ def apply_history_edits(
         return text.strip(), list(evidence)
 
     for number, item in enumerate(revise or [], 1):
-        label = f"arc.revise[{number}]"
+        label = reply_item("arc.revise", number, item)
         edit = read_edit(item, label)
         targets = item.get("replace") if isinstance(item, dict) else None
         target_errors = check_targets(label, "replace", targets, len(original), used, list_name="The numbered arc list")
@@ -106,7 +106,7 @@ def apply_history_edits(
             revisions.append((sorted(targets), edit[0], edit[1]))
 
     for number, item in enumerate(append or [], 1):
-        edit = read_edit(item, f"arc.append[{number}]")
+        edit = read_edit(item, reply_item("arc.append", number, item))
         if edit is not None:
             additions.append(edit)
 

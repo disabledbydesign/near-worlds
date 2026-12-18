@@ -200,16 +200,22 @@ def test_nothing_overlapping_returns_empty_lists(tmp_path):
 def test_checks_name_the_problem():
     t = task()
     single = dict(FOLD, replace=[3])
+    first = 'revise, the 1st item you sent (text "You circled the rug and the sill before settling.")'
     assert t.check({"revise": [single]}) == [
-        "revise[1]: replace must hold 2 or more numbers; received 1 ([3])."]
+        f"{first}: replace must hold 2 or more numbers; received 1 ([3])."]
     assert t.check({"revise": [dict(FOLD, replace=[1, 18])]})[0].startswith(
-        "revise[1]: replace contains 18, which is not a numbered item. The numbered `emergent_traits` list has 17 numbered items")
+        f"{first}: replace contains 18, which is not a numbered item. The numbered `emergent_traits` list has 17 numbered items")
     assert t.check({"revise": [dict(FOLD, experiences=[{"episode_id": "episode-009", "experience": "x"}])]}) == [
-        "revise[1] has an invalid or unavailable experience"]
-    assert t.check({"revise": [FOLD, dict(FOLD, text="Other.", replace=[2, 3])]})[0].startswith(
-        "revise[2]: replace contains 2, which revise[1] in this draft already targets.")
-    # A fold whose text duplicates an untouched line would be held by the applier: an error here.
-    assert "held revision because it duplicates item(s) [3]" in t.check({"revise": [dict(FOLD, text=TRAITS[2])]})[0]
+        f"{first}: experiences cite episode 'episode-009', which is not an episode ID this call can cite; "
+        "citable episode IDs: ['episode-001']."]
+    assert t.check({"revise": [FOLD, dict(FOLD, text="Other.", replace=[2, 3])]})[0] == (
+        'revise, the 2nd item you sent (text "Other."): replace contains 2, which is already targeted by '
+        f"{first}. Each numbered item can be the target of one edit per draft.")
+    # A fold whose text duplicates an untouched line is an error naming both.
+    assert t.check({"revise": [dict(FOLD, text=TRAITS[2])]}) == [
+        'revise, the 1st item you sent (text "You circled the lamp before settling."): text is the same as item 3 of '
+        'the numbered `emergent_traits` list ("You circled the lamp before settling."), which replace [1, 2] does not '
+        "include. A revise's text may not repeat an active item it does not replace; to revise item 3, put 3 in replace."]
     # A housemate's seedling line cannot be folded away.
     knowledge = cat()
     knowledge["world"]["knowledge"] = ["The potted seedling sits on the sill.", "The sill is cool."] + [f"k{i}" for i in range(25)]
@@ -283,7 +289,8 @@ def test_failed_call_is_contained(sandbox):
     assert summary["mode"] == "applied" and summary["validation"]["passed"]
     [failure] = summary["contained_failures"]
     assert failure["scope"] == "resident_consolidation" and failure["label"] == LABEL and failure["group"] == SCOPE
-    assert failure["errors"][0].startswith("revise[1]: replace contains 99, which is not a numbered item.")
+    assert failure["errors"][0].startswith('revise, the 1st item you sent (text "You circled the rug and the sill '
+                                           'before settling."): replace contains 99, which is not a numbered item.')
     traits, ledger = saved(sandbox)
     assert traits == TRAITS
     entry = ledger["cap_monitor"]["scopes"][SCOPE]

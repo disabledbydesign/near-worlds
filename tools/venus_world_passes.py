@@ -40,6 +40,10 @@ PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening", "happening_tu
 GROWTH_FIELDS = ("open_mysteries", "world_developing_notes", "emerging_themes", "world_proposals")
 NOTE_OPERATIONS = ("start", "append_experience", "promote", "set_status")
 NOTE_STATUSES = ("active", "quiet")
+# Added to an unknown-ID append_experience error when the same reply starts a note.
+STARTED_NOTE_FACT = (" A note started in this reply has no ID until code assigns one after the reply, so no item in the "
+                     "reply can name it: a started note takes all of tonight's experiences in its own start item's "
+                     "experiences_append list. append_experience targets only note IDs listed under the supplied active notes.")
 
 # Plan §3.8, gentle verification for both world passes. Pass 2 adds the
 # bracketed signal clause; Pass 1 omits it.
@@ -227,7 +231,7 @@ def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
             continue
         used: set[str] = set()
         for pos, item in enumerate(entries, 1):
-            label = f"{field}.{operation}[{pos}]"
+            label = vtargets.reply_item(f"{field}.{operation}", pos, item)
             if not isinstance(item, dict):
                 errors.append(f"{label}: expected an object")
                 continue
@@ -240,7 +244,10 @@ def validate_notes_ops(ops: Any, notes: list | None, authorized: set[str],
             else:
                 ident = item.get("id")
                 if not isinstance(ident, str) or ident not in supplied:
-                    errors.append(f"{label}: unknown note ID {ident!r}; use only the supplied active note IDs ({sorted(supplied)})")
+                    message = f"{label}: unknown note ID {ident!r}; use only the supplied active note IDs ({sorted(supplied)})"
+                    if operation == "append_experience" and ops.get("start"):
+                        message += "." + STARTED_NOTE_FACT
+                    errors.append(message)
                 elif ident in used and operation in ("set_status", "promote"):
                     # Repeated append_experience items on one note are merged in order;
                     # two status changes or promotions for one note are ambiguous.
@@ -285,7 +292,7 @@ def _experience_errors(item: dict, authorized: set[str], label: str, key: str = 
             errors.append(f"{label}: invalid experience")
             continue
         if not isinstance(exp.get("episode_id"), str) or exp["episode_id"] not in authorized:
-            errors.append(f"{label}: unauthorized episode {exp.get('episode_id')!r}")
+            errors.append(vtargets.uncitable_episode(label, exp.get("episode_id"), authorized))
         if not isinstance(exp.get("experience"), str) or not exp["experience"].strip():
             errors.append(f"{label}: experience must be nonempty")
     return errors
@@ -312,15 +319,20 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                 errors.append(f"{field}.{operation}: expected a list")
                 continue
             for pos, item in enumerate(entries, 1):
-                label = f"{field}.{operation}[{pos}]"
+                label = vtargets.reply_item(f"{field}.{operation}", pos, item)
                 if not isinstance(item, dict):
                     errors.append(f"{label}: expected an object")
                     continue
                 if operation != "fade" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
                     errors.append(f"{label}: text must be nonempty")
                 if operation == "revise":
-                    errors.extend(vtargets.check_targets(label, "replace", item.get("replace"), count, used,
-                                                         list_name=f"The numbered `{field}` list"))
+                    target_errors = vtargets.check_targets(label, "replace", item.get("replace"), count, used,
+                                                           list_name=f"The numbered `{field}` list")
+                    errors.extend(target_errors)
+                    if not target_errors:
+                        errors.extend(vtargets.duplicate_errors(label, item.get("text"), item.get("replace"),
+                                                                [item_text(i) for i in active_items(current)],
+                                                                list_name=f"The numbered `{field}` list"))
                 elif operation == "fade":
                     errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                          list_name=f"The numbered `{field}` list", single=True))
@@ -342,7 +354,7 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
         errors.append("world_proposals: expected a list")
         proposals = []
     for pos, item in enumerate(proposals, 1):
-        label = f"world_proposals[{pos}]"
+        label = vtargets.reply_item("world_proposals", pos, item)
         if not isinstance(item, dict):
             errors.append(f"{label}: expected an object")
             continue

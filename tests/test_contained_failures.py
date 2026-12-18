@@ -23,6 +23,7 @@ from test_world_passes import resident_and_story_reply, run, sandbox, scripted, 
 
 APPENDED = " Appended items, including staged appends shown in a preview, have no number."
 SRC = [{"episode_id": "episode-001", "experience": "You matched the Octopus's slow pulse."}]
+SEVEN_LABEL = 'form_vocabulary.revise, the 1st item you sent (text "ease & warmth, deeper: swelling in time with another\'s...")'
 SEVEN = {"text": "ease & warmth, deeper: swelling in time with another's breath.", "experiences": SRC, "replace": [7]}
 
 
@@ -33,7 +34,7 @@ def test_form_vocabulary_revise_past_the_list_names_count_and_valid_numbers():
     reply = resident_and_story_reply("chronicler.resident.inkblob")
     reply["form_vocabulary"]["revise"] = [SEVEN]
     errors = vgrowth.validate_growth(reply, {"episode-001"}, character, "inkblob", set())
-    assert errors == ["form_vocabulary.revise[1]: replace contains 7, which is not a numbered item. "
+    assert errors == [SEVEN_LABEL + ": replace contains 7, which is not a numbered item. "
                       "The numbered `form_vocabulary` list has 6 numbered items; valid numbers are 1-6." + APPENDED]
 
 
@@ -45,9 +46,10 @@ def test_overlap_non_integer_and_empty_lists_are_described():
     reply["world_knowledge"]["revise"] = [{"text": "X.", "experiences": SRC, "replace": ["2"]}]
     errors = vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", set())
     assert errors == [
-        "world_knowledge.revise[1]: replace contains \"2\", which is not a whole number. "
+        'world_knowledge.revise, the 1st item you sent (text "X."): replace contains "2", which is not a whole number. '
         "The numbered `world.knowledge` list has no numbered items, so no number is valid.",
-        "emergent_traits.remove[1]: index is 1, which emergent_traits.revise[1] in this draft already targets. "
+        'emergent_traits.remove, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 1, '
+        'which is already targeted by emergent_traits.revise, the 1st item you sent (text "One, deeper."). '
         "Each numbered item can be the target of one edit per draft."]
 
 
@@ -57,21 +59,21 @@ def test_relationship_ways_world_entries_arc_map_and_notes_messages():
     reply["relationship_updates"] = [{"who": "octopus", "regard": None, "ways_append": [], "ways_revise": [],
                                       "ways_remove": [{"index": 3, "experiences": SRC}], "closeness_delta": None}]
     assert vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", {"octopus"}) == [
-        "relationship_updates[who=octopus].ways_remove[1]: index is 3, which is not a numbered item. "
+        'relationship_updates[who=octopus].ways_remove, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 3, which is not a numbered item. '
         "The numbered `ways` list for octopus has 2 numbered items; valid numbers are 1-2." + APPENDED]
 
     entries = [{"id": "w1", "text": "A swirl.", "where": [], "experiences": SRC, "active": True}]
     ops = {"world_entries": {"append": [], "revise": [], "fade": [{"index": 4, "experiences": SRC}]}}
     errors = ventries.validate_world_entries_reply(ops, entries, ["The Dock"], [], {}, {"episode-001"}, lambda *a: None)
-    assert errors == ["world_entries.fade[1]: index is 4, which is not a numbered item. "
+    assert errors == ['world_entries.fade, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 4, which is not a numbered item. '
                       "The numbered `world_entries` list has 1 numbered item; the only valid number is 1." + APPENDED]
 
     _, errors = vcont.apply_history_edits([], append=[], revise=[{"replace": [3], "text": "T.", "evidence": ["e1"]}],
                                           allowed_evidence={"e1"})
-    assert errors == ["arc.revise[1]: replace contains 3, which is not a numbered item. "
+    assert errors == ['arc.revise, the 1st item you sent (text "T."): replace contains 3, which is not a numbered item. '
                       "The numbered arc list has no numbered items, so no number is valid." + APPENDED]
 
-    with pytest.raises(ValueError, match=r"known_places.revise\[1\]: replace contains 9, which is not a numbered item. "
+    with pytest.raises(ValueError, match=r'known_places.revise, the 1st item you sent \(place "X"\): replace contains 9, which is not a numbered item. '
                                          r"The numbered known_places list has no numbered items"):
         vrmap.apply_edits([], {"append": [], "revise": [{"replace": [9], "place": "X"}]}, resident="cat", episode=1,
                           allowed={"episode-001"}, known_residents=set())
@@ -82,6 +84,137 @@ def test_relationship_ways_world_entries_arc_map_and_notes_messages():
                                          r"the note IDs supplied so far are \['note-001'\]"):
         vnotes.apply_edits(notes, {"start": [], "append_experience": [], "set_status": [{"id": "note-009", "status": "quiet"}]},
                            allowed_episodes={"episode-001"}, eligible_residents=set(), visible_quiet_ids=set())
+
+
+# ---- 1b. Reply items named by place and quote; duplicate revises; started notes --
+
+THRUM = ("A heavy, rhythmic thrumming vibrates through the silt of the lake bed, lending a new density "
+         "to the darkness and causing the underwater reeds to stand more rigid.")
+SEEDLING = "The potted seedling has settled more deeply into its terracotta base, its stem holding itself with a new, rigid strength."
+WHERE = [{"type": "place", "id": "The Deep"}]
+
+
+def _world_entries() -> list[dict]:
+    texts = [THRUM, *(f"Entry {n}." for n in range(2, 7)), SEEDLING, "Entry 8.", "Entry 9.", "Entry 10."]
+    return [{"id": f"we-{n:03d}", "text": text, "where": WHERE, "experiences": source("episode-004"), "active": True}
+            for n, text in enumerate(texts, 1)]
+
+
+def _check_entries(ops: dict) -> list[str]:
+    reply = {"world_entries": {"append": [], "revise": [], "fade": [], **ops}}
+    return ventries.validate_world_entries_reply(reply, _world_entries(), ["The Deep"], [], {},
+                                                 {"episode-004", "episode-005"}, lambda *a: None)
+
+
+def test_reply_item_error_names_its_place_in_the_reply_and_quotes_it():
+    """Test 2 replay, Episode 5: the 7th appended item cited an unsupplied episode; the old
+    message said append[7], which the model read as numbered world entry 7 (the seedling)."""
+    appends = [{"text": f"New thing {n}.", "where": WHERE, "experiences": source("episode-005")} for n in range(1, 7)]
+    appends.append({"text": THRUM, "where": WHERE, "experiences": source("episode-001", "The Settling began.")})
+    assert _check_entries({"append": appends}) == [
+        'world_entries.append, the 7th item you sent (text "A heavy, rhythmic thrumming vibrates through the silt of the..."): '
+        "experiences cite episode 'episode-001', which is not an episode ID this call can cite; citable episode IDs: "
+        "['episode-004', 'episode-005']. An earlier episode becomes citable once it is requested in lookup_episodes and supplied."]
+
+
+def test_ordinals_and_quotes():
+    import venus_numbered_targets as vtargets
+    assert [vtargets.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111)] == [
+        "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]
+    assert vtargets.item_quote({"id": "note-001", "text": "T"}) == "id 'note-001'"
+    assert vtargets.item_quote({"index": 2, "experiences": source()}) == 'experience "Silt clouded the water under the dock post."'
+    assert vtargets.item_quote({"index": 2}) == "" and vtargets.reply_item("x.fade", 3, {"index": 2}) == "x.fade, the 3rd item you sent"
+
+
+def test_schema_errors_count_reply_items_from_one_and_quote_them():
+    schema = {"type": "object", "properties": {"world_entries": {"type": "object", "properties": {
+        "append": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}},
+                                              "required": ["text", "where"]}}}}}}
+    reply = {"world_entries": {"append": [{"text": "Ok.", "where": []}, {"text": "Silt hangs."}]}}
+    assert vgrowth.validate_schema(reply, schema) == [
+        'response.world_entries.append, the 2nd item you sent (text "Silt hangs.") is missing where']
+
+
+def test_revise_repeating_an_active_entry_it_does_not_replace_is_rejected():
+    """The same replay's retry: revise replace [7] (the seedling) with entry 1's text."""
+    revise = {"replace": [7], "text": THRUM, "where": WHERE, "experiences": source("episode-005")}
+    assert _check_entries({"revise": [revise]}) == [
+        'world_entries.revise, the 1st item you sent (text "A heavy, rhythmic thrumming vibrates through the silt of the..."): '
+        'text is the same as item 1 of the numbered `world_entries` list ("A heavy, rhythmic thrumming vibrates through the '
+        'silt of the..."), which replace [7] does not include. A revise\'s text may not repeat an active item it does not '
+        "replace; to revise item 1, put 1 in replace."]
+    # Whitespace and case do not hide the repeat; revising the entry itself, or merging it in, is fine.
+    loud = dict(revise, text="  " + THRUM.upper().replace(" ", "   "))
+    assert "is the same as item 1" in _check_entries({"revise": [loud]})[0]
+    assert _check_entries({"revise": [dict(revise, replace=[1])]}) == []
+    assert _check_entries({"revise": [dict(revise, replace=[1, 7])]}) == []
+    # A faded entry is no longer active, so it is not compared.
+    entries = _world_entries()
+    entries[0]["active"] = False
+    reply = {"world_entries": {"append": [], "revise": [dict(revise, replace=[6])], "fade": []}}
+    assert ventries.validate_world_entries_reply(reply, entries, ["The Deep"], [], {}, {"episode-005"}, lambda *a: None) == []
+
+
+def test_revise_repeat_check_covers_resident_lists_and_world_items():
+    character = {"world": {"knowledge": ["The dock creaks at night.", "The reeds lean."]}}
+    reply = resident_and_story_reply("chronicler.resident.cat")
+    reply["world_knowledge"]["revise"] = [{"replace": [2], "text": "the dock CREAKS at night.", "experiences": SRC}]
+    assert vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", set()) == [
+        'world_knowledge.revise, the 1st item you sent (text "the dock CREAKS at night."): text is the same as item 1 of '
+        'the numbered `world.knowledge` list ("The dock creaks at night."), which replace [2] does not include. '
+        "A revise's text may not repeat an active item it does not replace; to revise item 1, put 1 in replace."]
+    import venus_world_passes as vworld
+    from test_world_passes import empty_growth
+    mysteries = [{"text": "What taps the post?", "experiences": source(), "history": []},
+                 {"text": "Why does silt rise?", "experiences": source(), "history": []}]
+    growth = empty_growth()
+    growth["open_mysteries"]["revise"] = [{"replace": [2], "text": "What taps the post?", "experiences": source()}]
+    errors = vworld.validate_growth_reply(growth, mysteries, [], {"episode-001"}, vchron._check_story_dates)
+    assert errors == ['open_mysteries.revise, the 1st item you sent (text "What taps the post?"): text is the same as '
+                      'item 1 of the numbered `open_mysteries` list ("What taps the post?"), which replace [2] does not '
+                      "include. A revise's text may not repeat an active item it does not replace; to revise item 1, put 1 in replace."]
+
+
+STARTED = ("A note started in this reply has no ID until code assigns one after the reply, so no item in the reply can "
+           "name it: a started note takes all of tonight's experiences in its own start item's experiences_append list. "
+           "append_experience targets only note IDs listed under the supplied active notes")
+
+
+def test_appending_to_a_note_started_in_the_same_reply_says_where_its_experiences_go():
+    """Test 2 replay, Episode 2, Anglerfish: start a note and append to it under an invented ID."""
+    start = {"text": "You held still in the grit.", "related_fields": ["emergent_traits"], "related_residents": [],
+             "experiences_append": SRC}
+    append = {"id": "the-electric-grit-tension", "experiences_append": SRC}
+    edits = {"start": [start], "append_experience": [append], "promote": [], "set_status": []}
+    with pytest.raises(ValueError) as caught:
+        vnotes.apply_edits([], edits, allowed_episodes={"episode-001"}, eligible_residents=set(), visible_quiet_ids=set())
+    assert str(caught.value) == (
+        "developing_notes.append_experience: note ID 'the-electric-grit-tension' is not one of this resident's notes; "
+        "the note IDs supplied so far are []. " + STARTED + ", or quiet notes read in full with search_quiet_notes.")
+    # Without a start in the reply the message is unchanged.
+    with pytest.raises(ValueError) as caught:
+        vnotes.apply_edits([], dict(edits, start=[]), allowed_episodes={"episode-001"}, eligible_residents=set(),
+                           visible_quiet_ids=set())
+    assert "started" not in str(caught.value)
+
+    import venus_world_passes as vworld
+    from test_world_passes import NOTE, notes_reply
+    world_start = {"text": "Grit hung in the Deep.", "experiences_append": source()}
+    errors = vworld.validate_growth_reply(notes_reply(start=[world_start], append_experience=[
+        {"id": "wnote-002", "experiences_append": source()}]), [], [], {"episode-001"}, vchron._check_story_dates, notes=[NOTE])
+    assert errors == ["world_developing_notes.append_experience, the 1st item you sent (id 'wnote-002'): unknown note ID "
+                      "'wnote-002'; use only the supplied active note IDs (['wnote-001']). " + STARTED + "."]
+    errors = vworld.validate_growth_reply(notes_reply(append_experience=[{"id": "wnote-002", "experiences_append": source()}]),
+                                          [], [], {"episode-001"}, vchron._check_story_dates, notes=[NOTE])
+    assert len(errors) == 1 and "started" not in errors[0]
+
+
+def test_dossier_field_is_the_one_the_label_starts_with():
+    import venus_failure_dossier as vdossier
+    error = ('world_entries.revise, the 1st item you sent (text "Its arc leans; relationship_updates: none"): '
+             "text is the same as item 1")
+    assert vdossier.field_of(error) == "world_entries"
+    assert vdossier.field_of('revise, the 1st item you sent (text "world_knowledge"): replace must hold 2') == "revise"
 
 
 # ---- 2 & 3. Containment and the dossier --------------------------------------
@@ -110,7 +243,7 @@ def test_resident_growth_failure_is_contained_and_dossier_written(sandbox):
     [failure] = summary["contained_failures"]
     assert failure["label"] == "chronicler.resident.inkblob" and failure["scope"] == "resident_growth"
     assert failure["dossier"] == "chronicler-growth-resident-inkblob-failure.md"
-    assert failure["errors"][0].startswith("form_vocabulary.revise[1]: replace contains 7, which is not a numbered item.")
+    assert failure["errors"][0].startswith(SEVEN_LABEL + ": replace contains 7, which is not a numbered item.")
     assert (wb / "characters" / "inkblob.toml").read_text(encoding="utf-8") == ink_before
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     # Code bookkeeping still ran for the Inkblob: this episode's journal and its record pass.
@@ -131,7 +264,7 @@ def test_resident_growth_failure_is_contained_and_dossier_written(sandbox):
     assert "- **Outcome:** Contained. The Inkblob's growth changes for this episode were dropped" in dossier
     assert "## Attempt 1 (`chronicler.resident.inkblob.verify`)" in dossier
     assert "## Attempt 2 (`chronicler.resident.inkblob.verify.retry`)" in dossier
-    assert dossier.count("- form_vocabulary.revise[1]: replace contains 7, which is not a numbered item.") == 2
+    assert dossier.count(f"- {SEVEN_LABEL}: replace contains 7, which is not a numbered item.") == 2
     assert dossier.count("Reply field `form_vocabulary`, verbatim:") == 2 and '"replace": [\n    7\n   ]' in dossier
     assert "The field's bullet in the prompt:\n\n- **`form_vocabulary`**" in dossier
     assert "Input section `### Your form vocabulary`:" in dossier
@@ -157,7 +290,7 @@ def test_resident_record_failure_keeps_journal_and_runs_growth(sandbox):
     summary = run(sandbox, scripted(calls=calls, override=bad_arc))
     [failure] = summary["contained_failures"]
     assert failure["scope"] == "resident_record" and failure["resident"] == "cat"
-    assert "arc.revise[1]: replace contains 2, which is not a numbered item." in failure["errors"][0]
+    assert 'arc.revise, the 1st item you sent (text "T."): replace contains 2, which is not a numbered item.' in failure["errors"][0]
     assert "chronicler.resident.cat" in calls  # growth still ran
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     cat = ledger["continuity"]["residents"]["cat"]

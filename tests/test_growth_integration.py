@@ -222,7 +222,7 @@ def test_lookups_do_not_authorize_sources_before_result(monkeypatch):
     invalid["emergent_traits"]["append"] = [{"text": "Too early.", "experiences": [
         {"episode_id": "episode-001", "experience": "An unseen source."}]}]
     caller, calls = scripted(invalid, invalid)
-    with pytest.raises(RuntimeError, match="unavailable experience"):
+    with pytest.raises(RuntimeError, match="experiences cite episode 'episode-001', which is not an episode ID this call can cite"):
         run(caller, scope, schema, opts)
     assert len(calls) == 2  # one correction attempt; no lookup was resolved
     assert "CAT_EPISODE_1" not in json.dumps(calls)
