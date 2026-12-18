@@ -724,6 +724,26 @@ def _source_for_history(episode_slice: dict[str, Any], *, world: bool) -> dict[s
     return data
 
 
+def _keep_happening_kinds(world_details: dict[str, Any], divination: dict[str, Any]) -> dict[str, Any]:
+    """Store each happening's Diviner `kind` (D1a) in the world episode record.
+
+    Only the stored record carries it: the Chronicler slices and the digest text stay without it,
+    and it is read back solely into the Diviner's own "Where the story stands". Happenings align
+    by position because the world slice keeps the divination's order. A divination from before
+    D1a has no `kind`, so nothing is added.
+    """
+    stored = (world_details.get("divination") or {}).get("happenings") or []
+    for kept, original in zip(stored, divination.get("happenings") or []):
+        kind = original.get("kind") if isinstance(original, dict) else None
+        if isinstance(kind, str) and kind.strip() and kept.get("name") == original.get("name", "Unnamed"):
+            kept["kind"] = kind.strip()
+    errors: list[str] = []
+    _check_story_dates("happening kind", [h.get("kind") for h in stored if h.get("kind")], errors)
+    if errors:
+        raise RuntimeError("Episode history source cannot be safely saved: " + "; ".join(errors))
+    return world_details
+
+
 def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[str, Any]:
     schema = copy.deepcopy(schema)
     if resident:
@@ -2638,7 +2658,7 @@ def run_chronicler(
     # (plan §2.1); the retired world arc is no longer kept.
     ep_id = f"episode-{episode_num:03d}"
     prior_world_episodes = [r for r in continuity["world"].get("episodes") or [] if r.get("id") != ep_id]
-    world_details = _source_for_history(world_slice, world=True)
+    world_details = _keep_happening_kinds(_source_for_history(world_slice, world=True), div)
     continuity["world"] = {**{k: v for k, v in continuity["world"].items() if k != "arc"},
                            "episodes": prior_world_episodes + [{
                                "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),

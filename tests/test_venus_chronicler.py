@@ -1087,3 +1087,57 @@ def test_ledger_without_world_developing_notes_migrates_and_keeps_older_themes(t
     assert ws["emerging_themes"] == [old_theme]
     assert ws["world_developing_notes"] == [{"id": "wnote-001", "status": "active", "text": "Reeds leaned shoreward.",
                                              "experiences": source()}]
+
+
+def test_happening_kinds_are_stored_in_the_world_record_and_reach_only_the_diviner(tmp_path):
+    """D1a: the Diviner's `kind` for each happening is kept in the world episode record, stays out
+    of every Chronicler prompt and the digest text, and comes back in the next Diviner's input."""
+    wb, story = _copy_world_sandbox(tmp_path)
+    ep_dir, div = _synthetic_episode_dir(tmp_path, wb)
+    kinds = ["KIND_ONE_D1A", "KIND_TWO_D1A"]
+    for happening, kind in zip(div["happenings"], kinds):
+        happening["kind"] = f"  {kind} "
+    (ep_dir / "divination.json").write_text(json.dumps(div), encoding="utf-8")
+
+    def quiet_caller(label: str, messages: list[dict], schema: dict) -> dict:
+        assert "_D1A" not in "\n".join(m["content"] for m in messages), label
+        if label == "chronicler.story":
+            return {"parsed": {"episode_story": "Quiet evening by the dark lake."}, "raw": {}, "seconds": 0.1}
+        if label.startswith("chronicler.resident."):
+            return {"parsed": {"story_arc": "A quiet evening.", "lingering_pulls": [], "emergent_traits": {"append": [], "revise": []},
+                               "world_knowledge": {"append": [], "revise": []}, "relationship_updates": [], "known_places_add": [],
+                               "form_vocabulary": {"append": [], "revise": []}, "conditions_set": [], "arc_proposals": []},
+                    "raw": {}, "seconds": 0.1}
+        return {"parsed": {"world_arc": "The lake rests quietly.", "threads_and_traces": {"append": [], "revise": [], "fade": []},
+                           "open_mysteries": {"append": [], "revise": []}, "emerging_themes": {"append": [], "revise": []},
+                           "deep_signal_update": {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfish": None},
+                           "world_proposals": []}, "raw": {}, "seconds": 0.1}
+
+    _stage_structured_maps(wb)
+    summary = vchron.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story, apply=True,
+                                    no_embed=True, caller=_with_continuity(quiet_caller), verbose=False)
+    assert summary["mode"] == "applied"
+    record = vchron.load_ledger(story)["continuity"]["world"]["episodes"][-1]
+    stored = record["details"]["divination"]["happenings"]
+    assert [(h["name"], h.get("kind")) for h in stored] == [(h["name"], k) for h, k in zip(div["happenings"], kinds)]
+    assert "_D1A" not in record["text"]
+    for path in (ep_dir / "chronicler").glob("*prompt*"):
+        assert "_D1A" not in path.read_text(encoding="utf-8"), path.name
+
+    diviner = vd.assemble_diviner_system(story_dir=story, worldbuilding=wb, handle="the Human").verbatim
+    labels = vctx.load_block_text()["diviner_story"]
+    assert labels["recent_kinds_intro"] + "\n- Episode 1: KIND_ONE_D1A; KIND_TWO_D1A" in diviner
+    for name in ("resident.opening", "narrator.system"):
+        kwargs = {"resident_id": "cat", "eligible_places": ["The Study"]} if name == "resident.opening" else {"active_residents": ["cat"]}
+        assert "_D1A" not in vctx.assemble_context(name, worldbuilding=wb, story_dir=story, divination=div, **kwargs).verbatim
+
+
+def test_keep_happening_kinds_skips_older_divinations_and_mismatched_names():
+    details = {"divination": {"happenings": [{"name": "A"}, {"name": "B"}]}}
+    assert vchron._keep_happening_kinds(details, {"happenings": [{"name": "A"}, {"name": "B", "kind": ""}]}) == {
+        "divination": {"happenings": [{"name": "A"}, {"name": "B"}]}}
+    kept = vchron._keep_happening_kinds(details, {"happenings": [{"name": "A", "kind": "tender"}, {"name": "Z", "kind": "eerie"}]})
+    assert kept["divination"]["happenings"] == [{"name": "A", "kind": "tender"}, {"name": "B"}]
+    with pytest.raises(RuntimeError, match="date or clock time"):
+        vchron._keep_happening_kinds({"divination": {"happenings": [{"name": "A"}]}},
+                                     {"happenings": [{"name": "A", "kind": "at 14:30"}]})

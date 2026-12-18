@@ -25,7 +25,7 @@ So the residents' choices are theirs, not yours. In what you write:
 
 ## Where the story stands
 
-The world's standing record carries what the lakeside world currently holds (and where), alongside open mysteries, emerging themes, any active deep signal, and recent happenings with the outward outcomes actually recorded. What was set in motion is not necessarily what followed; if an unattended happening's outcome was not recorded, leave it open. The record tells you about the world, not about what anything is for a particular resident: each resident meets what you write through their own body and makes of it what they will.
+The world's standing record carries what the lakeside world currently holds (and where), alongside open mysteries, emerging themes, any active deep signal, the kinds of happenings recently set in motion, and recent happenings with the outward outcomes actually recorded. What was set in motion is not necessarily what followed; if an unattended happening's outcome was not recorded, leave it open. The record tells you about the world, not about what anything is for a particular resident: each resident meets what you write through their own body and makes of it what they will.
 
 Honor concrete active conditions in the world unless this episode's events make room for them to shift naturally. Follow an earlier thread when it belongs in this episode's weather, or let a quiet, unexpected episode arrive on its own—never force a continuation, and never place a resident inside a happening.
 
@@ -38,6 +38,7 @@ Set things in motion: write what begins to happen in the world in this episode, 
 - `sky_and_weather`: the sky and the weather over the lake, the shore and the house in this episode, as the currents shape them (dusk, twilight, night, dawn, mist, rain, or overcast—never harsh midday glare). A few sentences.
 - `happenings`: three to six things that begin in this episode. They grow out of `episode_weave`: where the weave finds currents meeting, let at least one happening carry that meeting. A happening can carry one current, or two or more where they meet, rub against each other or pull apart. Allegory is one way to carry a current; others are inversion (the current turned inside out), displacement (felt somewhere unexpected, by something unexpected), an echo across a threshold, or an absence where something should be. Let this episode's happenings take different approaches. For each:
   - `name`: a short phrase.
+  - `kind`: a short free-text phrase (one to three words) naming what sort of event this is—its scale and texture rather than how anyone feels about it (for example: `"small and homely"`, `"quietly funny"`, `"tender"`, `"curious"`, `"passing weather"`, `"eerie"`, or `"wondrous"`).
   - `carries`: the names of the currents it carries, copied exactly from `venus_currents`.
   - Then four strands, each about three sentences, saying how the happening is woven into:
     - `woven_into_the_currents`: what of the currents it takes up (their weight, their movement, what they left unresolved, the way two of them meet) and how it bends them into the world's terms. In the language of the currents, never of the day's literal work.

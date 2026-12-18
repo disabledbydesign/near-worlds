@@ -579,6 +579,27 @@ def _strip_markdown_subsection(text: str, heading: str) -> tuple[str, bool]:
     return cleaned, removed
 
 
+def _recent_happening_kinds(ctx: dict, episodes: list[dict]) -> str:
+    """D1a: the kinds the Diviner gave its own happenings over the last
+    `[continuity].recent_kinds_episodes` world episodes, read from each stored world record.
+    Episodes saved before D1a carry no `kind` and contribute nothing; with none at all, no section.
+    Only the Diviner sees this: no other role's context reads a happening's `kind`."""
+    window = config.continuity_settings()["recent_kinds_episodes"]
+    recent = episodes[-window:]
+    items = []
+    for index, record in enumerate(recent, start=len(episodes) - len(recent) + 1):
+        happenings = ((record.get("details") or {}).get("divination") or {}).get("happenings") or []
+        kinds = [h["kind"].strip() for h in happenings
+                 if isinstance(h, dict) and isinstance(h.get("kind"), str) and h["kind"].strip()]
+        if kinds:
+            items.append(_t(ctx, "diviner_story.recent_kinds_item",
+                            episode=record.get("episode") or record.get("id") or index, kinds="; ".join(kinds)))
+    if not items:
+        return ""
+    return (_t(ctx, "diviner_story.recent_kinds") + "\n\n" + _t(ctx, "diviner_story.recent_kinds_intro")
+            + "\n" + "\n".join(items))
+
+
 def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     meta: dict[str, Any] = {}
     if ctx.get("role") == "diviner" and not ctx.get("story_so_far"):
@@ -604,6 +625,9 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
                 sections.append(_t(ctx, f"diviner_story.{key}") + "\n\n" + "\n".join("- " + item for item in items))
         if ledger.get("active_deep_signal"):
             sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
+        kinds = _recent_happening_kinds(ctx, episodes)
+        if kinds:
+            sections.append(kinds)
         recent = episodes[-config.continuity_settings()["recent_episodes"]:]
         digests = [
             _t(ctx, "diviner_story.recent_episode_other_mode" if record.get("perspective_mode") and record["perspective_mode"] != ctx["perspective_mode"] else "diviner_story.recent_episode", episode=record.get("episode") or record.get("id") or index, mode=record.get("perspective_mode"))

@@ -240,6 +240,11 @@ recent = "### Recent happenings"
 # Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
 recent_episode = "Episode {episode}:"
 recent_episode_other_mode = "Episode {episode} (told in {mode} mode):"
+# D1a: the kinds the Diviner gave its own happenings over the last
+# [continuity].recent_kinds_episodes world episodes (tools/venus_context.py _gen_diviner_story_so_far).
+recent_kinds = "### Kinds of happenings recently set in motion"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let tonight span fresh scales and textures:"
+recent_kinds_item = "- Episode {episode}: {kinds}"
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
