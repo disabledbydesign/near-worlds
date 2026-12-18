@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Briefs 2–9, and Brief 10 `emboldened` frame, merged G7(a) resident-growth wording, D1a `"this episode"` wording, and G11 `[consolidation]` labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Briefs 2–10, and Brief 11 Diviner range updates for `diviner-job.md`) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -25,6 +25,7 @@
 | **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Built & merged (Brief 8) |
 | **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Built (Brief 9) |
 | **15. `emboldened` frame, merged G7(a), D1a `this episode`, G11 `[consolidation]`** | `prompts/conditions.toml`, `prompts/roles/chronicler-growth-resident.md`, `prompts/block-text.toml` | Brief 10 (merged G7(a) awaits replay read) |
+| **16. Diviner range: `kind`, `woven_into_the_cosmology`, `what_begins`, `what_it_leaves_open`** | `prompts/roles/diviner-job.md` | Agreed (Brief 11) |
 
 ---
 
@@ -214,10 +215,10 @@ When reusing `narrator.exchange` to translate an opening `parting_gesture`:
 
 `prompts/roles/diviner-job.md` (line 22) already carries D1a's main prompt instruction (*"Vary the kind of happening..."*). Per §4.5, the Diviner tags each happening with a short free-text `kind`, which code saves in the world digest and feeds back inside `diviner_story_so_far`.
 
-### `prompts/roles/diviner-job.md` — new `kind` field under `happenings` (right after `- \`name\`: a short phrase.`)
+### `prompts/roles/diviner-job.md` — `kind` field under `happenings` (first position, before `name`; updated by §16 / Brief 11)
 
 ```markdown
-  - `kind`: a short free-text phrase (one to three words) naming what sort of event this is—its scale and texture rather than how anyone feels about it (for example: `"small and homely"`, `"quietly funny"`, `"tender"`, `"curious"`, `"passing weather"`, `"eerie"`, or `"wondrous"`).
+  - `kind`: choose this **first** to shape what actually happens—a short free-text phrase (one to four words) naming the concrete sort of event, its scale, and its feel (not a label pasted on afterward, and not a resident's emotion). Coin whatever fits this episode's weave—a found curio, a pocket of warmth, a small comic mishap, a passing wild creature, a quiet bit of weather, a gentle domestic quirk, or an uncanny shift—rather than cycling through the same labels night after night.
 ```
 
 ### `prompts/block-text.toml` (`[diviner_story]` additions)
@@ -1164,4 +1165,44 @@ entries_heading = "## Numbered entries to review"
 episodes_intro = "Cite episode IDs already recorded on the combined entries, or any of these supplied episode IDs when weaving together older entries that carry no recorded sources: {authorized}."
 request = "Review the numbered entries above, fold only genuinely overlapping items together with `revise`, and return JSON (or empty lists if nothing genuinely overlaps)."
 verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."
+```
+
+---
+
+## 16. Widening the Diviner's Happenings (`prompts/roles/diviner-job.md`, Brief 11)
+
+Addresses the D1a replay finding that adjective labels rotated without changing the underlying events, while `what_it_leaves_open`, `"concretely and strangely"`, and `woven_into_the_cosmology` pulled gentle starts back into eerie suspense. *(Verified free of `"tonight"` to match `diviner-job.md` tests.)*
+
+### 16.1 `kind` in first position (line 40, before `name`)
+
+Drops the seven quoted adjective-menu strings (which turned into a rotation menu with `"eerie"` every night) in favour of concrete event shapes in prose, and tells the Diviner to choose `kind` first to shape the event rather than label it afterward:
+
+```markdown
+  - `kind`: choose this **first** to shape what actually happens—a short free-text phrase (one to four words) naming the concrete sort of event, its scale, and its feel (not a label pasted on afterward, and not a resident's emotion). Coin whatever fits this episode's weave—a found curio, a pocket of warmth, a small comic mishap, a passing wild creature, a quiet bit of weather, a gentle domestic quirk, or an uncanny shift—rather than cycling through the same labels night after night.
+```
+
+*(Checked §4 tie-ins: both `diviner-job.md` line 28 and `prompts/block-text.toml` `[diviner_story]` `recent_kinds_intro`—with §15.3's `"this episode"` fix—still fit `kind` in first position cleanly.)*
+
+### 16.2 `woven_into_the_cosmology` (line 46 — recommended)
+
+Gives small, homely, or playful happenings explicit permission to stay terrestrial and light instead of forcing every event to deepen a cosmic mystery right before `what_begins` is written:
+
+```markdown
+    - `woven_into_the_cosmology`: if this happening touches the sky, the deep, the light that splits on the water, or their slow conversation, say how (without answering an open mystery). Many small, homely, or playful happenings barely touch the larger cosmology—if this one simply belongs to the house, shore, or passing weather, say so briefly and let it stay small.
+```
+
+### 16.3 `what_begins` (line 49)
+
+Keeps `"concretely"` and lets strangeness—or warmth, everyday texture, or mild comedy—follow the `kind` chosen first:
+
+```markdown
+  - `what_begins`: a full paragraph on what concretely starts to happen in the world, matching the `kind` you chose first—strange only when that kind calls for strangeness, and just as freely warm, small, ordinary, tactile, or mildly funny when the kind is homely, tender, or comic.
+```
+
+### 16.4 `what_it_leaves_open` (line 52 — highest leverage)
+
+Replaces the open-ended question prompt (which defaulted to benign-vs-ominous binaries) with concrete resident-level curiosity, matching `chronicler-growth-world.md`'s anti-binary rule without priming threat words:
+
+```markdown
+  - `what_it_leaves_open`: what a resident might wonder about, poke at, play with, share, or keep—framed as one concrete, open curiosity rather than a pair of competing explanations to pick between. Match the happening's own scale: a small, homely, or playful event can leave something light and everyday open, or very little at all.
 ```
