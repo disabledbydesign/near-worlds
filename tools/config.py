@@ -72,6 +72,14 @@ def memory_settings() -> dict:
     return {"mode": "search", "recent_count": 3, **_merged_section("memory")}
 
 
+def narrator_settings() -> dict:
+    """Return merged [narrator] config."""
+    settings = {"first_contact_sensing_only": False, **_merged_section("narrator")}
+    if not isinstance(settings["first_contact_sensing_only"], bool):
+        raise ValueError("[narrator].first_contact_sensing_only must be true or false")
+    return settings
+
+
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window."""
     settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10, "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only", **_merged_section("continuity")}

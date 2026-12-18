@@ -353,7 +353,8 @@ def _inspect_one_resident(
         )
 
     divination = sample_divination()
-    mem_evening = run_recall(None, [], [divination["venus_message"], divination["sky_and_weather"]])
+    mem_evening = run_recall(None, [], vm.opening_query_texts(
+        mood=rolled["mood"], venus_message=divination["venus_message"], sky_and_weather=divination["sky_and_weather"]))
     mem_round = run_recall(
         round_data["place"],
         [vctx.slug(o["who"]) for o in round_data.get("others_here", [])],
@@ -707,7 +708,8 @@ def cmd_try(args) -> int:
             **vm.recall_limits(records, resident_id, ecfg),
         )
 
-    mem_eve = run_recall(None, [], [divination.get("venus_message", ""), divination.get("sky_and_weather", "")])
+    mem_eve = run_recall(None, [], vm.opening_query_texts(
+        mood=rolled["mood"], venus_message=divination.get("venus_message"), sky_and_weather=divination.get("sky_and_weather")))
     common = dict(resident_id=resident_id, mood=rolled["mood"], conditions=conditions, divination=divination)
     sys_prompt = vctx.assemble_context("resident.system", **common)
     eve_prompt = vctx.assemble_context(

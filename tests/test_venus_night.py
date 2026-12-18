@@ -98,7 +98,7 @@ def test_night_n_fixture_assembles_evolved_state_holding_and_visibility_gated_ra
         round_data=fx["round_data"],
         memory_result=mem_res,
     )
-    assert "Your body reacted before you could choose" in rnd_p.verbatim
+    assert "Something caught you before you could steady yourself" in rnd_p.verbatim
     assert "## What comes to mind" in rnd_p.verbatim
     assert "Episode 2, your journal" in rnd_p.verbatim
     assert "SECRET OCTOPUS" not in rnd_p.verbatim

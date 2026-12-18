@@ -10,11 +10,11 @@ Return JSON with:
   - `applies`: array of exact `good_at` / `poor_at` / condition phrases from that resident's sheet that plainly bear on this roll (empty `[]` if none).
   - `toward`: another resident's slug if this is a Rapport roll directed at someone in the same place, otherwise `null`.
   - `what`: short phrase naming what is being attempted.
-- `holding_checks`: array (empty `[]` if none—and `[]` is normal for most rounds) of residents facing something **sharply sudden, acutely startling, or overwhelming** this round that directly tests their nerve. Do **not** call for a holding check over ordinary curiosity, ambient hums, slow strangeness, or mild eeriness:
+- `holding_checks`: array (empty `[]` if none—and `[]` is normal for most rounds) of residents met with a **sharp, sudden, or intense physical jolt or pull** this round strong enough that their body might act on impulse before their mind chooses. Do **not** call for a holding check over ordinary curiosity, ambient hums, slow strangeness, mild eeriness, or another resident's harmless comic mishap (a tumble, slip, or awkward splash stays funny, never a nerve check):
   - `resident`: resident slug.
   - `applies`: exact `nerve` or condition exception phrases from their sheet if any bear (`[]` if none).
-  - `touched`: short phrase naming what aspect of their sheet/body the moment touched (e.g. `"your nerve's poor-at: being startled"`).
-  - `what`: short phrase naming what unsettled them.
+  - `touched`: short phrase naming what aspect of their sheet, body, or senses the moment touched.
+  - `what`: short phrase naming the sudden jolt or pull that caught them off guard.
 - `exchanges`: array (empty `[]` if none) of direct turn-taking interactions among **two or more residents in the same place**—either turning directly toward one another (e.g. a pair or a trio sharing a moment) OR investigating/reacting to the same happening or object together:
   - `participants`: ordered array of 2 or more resident slugs in the same place (first slug is whoever initiated or moved first).
   - `place`: exact place name.
