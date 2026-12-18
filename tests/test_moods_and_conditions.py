@@ -136,9 +136,17 @@ def test_judge_can_apply_the_rolled_moods_phrase(tmp_path, monkeypatch, with_moo
 
 # ---- 2. Mood tells -------------------------------------------------------------------------------
 
-def _characters_with_tells(tells: dict):
+def _without_sheet_tells():
+    """Real sheets with any [mood_tells] removed: exercises the word-matching fallback."""
     _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
     chars = copy.deepcopy(chars)
+    for character in chars.values():
+        character.pop("mood_tells", None)
+    return chars
+
+
+def _characters_with_tells(tells: dict):
+    chars = _without_sheet_tells()
     chars["cat"]["mood_tells"] = tells
     return chars
 
@@ -185,8 +193,8 @@ def test_sheet_tell_shows_with_the_starting_mood_only_under_a_written_label(monk
     labelled = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=chars).verbatim
     assert "\nLABEL curious: FIXTURE_TELL_CURIOUS" in labelled
     # Heuristic tells are not added to the sheet (the body vocabulary is already there).
-    _, real = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
-    no_table = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=real).verbatim
+    no_table = vctx.assemble_context("resident.system", resident_id="cat", mood="curious",
+                                     characters_override=_without_sheet_tells()).verbatim
     assert "LABEL curious" not in no_table
 
 
@@ -222,7 +230,10 @@ def test_chronicler_sheet_rewrite_keeps_mood_tells():
     rendered = vchron.dump_character_toml(data, shared, original)  # verifies the round trip itself
     assert "[mood_tells]" in rendered and 'bored = "tail-tip flicks"' in rendered
     assert rendered.index("calm =", rendered.index("[mood_tells]")) < rendered.index("bored =", rendered.index("[mood_tells]"))
-    assert "[mood_tells]" not in vchron.dump_character_toml(chars["cat"], shared, original)
+    # The real sheet's own table survives a rewrite unchanged.
+    real = vchron.dump_character_toml(chars["cat"], shared, original)
+    for mood, tell in (chars["cat"].get("mood_tells") or {}).items():
+        assert tell in real
 
 
 # ---- 3. Conditions: roles from the file -----------------------------------------------------------

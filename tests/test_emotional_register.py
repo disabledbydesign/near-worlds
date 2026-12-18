@@ -1,3 +1,4 @@
+import copy
 """Plan §4.8 (emotional register), code parts: §11 narrator wording in place, S-1 comic natural 1s,
 S6 mood in opening recall, S1 mood plumbing for the failed-holding line, unrequested reactions dropped."""
 import json
@@ -38,9 +39,17 @@ def test_holding_wrapper_is_1b():
 
 
 # ---- S1 plumbing: the rolled mood and the sheet's tells reach the failed-holding line -----------
+def _without_sheet_tells():
+    """Real sheets with any [mood_tells] removed: exercises the word-matching fallback."""
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars = copy.deepcopy(chars)
+    for character in chars.values():
+        character.pop("mood_tells", None)
+    return chars
+
 
 def test_mood_tells_come_from_the_sheet_as_written():
-    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars = _without_sheet_tells()
     assert vctx.mood_tells(chars["cat"], "curious") == ["ears: pricking forward when curious"]
     assert vctx.mood_tells(chars["cat"], "playful") == ["eyes & whiskers: wide dilated pupils when stalking or playing"]
     assert vctx.mood_tells(chars["inkblob"], "curious")[0].startswith("learning & curiosity:")
@@ -67,7 +76,8 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
     monkeypatch.setattr(vctx, "load_block_text", with_s1_slots)
     round_data = {"place": "The Study", "others_here": [], "notices": [], "room_events": [], "previous_outcome": "",
                   "holding_reaction": {"reaction": "A cold splash hit your flank.", "touched": "being startled"}}
-    prompt = vctx.assemble_context("resident.round", resident_id="cat", mood=mood, round_data=round_data).verbatim
+    prompt = vctx.assemble_context("resident.round", resident_id="cat", mood=mood, round_data=round_data,
+                                   characters_override=_without_sheet_tells()).verbatim
     tells = "ears: pricking forward when curious" if expect_tell else ""
     assert f"JOLT A cold splash hit your flank. / being startled / MOOD={mood} / TELLS={tells}" in prompt
     assert ("TELL_LINE curious: ears: pricking forward when curious" in prompt) is expect_tell
