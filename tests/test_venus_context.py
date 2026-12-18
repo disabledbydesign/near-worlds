@@ -66,7 +66,8 @@ def test_narrator_resolve_input_marks_only_carried_conditions():
         {"id": "c-new", "name": "new", "frame": "f", "good_at": "y", "poor_at": None, "future_episodes": 0, "_carried": False},
     ]}}
     text, _, _ = vctx._gen_narrator_resolve_input({"narrator_data": {"residents": residents}, "perspective_mode": "situated_knowledge",
-                                                    "block_text": vctx.load_block_text(), "block_text_used": set()})
+                                                    "block_text": vctx.load_block_text(), "block_text_used": set(),
+                                                    "prompts_dir": vctx.PROMPTS})  # read for the standing list
     line = next(l for l in text.splitlines() if l.startswith("- **`cat`:** ["))
     import json as _json
     conds = {c["id"]: c for c in _json.loads(line.split(":** ", 1)[1])}

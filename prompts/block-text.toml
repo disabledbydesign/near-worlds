@@ -289,7 +289,7 @@ scene_empty = "No world entries reach this scene."
 none = "none"
 # Heading over the standing conditions the narrator may set (conditions.toml `set_by`), shown as JSON.
 # Left empty, code shows no list.
-standing_conditions = ""
+standing_conditions = "### Standing conditions you may draw on"
 
 [world_entry_prose]
 # Resident anchor in world-entry prose (tools/venus_chronicler.py render_world_entries_prose).

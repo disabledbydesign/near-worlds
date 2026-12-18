@@ -257,17 +257,44 @@ frame = "FIXTURE_FOND_FRAME"
 good_at = "FIXTURE_FOND_GOOD"
 """
 
+# Code still expands a named companion (`who_frame`) or place (`place_frame`); no real table but
+# uneasy uses these today, so the expansion is covered with fixture tables.
+FIXTURE_WHO_PLACE = """
+[fixture_close]
+set_by = ["narrator"]
+frame = "FIXTURE_CLOSE_FRAME"
+good_at = "FIXTURE_CLOSE_GOOD"
+who_frame = "FIXTURE_CLOSE_FRAME with {who}"
+who_good_at = "FIXTURE_CLOSE_GOOD for {who}"
 
-# Drafts §13.3 "Role ownership".
+[fixture_pull]
+set_by = ["narrator"]
+frame = "FIXTURE_PULL_FRAME"
+good_at = "FIXTURE_PULL_GOOD"
+place_frame = "FIXTURE_PULL_FRAME at {place}"
+place_good_at = "FIXTURE_PULL_GOOD at {place}"
+"""
+
+
+# Drafts §13.3 added NARRATOR_NEW; §14.6 moved fond, drawn_to and tickled to the narrator, and the
+# Human decided conditions keep one owner, so emboldened and uneasy are narrator-set too.
 NARRATOR_NEW = ["absorbed", "warmed", "giddy", "at_ease", "charmed", "sated"]
-GROWTH_NEW = ["fond", "drawn_to", "tickled"]
+MOVED_TO_NARRATOR = ["fond", "drawn_to", "tickled"]
+NARRATOR_ALL = ["soaked", "shaken", "emboldened", "uneasy", *NARRATOR_NEW, *MOVED_TO_NARRATOR]
 
 
 def test_existing_conditions_keep_their_roles():
     assert vctx.condition_names_set_by("code") == ["tired"]
-    assert vctx.condition_names_set_by("narrator") == ["soaked", "shaken", *NARRATOR_NEW]
-    assert vctx.condition_names_set_by("growth") == ["emboldened", "uneasy", *GROWTH_NEW]
-    assert vchron.cross_episode_conditions() == ["emboldened", "uneasy", *GROWTH_NEW]
+    assert vctx.condition_names_set_by("narrator") == NARRATOR_ALL
+    assert vctx.condition_names_set_by("growth") == []
+    assert vchron.cross_episode_conditions() == []
+    # Every condition code does not set is the narrator's alone.
+    roles = {n: s["set_by"] for n, s in vctx._read_conditions_file().items()}
+    assert all(r == ["narrator"] for n, r in roles.items() if n != "tired") and roles["tired"] == ["code"]
+    # With no growth names the Chronicler schema offers no condition to set.
+    schema = vchron.resident_chronicler_schema(resident_id="cat", eligible_relationship_targets=[], valid_places=[],
+                                               addable_places=[], has_scrolling_journal=False)
+    assert schema["properties"]["conditions_set"]["maxItems"] == 0
     assert all("set_by" not in c for c in vctx.load_conditions().values())  # roles stay out of runtime dicts
 
 
@@ -284,12 +311,12 @@ def test_set_by_is_required_and_checked(tmp_path):
 
 def test_new_tables_reach_their_roles_without_code_edits(tmp_path, monkeypatch):
     folder = _conditions_fixture(tmp_path, FIXTURE_CONDITIONS)
-    assert vctx.condition_names_set_by("narrator", folder) == ["soaked", "shaken", *NARRATOR_NEW, "sun-warm"]
+    assert vctx.condition_names_set_by("narrator", folder) == [*NARRATOR_ALL, "sun-warm"]
     original = vctx.condition_names_set_by
     monkeypatch.setattr(vctx, "condition_names_set_by", lambda role, prompts_dir=None: original(role, folder))
     schema = vchron.resident_chronicler_schema(resident_id="cat", eligible_relationship_targets=[], valid_places=[],
                                                addable_places=[], has_scrolling_journal=False)
-    assert schema["properties"]["conditions_set"]["items"]["properties"]["name"]["enum"] == ["emboldened", "uneasy", *GROWTH_NEW, "fixture_fond"]
+    assert schema["properties"]["conditions_set"]["items"]["properties"]["name"]["enum"] == ["fixture_fond"]
 
 
 def test_standing_list_shown_to_the_narrator_only_under_a_written_heading(tmp_path, monkeypatch):
@@ -298,12 +325,21 @@ def test_standing_list_shown_to_the_narrator_only_under_a_written_heading(tmp_pa
     monkeypatch.setattr(vctx, "condition_names_set_by", lambda role, prompts_dir=None: orig_names(role, folder))
     monkeypatch.setattr(vctx, "load_conditions", lambda prompts_dir=None: orig_load(folder))
     nd = {"residents": {}, "roll_lines": [], "happening_turns": {}}
+    # The heading as written (drafts §14.5) shows the list.
+    written = vctx.load_block_text()["narrator_resolve"]["standing_conditions"]
+    assert written == "### Standing conditions you may draw on"
+    real = vctx.assemble_context("narrator.resolve", active_residents=["cat"], narrator_data=nd).verbatim
+    listed = json.loads(real.split(written + "\n", 1)[1].split("\n", 1)[0])
+    assert [c["name"] for c in listed] == [*NARRATOR_ALL, "sun-warm"]
+    assert "FIXTURE_FOND_FRAME" not in real  # growth-only
+    # An empty heading shows no list.
+    _with_label(monkeypatch, "narrator_resolve", "standing_conditions", "")
     bare = vctx.assemble_context("narrator.resolve", active_residents=["cat"], narrator_data=nd).verbatim
-    assert "FIXTURE_SUN_FRAME" not in bare
+    assert "FIXTURE_SUN_FRAME" not in bare and written not in bare.splitlines()  # the role prompt names it in a sentence
     _with_label(monkeypatch, "narrator_resolve", "standing_conditions", "HEADING_STANDING")
     shown = vctx.assemble_context("narrator.resolve", active_residents=["cat"], narrator_data=nd).verbatim
     listed = json.loads(shown.split("HEADING_STANDING\n", 1)[1].split("\n", 1)[0])
-    assert [c["name"] for c in listed] == ["soaked", "shaken", *NARRATOR_NEW, "sun-warm"]
+    assert [c["name"] for c in listed] == [*NARRATOR_ALL, "sun-warm"]
     assert listed[-1] == {"name": "sun-warm", "frame": "FIXTURE_SUN_FRAME", "good_at": "FIXTURE_SUN_GOOD", "poor_at": None}
     assert "FIXTURE_FOND_FRAME" not in shown  # growth-only
 
@@ -316,15 +352,16 @@ def test_naming_a_standing_condition_fills_it_and_roles_are_respected(tmp_path, 
     empty = {"frame": "", "good_at": None, "poor_at": None, "future_episodes": 0}
     ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], conditions_add={
         "cat": [{"name": "Sun-Warm", **empty},                     # narrator's own standing condition: filled
-                {"name": "fond", **empty}],                        # growth-only: not filled, so rejected
+                {"name": "fixture_fond", **empty}],                # growth-only: not filled, so rejected
         "octopus": [{"name": "shaken", "frame": "OWN_FRAME", "good_at": None, "poor_at": "OWN_POOR",
                      "future_episodes": 0}],                       # the narrator's own words win
     })
     rnd = ep["rounds"][0]
     assert ep["residents"]["cat"]["ending_conditions"] == ["sun-warm"]
     assert [(x["condition_add"]["name"], x["reason"]) for x in rnd["rejected_outcome_items"] if x.get("resident") == "cat"] \
-        == [("fond", "name and frame are required")]
+        == [("fixture_fond", "name and frame are required")]
     assert "sun-warm" in prompts["cat.journal"]  # accepted only because the file's frame and good_at were filled in
+    assert "FIXTURE_FOND_FRAME" not in prompts["cat.journal"]
     assert ep["residents"]["octopus"]["ending_conditions"] == ["shaken"]
     filled = vnarr._with_standing_condition({"name": "shaken", "frame": "OWN_FRAME", "good_at": None, "poor_at": "OWN_POOR"},
                                             vctx.load_conditions(), {"shaken": "shaken"})
@@ -336,11 +373,12 @@ def test_naming_a_standing_condition_fills_it_and_roles_are_respected(tmp_path, 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _section_13_blocks() -> list[str]:
-    """The code blocks of drafts §13 in order, with list indentation removed."""
+def _section_blocks(start: str, end: str | None) -> list[str]:
+    """The code blocks of one drafts section in order, with list indentation (the fence's) removed."""
     import re
     drafts = (ROOT / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
-    lines = drafts.split("## 13. Moods with Weight", 1)[1].split("\n## 14. ", 1)[0].splitlines()
+    section = drafts.split(start, 1)[1]
+    lines = (section.split(end, 1)[0] if end else section).splitlines()
     blocks, i = [], 0
     while i < len(lines):
         opening = re.match(r"^(\s*)```\w*\s*$", lines[i])
@@ -352,6 +390,14 @@ def _section_13_blocks() -> list[str]:
             blocks.append("\n".join(body))
         i += 1
     return blocks
+
+
+def _section_13_blocks() -> list[str]:
+    return _section_blocks("## 13. Moods with Weight", "\n## 14. ")
+
+
+def _section_14_blocks() -> list[str]:
+    return _section_blocks("## 14. Wider-Register Examples", "\n## 15. ")
 
 
 def _lines(*parts: str) -> list[str]:
@@ -370,11 +416,21 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert b[2] in block_text and labels["holding"]["reaction"] in b[2]
     round_lines = _lines("roles", "resident-round.md")
     assert b[3] in round_lines and "  " + b[4] in round_lines  # `why` keeps its place under `notices`
-    # 13.3: the nine conditions as written, each with set_by from "Role ownership".
+    # 13.3: the six narrator conditions as written, each with set_by from "Role ownership". §14.6
+    # supersedes the rest of the block (its growth section comment and the fond, drawn_to and
+    # tickled tables): see test_section_14_prompt_text_is_in_place_verbatim.
     conditions = (ROOT / "prompts" / "conditions.toml").read_text(encoding="utf-8")
-    assert b[5] in "\n".join(l for l in conditions.splitlines() if not l.startswith("set_by = "))
-    assert vctx.condition_names_set_by("narrator")[2:] == NARRATOR_NEW
-    assert vctx.condition_names_set_by("growth")[2:] == GROWTH_NEW
+    growth_comment = "# ---- Resident Growth Chronicler-set non-distress conditions (across episodes) ----"
+    kept, superseded = b[5].split(growth_comment)
+    assert kept.strip() in "\n".join(l for l in conditions.splitlines() if not l.startswith("set_by = "))
+    assert [n for n in vctx.condition_names_set_by("narrator") if n in NARRATOR_NEW] == NARRATOR_NEW
+    assert growth_comment not in conditions
+    assert "# ---- Narrator-set conditions that often carry across episodes (name the companion or place in `frame`) ----" in conditions
+    superseded_tables = [s for s in superseded.strip().split("\n\n") if s.strip()]
+    assert [s.splitlines()[0] for s in superseded_tables] == ["[fond]", "[drawn_to]", "[tickled]"]
+    for table in superseded_tables:
+        assert table not in conditions
+        assert not any(l in conditions for l in table.splitlines() if l.startswith(("frame = ", "who_", "place_", "# ")))
     # 13.4: exchange_reaction, dice explanation, how the night goes, narrator-exchange, input labels.
     assert b[6] in block_text
     assert b[7] in _lines("explain", "dice.md")
@@ -397,6 +453,43 @@ def test_section_13_prompt_text_is_in_place_verbatim():
         assert old not in everything
     source = (ROOT / "tools" / "venus_context.py").read_text(encoding="utf-8")
     assert "Involuntary nerve reaction" not in source and "Involuntary reaction:" not in source
+
+
+def test_section_14_prompt_text_is_in_place_verbatim():
+    b = _section_14_blocks()
+    assert len(b) == 8
+    resolve, journal, block_text = _lines("roles", "narrator-resolve.md"), _lines("roles", "resident-journal.md"), _lines("block-text.toml")
+    conditions = (ROOT / "prompts" / "conditions.toml").read_text(encoding="utf-8")
+    # 14.1: the charmed example replaces the JSON line under the unchanged lead-in, inside its fence.
+    example = resolve.index(b[0])
+    assert resolve[example - 1] == "```json" and resolve[example + 1] == "```"
+    assert resolve[example - 3].startswith("For example, if `condition-cat-01` was added earlier in **this** episode")
+    # 14.2 and 14.3: the room_events bullet and the what_lingers line.
+    assert b[1] in resolve
+    assert b[2] in journal
+    # 14.4: the cues sit directly beneath the conditions_add bullet, the five cases nested under the first line.
+    add = next(i for i, l in enumerate(resolve) if l.lstrip().startswith("- `conditions_add`:"))
+    cues = b[3].splitlines()
+    placed = resolve[add + 1:add + 1 + len(cues)]
+    assert [l.strip() for l in placed] == [l.strip() for l in cues]
+    depth = [len(l) - len(l.lstrip()) for l in placed]
+    assert all(d > depth[0] for d in depth[1:]) and len(set(depth[1:])) == 1
+    assert resolve[add + 1 + len(cues)].lstrip().startswith("- `conditions_clear`:")
+    # 14.5: the heading in block-text.toml, and the sentence inside the conditions_add bullet naming it.
+    assert b[4] in block_text
+    heading = vctx.load_block_text()["narrator_resolve"]["standing_conditions"]
+    assert heading == "### Standing conditions you may draw on" and f"`{heading}`" in b[5]
+    assert b[5] in resolve[add]
+    # 14.6: the header opens conditions.toml, and the three tables are there as written (with set_by).
+    assert conditions.startswith(b[6] + "\n")
+    for table in b[7].split("\n\n"):
+        assert table in conditions
+    # Old wording is gone.
+    everything = "\n".join(resolve + journal + block_text)
+    for old in ("You may create a fitting condition or draw on an existing one.", '"name": "steadied"',
+                "someone darting away into the reeds", "- `what_lingers`: any quiet want",
+                'standing_conditions = ""'):
+        assert old not in everything
 
 
 def test_mood_frame_fills_the_frame_slot_then_its_modifiers():
@@ -430,25 +523,27 @@ def test_holding_line_with_and_without_tells_never_leaves_an_empty_slot():
     assert "(**curious**)" in no_tells and "; )" not in no_tells and "{mood_tells}" not in no_tells
 
 
-def test_fond_and_drawn_to_take_a_named_companion_or_place(monkeypatch, tmp_path):
-    defs = vctx.load_conditions()
-    fond = vctx.materialize_condition(defs, "fond", who="The Octopus")
-    assert fond["who"] == "The Octopus"
-    assert fond["frame"] == defs["fond"]["who_frame"].replace("{who}", "The Octopus")
-    assert fond["good_at"] == defs["fond"]["who_good_at"].replace("{who}", "The Octopus")
-    plain = vctx.materialize_condition(defs, "fond")
-    assert (plain["frame"], plain["good_at"]) == (defs["fond"]["frame"], defs["fond"]["good_at"]) and "who" not in plain
-    drawn = vctx.materialize_condition(defs, "drawn_to", place="The Dock")
-    assert drawn["frame"] == defs["drawn_to"]["place_frame"].replace("{place}", "The Dock")
-    assert drawn["good_at"] == defs["drawn_to"]["place_good_at"].replace("{place}", "The Dock")
-    assert vctx.materialize_condition(defs, "drawn_to")["frame"] == defs["drawn_to"]["frame"]
-    # uneasy keeps working the same way.
+def test_conditions_take_a_named_companion_or_place(monkeypatch, tmp_path):
+    defs = vctx.load_conditions(_conditions_fixture(tmp_path / "p", FIXTURE_WHO_PLACE))
+    close = vctx.materialize_condition(defs, "fixture_close", who="The Octopus")
+    assert close["who"] == "The Octopus"
+    assert (close["frame"], close["good_at"]) == ("FIXTURE_CLOSE_FRAME with The Octopus", "FIXTURE_CLOSE_GOOD for The Octopus")
+    plain = vctx.materialize_condition(defs, "fixture_close")
+    assert (plain["frame"], plain["good_at"]) == ("FIXTURE_CLOSE_FRAME", "FIXTURE_CLOSE_GOOD") and "who" not in plain
+    pull = vctx.materialize_condition(defs, "fixture_pull", place="The Dock")
+    assert (pull["frame"], pull["good_at"]) == ("FIXTURE_PULL_FRAME at The Dock", "FIXTURE_PULL_GOOD at The Dock")
+    assert vctx.materialize_condition(defs, "fixture_pull")["frame"] == "FIXTURE_PULL_FRAME"
+    # The real uneasy keeps working the same way.
     assert vctx.materialize_condition(defs, "uneasy", place="The Dock")["poor_at"] == "keeping your composure at The Dock"
-    # A carried growth condition restored from the ledger keeps its companion.
-    ledger = {"residents": {"cat": {"conditions": [{"name": "fond", "who": "The Octopus", "future_episodes": 1}]}}}
+    # The real fond and drawn_to (drafts §14.6) have no who/place keys: the narrator names the
+    # companion or place in the frame it writes, so a named one leaves the plain frame standing.
+    assert vctx.materialize_condition(defs, "fond", who="The Octopus")["frame"] == defs["fond"]["frame"]
+    assert vctx.materialize_condition(defs, "drawn_to", place="The Dock")["frame"] == defs["drawn_to"]["frame"]
+    # A carried condition restored from the ledger keeps its companion.
+    ledger = {"residents": {"cat": {"conditions": [{"name": "fixture_close", "who": "The Octopus", "future_episodes": 1}]}}}
     monkeypatch.setattr(vchron, "load_ledger", lambda story_dir: ledger)
     restored = vchron.active_conditions_for_episode(tmp_path, "cat", defs)
-    assert restored[0]["frame"] == fond["frame"] and restored[0]["_carried"] is True
+    assert restored[0]["frame"] == close["frame"] and restored[0]["_carried"] is True
 
 
 def test_absorbed_counts_as_engrossed():
@@ -467,5 +562,9 @@ def test_standing_names_match_with_spaces_or_hyphens():
         assert filled["name"] == "at_ease" and filled["frame"] == defs["at_ease"]["frame"]
         assert filled["good_at"] == defs["at_ease"]["good_at"]
     assert vnarr.standing_condition_key("drawn to") == vnarr.standing_condition_key("drawn-to") == "drawn_to"
-    # drawn_to is the growth Chronicler's, so the narrator naming it is left as written.
-    assert vnarr._with_standing_condition({"name": "drawn to", **empty}, defs, standing)["name"] == "drawn to"
+    # drawn_to is the narrator's now (drafts §14.6), so "drawn to" meets it and is filled in.
+    for written in ("drawn to", "Drawn-To"):
+        filled = vnarr._with_standing_condition({"name": written, **empty}, defs, standing)
+        assert filled["name"] == "drawn_to" and filled["frame"] == defs["drawn_to"]["frame"]
+    # tired is code's, so the narrator naming it is left as written.
+    assert vnarr._with_standing_condition({"name": "Tired", **empty}, defs, standing)["name"] == "Tired"
