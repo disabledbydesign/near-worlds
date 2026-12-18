@@ -4,6 +4,7 @@
 
 Reads config.toml, then config.local.toml on top of it. Needs Python 3.11+.
 """
+import os
 import tomllib
 from pathlib import Path
 
@@ -104,6 +105,36 @@ def continuity_settings() -> dict:
     escalate = settings["consolidation_after_observations"]
     if not isinstance(escalate, int) or isinstance(escalate, bool) or escalate < 1:
         raise ValueError("[continuity].consolidation_after_observations must be a positive integer")
+    return settings
+
+
+PHENOMENON_FADE_ENV = "VENUS_PHENOMENON_FADE"
+
+
+def world_entries_settings() -> dict:
+    """Merged [world_entries] config (G6). ``VENUS_PHENOMENON_FADE`` overrides the
+    phenomenon fade span for one run, so replays can compare spans from one commit."""
+    settings = {
+        "phenomenon_fade_after_unseen": 2,
+        "near_duplicate_threshold": 0.92,
+        "near_duplicate_note_threshold": 0.82,
+        **_merged_section("world_entries"),
+    }
+    override = os.environ.get(PHENOMENON_FADE_ENV)
+    if override is not None and override.strip():
+        try:
+            settings["phenomenon_fade_after_unseen"] = int(override)
+        except ValueError:
+            raise ValueError(f"{PHENOMENON_FADE_ENV} must be a positive integer, not {override!r}") from None
+    span = settings["phenomenon_fade_after_unseen"]
+    if not isinstance(span, int) or isinstance(span, bool) or span < 1:
+        raise ValueError("[world_entries].phenomenon_fade_after_unseen must be a positive integer")
+    for key in ("near_duplicate_threshold", "near_duplicate_note_threshold"):
+        value = settings[key]
+        if type(value) not in (int, float) or not 0 < value <= 1:
+            raise ValueError(f"[world_entries].{key} must be greater than 0 and at most 1")
+    if settings["near_duplicate_note_threshold"] >= settings["near_duplicate_threshold"]:
+        raise ValueError("[world_entries].near_duplicate_note_threshold must be below near_duplicate_threshold")
     return settings
 
 

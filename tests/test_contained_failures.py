@@ -92,6 +92,7 @@ THRUM = ("A heavy, rhythmic thrumming vibrates through the silt of the lake bed,
          "to the darkness and causing the underwater reeds to stand more rigid.")
 SEEDLING = "The potted seedling has settled more deeply into its terracotta base, its stem holding itself with a new, rigid strength."
 WHERE = [{"type": "place", "id": "The Deep"}]
+KIND = {"kind": "phenomenon", "fade_after_unseen": None}  # G6: every appended or revised entry has a kind
 
 
 def _world_entries() -> list[dict]:
@@ -109,10 +110,12 @@ def _check_entries(ops: dict) -> list[str]:
 def test_reply_item_error_names_its_place_in_the_reply_and_quotes_it():
     """Test 2 replay, Episode 5: the 7th appended item cited an unsupplied episode; the old
     message said append[7], which the model read as numbered world entry 7 (the seedling)."""
-    appends = [{"text": f"New thing {n}.", "where": WHERE, "experiences": source("episode-005")} for n in range(1, 7)]
-    appends.append({"text": THRUM, "where": WHERE, "experiences": source("episode-001", "The Settling began.")})
+    appends = [{**KIND, "text": f"New thing {n}.", "where": WHERE, "experiences": source("episode-005")} for n in range(1, 7)]
+    # (Not entry 1's own text: an append repeating an active entry is its own error.)
+    appends.append({**KIND, "text": THRUM.replace("heavy", "low"), "where": WHERE,
+                    "experiences": source("episode-001", "The Settling began.")})
     assert _check_entries({"append": appends}) == [
-        'world_entries.append, the 7th item you sent (text "A heavy, rhythmic thrumming vibrates through the silt of the..."): '
+        'world_entries.append, the 7th item you sent (text "A low, rhythmic thrumming vibrates through the silt of the..."): '
         "experiences cite episode 'episode-001', which is not an episode ID this call can cite; citable episode IDs: "
         "['episode-004', 'episode-005']. An earlier episode becomes citable once it is requested in lookup_episodes and supplied."]
 
@@ -137,7 +140,7 @@ def test_schema_errors_count_reply_items_from_one_and_quote_them():
 
 def test_revise_repeating_an_active_entry_it_does_not_replace_is_rejected():
     """The same replay's retry: revise replace [7] (the seedling) with entry 1's text."""
-    revise = {"replace": [7], "text": THRUM, "where": WHERE, "experiences": source("episode-005")}
+    revise = {**KIND, "replace": [7], "text": THRUM, "where": WHERE, "experiences": source("episode-005")}
     assert _check_entries({"revise": [revise]}) == [
         'world_entries.revise, the 1st item you sent (text "A heavy, rhythmic thrumming vibrates through the silt of the..."): '
         'text is the same as item 1 of the numbered `world_entries` list ("A heavy, rhythmic thrumming vibrates through the '
@@ -173,6 +176,68 @@ def test_revise_repeat_check_covers_resident_lists_and_world_items():
     assert errors == ['open_mysteries.revise, the 1st item you sent (text "What taps the post?"): text is the same as '
                       'item 1 of the numbered `open_mysteries` list ("What taps the post?"), which replace [2] does not '
                       "include. A revise's text may not repeat an active item it does not replace; to revise item 1, put 1 in replace."]
+
+
+# ---- 1c. Duplicate appends (Test 4 fade2: the Deep hum written twice in identical words) ----
+
+HUM = "A rhythmic, low-frequency hum emanates from the deep silt, causing the underwater reeds to sway in synchronized, mathematical arcs."
+HUM_LABEL = 'the 1st item you sent (text "A rhythmic, low-frequency hum emanates from the deep silt...")'
+
+
+def _entry(text: str, **extra) -> dict:
+    return {**KIND, "text": text, "where": WHERE, "experiences": source("episode-005"), **extra}
+
+
+def test_an_append_repeating_an_active_entry_is_rejected():
+    assert _check_entries({"append": [_entry("  " + THRUM.lower().replace(" ", "  "))]}) == [
+        'world_entries.append, the 1st item you sent (text "a heavy, rhythmic thrumming vibrates through the silt of the..."): '
+        'text is the same as item 1 of the numbered `world_entries` list ("A heavy, rhythmic thrumming vibrates through '
+        'the silt of the..."). An append may not repeat an active item; to change item 1, revise it with 1 in replace instead.']
+
+
+def test_an_append_repeating_another_append_is_rejected():
+    assert _check_entries({"append": [_entry(HUM), _entry(HUM.upper())]}) == [
+        'world_entries.append, the 2nd item you sent (text "A RHYTHMIC, LOW-FREQUENCY HUM EMANATES FROM THE DEEP SILT..."): '
+        f"text is the same as world_entries.append, {HUM_LABEL}. An append may not repeat another append in this draft; "
+        "send the entry once."]
+
+
+def test_an_append_repeating_a_revise_in_the_same_draft_is_rejected():
+    """The fade2 shape: entry 1 revised to the hum, and the hum appended beside it."""
+    errors = _check_entries({"revise": [_entry(HUM, replace=[1])], "append": [_entry(HUM)]})
+    assert errors == [
+        f"world_entries.append, {HUM_LABEL}: text is the same as world_entries.revise, {HUM_LABEL}. An append may not "
+        "repeat a revise in this draft; the revise already gives the existing entry this text, so leave the append out."]
+
+
+def test_near_duplicate_appends_pass():
+    near = [_entry(HUM), _entry(HUM.rstrip(".")  + " below the dock."), _entry(THRUM.replace("heavy", "low"))]
+    assert _check_entries({"append": near, "revise": [_entry(HUM.replace("hum", "drone"), replace=[1])]}) == []
+
+
+def test_duplicate_append_check_covers_world_growth_and_resident_lists():
+    import venus_world_passes as vworld
+    from test_world_passes import empty_growth
+    mysteries = [{"text": "What taps the post?", "experiences": source(), "history": []}]
+    growth = empty_growth()
+    growth["open_mysteries"]["append"] = [{"text": "what taps the  post?", "experiences": source()}]
+    assert vworld.validate_growth_reply(growth, mysteries, [], {"episode-001"}, vchron._check_story_dates) == [
+        'open_mysteries.append, the 1st item you sent (text "what taps the post?"): text is the same as item 1 of the '
+        'numbered `open_mysteries` list ("What taps the post?"). An append may not repeat an active item; to change '
+        "item 1, revise it with 1 in replace instead."]
+    character = {"world": {"knowledge": ["The dock creaks at night."]},
+                 "relationships": {"octopus": {"ways": ["We share the warm stone."]}}}
+    reply = resident_and_story_reply("chronicler.resident.cat")
+    reply["world_knowledge"]["append"] = [{"text": "The reeds lean.", "experiences": SRC},
+                                          {"text": "The reeds  lean.", "experiences": SRC}]
+    reply["relationship_updates"] = [{"who": "octopus", "regard": None, "ways_append": [
+        {"text": "we share the warm stone.", "experiences": SRC}], "ways_revise": [], "ways_remove": [], "closeness_delta": None}]
+    assert vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", {"octopus"}) == [
+        'world_knowledge.append, the 2nd item you sent (text "The reeds lean."): text is the same as world_knowledge.append, '
+        'the 1st item you sent (text "The reeds lean."). An append may not repeat another append in this draft; send the entry once.',
+        'relationship_updates[who=octopus].ways_append, the 1st item you sent (text "we share the warm stone."): text is the '
+        'same as item 1 of the numbered `ways` list for octopus ("We share the warm stone."). An append may not repeat an '
+        "active item; to change item 1, revise it with 1 in replace instead."]
 
 
 STARTED = ("A note started in this reply has no ID until code assigns one after the reply, so no item in the reply can "

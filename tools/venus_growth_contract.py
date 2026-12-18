@@ -117,6 +117,8 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                 elif op == "remove":
                     errors.extend(vtargets.check_targets(where, "index", item.get("index"),
                                                          len(current), touched, list_name=list_name, single=True))
+        errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
+                                                       list_name=list_name, op_names=names))
     numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
              "The numbered `world.knowledge` list")
     wk = obj.get("world_knowledge") if isinstance(obj.get("world_knowledge"), dict) else {}

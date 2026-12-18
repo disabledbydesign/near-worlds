@@ -76,20 +76,66 @@ def normalize_text(text: Any) -> str:
 
 
 def duplicate_errors(where: str, text: Any, targets: Any, current_texts: list[str], *, list_name: str) -> list[str]:
-    """A revise whose text equals an active numbered item it does not replace.
+    """A revise whose text equals an active numbered item it does not replace, or an append
+    (``targets`` None) whose text equals any active numbered item.
 
     Compared after collapsing whitespace and ignoring case; ``targets`` is the revise's
     ``replace`` list (already valid), ``current_texts`` the numbered items' texts in order.
     """
-    if not isinstance(text, str) or not text.strip() or not isinstance(targets, list):
+    if not isinstance(text, str) or not text.strip() or not (targets is None or isinstance(targets, list)):
         return []
     own = normalize_text(text)
     errors = []
     for number, existing in enumerate(current_texts, 1):
-        if number not in targets and normalize_text(existing) == own:
+        if normalize_text(existing) != own:
+            continue
+        if targets is None:
+            errors.append(f"{where}: text is the same as item {number} of {_bare(list_name)} ({quote(existing)}). "
+                          f"An append may not repeat an active item; to change item {number}, revise it with "
+                          f"{number} in replace instead.")
+        elif number not in targets:
             errors.append(f"{where}: text is the same as item {number} of {_bare(list_name)} "
                           f"({quote(existing)}), which replace {json.dumps(targets)} does not include. A revise's text "
                           f"may not repeat an active item it does not replace; to revise item {number}, put {number} in replace.")
+    return errors
+
+
+def append_duplicate_errors(field: str, ops: Any, current_texts: list[str], *, list_name: str,
+                            op_names: dict[str, str] | None = None) -> list[str]:
+    """Appends in one draft that repeat text already there (G6 test 4: the Deep hum written twice).
+
+    An append may not repeat an active numbered item, an earlier append in the same draft,
+    or the text of a revise in the same draft. Compared as in ``duplicate_errors``.
+    ``ops`` holds ``append`` and ``revise`` lists; ``op_names`` gives the names the reply
+    itself uses in labels (``ways_append``, ``ways_revise``).
+    """
+    if not isinstance(ops, dict):
+        return []
+    names = op_names or {}
+
+    def texts(operation: str) -> list[tuple[str, str]]:
+        items = ops.get(operation)
+        out = []
+        for pos, item in enumerate(items if isinstance(items, list) else [], 1):
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                out.append((reply_item(f"{field}.{names.get(operation, operation)}", pos, item), item["text"]))
+        return out
+
+    revises = [(label, normalize_text(text)) for label, text in texts("revise")]
+    errors: list[str] = []
+    earlier: list[tuple[str, str]] = []
+    for where, text in texts("append"):
+        errors.extend(duplicate_errors(where, text, None, current_texts, list_name=list_name))
+        own = normalize_text(text)
+        for other, other_text in earlier:
+            if other_text == own:
+                errors.append(f"{where}: text is the same as {other}. An append may not repeat another append "
+                              "in this draft; send the entry once.")
+        for other, other_text in revises:
+            if other_text == own:
+                errors.append(f"{where}: text is the same as {other}. An append may not repeat a revise in this "
+                              "draft; the revise already gives the existing entry this text, so leave the append out.")
+        earlier.append((where, own))
     return errors
 
 

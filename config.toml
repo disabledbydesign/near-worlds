@@ -71,6 +71,15 @@ consolidation_after_observations = 3
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"
 
+# Standing world entries (G6). Code fades a `phenomenon` entry once it has gone
+# this many episodes in a row without being seen; an entry's own
+# `fade_after_unseen = 1` shortens it. Lasting changes are never faded by code.
+# The environment variable VENUS_PHENOMENON_FADE overrides this for one run.
+[world_entries]
+phenomenon_fade_after_unseen = 2
+# Provisional cosine thresholds. Log the lower band for close reading before tuning the retry threshold.
+near_duplicate_threshold = 0.92
+near_duplicate_note_threshold = 0.82
 # First contact (narrator.first_contact) is shown each catcher's body lines and what they
 # sense well or poorly. With first_contact_sensing_only, lines the sheet labels as a
 # startle or alarm are left out, and so is the Inkblob's form vocabulary, whose entries are

@@ -18,7 +18,7 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"world_entries": {"append": [], "revise": [], "fade": []}, "lookup_episodes": [], "withdraw_staged_changes": []}
+    return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}, "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def empty_growth(signal: dict | None = None) -> dict:
@@ -86,7 +86,7 @@ def run(sandbox, caller, **kw):
                                  apply=True, no_embed=True, caller=caller, verbose=False, **kw)
 
 
-DOCK_ENTRY = {"text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
+DOCK_ENTRY = {"kind": "lasting_change", "fade_after_unseen": None, "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
 MYSTERY = {"text": "Why the lantern glass answers the mist is not yet known.", "experiences": source()}
 

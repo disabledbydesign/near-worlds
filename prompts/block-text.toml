@@ -255,6 +255,13 @@ recent_kinds_item = "- Episode {episode}: {kinds}"
 record_request = "Tend `world_entries` for Episode {episode} and return JSON."
 growth_request = "Tend the world's open mysteries, developing notes, emerging themes, signals, and proposals for Episode {episode} and return JSON."
 world_entries_heading = "## What the world holds now (numbered `world_entries`)"
+# Gemini brief 12 §3: optional suffixes next to numbered entries.
+entry_kind_lasting_change = ""
+entry_kind_phenomenon = ""
+# Gemini brief 12 §4: retry label with {new} (append text) and {close} (entry number and text).
+near_duplicate_append = ""
+# Gemini brief 12 §5: retry label for a sky-only phenomenon, optionally with {text}.
+sky_only_phenomenon = ""
 none_yet = "None yet."
 anchors_heading = "## Exact IDs for `where`"
 episodes_heading = "## World-authorized episode IDs"

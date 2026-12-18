@@ -69,7 +69,7 @@ import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
-from venus_world_entries import (active_world_entries, apply_world_entries_ops, entry_age_nights,
+from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops, entry_age_nights,
     render_anchor_vocabulary, render_numbered_world_entries,
     validate_world_entries_reply as _validate_world_entries_reply)  # noqa: E402
 
@@ -1850,7 +1850,10 @@ def validate_and_prepare_updates(
             # Pass 2 already enforced the three-episode rule on new theme changes;
             # standing themes from earlier episodes are carried as they are.
             try:
-                entries = apply_world_entries_ops(entries, world_reply["world_entries"])
+                entries = apply_world_entries_ops(entries, world_reply["world_entries"], world_reply.get("entry_checks"),
+                                                  f"episode-{episode_num:03d}")
+                # G6: phenomena unseen for their span, as the world passes computed them.
+                entries = apply_code_fades(entries, world_reply.get("code_fades"), f"episode-{episode_num:03d}")
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
                 # A promoted note becomes a new theme carrying the note's experiences; the note is quieted.
                 promoted = vworld.promoted_themes(world_notes, world_reply.get("world_developing_notes"))
@@ -2572,6 +2575,7 @@ def run_chronicler(
     force: bool = False,
     dry_run: bool = False,
     no_embed: bool = False,
+    embed_world_entries: bool | None = None,
     caller: ModelCaller | None = None,
     model_name: str = "gemma4:26b",
     rerender_transcript: bool = True,
@@ -2708,6 +2712,11 @@ def run_chronicler(
                                "episodes": prior_world_episodes + [{
                                    "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
                                    "details": world_details, "perspective_mode": perspective_mode}]}
+        entry_embedder = None
+        check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
+        if check_entry_meaning and not dry_run:
+            embedding_cfg = config.embedding_settings()
+            entry_embedder = vm.OllamaEmbedder(model=embedding_cfg["model"], url=embedding_cfg["url"], num_gpu=0)
         world_passes = vworld.WorldPasses(
             record_prompt=world_prompts[vworld.RECORD_LABEL].verbatim,
             growth_prompt=world_prompts[vworld.GROWTH_LABEL].verbatim,
@@ -2716,7 +2725,10 @@ def run_chronicler(
             signal={"active_signal_for_diviner": prior_ledger.get("active_deep_signal"),
                     "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
             places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
-            recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates)
+            recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
+            entry_embedder=entry_embedder,
+            tonight_slice=next(b.text for b in world_prompts[vworld.RECORD_LABEL].blocks
+                               if b.block_id == "chronicler_world_episode"))
     else:
         continuity["world"] = copy.deepcopy(reused_world["ledger"]["continuity"]["world"])
     role_dir = REPO / "prompts" / "roles"
@@ -2965,6 +2977,13 @@ def run_chronicler(
         world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
                                      max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
         world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
+        world_diagnostics = {
+            "world_entry_checks": world_run["entry_checks"],
+            "world_code_fades": {
+                "phenomenon_fade_after_unseen": world_run["phenomenon_fade_after_unseen"],
+                "fades": world_run["code_fades"],
+            },
+        }
         call_timings.update(world_run["timings"])
         if world_run.get("growth_failure"):
             failure = world_run["growth_failure"]
@@ -2983,6 +3002,9 @@ def run_chronicler(
     else:
         world_record_reply = reused_world["summary"]["world_record_reply"]
         world_reply = reused_world["summary"]["world_reply"]
+        world_diagnostics = {key: reused_world["summary"][key]
+                             for key in ("world_entry_checks", "world_code_fades")
+                             if key in reused_world["summary"]}
     # ---- Step C: Story Chronicler call (dedicated multi-paragraph episode story) ----
     if reused_story is None:
         s_msgs = [
@@ -3020,7 +3042,10 @@ def run_chronicler(
         resident_replies = reused_residents["summary"]["resident_replies"]
         record_replies = reused_residents["summary"]["resident_record_replies"]
     prepared_world_reply = None if reused_world is not None else {
-        **copy.deepcopy(world_reply), "world_entries": copy.deepcopy(world_record_reply["world_entries"])
+        **copy.deepcopy(world_reply),
+        "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
+        "entry_checks": copy.deepcopy(world_record_reply.get("entry_checks") or []),
+        "code_fades": copy.deepcopy(world_run["code_fades"]),
     }
     prepared = validate_and_prepare_updates(
         ep=ep,
@@ -3221,6 +3246,7 @@ def run_chronicler(
                 "resident_replies": resident_replies,
                 "resident_record_replies": record_replies,
                 "world_record_reply": world_record_reply,
+                **world_diagnostics,
                 "world_reply": world_reply,
                 "story_reply": story_reply,
                 "proposals": prepared["proposals"],
@@ -3243,6 +3269,7 @@ def run_chronicler(
             "resident_replies": resident_replies,
             "resident_record_replies": record_replies,
             "world_record_reply": world_record_reply,
+            **world_diagnostics,
             "world_reply": world_reply,
             "story_reply": story_reply,
             "proposals": prepared["proposals"],
@@ -3285,6 +3312,7 @@ def run_chronicler(
         "resident_replies": resident_replies,
         "resident_record_replies": record_replies,
         "world_record_reply": world_record_reply,
+        **world_diagnostics,
         "world_reply": world_reply,
         "story_reply": story_reply,
         "proposals": prepared["proposals"],

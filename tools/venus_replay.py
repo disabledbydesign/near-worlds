@@ -221,7 +221,7 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
 
 
 def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None,
-              passes=CHRONICLE_PASSES, reuse=None):
+              passes=CHRONICLE_PASSES, reuse=None, embed_world_entries=False):
     """Replay consecutive episodes, stopping at the first hold or preview.
 
     An episode that applied with contained failures (a call's own changes dropped, its
@@ -252,7 +252,8 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
     out_dir.mkdir(parents=True, exist_ok=True)
     metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
                 'perspective_mode': config.perspective_mode(), 'settings': settings or {}, 'passes': passes,
-                'reuse': str(reuse) if reuse is not None else None, 'results': []}
+                'reuse': str(reuse) if reuse is not None else None,
+                'embed_world_entries': embed_world_entries, 'results': []}
     def save():
         (out_dir / 'replay.json').write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     try:
@@ -272,6 +273,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
                 result = chronicler.run_chronicler(
                     ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding',
                     story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
+                    embed_world_entries=embed_world_entries,
                     caller=None if dry_run else caller_factory(), confirm_mode_change=False, **reuse_options,
                 )
                 if dry_run:
@@ -674,6 +676,8 @@ def main(argv=None):
     p.add_argument('--passes', nargs='+', metavar='PASS', default=CHRONICLE_PASSES,
                    help='world (both passes), resident (including consolidation), and/or story; default all')
     p.add_argument('--reuse', metavar='NAME', help='applied replay folder in private/replays for skipped passes')
+    p.add_argument('--embed-world-entries', action='store_true',
+                   help='check for near-duplicate world entries with the local CPU embedding model')
     p.add_argument('--model', default='gemma4:26b')
     p.add_argument('--num-ctx', type=int, default=65536)
     p.add_argument('--temperature', type=float, default=0.5)
@@ -744,6 +748,7 @@ def main(argv=None):
         reuse = _inside(private / 'replays' / args.reuse, private / 'replays') if args.reuse else None
         passes = [group for part in args.passes for group in part.split(',')]
         result = chronicle(pilot, output, episodes, dry_run=args.dry_run, passes=passes, reuse=reuse,
+                           embed_world_entries=args.embed_world_entries,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")
         for r in result['results']:
