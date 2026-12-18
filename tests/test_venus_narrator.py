@@ -547,15 +547,53 @@ def test_first_contact_retries_and_records_fallback(tmp_path, failure):
     assert (tmp_path / "narrator-first-contact-r1-retry-reply.txt").exists()
 
 
-def test_first_contact_inkblob_vocabulary_and_no_private_material():
+@pytest.mark.parametrize("sensing_only", [True, False])
+def test_first_contact_inkblob_vocabulary_and_no_private_material(monkeypatch, sensing_only):
+    monkeypatch.setattr(vctx.config, "narrator_settings", lambda: {"first_contact_sensing_only": sensing_only})
     catch = {"resident": "inkblob", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
     _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
     chars["inkblob"]["world"]["knowledge"].append("PRIVATE_MEMORY_MARKER")
     prompt = vctx.assemble_context("narrator.first_contact", characters_override=chars,
         narrator_data={"catches": [catch], "memories": ["SECRET_MEMORY"], "journals": ["SECRET_JOURNAL"]}).verbatim
-    assert "How this form moves and senses:" in prompt
-    assert chars["inkblob"]["body"]["form_vocabulary"][0] in prompt
+    # S2: the Inkblob's form vocabulary is all feeling-shapes, so sensing-only shows only what it senses.
+    assert ("How this form moves and senses:" in prompt) is not sensing_only
+    assert all((line in prompt) is not sensing_only for line in chars["inkblob"]["body"]["form_vocabulary"])
+    assert "Senses well:" in prompt and chars["inkblob"]["stats"]["perception"]["good_at"][0] in prompt
     assert all(marker not in prompt for marker in ("PRIVATE_MEMORY_MARKER", "SECRET_MEMORY", "SECRET_JOURNAL"))
+
+
+@pytest.mark.parametrize("sensing_only", [True, False])
+def test_first_contact_sensing_only_drops_startle_lines_whole(monkeypatch, sensing_only):
+    monkeypatch.setattr(vctx.config, "narrator_settings", lambda: {"first_contact_sensing_only": sensing_only})
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    chars["cat"]["body"]["physical_vocabulary"] = [
+        "look: COAT", "ears: SENSING_EARS", "posture & startle: STARTLE_LINE", "voice: ALARM_FREE", "STARTLE or Alarm: CAPS_LINE"]
+    catch = {"resident": "cat", "place": "The Study", "happening": "A ripple", "strength": "edge", "text": "A faint ripple."}
+    assembled = vctx.assemble_context("narrator.first_contact", characters_override=chars, narrator_data={"catches": [catch]})
+    prompt = assembled.verbatim
+    assert "COAT" not in prompt and "ears: SENSING_EARS" in prompt and "voice: ALARM_FREE" in prompt
+    assert ("STARTLE_LINE" in prompt) is not sensing_only and ("CAPS_LINE" in prompt) is not sensing_only
+    assert any("withheld from first contact" in w for w in assembled.withheld) is sensing_only
+
+
+def test_first_contact_sensing_only_on_the_real_sheets():
+    _, chars = vctx.load_characters(vnarr.config.story_paths()["worldbuilding"])
+    for rid, character in chars.items():
+        kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
+        kept, dropped = vctx.first_contact_body_lines(character, kind, True)
+        every = [str(i) for i in (character.get("body") or {}).get(kind) or [] if not str(i).lower().startswith("look:")]
+        assert sorted(kept + dropped) == sorted(every)  # whole lines, wording untouched
+        assert not any(vctx._REACTION_LABEL.search(line.partition(":")[0]) for line in kept)
+        if rid == "inkblob":
+            assert kept == []
+
+
+def test_narrator_settings_default_and_validation(monkeypatch):
+    monkeypatch.setattr(vnarr.config, "_merged_section", lambda section: {})
+    assert vnarr.config.narrator_settings() == {"first_contact_sensing_only": False}
+    monkeypatch.setattr(vnarr.config, "_merged_section", lambda section: {"first_contact_sensing_only": "yes"})
+    with pytest.raises(ValueError):
+        vnarr.config.narrator_settings()
 
 
 def test_first_contact_example_input():

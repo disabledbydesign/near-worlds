@@ -60,3 +60,12 @@ entry_age_long_ago_after = 10
 # Continuity checks are introduced in Stage 5.
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"
+
+# First contact (narrator.first_contact) is shown each catcher's body lines and what they
+# sense well or poorly. With first_contact_sensing_only, lines the sheet labels as a
+# startle or alarm are left out, and so is the Inkblob's form vocabulary, whose entries are
+# all ways it shows a feeling. The step describes what reaches the body, not how it reacts.
+[narrator]
+# Off by default: a test approach. It leaves the Inkblob with no body lines, and reaction
+# wording still sits inside kept lines on other sheets (plan 4.8).
+first_contact_sensing_only = false

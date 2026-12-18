@@ -1015,8 +1015,68 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
     }
 
 
+_STATE_SUFFIXES = ("osity", "ness", "ity", "ful", "ous", "ive", "ing", "ed", "y")
+
+
+def _state_stem(word: str) -> str:
+    """A rough stem for a mood or state word, so "curious" meets "curiosity" and "playful" meets "playing"."""
+    w = word.strip().lower()
+    for suffix in _STATE_SUFFIXES:
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            return w[: -len(suffix)]
+    return w
+
+
+def _body_lines(character: dict) -> list[str]:
+    body = character.get("body") or {}
+    return [str(item) for kind in ("physical_vocabulary", "form_vocabulary")
+            for item in (body.get(kind) or character.get(kind) or [])]
+
+
+def mood_tells(character: dict, mood: str | None) -> list[str]:
+    """The sheet's own body tells for a mood, as written, or [] (S1 plumbing).
+
+    Sheets have no per-mood tells; they sit inside the body vocabulary in two shapes. A line whose
+    label names the state ("learning & curiosity: ...") is a tell as a whole. Otherwise a clause
+    whose "when ..." names the state is one, kept with its line's label ("ears: pricking forward
+    when curious"). Stems must be equal, so "wary" never meets "warmth".
+    """
+    if not mood:
+        return []
+    target = _state_stem(mood)
+    tells: list[str] = []
+    for line in _body_lines(character):
+        label, sep, content = line.partition(":")
+        if not sep:
+            label, content = "", line
+        prefix = f"{label.strip()}: " if label.strip() else ""
+        if any(_state_stem(w) == target for w in re.findall(r"[A-Za-z-]+", label)):
+            tells.append(line.strip())
+            continue
+        for clause in re.split(r"[,;—]", content):
+            m = re.search(r"\bwhen\s+(.+)$", clause.strip())
+            if m and any(_state_stem(w) == target for w in re.findall(r"[A-Za-z-]+", m.group(1))):
+                tells.append(prefix + clause.strip())
+    return tells
+
+
 def _holding_line(ctx: dict, holding: dict) -> str:
-    return _t(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"])
+    """A failed holding roll, as the resident reads it. `[holding] reaction` may also use {mood}
+    (the resident's rolled mood) and {mood_tells} (the sheet's tells for it, possibly empty); an
+    optional `[holding] mood_tell` line ({mood}, {tells}) follows only when tells exist (S1)."""
+    mood = ctx.get("mood") or ""
+    character = (ctx.get("characters") or {}).get(ctx.get("resident_id")) or {}
+    tells = mood_tells(character, mood)
+    line = _t(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"],
+              mood=mood, mood_tells="; ".join(tells))
+    if tells and "mood_tell" in (ctx["block_text"].get("holding") or {}):
+        line += "\n" + _t(ctx, "holding.mood_tell", mood=mood, tells="; ".join(tells))
+    return line
+
+
+def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) -> str:
+    """One filled line from prompts/block-text.toml, for wording code places outside an assembled context."""
+    return _t({"block_text": load_block_text(prompts_dir), "block_text_used": set()}, key, **values)
 
 
 def _resident_place_label(ctx: dict, place: str) -> str:
@@ -1294,26 +1354,59 @@ def _bullets(ctx: dict, items: Any) -> str:
     return "\n".join("- " + i for i in items) if items else _t(ctx, "first_contact.none")
 
 
+_REACTION_LABEL = re.compile(r"\b(startle|startled|alarm)\b", re.IGNORECASE)
+
+
+def first_contact_body_lines(character: dict, kind: str, sensing_only: bool) -> tuple[list[str], list[str]]:
+    """(kept, dropped) body lines for first contact. "look:" lines are always left out.
+
+    With `sensing_only` (S2), a line whose label (the text before its first colon) names a
+    startle or alarm is dropped, and so is all of a `form_vocabulary` (the Inkblob's), whose
+    entries are, by the sheet's own design, the shapes it takes for a feeling. Lines are kept
+    or dropped whole; no line's wording is cut.
+    """
+    body = character.get("body") or {}
+    kept, dropped = [], []
+    for item in body.get(kind) or character.get(kind) or []:
+        text = str(item)
+        label = text.partition(":")[0] if ":" in text else ""
+        if text.lstrip().lower().startswith("look:"):
+            continue
+        if sensing_only and (kind == "form_vocabulary" or _REACTION_LABEL.search(label)):
+            dropped.append(text)
+        else:
+            kept.append(text)
+    return kept, dropped
+
+
 def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
     catches = (ctx.get("narrator_data") or {}).get("catches") or []
+    sensing_only = config.narrator_settings()["first_contact_sensing_only"]
     lines = [_t(ctx, "first_contact.heading")]
+    dropped_by_resident: dict[str, list[str]] = {}
     for catch in catches:
         rid = catch["resident"]
         character = ctx["characters"][rid]
-        body = character.get("body") or {}
         kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
-        vocab = [item for item in (body.get(kind) or character.get(kind) or [])
-                 if not str(item).lstrip().lower().startswith("look:")]
+        vocab, dropped = first_contact_body_lines(character, kind, sensing_only)
+        if dropped:
+            dropped_by_resident[rid] = dropped
         perception = (character.get("stats") or {}).get("perception") or {}
         lines += ["", _t(ctx, "first_contact.resident", resident=rid, name=ctx["cast"][rid]["name"]),
                   _t(ctx, "first_contact.place", place=catch["place"]),
                   _t(ctx, "first_contact.happening", happening=catch["happening"]),
                   _t(ctx, "first_contact.strength", strength=catch["strength"]),
-                  _t(ctx, "first_contact.caught_text", text=catch["text"]),
-                  _t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)),
-                  _t(ctx, "first_contact.good_at", items=_bullets(ctx, perception.get("good_at"))),
+                  _t(ctx, "first_contact.caught_text", text=catch["text"])]
+        # Sensing-only leaves the Inkblob no body lines; its heading is then left out, not shown empty.
+        if vocab or not sensing_only:
+            lines.append(_t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)))
+        lines += [_t(ctx, "first_contact.good_at", items=_bullets(ctx, perception.get("good_at"))),
                   _t(ctx, "first_contact.poor_at", items=_bullets(ctx, perception.get("poor_at")))]
-    return "\n".join(lines), "round catches and character sensory vocabulary", {"catch_count": len(catches)}
+    if dropped_by_resident:
+        ctx["withheld"].append("Startle, alarm and feeling-shape body lines withheld from first contact (sensing only): "
+                               + "; ".join(f"{rid}: {len(d)}" for rid, d in dropped_by_resident.items()))
+    return "\n".join(lines), "round catches and character sensory vocabulary", {
+        "catch_count": len(catches), "sensing_only": sensing_only, "body_lines_dropped": dropped_by_resident}
 
 
 def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:

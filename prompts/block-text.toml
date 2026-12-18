@@ -165,8 +165,10 @@ what = "**What you visibly saw and caught from them:** {what}"
 landed = "**How the gesture landed for you:** {landed}"
 
 [holding]
-# A failed holding roll, in a round or an exchange.
-reaction = "**Your body reacted before you could choose:** {reaction} (This moment touched: {touched}.)"
+# A failed holding roll, in a round or an exchange (Option 1B + S1).
+reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+# The `reaction` code writes for an exchange's failed holding roll (no narrator call writes one there).
+exchange_reaction = "Startled by the sudden movement from {speaker}, your body recoiled before you could choose."
 
 [journal]
 place = "You are ending this episode at **{place}**."
