@@ -368,3 +368,96 @@ def test_cli_diviner_rejects_extra_day_outside_private(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         replay.main(['diviner', '--pilot', 'safe', '--name', 'safe', '--extra-day', 'old=../../outside/day-on-venus.json'])
     assert exc.value.code == 2
+
+def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, monkeypatch):
+    from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir
+    from test_world_passes import DOCK_ENTRY, empty_record, resident_and_story_reply, scripted, source
+
+    pilot = tmp_path / "p"
+    wb, story = _copy_world_sandbox(pilot / "world")
+    _stage_structured_maps(wb)
+    write(pilot / "pilot.json", json.dumps({"episodes": [1, 2]}))
+
+    def replies(number, calls=None, allowed=replay.CHRONICLE_PASSES, original_pilot=False):
+        entry = dict(DOCK_ENTRY, text=f"Faint ripples under the dock, passage {number}.",
+                     experiences=source(f"episode-{number:03d}"))
+        record = empty_record()
+        record["world_entries"]["append"].append(entry)
+
+        def override(label):
+            group = "world" if ".world" in label else "story" if label == "chronicler.story" else "resident"
+            assert group in allowed, label
+            if label == "chronicler.resident.cat":
+                reply = resident_and_story_reply(label)
+                piling = "first" if original_pilot else "third"
+                reply["world_knowledge"]["append"] = [
+                    {"text": f"The {piling} piling stirred in passage {number}.", "experiences": source(f"episode-{number:03d}")}
+                ]
+                return reply
+            if label == "chronicler.story":
+                return {"episode_story": f"Ripples rose under the dock, passage {number}."}
+            return None
+
+        return scripted(record=record, calls=calls, override=override)
+
+    for n in (1, 2):
+        run = pilot / "runs" / f"episode-{n:03d}-day"
+        ep_dir = run / "episode"
+        synthetic, div = _synthetic_episode_dir(run, wb)
+        episode = json.loads((synthetic / "episode.json").read_text(encoding="utf-8"))
+        episode["episode"] = n
+        write(ep_dir / "episode.json", json.dumps(episode))
+        write(run / "diviner" / "divination.json", json.dumps(div))
+        summary = replay.chronicler.run_chronicler(
+            ep_dir=ep_dir, story_dir=story, worldbuilding=wb, divination=div,
+            apply=True, no_embed=True, verbose=False, caller=replies(n, original_pilot=True),
+        )
+        assert summary["mode"] == "applied"
+
+    def run(out, passes=replay.CHRONICLE_PASSES, reuse=None):
+        numbers = iter((1, 2))
+        calls = []
+        result = replay.chronicle(
+            pilot, out, [1, 2], dry_run=False, passes=passes, reuse=reuse,
+            caller_factory=lambda: replies(next(numbers), calls=calls, allowed=passes),
+        )
+        assert [row["status"] for row in result["results"]] == ["applied", "applied"], result["results"]
+        return result, calls
+
+    base = tmp_path / "base"
+    run(base)
+    previous = tree(base)
+    expected_state = tree(base / "world/story/state")
+    expected_ledger = json.loads(expected_state.pop("ledger.json"))
+    expected_sheets = tree(base / "world/worldbuilding/characters")
+    for passes in (("world",), ("resident",), ("story",), ("world", "story")):
+        subset = tmp_path / "-".join(passes)
+        result, calls = run(subset, passes, base)
+        assert calls and result["passes"] == list(passes) and result["reuse"] == str(base)
+        state = tree(subset / "world/story/state")
+        assert json.loads(state.pop("ledger.json")) == expected_ledger
+        assert state == expected_state
+        assert tree(subset / "world/worldbuilding/characters") == expected_sheets
+        for n in (1, 2):
+            summary = replay._read_json(subset / "runs" / f"episode-{n:03d}-day" / "episode/chronicler-summary.json")
+            assert summary["episode_digest"] == f"Ripples rose under the dock, passage {n}."
+            ledger_path = (subset / "runs" / f"episode-{n:03d}-day" /
+                           "episode/chronicler/chronicler-preview/state/ledger.json")
+            ledger = replay._read_json(ledger_path)
+            resident_history = ledger["continuity"]["residents"]["cat"]["episodes"]
+            assert [episode["episode"] for episode in resident_history] == list(range(1, n + 1))
+    assert tree(base) == previous
+
+    bad = tmp_path / "bad"
+    other_mode = "situated_knowledge" if replay.config.perspective_mode() == "multinatural" else "multinatural"
+    with monkeypatch.context() as m:
+        m.setattr(replay.config, "perspective_mode", lambda: other_mode)
+        with pytest.raises(ValueError, match="current perspective mode"):
+            replay.chronicle(pilot, bad, [1, 2], dry_run=False, passes=["world"], reuse=base,
+                             caller_factory=lambda: pytest.fail("preflight should reject the perspective mismatch"))
+    summary = base / "runs/episode-002-day/episode/chronicler-summary.json"
+    summary.unlink()
+    with pytest.raises(ValueError, match="Cannot reuse episode 2"):
+        replay.chronicle(pilot, bad, [1, 2], dry_run=False, passes=["world"], reuse=base,
+                         caller_factory=lambda: pytest.fail("preflight should run before constructing a caller"))
+    assert not bad.exists()

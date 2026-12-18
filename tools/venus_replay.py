@@ -104,7 +104,124 @@ def _runs(pilot_dir, episodes):
     return runs
 
 
-def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None):
+CHRONICLE_PASSES = ("world", "resident", "story")
+APPLIED = ("applied", "applied_with_contained_failures")
+
+
+def _read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
+    """Load each skipped pass's applied state before any live work starts."""
+    try:
+        meta = _read_json(_inside(reuse / "replay.json", reuse))
+        if (meta.get("dry_run") is not False or Path(meta["source_pilot"]).resolve() != pilot_dir
+                or meta["episodes"][:len(episodes)] != episodes):
+            raise ValueError("Reuse needs an applied replay of the same pilot starting at the same episode")
+        if "perspective_mode" in meta and meta["perspective_mode"] != config.perspective_mode():
+            raise ValueError("Reuse needs a replay in the current perspective mode")
+        applied = {item["episode"] for item in meta["results"] if item["status"] in APPLIED}
+    except (KeyError, TypeError, OSError, ValueError) as exc:
+        raise ValueError(f"Cannot open reuse replay {reuse.name}: {exc}") from exc
+
+    def load_episode(number, run):
+        archived = _inside(reuse / "world" / "story" / "archive" / f"episode-{number:03d}", reuse)
+        if number not in applied:
+            raise ValueError("No applied result")
+        state_source = _inside(reuse / "runs" / run.name / "episode", reuse)
+        _check_tree(state_source)
+        for name in ("episode.json", "memory-records.jsonl"):
+            original, saved = run / "episode" / name, state_source / name
+            if original.exists() != saved.exists() or (original.exists() and original.read_bytes() != saved.read_bytes()):
+                raise ValueError(f"Saved {name} does not match the pilot")
+        summary = _read_json(state_source / "chronicler-summary.json")
+        arch_summary = _read_json(_inside(archived / "chronicler-summary.json", reuse))
+        if (summary["mode"] != "applied" or summary["episode"] != number or arch_summary["episode"] != number
+                or not summary["validation"]["passed"] or not arch_summary["validation"]["passed"]):
+            raise ValueError("Chronicler did not apply the saved result")
+
+        chron_dir = state_source / "chronicler"
+        preview = chron_dir / "chronicler-preview"
+        ledger = _read_json(preview / "state" / "ledger.json")
+        if ledger["last_episode"] != number or ledger["world_state"] != summary["world_state"]:
+            raise ValueError("Saved ledger does not match the applied summary")
+        scopes = ledger["cap_monitor"]["scopes"]
+        if not isinstance(scopes, dict):
+            raise ValueError("Saved cap monitor is invalid")
+
+        result = {}
+        prefixes = {
+            "resident": ("chronicler-record-resident-", "chronicler-resident-", "chronicler-growth-resident-",
+                         "chronicler-consolidate-"),
+            "world": ("chronicler-record-world-", "chronicler-growth-world-"),
+            "story": ("chronicler-story-", "storyteller-"),
+        }
+        failure_prefixes = {"world": "world_", "resident": "resident_", "story": "story"}
+        for group in skipped:
+            result[group] = {
+                "summary": summary,
+                "ledger": ledger,
+                "artifacts": {
+                    p.name: p.read_bytes() for p in chron_dir.iterdir()
+                    if p.is_file() and p.name.startswith(prefixes[group])
+                },
+                "contained_failures": [
+                    failure for failure in summary.get("contained_failures", [])
+                    if failure["scope"].startswith(failure_prefixes[group])
+                ],
+            }
+        if "world" in skipped:
+            if (not {"world_record_reply", "world_reply", "proposals"}.issubset(summary)
+                    or not {"active_deep_signal", "pending_deep_reply"}.issubset(ledger)
+                    or "world" not in ledger["continuity"]):
+                raise ValueError("Saved world state or replies are incomplete")
+            result["world"]["world_md"] = (preview / "state" / "world.md").read_text(encoding="utf-8")
+        if "story" in skipped and ("story_reply" not in summary or not isinstance(summary["episode_digest"], str)):
+            raise ValueError("Saved Storyteller outcome is missing")
+        if "resident" in skipped:
+            if (not {"resident_overview", "resident_replies", "resident_record_replies"}.issubset(summary)
+                    or "residents" not in ledger or "residents" not in ledger["continuity"]):
+                raise ValueError("Saved resident state or replies are incomplete")
+            manifest = _read_json(_inside(archived / "before" / "manifest.json", reuse))
+            if manifest["episode"] != number:
+                raise ValueError("Saved archive manifest belongs to another episode")
+            written_sheets = [Path(item["rel_path"]) for item in manifest["files"]
+                              if item["root"] == "worldbuilding"]
+            written_resident_states = [Path(item["rel_path"]) for item in manifest["files"]
+                                       if item["root"] == "story" and item["rel_path"].startswith("state/")
+                                       and item["rel_path"] not in ("state/ledger.json", "state/world.md")]
+            if any(p.parent != Path("characters") or p.suffix != ".toml" for p in written_sheets):
+                raise ValueError("Saved archive contains unexplained worldbuilding changes")
+            if any(p.parent != Path("state") or p.suffix != ".md" for p in written_resident_states):
+                raise ValueError("Saved archive contains unexplained resident state changes")
+            result["resident"].update(
+                character_tomls={p.stem: (preview / p).read_text(encoding="utf-8") for p in written_sheets},
+                resident_md={p.stem: (preview / p).read_text(encoding="utf-8") for p in written_resident_states},
+                evolution_events=[
+                    record for record in evolution
+                    if record.get("episode") == number and record.get("resident")
+                ],
+            )
+        return result
+
+    evolution = []
+    if "resident" in skipped:
+        evolution_path = _inside(reuse / "world" / "story" / "archive" / "evolution-log.jsonl", reuse)
+        if evolution_path.is_file():
+            evolution = [json.loads(line) for line in evolution_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    saved = {}
+    for number, run in zip(episodes, runs):
+        try:
+            saved[number] = load_episode(number, run)
+        except (KeyError, TypeError, OSError, ValueError) as exc:
+            raise ValueError(f"Cannot reuse episode {number}: {exc}") from exc
+    return saved
+
+
+def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None,
+              passes=CHRONICLE_PASSES, reuse=None):
     """Replay consecutive episodes, stopping at the first hold or preview.
 
     An episode that applied with contained failures (a call's own changes dropped, its
@@ -117,11 +234,25 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
         raise ValueError('Replay output directory is not empty')
     episodes = list(episodes)
     runs = _runs(pilot_dir, episodes)
+    passes = tuple(passes)
+    if (not passes or not set(passes).issubset(CHRONICLE_PASSES) or len(set(passes)) != len(passes)):
+        raise ValueError("Passes must be a nonempty selection from world, resident, story, without duplicates")
+    passes = [group for group in CHRONICLE_PASSES if group in passes]
+    skipped = [group for group in CHRONICLE_PASSES if group not in passes]
+    if bool(skipped) != (reuse is not None):
+        raise ValueError("A selective chronicle replay requires --reuse, and a full replay does not use it")
+    reused = {}
+    if reuse is not None:
+        reuse = Path(reuse).resolve()
+        if out_dir.is_relative_to(reuse) or reuse.is_relative_to(out_dir):
+            raise ValueError("Reuse and destination must not overlap")
+        reused = _reused_episodes(reuse, pilot_dir, episodes, runs, skipped)
     if not dry_run:
         _inside(config.embedding_settings()['cache_dir'], config.REPO / 'private')
     out_dir.mkdir(parents=True, exist_ok=True)
     metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
-                'perspective_mode': config.perspective_mode(), 'settings': settings or {}, 'results': []}
+                'perspective_mode': config.perspective_mode(), 'settings': settings or {}, 'passes': passes,
+                'reuse': str(reuse) if reuse is not None else None, 'results': []}
     def save():
         (out_dir / 'replay.json').write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     try:
@@ -137,7 +268,12 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
                 ep_dir.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(run / 'episode', ep_dir, ignore=shutil.ignore_patterns('chronicler', 'chronicler-summary.json'))
                 div = json.loads((run / 'diviner' / 'divination.json').read_text(encoding='utf-8'))
-                result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding', story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True, caller=None if dry_run else caller_factory(), confirm_mode_change=False)
+                reuse_options = {'reuse': reused[number]} if reused else {}
+                result = chronicler.run_chronicler(
+                    ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding',
+                    story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
+                    caller=None if dry_run else caller_factory(), confirm_mode_change=False, **reuse_options,
+                )
                 if dry_run:
                     entry['status'] = 'dry_run'
                 elif isinstance(result, dict) and result.get('mode') == 'applied' and result.get('validation', {}).get('passed'):
@@ -153,7 +289,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
             finally:
                 entry['seconds'] = round(time.monotonic() - started, 3)
                 save()
-            if entry['status'] not in ('applied', 'applied_with_contained_failures'):
+            if entry['status'] not in APPLIED:
                 break
     finally:
         save()
@@ -535,6 +671,9 @@ def main(argv=None):
     p.add_argument('--name', required=True)
     p.add_argument('--episodes', type=_episode_range)
     p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--passes', nargs='+', metavar='PASS', default=CHRONICLE_PASSES,
+                   help='world (both passes), resident (including consolidation), and/or story; default all')
+    p.add_argument('--reuse', metavar='NAME', help='applied replay folder in private/replays for skipped passes')
     p.add_argument('--model', default='gemma4:26b')
     p.add_argument('--num-ctx', type=int, default=65536)
     p.add_argument('--temperature', type=float, default=0.5)
@@ -602,7 +741,9 @@ def main(argv=None):
                 print(f"  {r.get('episode') or r.get('label')}: failed: {r['error']}")
             return 1 if failed else 0
         episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
-        result = chronicle(pilot, output, episodes, dry_run=args.dry_run,
+        reuse = _inside(private / 'replays' / args.reuse, private / 'replays') if args.reuse else None
+        passes = [group for part in args.passes for group in part.split(',')]
+        result = chronicle(pilot, output, episodes, dry_run=args.dry_run, passes=passes, reuse=reuse,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")
         for r in result['results']:
