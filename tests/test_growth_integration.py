@@ -531,7 +531,8 @@ def test_section_10_prompt_text_is_in_place_verbatim():
     world = (root / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     diviner = (root / "roles" / "diviner-job.md").read_text(encoding="utf-8")
     # 10.1: lines 11, 33 and 75 of the resident prompt.
-    assert resident[10] == blocks[0] and resident[32] == blocks[1] and blocks[2] in resident
+    # Line 11 and the emergent_traits bullet are replaced in place (positions shift as other drafts add lines).
+    assert resident[10] == blocks[0] and blocks[1] in resident and blocks[2] in resident
     assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
     # 10.2: both ready-mark labels.
     labels = context.load_block_text()
