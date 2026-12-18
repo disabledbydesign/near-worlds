@@ -1,6 +1,6 @@
 # Post-Pilot Prompting Drafts
 
-**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Brief 2 C3/D6 narrator inputs, Brief 3 Track B & G5/G6 follow-ups, Brief 4 §4.7 trait threshold / note `promote` / Diviner silt example, Brief 5 narrator body-not-reaction wording, Brief 6 resident growth fixes, Brief 7 S1/S-1 holding-mood & comedy wording, Brief 8 `moods.toml` / non-distress `conditions.toml` / startle & `promote` cleanups, and Brief 9 wider-register examples, condition cues, standing-conditions heading, and narrator-set `fond`/`drawn_to`/`tickled`) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
+**Status:** Drafted by Gemini against [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) (including §4.5 build-readiness items, Briefs 2–9, and Brief 10 `emboldened` frame, merged G7(a) resident-growth wording, D1a `"this episode"` wording, and G11 `[consolidation]` labels) for staged implementation and testing. Ready for the build agent to apply piece by piece alongside the corresponding code changes or isolated test harnesses.
 
 *(Note: `D4` — Octopus character-sheet voicing — is creative material belonging to `world/` and has been applied directly to `world/worldbuilding/characters/octopus.toml` rather than stored here.)*
 
@@ -23,7 +23,8 @@
 | **11. Narrator: body, not reaction** | `prompts/roles/narrator-resolve.md`, `prompts/shared/narrator-resolve-views-multinatural.md`, *(optional `block-text.toml`)* | Agreed core + 2 open choices (Brief 5; 1B + 2B selected) |
 | **12. S1 holding follows mood, S-1 comedy, Brief 6 fixes** | `prompts/block-text.toml`, `prompts/roles/narrator-judge.md`, `prompts/roles/narrator-job.md`, `prompts/roles/narrator-resolve.md`, `prompts/roles/chronicler-growth-resident.md` | Agreed (§4.8 / Briefs 6 & 7) |
 | **13. Moods with weight, non-distress conditions, startle & `promote` cleanups** | `prompts/moods.toml`, `prompts/conditions.toml`, `prompts/block-text.toml`, `prompts/roles/resident-round.md`, `prompts/explain/dice.md`, `prompts/roles/resident-how-night-goes.md`, `prompts/roles/narrator-exchange.md`, `prompts/roles/chronicler-growth-*.md` | Built & merged (Brief 8) |
-| **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Agreed 1–5; item 6 pending Human confirm (Brief 9) |
+| **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Built (Brief 9) |
+| **15. `emboldened` frame, merged G7(a), D1a `this episode`, G11 `[consolidation]`** | `prompts/conditions.toml`, `prompts/roles/chronicler-growth-resident.md`, `prompts/block-text.toml` | Brief 10 (merged G7(a) awaits replay read) |
 
 ---
 
@@ -223,7 +224,7 @@ When reusing `narrator.exchange` to translate an opening `parting_gesture`:
 
 ```toml
 recent_kinds = "### Kinds of happenings recently set in motion"
-recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let tonight span fresh scales and textures:"
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
 recent_kinds_item = "- Episode {episode}: {kinds}"
 ```
 
@@ -1098,3 +1099,69 @@ Place as a nested sub-bullet immediately beneath line 16 (`conditions_add`):
    good_at = "finding the funny or playful angle in a strange moment"
    poor_at = "taking solemn omens seriously"
    ```
+
+---
+
+## 15. `emboldened` Frame, Merged G7(a) Wording, D1a `"this episode"`, and G11 `[consolidation]` Labels (Brief 10)
+
+### 15.1 Revised `emboldened` frame (`prompts/conditions.toml`)
+
+Works from the moment the Narrator sets it during an episode and still reads naturally if carried into a later episode:
+
+```toml
+[emboldened]
+set_by = ["narrator"]
+frame = "Something went cleanly your way, leaving a quiet steadiness in you that makes uncertain ground easier to meet."
+good_at = "pressing on toward something uncertain"
+```
+
+### 15.2 Merged, non-overlapping G7(a) wording (`prompts/roles/chronicler-growth-resident.md`, for use if G7(a) wins its replay)
+
+Removes all five overlaps/gaps so each rule appears once in the right section:
+
+1. **Line 14 under `## Your knowledge is partial`** — merges G1 `"Tense by field"` and G7(a) `"Record lived history and current beliefs, not scripts"` (dropping the repeated second-person clause, which stays on line 9):
+   ```markdown
+   - **Tense and form by field:** Write `developing_notes`, `emergent_traits`, relationship `ways`, all `experiences` lines, and any `world_knowledge` entry about something that happened in the **past tense**—as lived history or current beliefs {name} can lean on or break from, rather than rigid reaction scripts (code renders how often and how recently each sheet line was met). Use the **present tense** where it fits: `regard` (how {name} feels now), `known_places` spatial relationships (how places sit beside one another), and `world_knowledge` lines about lasting baseline facts (such as who you live beside or steady features of your own surroundings).
+   ```
+
+2. **Under `## How standing fields work` (placed right after line 21, before `### Character sheet fields`)** — single home for the per-line check, explicitly covering `world_knowledge`, `emergent_traits`, **and** relationship `ways`:
+   ```markdown
+   - **Check each existing sheet line against tonight:** Before appending anything new, look over each numbered line already in `world_knowledge`, `emergent_traits`, and relationship `ways` and ask whether tonight bore on it:
+     - If tonight confirmed it, revise that line (`revise` / `ways_revise`) to attach tonight's experience (code updates its count and recency).
+     - If tonight went differently or unsettled an earlier belief or habit, revise the line to reflect what shifted—or remove it (`remove` / `ways_remove`) if it no longer fits or {name} has clearly moved past it (never remove foundational baseline entries from {name}'s starting home).
+     - If tonight did not touch it, leave the line alone.
+   ```
+
+3. **Trimmed field bullets (lines 25 and 34)** — drops the duplicated revise/remove tails now handled once above:
+   - **`world_knowledge` (line 25):**
+     ```markdown
+     - **`world_knowledge`** (`append`, `revise`, `remove`): Specific lasting discoveries, recurring patterns, or {name}'s own settled private hunches—in {name}'s voice (`you`/`your`). Do **not** add a one-off sound, shadow, or passing weather as `"X can happen"`—leave `world_knowledge` empty instead.
+     ```
+     *(If G3 / Test 1 is also merged, use G3's positive replacement for the second sentence.)*
+   - **`emergent_traits` (line 34):**
+     ```markdown
+     - **`emergent_traits`** (`append`, `revise`, `remove`): Lived habits, bodily readinesses, or shifts *genuinely new* beyond {name}'s starting temperament and base startle habits, backed by **two or more distinct episodes**. Code rejects any `emergent_traits.append` citing fewer than two distinct episodes—put a first occurrence in `developing_notes` (`start`), extend it with `append_experience` when it returns, and promote it onto `emergent_traits` with `developing_notes.promote` once marked ready.
+     ```
+
+### 15.3 D1a: remove `"tonight"` from `[diviner_story] recent_kinds_intro` (`prompts/block-text.toml`, line 249)
+
+*(Also updated in-place in §6 above.)*
+
+```toml
+recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
+```
+
+### 15.4 G11 `[consolidation]` labels (`prompts/block-text.toml`, lines 373–384)
+
+Uses the exact code placeholders documented in `prompts/block-text.toml` (`{name}`, `{who}`, `{authorized}`):
+
+```toml
+[consolidation]
+group_world_knowledge = "{name}'s `world_knowledge`"
+group_emergent_traits = "{name}'s `emergent_traits`"
+group_ways = "{name}'s relationship `ways` with {who}"
+entries_heading = "## Numbered entries to review"
+episodes_intro = "Cite episode IDs already recorded on the combined entries, or any of these supplied episode IDs when weaving together older entries that carry no recorded sources: {authorized}."
+request = "Review the numbered entries above, fold only genuinely overlapping items together with `revise`, and return JSON (or empty lists if nothing genuinely overlaps)."
+verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."
+```
