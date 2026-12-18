@@ -57,6 +57,10 @@ growth_verification_calls = 3
 # World entries shown to the Diviner and narrator carry how long ago they were last
 # seen, counted in world episodes; beyond this many nights the age reads "long ago".
 entry_age_long_ago_after = 10
+# The Diviner is shown the kinds it gave its own happenings over this many recent world
+# episodes (D1a). Neither the drafts nor the plan fix a number ("the last few episodes"),
+# so 3 matches recent_episodes.
+recent_kinds_episodes = 3
 # Continuity checks are introduced in Stage 5.
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"

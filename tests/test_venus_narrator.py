@@ -834,7 +834,7 @@ def test_old_unseen_destination_wording_is_gone():
 
 # ---- D6: parting gesture, translated once per watcher who saw the leaver go ----
 
-def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None):
+def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None, ledger=None):
     """One-round core-only episode with stubbed callers. `gestures` maps resident -> parting_gesture;
     `parting_reply(leaver, watcher)` returns the parsed parting reply; `missed_by` misses every departure."""
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
@@ -853,7 +853,7 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
     story = tmp_path / "story"
     (story / "memories").mkdir(parents=True)
     (story / "state").mkdir(parents=True)
-    (story / "state" / "ledger.json").write_text(json.dumps(vnarr.vchron.default_ledger()), encoding="utf-8")
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger or vnarr.vchron.default_ledger()), encoding="utf-8")
     calls: list[str] = []
     prompts: dict[str, str] = {}
 
@@ -1008,3 +1008,40 @@ def test_gesture_labels_for_place_and_direction(shown, label):
     assert f"- The Octopus {label} {own}. As they went: It curled one arm." in text
     assert f"- The Inkblob {label} {own}." in text
     assert "The Inkblob" in text and text.count("As they went:") == 1
+
+
+# ---- D1a: a happening's `kind` is the Diviner's own label and reaches no resident or narrator ----
+
+def test_happening_kind_never_reaches_residents_or_narrator(tmp_path, monkeypatch):
+    marker = "KIND_MARKER_D1A"
+    original = vn.sample_divination
+
+    def with_kinds():
+        div = original()
+        for h in div["happenings"]:
+            h["kind"] = marker
+        return div
+
+    monkeypatch.setattr(vn, "sample_divination", with_kinds)
+    # Last episode's world record also carries kinds, as the Chronicler now stores them.
+    ledger = vnarr.vchron.default_ledger()
+    ledger["continuity"] = {"residents": {}, "world": {"episodes": [{
+        "id": "episode-001", "episode": 1, "text": "A ripple crossed the lake.", "perspective_mode": vnarr.config.perspective_mode(),
+        "details": {"divination": {"happenings": [{"name": "A ripple", "kind": marker}]}}}]}}
+    ep, calls, prompts, out_dir = _run_parting_episode(
+        tmp_path, monkeypatch, gestures={"cat": None, "octopus": None, "inkblob": None},
+        parting_reply=lambda l, w: pytest.fail("no parting call expected"), ledger=ledger)
+    assert all(h.get("kind") == marker for h in ep["happenings"])  # kept in the episode record itself
+    assert any(c.endswith(".opening") for c in calls) and any(".round" in c for c in calls)
+    assert any(c.startswith("narrator.judge") for c in calls) and any(c.startswith("narrator.resolve") for c in calls)
+    assert any(c.endswith(".journal") for c in calls)
+    for label, prompt in prompts.items():
+        assert marker not in prompt, label
+    div = with_kinds()
+    for name, kwargs in (("narrator.system", {"active_residents": ["cat", "anglerfish"]}),
+                         ("resident.opening", {"resident_id": "cat", "eligible_places": ["The Study"]}),
+                         ("resident.opening", {"resident_id": "anglerfish", "eligible_places": ["The Deep"]})):
+        text = vctx.assemble_context(name, divination=div, story_dir=tmp_path / "story", **kwargs).verbatim
+        assert marker not in text, name
+    # The Human's transcript shows the whole divination, kind included: it is review material, not model input.
+    assert marker in vnarr.render_transcript(ep, div)
