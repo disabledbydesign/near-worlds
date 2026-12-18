@@ -1,4 +1,4 @@
-"""Replay saved episodes through the current chronicler on an isolated world."""
+"""Replay saved episodes through the current chronicler, narrator or Diviner on an isolated world."""
 from __future__ import annotations
 
 import argparse
@@ -12,10 +12,14 @@ from pathlib import Path
 
 import config
 import venus_chronicler as chronicler
+import venus_context as vctx
 import venus_currents as currents
 import venus_diviner as diviner
 import venus_narrator as narrator
 import venus_pilot as pilot
+
+# The Diviner's context size in a live pilot run (venus_pilot.run_diviner).
+DIVINER_NUM_CTX = pilot.NUM_CTX
 
 
 def _inside(path, root):
@@ -338,6 +342,181 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
     return meta
 
 
+def _divination_for_record(divination, worldbuilding):
+    """The divination as a live run's Chronicler stores it in the world episode record:
+    the world slice's sanitised happenings, weave dropped, each D1a `kind` kept by position."""
+    places = set(vctx.seed_places_list((Path(worldbuilding) / 'seed.md').read_text(encoding='utf-8')))
+    clean = chronicler._sanitize_divination_for_world_chronicler(divination, places)
+    for key in ('episode_weave', 'tonights_weave'):
+        clean.pop(key, None)
+    return chronicler._keep_happening_kinds({'divination': clean}, divination)['divination']
+
+
+def inject_kinds(story_dir, worldbuilding, replayed):
+    """Put the replay Diviner's own divinations into the isolated world record of earlier episodes.
+
+    `replayed` maps episode number to the divination the replay produced for it. A Diviner-only
+    replay runs no Chronicler, so the record's divination details are replaced where
+    `_keep_happening_kinds` would have written them; the record's digest text stays the pilot's,
+    since no episode was played. Only the Diviner's recent-kinds list reads these details.
+    """
+    path = Path(story_dir) / 'state' / 'ledger.json'
+    if not replayed:
+        return []
+    ledger = json.loads(path.read_text(encoding='utf-8'))
+    records = ((ledger.get('continuity') or {}).get('world') or {}).get('episodes') or []
+    injected = []
+    for number in sorted(replayed):
+        matches = [r for r in records if r.get('episode') == number or r.get('id') == f'episode-{number:03d}']
+        if len(matches) != 1:
+            raise RuntimeError(f'Expected one world record for episode {number}, found {len(matches)}')
+        details = matches[0].setdefault('details', {})
+        if not isinstance(details, dict):
+            raise RuntimeError(f'World record for episode {number} has no details object')
+        details['divination'] = _divination_for_record(replayed[number], worldbuilding)
+        injected.append({'episode': number, 'kinds': [h['kind'] for h in details['divination']['happenings'] if h.get('kind')]})
+    path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    return injected
+
+
+def _dry_run_divination(label):
+    """A clearly marked stand-in for a divination: two happenings carrying stub kinds, so a dry
+    run shows how later inputs list earlier kinds. Never written as divination.json."""
+    return {'episode_weave': '', 'venus_message': '', 'sky_and_weather': 'Dry-run placeholder; no divination was generated.',
+            'happenings': [{'name': f'Dry-run placeholder happening {i}', 'kind': f'DRY-RUN STUB KIND {i} OF {label}', 'where': ''}
+                           for i in (1, 2)]}
+
+
+def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *, label, caller, settings, dry_run):
+    """One Diviner call on an isolated world rebuilt to just before `before_episode`."""
+    ep_out.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(dir=ep_out.parent) as temporary:
+        world = Path(temporary) / 'world'
+        rebuild_world(pilot_dir, world, before_episode)
+        wb, story = world / 'worldbuilding', world / 'story'
+        injected = inject_kinds(story, wb, replayed)
+        mode = chronicler.check_mode_change(story, confirm_mode_change=False)
+        seed = diviner.seed_text(wb / 'seed.md')
+        assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode)
+        manifest = assembled.manifest
+    messages = [{'role': 'system', 'content': assembled.verbatim.strip()},
+                {'role': 'user', 'content': 'The day on Venus:\n\n' + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    (ep_out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
+    _write_json(ep_out / 'manifest.json', manifest)
+    _write_json(ep_out / 'run.json', {**settings, 'perspective_mode': mode, 'world_before_episode': before_episode,
+                                      'injected_kinds': injected, 'dry_run': dry_run, **diviner.prompt_size(messages)})
+    if dry_run:
+        result = _dry_run_divination(label)
+        _write_json(ep_out / 'dry-run-stub-divination.json', result)
+        return result
+    response = caller(messages, diviner.build_schema(diviner.seed_places(seed)))
+    _write_json(ep_out / 'raw-response.json', response)
+    try:
+        result = json.loads(response.get('message', {}).get('content', ''))
+    except ValueError as exc:
+        raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
+    terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
+    _write_json(ep_out / 'checks.json', {**diviner.check(reading, result, response, settings['num_ctx'], terms), **diviner.prompt_size(messages)})
+    _write_json(ep_out / diviner.HANDOFF_FILE, result)
+    return result
+
+
+def _ollama_diviner_caller(settings):
+    def call(messages, schema):
+        return currents.call_ollama(settings['model'], messages, settings['num_ctx'], settings['temperature'], False, schema=schema)
+    return call
+
+
+def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, extra_days=()):
+    """Replay the Diviner alone over saved day readings, with the current code and prompts.
+
+    Chained set: each pilot episode runs from its saved day reading on an isolated copy of the
+    pilot world rebuilt to its saved pre-episode snapshot, with the replay's own earlier
+    divinations (and so their D1a kinds) injected into the world record. The chain stops at the
+    first failure. Unchained set (`extra_days`): each older day runs alone on the pilot world as
+    it stood before Episode 1, with no kinds. Each extra day is a dict with `label`, `reading`
+    (path), and optional `packet` (path) and `originals` (paths of the original divinations).
+    """
+    pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
+    if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
+        raise ValueError('Source and destination must not overlap')
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        raise ValueError('Replay output directory is not empty')
+    episodes = list(episodes)
+    runs = _runs(pilot_dir, episodes)
+    extra_days = list(extra_days)
+    labels = [d['label'] for d in extra_days]
+    if len(set(labels)) != len(labels) or any(not re.fullmatch(r'[A-Za-z0-9._-]+', l) for l in labels):
+        raise ValueError('Extra day labels must be unique and use only letters, digits, dot, dash or underscore')
+    for day in extra_days:
+        for path in [day['reading'], *([day['packet']] if day.get('packet') else []), *day.get('originals', [])]:
+            if not Path(path).is_file():
+                raise FileNotFoundError(f'Missing extra-day file: {path}')
+    out_dir.mkdir(parents=True, exist_ok=True)
+    settings = {'model': 'gemma4:26b', 'num_ctx': DIVINER_NUM_CTX, 'temperature': 0.5, 'think': False, **(settings or {})}
+    metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
+                'perspective_mode': config.perspective_mode(), 'settings': settings,
+                'world_source': "the pilot's own world, rebuilt to its saved pre-episode snapshot",
+                'chained': [], 'unchained': []}
+    def save():
+        _write_json(out_dir / 'replay.json', metadata)
+    caller = None if dry_run else caller_factory()
+    def attempt(entry, ep_out, **kw):
+        started = time.monotonic()
+        try:
+            result = _divine_one(pilot_dir, reading=json.loads(Path(kw.pop('reading')).read_text(encoding='utf-8')), ep_out=ep_out,
+                                 caller=caller, settings=settings, dry_run=dry_run, **kw)
+            entry['status'] = 'dry_run' if dry_run else 'completed'
+            entry['kinds'] = [h.get('kind') for h in result.get('happenings') or []]
+            return result
+        except Exception as exc:
+            entry['error'] = f'{type(exc).__name__}: {exc}'
+            return None
+        finally:
+            entry['seconds'] = round(time.monotonic() - started, 3)
+            save()
+    try:
+        replayed = {}
+        for number, run in zip(episodes, runs):
+            entry = {'episode': number, 'run': run.name, 'status': 'failed', 'seconds': None, 'error': None}
+            metadata['chained'].append(entry)
+            ep_out = out_dir / f'ep{number:03d}-diviner'
+            packet = run / 'currents' / 'input.json'
+            result = attempt(entry, ep_out, before_episode=number, reading=run / 'currents' / currents.HANDOFF_FILE,
+                             packet=json.loads(packet.read_text(encoding='utf-8')) if packet.is_file() else None,
+                             replayed=dict(replayed), label=f'EPISODE {number}')
+            if ep_out.is_dir():
+                for name, original in (('original-input.txt', run / 'diviner' / diviner.INPUT_FILE),
+                                       ('original-divination.json', run / 'diviner' / diviner.HANDOFF_FILE)):
+                    if original.is_file():
+                        shutil.copy2(original, ep_out / name)
+            if result is None:
+                break
+            replayed[number] = result
+        for day in extra_days:
+            entry = {'label': day['label'], 'reading': str(day['reading']), 'status': 'failed', 'seconds': None, 'error': None}
+            metadata['unchained'].append(entry)
+            ep_out = out_dir / 'unchained' / f"{day['label']}-diviner"
+            ep_out.parent.mkdir(exist_ok=True)
+            attempt(entry, ep_out, before_episode=1, reading=day['reading'],
+                    packet=json.loads(Path(day['packet']).read_text(encoding='utf-8')) if day.get('packet') else None,
+                    replayed={}, label=day['label'].upper())
+            if ep_out.is_dir():
+                originals = day.get('originals') or []
+                for i, original in enumerate(originals, start=1):
+                    shutil.copy2(original, ep_out / ('original-divination.json' if len(originals) == 1 else f'original-divination-{i}.json'))
+    finally:
+        save()
+    return metadata
+
+
+def _extra_day(value):
+    label, sep, path = value.partition('=')
+    if not sep or not label or not path:
+        raise argparse.ArgumentTypeError('Use LABEL=PATH to a saved day-on-venus.json')
+    return label, path
+
+
 def _episode_range(value):
     match = re.fullmatch(r'(\d+)(?:-(\d+))?', value)
     if not match:
@@ -374,6 +553,16 @@ def main(argv=None):
     n.add_argument('--episode', type=int, required=True)
     n.add_argument('--name', required=True)
     n.add_argument('--dry-run', action='store_true')
+    d = sub.add_parser('diviner', help='replay the Diviner alone over saved day readings, chaining its happening kinds')
+    d.add_argument('--pilot', required=True)
+    d.add_argument('--name', required=True)
+    d.add_argument('--episodes', type=_episode_range)
+    d.add_argument('--extra-day', type=_extra_day, action='append', default=[], metavar='LABEL=PATH',
+                   help='an older saved day-on-venus.json (inside private/), replayed alone on the pre-Episode-1 world')
+    d.add_argument('--dry-run', action='store_true')
+    d.add_argument('--model', default='gemma4:26b')
+    d.add_argument('--num-ctx', type=int, default=DIVINER_NUM_CTX)
+    d.add_argument('--temperature', type=float, default=0.5)
     args = parser.parse_args(argv)
     try:
         private = (config.REPO / 'private').resolve()
@@ -395,6 +584,23 @@ def main(argv=None):
             if result['error']:
                 print(result['error'])
             return 1 if result['status'] == 'held' else 0
+        if args.command == 'diviner':
+            extra = []
+            for label, path in args.extra_day:
+                reading = _inside(private / path, private)
+                packet = reading.parent / 'input.json'
+                original = reading.parent.parent / 'diviner' / diviner.HANDOFF_FILE
+                extra.append({'label': label, 'reading': reading, 'packet': packet if packet.is_file() else None,
+                              'originals': [original] if original.is_file() else []})
+            episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
+            settings = {'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature, 'think': False}
+            result = divine(pilot, output, episodes, dry_run=args.dry_run, settings=settings, extra_days=extra,
+                            caller_factory=lambda: _ollama_diviner_caller(settings))
+            print(f"Diviner replay: {len(result['chained'])} chained, {len(result['unchained'])} unchained; output: {output}")
+            failed = [r for r in result['chained'] + result['unchained'] if r['status'] == 'failed']
+            for r in failed:
+                print(f"  {r.get('episode') or r.get('label')}: failed: {r['error']}")
+            return 1 if failed else 0
         episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
         result = chronicle(pilot, output, episodes, dry_run=args.dry_run,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
