@@ -373,6 +373,11 @@ multinatural_clause = ", while also recognizing that the material world itself m
 group_world_knowledge = "{name}'s `world_knowledge`"
 group_emergent_traits = "{name}'s `emergent_traits`"
 group_ways = "{name}'s relationship `ways` with {who}"
+# Gemini brief 12 §6. The rules label enables each group. Place labels may use {place}.
+group_form_vocabulary = ""
+rules_form_vocabulary = ""
+group_place_knowledge = ""
+rules_place_knowledge = ""
 # Heading over the numbered entries (shown as JSON with each entry's recorded experiences). Empty: no heading line.
 entries_heading = "## Numbered entries to review"
 # The recent episode IDs that may also be cited ({authorized}). Empty: only the IDs shown on the entries may be cited.

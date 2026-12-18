@@ -83,7 +83,7 @@ def narrator_settings() -> dict:
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window, and the Chronicler's soft-guide escalation."""
     settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10,
-                "recent_kinds_episodes": 3, "consolidation_after_observations": 3,
+                "recent_kinds_episodes": 3, "consolidation_after_observations": 3, "place_knowledge_soft_cap": 15,
                 "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only",
                 **_merged_section("continuity")}
     for key, allowed in (("diviner_conflict_policy", ("log_only", "reconsider")), ("narrator_conflict_policy", ("log_only",))):
@@ -104,6 +104,9 @@ def continuity_settings() -> dict:
     escalate = settings["consolidation_after_observations"]
     if not isinstance(escalate, int) or isinstance(escalate, bool) or escalate < 1:
         raise ValueError("[continuity].consolidation_after_observations must be a positive integer")
+    place_cap = settings["place_knowledge_soft_cap"]
+    if type(place_cap) is not int or place_cap < 1:
+        raise ValueError("[continuity].place_knowledge_soft_cap must be a positive integer")
     return settings
 
 

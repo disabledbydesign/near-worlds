@@ -70,6 +70,42 @@ def entries(character: dict[str, Any], resident: str) -> list[dict[str, Any]]:
     return copy.deepcopy(raw)
 
 
+def dedupe_spatial_relationships(places: list[dict]) -> list[dict]:
+    """Keep the first ID of each exact relation within a place and record all source entries."""
+    history = []
+    provenance_keys = {"id", "episode_id", "experiences"}
+    for place in places:
+        original = place.get("spatial_relationships") or []
+        groups: dict[tuple, list[dict]] = {}
+        for item in original:
+            key = tuple(sorted((field, value) for field, value in item.items() if field not in provenance_keys))
+            groups.setdefault(key, []).append(item)
+        if len(groups) == len(original):
+            continue
+        kept = []
+        for matches in groups.values():
+            first, *duplicates = matches
+            if duplicates:
+                first = copy.deepcopy(first)
+                experiences = []
+                episode_ids = set()
+                for item in matches:
+                    if isinstance(item.get("episode_id"), str):
+                        episode_ids.add(item["episode_id"])
+                    for experience in item.get("experiences") or []:
+                        if experience not in experiences:
+                            experiences.append(experience)
+                        episode_ids.add(experience["episode_id"])
+                if experiences:
+                    first["experiences"] = copy.deepcopy(experiences)
+                history.append({"id": first["id"], "operation": "deduplicate",
+                                "parents": [item["id"] for item in matches], "episode_ids": sorted(episode_ids),
+                                "before": copy.deepcopy(matches), "after": copy.deepcopy(first)})
+            kept.append(first)
+        place["spatial_relationships"] = kept
+    return history
+
+
 def _source_refs(item: dict[str, Any], allowed: set[str]) -> list[str]:
     """Validate nested sources, while continuing to accept stored legacy map edits."""
     experiences = item.get("experiences")

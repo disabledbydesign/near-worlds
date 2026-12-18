@@ -48,3 +48,20 @@ def test_merging_places_preserves_predecessor_item_lineage():
     record = next(h for h in history if h["id"] == result[0]["knowledge"][0]["id"])
     assert set(record["parents"]) == {"observation-0", "observation-1"}
     assert next(h for h in history if h["id"] == result[0]["id"])["before"] == old
+
+
+def test_spatial_deduplication_is_exact_local_and_idempotent():
+    first, second = places = maps.baseline_map("cat", ["one", "two"])
+    a = {"id": "a", "kind": "visited", "description": "You climbed uphill.",
+         "other_place": "two", "experiences": [{"episode_id": "episode-001", "experience": "Wet paws."}]}
+    b = dict(a, id="b", experiences=[{"episode_id": "episode-002", "experience": "Dry paws."}])
+    different = dict(a, id="c", description="You climbed a slope.")
+    first["spatial_relationships"] = [a, different, b]
+    second["spatial_relationships"] = [dict(a, id="d")]
+    second_before = copy.deepcopy(second)
+    history = maps.dedupe_spatial_relationships(places)
+    assert [item["id"] for item in first["spatial_relationships"]] == ["a", "c"]
+    assert first["spatial_relationships"][0]["experiences"] == a["experiences"] + b["experiences"]
+    assert history[0]["before"] == [a, b] and history[0]["parents"] == ["a", "b"]
+    assert second == second_before
+    assert maps.dedupe_spatial_relationships(places) == []
