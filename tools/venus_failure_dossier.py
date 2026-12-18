@@ -17,10 +17,12 @@ from typing import Any
 import venus_currents as vc
 
 # Reply fields, longest first so `world_developing_notes` is not read as `developing_notes`.
+# `revise` (the consolidation call's only change field) comes last, so `world_knowledge.revise[1]`
+# still names `world_knowledge`.
 FIELDS = ("world_developing_notes", "relationship_updates", "withdraw_staged_changes", "lookup_map_history",
           "search_quiet_notes", "deep_signal_update", "world_knowledge", "emergent_traits", "form_vocabulary",
           "developing_notes", "emerging_themes", "world_proposals", "lookup_episodes", "open_mysteries",
-          "world_entries", "known_places", "arc")
+          "world_entries", "known_places", "arc", "revise")
 # Error prefixes that name a field differently from its reply key.
 ALIASES = (("relationship target", "relationship_updates"), ("relationship ", "relationship_updates"),
            ("invalid known_places", "known_places"))
@@ -30,13 +32,15 @@ PREVIEW_KEYS = {"world_knowledge": "knowledge", "relationship_updates": "relatio
                 "open_mysteries": "open_mysteries_after_this_episode",
                 "emerging_themes": "emerging_themes_after_this_episode",
                 "world_developing_notes": "world_developing_notes_after_this_episode",
-                "deep_signal_update": "signal_values", "world_proposals": "world_proposals_for_the_episode_report"}
+                "deep_signal_update": "signal_values", "world_proposals": "world_proposals_for_the_episode_report",
+                "revise": "entries_after_consolidation"}
 STAGED_HEADING = "## Staged changes and resulting preview"
 
 
 def field_sections(block_text: dict) -> dict[str, list[str]]:
     """Input headings each field depends on (headings start the line; matched by prefix)."""
     wp = block_text.get("world_passes") or {}
+    consolidation = block_text.get("consolidation") or {}
     form = (block_text.get("body_vocab") or {}).get("form_heading")
     return {
         "form_vocabulary": [h for h in (form, "### Current numbered `form_vocabulary`") if h],
@@ -52,6 +56,7 @@ def field_sections(block_text: dict) -> dict[str, list[str]]:
         "world_developing_notes": [h for h in (wp.get("world_developing_notes_heading"),) if h],
         "deep_signal_update": [h for h in (wp.get("signal_heading"),) if h],
         "world_proposals": [h for h in (wp.get("turns_heading"),) if h],
+        "revise": [h for h in (consolidation.get("entries_heading"),) if h],
     }
 
 

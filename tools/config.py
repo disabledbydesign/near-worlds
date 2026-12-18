@@ -81,8 +81,11 @@ def narrator_settings() -> dict:
 
 
 def continuity_settings() -> dict:
-    """The shared recent-journal and Chronicler episode window."""
-    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10, "recent_kinds_episodes": 3, "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only", **_merged_section("continuity")}
+    """The shared recent-journal and Chronicler episode window, and the Chronicler's soft-guide escalation."""
+    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10,
+                "recent_kinds_episodes": 3, "consolidation_after_observations": 3,
+                "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only",
+                **_merged_section("continuity")}
     for key, allowed in (("diviner_conflict_policy", ("log_only", "reconsider")), ("narrator_conflict_policy", ("log_only",))):
         if settings[key] not in allowed:
             raise ValueError(f"[continuity].{key} must be one of {', '.join(allowed)}")
@@ -98,6 +101,9 @@ def continuity_settings() -> dict:
     kinds = settings["recent_kinds_episodes"]
     if not isinstance(kinds, int) or isinstance(kinds, bool) or kinds < 1:
         raise ValueError("[continuity].recent_kinds_episodes must be a positive integer")
+    escalate = settings["consolidation_after_observations"]
+    if not isinstance(escalate, int) or isinstance(escalate, bool) or escalate < 1:
+        raise ValueError("[continuity].consolidation_after_observations must be a positive integer")
     return settings
 
 

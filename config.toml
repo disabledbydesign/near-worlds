@@ -61,6 +61,12 @@ entry_age_long_ago_after = 10
 # episodes (D1a). Neither the drafts nor the plan fix a number ("the last few episodes"),
 # so 3 matches recent_episodes.
 recent_kinds_episodes = 3
+# A resident sheet list (world.knowledge, emergent_traits, a relationship's ways) that stays above its
+# soft guide without a reduction for this many active observations (episodes the resident played)
+# gets the cap monitor's warning and one separate consolidation call (G11), which folds genuinely
+# overlapping entries and keeps every earlier wording in the resident's growth_history. After a call
+# the count starts again; a failed call is contained and tried again at the next observation.
+consolidation_after_observations = 3
 # Continuity checks are introduced in Stage 5.
 diviner_conflict_policy = "log_only" # also accepts "reconsider" after pilot review
 narrator_conflict_policy = "log_only"

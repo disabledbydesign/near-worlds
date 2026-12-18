@@ -65,6 +65,24 @@ def validate_experiences(item: Any, allowed: set[str], label: str) -> list[str]:
     return []
 
 
+def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove: Any = None) -> list[str]:
+    """A housemate's foundational seedling line in `world.knowledge` may be revised but not removed or revised away."""
+    if resident not in {"cat", "octopus", "inkblob"}:
+        return []
+    errors: list[str] = []
+    for item in remove or []:
+        index = item.get("index") if isinstance(item, dict) else None
+        if type(index) is int and 1 <= index <= len(existing) and "seedling" in existing[index - 1].lower():
+            errors.append("cannot remove foundational seedling knowledge")
+    for item in revise or []:
+        if not isinstance(item, dict):
+            continue
+        indexes = item.get("replace") or []
+        if any(type(i) is int and 1 <= i <= len(existing) and "seedling" in existing[i - 1].lower() for i in indexes) and "seedling" not in str(item.get("text") or "").lower():
+            errors.append("cannot revise away foundational seedling knowledge")
+    return errors
+
+
 def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str]) -> list[str]:
     errors: list[str] = []
     def numbered(value: Any, current: list, label: str, removable: bool, list_name: str,
@@ -91,18 +109,9 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                                                          len(current), touched, list_name=list_name, single=True))
     numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
              "The numbered `world.knowledge` list")
-    if resident in {"cat", "octopus", "inkblob"}:
-        existing = (character.get("world") or {}).get("knowledge") or []
-        for item in (obj.get("world_knowledge") or {}).get("remove") or []:
-            index = item.get("index") if isinstance(item, dict) else None
-            if type(index) is int and 1 <= index <= len(existing) and "seedling" in existing[index - 1].lower():
-                errors.append("cannot remove foundational seedling knowledge")
-        for item in (obj.get("world_knowledge") or {}).get("revise") or []:
-            if not isinstance(item, dict):
-                continue
-            indexes = item.get("replace") or []
-            if any(type(i) is int and 1 <= i <= len(existing) and "seedling" in existing[i - 1].lower() for i in indexes) and "seedling" not in str(item.get("text") or "").lower():
-                errors.append("cannot revise away foundational seedling knowledge")
+    wk = obj.get("world_knowledge") if isinstance(obj.get("world_knowledge"), dict) else {}
+    errors.extend(seedling_errors(resident, (character.get("world") or {}).get("knowledge") or [],
+                                  revise=wk.get("revise"), remove=wk.get("remove")))
     numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True,
              "The numbered `emergent_traits` list")
     traits = obj.get("emergent_traits")

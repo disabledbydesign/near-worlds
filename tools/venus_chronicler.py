@@ -22,6 +22,11 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
        applies and the drop is listed under `contained_failures` (summary, validation, transcript).
        A failed world record pass (Pass 1) and structural failures (preview, connection) still hold.
        Every contained or held call failure writes `<stem>-failure.md` (tools/venus_failure_dossier.py).
+     - Escalation consolidation (G11, tools/venus_consolidation.py): a resident sheet list
+       (`world.knowledge`, `emergent_traits`, a relationship's `ways`) that the cap monitor saw above its
+       soft guide without a reduction for `[continuity] consolidation_after_observations` active
+       observations gets one separate call that folds overlapping entries; every earlier wording stays in
+       the resident's `growth_history`. A failed call is contained like a growth call.
   4. Rehearsal by default (`private/night/episode/<run>/chronicler/`); `--apply` snapshots `before/`
      in `world/story/archive/episode-NNN/`, commits & CPU-embeds `world/story/memories/episode-NNN.jsonl`,
      writes `world/story/state/*` and `world/worldbuilding/characters/*.toml`, and refreshes
@@ -60,6 +65,7 @@ import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_failure_dossier as vdossier  # noqa: E402
+import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
@@ -2990,10 +2996,77 @@ def run_chronicler(
             pending_deep_reply=prepared["next_ledger"].get("pending_deep_reply") if res_id == "anglerfish" else None,
         )
         prepared["resident_states_md"][res_id] = _render_history(scope, resident=True, include_recent=False) + "\n" + state
-    cap_monitor, cap_warnings = track_caps(prior_ledger, prepared["next_ledger"], prepared["next_characters"], active_ids, episode_num)
+    escalate_after = config.continuity_settings()["consolidation_after_observations"]
+    cap_monitor, cap_warnings = track_caps(prior_ledger, prepared["next_ledger"], prepared["next_characters"], active_ids,
+                                           episode_num, warn_after=escalate_after)
     prepared["next_ledger"]["cap_monitor"] = cap_monitor
     prepared["validation"]["soft_adjustments"].extend(cap_warnings)
-    _write_json(chron_dir / "chronicler-cap-monitor.json", {"monitor": cap_monitor, "warnings": cap_warnings})
+
+    # ---- Step D2: G11 escalation consolidation (resident sheet lists) ----
+    # A list the monitor has seen above its guide without a reduction for `escalate_after` active
+    # observations gets one call whose only job is to fold its overlapping entries. Skipped when
+    # hard errors already hold the episode, since nothing would apply.
+    consolidations: list[dict[str, Any]] = []
+    due = vconsol.due_groups(cap_monitor, prepared["next_characters"], active_ids, episode_num, escalate_after) \
+        if prepared["validation"]["passed"] else []
+    consolidate_job = (role_dir / "chronicler-consolidate.md").read_text(encoding="utf-8") if due else ""
+    for group in due:
+        rid = group.owner
+        character = prepared["next_characters"][rid]
+        scope = continuity["residents"].setdefault(rid, {"episodes": [], "arc": []})
+        task = vconsol.Consolidation(
+            group=group, character=character, history=scope.get("growth_history") or [],
+            name=vctx.display_name(cast[rid]["name"]), episode=episode_num,
+            recent_ids=[r["id"] for r in recent_history(scope.get("episodes") or [], limit=_recent_window())],
+            block_text=block_text, template=consolidate_job, apply_edits=apply_numbered_edits,
+            check_story_dates=_check_story_dates)
+        count_before = len(task.lines)
+        attempts: list[dict[str, Any]] = []
+        try:
+            result = vconsol.run_group(task, caller=caller, call_with_retry=_call_with_one_retry, chron_dir=chron_dir,
+                                       max_verifications=config.continuity_settings().get("growth_verification_calls", 3),
+                                       attempts=attempts)
+        except vdrafts.DraftLoopError as exc:
+            failure = _call_failure(group.label, exc, attempts)
+            if not failure.contained:
+                _held(group.stem, failure)
+                raise failure from exc
+            path = _dossier(group.stem, failure, f"Contained. The consolidation call for {cast[rid]['name']}'s "
+                                                 f"{group.fallback_label} was dropped: the list stays as the growth pass left "
+                                                 "it, and the call is tried again at the resident's next active observation. "
+                                                 "Everything else from this episode applied.")
+            contained_failures.append({"label": group.label, "scope": "resident_consolidation", "resident": rid,
+                                       "group": group.scope, "kind": failure.kind,
+                                       "dropped": f"consolidation of {group.fallback_label}", "errors": failure.errors,
+                                       "dossier": path.name})
+            vconsol.settle_monitor(cap_monitor, group, episode=episode_num, outcome="failed",
+                                   count_before=count_before, count_after=count_before)
+            consolidations.append({"group": group.scope, "label": group.label, "outcome": "failed",
+                                   "count_before": count_before, "count_after": count_before})
+            if verbose:
+                print(f"  [Consolidation] {group.label} CONTAINED FAILURE: list unchanged")
+            continue
+        call_timings[group.label] = result["seconds"]
+        outcome = "folded" if result["records"] else "nothing_to_fold"
+        if result["records"]:
+            vconsol.set_items(character, group, result["after"])
+            scope.setdefault("growth_history", []).extend(result["records"])
+            prepared["resident_change_notes"].setdefault(rid, []).append(
+                f"{group.fallback_label} consolidated ({count_before} -> {len(result['after'])})")
+            try:
+                prepared["rendered_char_tomls"][rid] = dump_character_toml(
+                    character, shared_rules, original_text=original_char_texts.get(rid, ""))
+            except Exception as exc:
+                prepared["validation"]["hard_errors"].append(f"TOML serialization failed for {rid}.toml: {exc}")
+                prepared["validation"]["passed"] = False
+        vconsol.settle_monitor(cap_monitor, group, episode=episode_num, outcome=outcome,
+                               count_before=count_before, count_after=len(result["after"]))
+        consolidations.append({"group": group.scope, "label": group.label, "outcome": outcome,
+                               "count_before": count_before, "count_after": len(result["after"])})
+        if verbose:
+            print(f"  [Consolidation] {group.label} {outcome} ({count_before} -> {len(result['after'])}, {result['seconds']}s)")
+    _write_json(chron_dir / "chronicler-cap-monitor.json",
+                {"monitor": cap_monitor, "warnings": cap_warnings, "consolidations": consolidations})
 
     # Save rehearsal preview files & compute unified diffs against current `world/`
     preview_dir = chron_dir / "chronicler-preview"
@@ -3019,7 +3092,8 @@ def run_chronicler(
         if d:
             file_diffs[f"world/worldbuilding/characters/{res_id}.toml"] = d
 
-    validation = dict(prepared["validation"], timings_seconds=call_timings, contained_failures=contained_failures)
+    validation = dict(prepared["validation"], timings_seconds=call_timings, contained_failures=contained_failures,
+                      consolidations=consolidations)
     _write_json(chron_dir / "chronicler-validation.json", validation)
 
     # Build resident arc overview rows for the top of `EPISODE-TRANSCRIPT.md`

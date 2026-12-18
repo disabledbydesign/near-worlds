@@ -1,0 +1,307 @@
+"""G11: the escalation consolidation call for resident sheet lists (synthetic over-guide fixtures)."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import config  # noqa: E402
+import venus_cap_monitor as vcap  # noqa: E402
+import venus_chronicler as vchron  # noqa: E402
+import venus_chronicler_drafts as vdrafts  # noqa: E402
+import venus_consolidation as vconsol  # noqa: E402
+import venus_context as vctx  # noqa: E402
+from test_world_passes import run, sandbox, scripted  # noqa: E402,F401
+
+ROOT = Path(__file__).resolve().parent.parent
+EP1 = "episode-001"
+TRAITS = [f"You circled the {thing} before settling." for thing in (
+    "rug", "sill", "lamp", "stool", "basket", "kettle", "shelf", "crate", "chair", "door",
+    "rope", "jar", "bowl", "pane", "hook", "mat", "step")]  # 17 lines; the guide is 15
+SCOPE = "resident.cat.personality.emergent_traits"
+LABEL = "chronicler.consolidate.resident.cat.emergent_traits"
+FOLD = {"replace": [1, 2], "text": "You circled the rug and the sill before settling.",
+        "experiences": [{"episode_id": EP1, "experience": "You circled the rug, then the sill."}]}
+
+
+def history() -> list[dict]:
+    """Recorded sources for the first two lines, as the growth pass writes them."""
+    return [{"episode_id": EP1, "field": "emergent_traits", "operation": "append", "before": [],
+             "change": {"text": TRAITS[i], "experiences": [{"episode_id": EP1, "experience": f"Circling {i}."}]}}
+            for i in (0, 1)]
+
+
+def cat(traits=None) -> dict:
+    return {"personality": {"emergent_traits": list(TRAITS if traits is None else traits)},
+            "world": {"knowledge": ["The potted seedling sits on the sill."]}, "relationships": {}}
+
+
+def observe(monitor_ledger: dict, character: dict, episode: int) -> tuple[dict, list[str]]:
+    monitor, warnings = vcap.track_caps(monitor_ledger, {"cap_monitor": monitor_ledger.get("cap_monitor"),
+                                                         "continuity": {}, "world_state": {}},
+                                        {"cat": character}, ["cat"], episode)
+    return {"cap_monitor": monitor}, warnings
+
+
+def task(character=None, hist=None, block_text=None) -> vconsol.Consolidation:
+    character = character or cat()
+    return vconsol.Consolidation(
+        group=vconsol.resident_groups("cat", character)[1], character=character,
+        history=history() if hist is None else hist, name="the Cat", episode=1, recent_ids=[EP1],
+        block_text=block_text or vctx.load_block_text(), template=(ROOT / "prompts" / "roles" / "chronicler-consolidate.md").read_text(encoding="utf-8"),
+        apply_edits=vchron.apply_numbered_edits, check_story_dates=vchron._check_story_dates)
+
+
+def reply(*revise) -> dict:
+    return {"revise": [copy.deepcopy(r) for r in revise], "withdraw_staged_changes": []}
+
+
+def caller_for(first: dict, calls: list | None = None):
+    """The first call returns ``first``; every preview check confirms with empty lists."""
+    def call(label, messages, schema):
+        if calls is not None:
+            calls.append((label, copy.deepcopy(messages)))
+        return {"parsed": reply() if ".verify" in label else copy.deepcopy(first), "raw": {}, "seconds": 0.01}
+    return call
+
+
+# ---- Tracking and triggering -----------------------------------------------------
+
+def test_below_the_guide_is_never_due():
+    ledger, character = {}, cat(TRAITS[:15])
+    for episode in range(1, 6):
+        ledger, warnings = observe(ledger, character, episode)
+        assert not warnings and not vconsol.due_groups(ledger["cap_monitor"], {"cat": character}, ["cat"], episode, 3)
+
+
+def test_due_only_after_three_over_guide_observations_without_reduction():
+    ledger, character = {}, cat()
+    due = []
+    for episode in (1, 2, 3):
+        ledger, warnings = observe(ledger, character, episode)
+        due.append([g.scope for g in vconsol.due_groups(ledger["cap_monitor"], {"cat": character}, ["cat"], episode, 3)])
+        assert bool(warnings) == (episode == 3)  # the cap monitor's warning and the call coincide
+    assert due == [[], [], [SCOPE]]
+    # An away resident is not observed, and a stale entry is not due on a later episode.
+    assert not vconsol.due_groups(ledger["cap_monitor"], {"cat": character}, [], 3, 3)
+    assert not vconsol.due_groups(ledger["cap_monitor"], {"cat": character}, ["cat"], 4, 3)
+
+
+def test_a_reduction_still_above_the_guide_restarts_the_count():
+    ledger = {}
+    for episode, size in ((1, 17), (2, 17), (3, 16)):
+        ledger, _ = observe(ledger, cat(TRAITS[:size]), episode)
+    assert ledger["cap_monitor"]["scopes"][SCOPE]["episodes_without_reduction"] == 1
+    assert not vconsol.due_groups(ledger["cap_monitor"], {"cat": cat(TRAITS[:16])}, ["cat"], 3, 3)
+
+
+def test_threshold_and_groups_come_from_config_and_sheet():
+    assert config.continuity_settings()["consolidation_after_observations"] == 3
+    character = cat()
+    character["relationships"] = {"octopus": {"ways": ["a"]}}
+    assert [g.scope for g in vconsol.resident_groups("cat", character)] == [
+        "resident.cat.world.knowledge", SCOPE, "resident.cat.relationships.octopus.ways"]
+    # form_vocabulary is never a group: its revisions target exactly one entry.
+    assert not any("form_vocabulary" in g.scope for g in vconsol.resident_groups("inkblob", {"body": {"form_vocabulary": ["x"] * 30}}))
+
+
+def test_config_rejects_a_bad_threshold(monkeypatch):
+    real = config._merged_section
+    monkeypatch.setattr(config, "_merged_section", lambda s: {**real(s), "consolidation_after_observations": 0} if s == "continuity" else real(s))
+    with pytest.raises(ValueError, match="consolidation_after_observations"):
+        config.continuity_settings()
+
+
+def test_settle_monitor_restarts_after_a_completed_call_and_keeps_the_streak_after_a_failure():
+    monitor = {"scopes": {SCOPE: {"count": 17, "soft_cap": 15, "episodes_over_cap": 3, "episodes_without_reduction": 3, "last_episode": 3}}}
+    group = vconsol.resident_groups("cat", cat())[1]
+    vconsol.settle_monitor(monitor, group, episode=3, outcome="failed", count_before=17, count_after=17)
+    assert monitor["scopes"][SCOPE]["episodes_without_reduction"] == 3
+    vconsol.settle_monitor(monitor, group, episode=3, outcome="nothing_to_fold", count_before=17, count_after=17)
+    entry = monitor["scopes"][SCOPE]
+    assert entry["episodes_without_reduction"] == 0 and entry["last_consolidation"]["outcome"] == "nothing_to_fold"
+    # The next over-guide observation is the first of a fresh streak.
+    ledger, _ = observe({"cap_monitor": monitor}, cat(), 4)
+    assert ledger["cap_monitor"]["scopes"][SCOPE]["episodes_without_reduction"] == 1
+
+
+# ---- The call ----------------------------------------------------------------------
+
+def test_input_fills_the_prompt_and_shows_entries_with_their_recorded_sources():
+    messages = task().messages()
+    assert len(messages) == 1 and messages[0]["role"] == "system"  # [consolidation] request is still empty
+    system = messages[0]["content"]
+    assert system.startswith("You are running a focused consolidation pass on one overgrown list: **`emergent_traits`**.")
+    assert "Preserve the Cat's second-person (`you`/`your`) lived perspective in plain, direct words—concrete" in system
+    entries = json.loads(system.split("Return only valid JSON matching the schema (`revise`, `withdraw_staged_changes`).\n\n", 1)[1])
+    assert [e["number"] for e in entries] == list(range(1, 18))
+    assert entries[0]["experiences"] == [{"episode_id": EP1, "experience": "Circling 0."}] and entries[5]["experiences"] == []
+    # Recent IDs become citable only once the label that shows them is written.
+    assert task().authorized == {EP1}
+    labels = vctx.load_block_text()
+    labels["consolidation"].update(episodes_intro="IDS {authorized}", entries_heading="HEAD", request="ASK {name}",
+                                   group_emergent_traits="GROUP {name}")
+    filled = task(hist=[], block_text=labels)
+    assert filled.authorized == {EP1}
+    msgs = filled.messages()
+    assert "**GROUP the Cat**" in msgs[0]["content"] and "\n\nHEAD\n\n[" in msgs[0]["content"]
+    assert msgs[0]["content"].endswith('IDS ["episode-001"]') and msgs[1] == {"role": "user", "content": "ASK the Cat"}
+
+
+def test_fold_is_staged_previewed_and_returns_history_records(tmp_path):
+    calls: list = []
+    attempts: list = []
+    result = vconsol.run_group(task(), caller=caller_for(reply(FOLD), calls), call_with_retry=vchron._call_with_one_retry,
+                               chron_dir=tmp_path, max_verifications=3, attempts=attempts)
+    assert [c[0] for c in calls] == [LABEL, LABEL + ".verify"]
+    assert result["after"] == [FOLD["text"], *TRAITS[2:]]
+    verify_input = calls[1][1]
+    assert verify_input[-1]["content"] == vdrafts.RESIDENT_VERIFY_INSTRUCTION
+    staged = json.loads(verify_input[0]["content"].split("## Staged changes and resulting preview\n", 1)[1])
+    assert staged["staged_changes"][0]["operation"] == "revise"
+    assert staged["preview"]["entries_after_consolidation"][0] == FOLD["text"]
+    [record] = result["records"]
+    assert record["operation"] == "consolidate" and record["field"] == "emergent_traits"
+    assert record["before"] == TRAITS[:2] and record["change"] == FOLD
+    assert record["before_experiences"] == [[{"episode_id": EP1, "experience": "Circling 0."}],
+                                            [{"episode_id": EP1, "experience": "Circling 1."}]]
+    # The folded line's sources reach back through both earlier wordings.
+    assert vconsol.line_sources(history() + result["records"], task().group, [FOLD["text"]])[0] == [
+        {"episode_id": EP1, "experience": "Circling 0."}, {"episode_id": EP1, "experience": "Circling 1."},
+        {"episode_id": EP1, "experience": "You circled the rug, then the sill."}]
+    # Verbatim input and reply of every call are saved.
+    stem = "chronicler-consolidate-resident-cat-emergent_traits"
+    for name in ("-prompt.txt", "-call-01-input.txt", "-call-01-reply.json", "-call-02-input.txt", "-calls.json",
+                 "-schema.json", "-reply.json"):
+        assert (tmp_path / f"{stem}{name}").exists(), name
+    assert (tmp_path / f"{stem}-call-01-input.txt").read_text(encoding="utf-8") == "===== system =====\n" + task().messages()[0]["content"] + "\n"
+
+
+def test_nothing_overlapping_returns_empty_lists(tmp_path):
+    calls: list = []
+    result = vconsol.run_group(task(), caller=caller_for(reply(), calls), call_with_retry=vchron._call_with_one_retry,
+                               chron_dir=tmp_path, max_verifications=3, attempts=[])
+    assert result["after"] == TRAITS and result["records"] == [] and result["reply"]["revise"] == []
+    assert [c[0] for c in calls] == [LABEL, LABEL + ".verify"]
+
+
+def test_checks_name_the_problem():
+    t = task()
+    single = dict(FOLD, replace=[3])
+    assert t.check({"revise": [single]}) == [
+        "revise[1]: replace must hold 2 or more numbers; received 1 ([3])."]
+    assert t.check({"revise": [dict(FOLD, replace=[1, 18])]})[0].startswith(
+        "revise[1]: replace contains 18, which is not a numbered item. The numbered `emergent_traits` list has 17 numbered items")
+    assert t.check({"revise": [dict(FOLD, experiences=[{"episode_id": "episode-009", "experience": "x"}])]}) == [
+        "revise[1] has an invalid or unavailable experience"]
+    assert t.check({"revise": [FOLD, dict(FOLD, text="Other.", replace=[2, 3])]})[0].startswith(
+        "revise[2]: replace contains 2, which revise[1] in this draft already targets.")
+    # A fold whose text duplicates an untouched line would be held by the applier: an error here.
+    assert "held revision because it duplicates item(s) [3]" in t.check({"revise": [dict(FOLD, text=TRAITS[2])]})[0]
+    # A housemate's seedling line cannot be folded away.
+    knowledge = cat()
+    knowledge["world"]["knowledge"] = ["The potted seedling sits on the sill.", "The sill is cool."] + [f"k{i}" for i in range(25)]
+    wk = vconsol.Consolidation(group=vconsol.resident_groups("cat", knowledge)[0], character=knowledge, history=[],
+                               name="the Cat", episode=1, recent_ids=[], block_text=vctx.load_block_text(), template="{group_label}",
+                               apply_edits=vchron.apply_numbered_edits, check_story_dates=vchron._check_story_dates)
+    wk.authorized = {EP1}
+    assert "cannot revise away foundational seedling knowledge" in wk.check({"revise": [dict(FOLD, text="The sill is cool.")]})
+
+
+# ---- Through the Chronicler ------------------------------------------------------------
+
+def over_guide_world(sandbox, streak: int) -> None:
+    """Give the sandbox Cat 17 emergent traits and a monitor that has seen them over the guide ``streak`` times."""
+    wb, story, _, _ = sandbox
+    shared, characters = vctx.load_characters(wb)
+    path = wb / "characters" / "cat.toml"
+    characters["cat"].setdefault("personality", {})["emergent_traits"] = list(TRAITS)
+    path.write_text(vchron.dump_character_toml(characters["cat"], shared, path.read_text(encoding="utf-8")), encoding="utf-8")
+    ledger = vchron.default_ledger()
+    ledger["cap_monitor"] = {"version": 1, "scopes": {SCOPE: {"last_episode": 0, "count": 17, "soft_cap": 15,
+                                                               "episodes_over_cap": streak, "episodes_without_reduction": streak}}}
+    ledger["continuity"] = {"world": {"episodes": []}, "residents": {"cat": {"episodes": [], "arc": [], "growth_history": history()}}}
+    (story / "state").mkdir(parents=True, exist_ok=True)
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+
+
+def consolidate_override(first: dict):
+    return lambda label: (reply() if label.endswith(".verify") else copy.deepcopy(first)) if label.startswith(LABEL) else None
+
+
+def saved(sandbox):
+    wb, story, _, _ = sandbox
+    _, characters = vctx.load_characters(wb)
+    return characters["cat"]["personality"]["emergent_traits"], json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+
+
+def test_two_observations_make_no_call(sandbox):
+    over_guide_world(sandbox, streak=1)
+    calls: list = []
+    summary = run(sandbox, scripted(calls=calls))  # an unexpected consolidation label would raise
+    assert not any(c.startswith("chronicler.consolidate") for c in calls)
+    assert summary["validation"]["consolidations"] == []
+    traits, ledger = saved(sandbox)
+    assert traits == TRAITS and ledger["cap_monitor"]["scopes"][SCOPE]["episodes_without_reduction"] == 2
+
+
+def test_third_observation_calls_folds_and_keeps_history(sandbox):
+    over_guide_world(sandbox, streak=2)
+    calls: list = []
+    summary = run(sandbox, scripted(calls=calls, override=consolidate_override(reply(FOLD))))
+    assert [c for c in calls if c.startswith("chronicler.consolidate")] == [LABEL, LABEL + ".verify"]
+    assert summary["mode"] == "applied" and summary["validation"]["passed"] and not summary["contained_failures"]
+    assert summary["validation"]["consolidations"] == [
+        {"group": SCOPE, "label": LABEL, "outcome": "folded", "count_before": 17, "count_after": 16}]
+    traits, ledger = saved(sandbox)
+    assert traits == [FOLD["text"], *TRAITS[2:]]
+    record = ledger["continuity"]["residents"]["cat"]["growth_history"][-1]
+    assert record["operation"] == "consolidate" and record["before"] == TRAITS[:2]
+    assert ledger["continuity"]["residents"]["cat"]["growth_history"][:2] == history()  # earlier records kept
+    entry = ledger["cap_monitor"]["scopes"][SCOPE]
+    assert entry["count"] == 16 and entry["episodes_without_reduction"] == 0
+    assert entry["last_consolidation"] == {"episode": 1, "outcome": "folded", "count_before": 17, "count_after": 16}
+    assert "`emergent_traits` consolidated (17 -> 16)" in summary["resident_overview"][0]["sheet_changes"]
+
+
+def test_failed_call_is_contained(sandbox):
+    over_guide_world(sandbox, streak=2)
+    _, _, ep_dir, _ = sandbox
+    summary = run(sandbox, scripted(override=consolidate_override(reply(dict(FOLD, replace=[1, 99])))))
+    assert summary["mode"] == "applied" and summary["validation"]["passed"]
+    [failure] = summary["contained_failures"]
+    assert failure["scope"] == "resident_consolidation" and failure["label"] == LABEL and failure["group"] == SCOPE
+    assert failure["errors"][0].startswith("revise[1]: replace contains 99, which is not a numbered item.")
+    traits, ledger = saved(sandbox)
+    assert traits == TRAITS
+    entry = ledger["cap_monitor"]["scopes"][SCOPE]
+    assert entry["episodes_without_reduction"] == 3 and entry["last_consolidation"]["outcome"] == "failed"
+    dossier = (ep_dir / "chronicler" / f"{failure['dossier']}").read_text(encoding="utf-8")
+    assert dossier.startswith(f"# Failure dossier: `{LABEL}`") and "- **Outcome:** Contained." in dossier
+    assert "Reply field `revise`, verbatim:" in dossier
+    assert (ep_dir / "chronicler" / "chronicler-consolidate-resident-cat-emergent_traits-held.json").exists()
+
+
+# ---- Drafts §8 G11 in place, verbatim ------------------------------------------------------
+
+def test_g11_prompt_text_is_in_place_verbatim():
+    drafts = (ROOT / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    section = drafts.split("### G11 — Escalation Consolidation Call", 1)[1].split("\n---\n", 1)[0]
+    blocks = re.findall(r"^```(\w*)\n(.*?)\n```$", section, flags=re.M | re.S)
+    assert [lang for lang, _ in blocks] == ["markdown", "toml"]
+    prompt = (ROOT / "prompts" / "roles" / "chronicler-consolidate.md").read_text(encoding="utf-8")
+    assert prompt.strip() == blocks[0][1].strip()
+    block_text = (ROOT / "prompts" / "block-text.toml").read_text(encoding="utf-8")
+    chronicler = block_text.split("[chronicler]\n", 1)[1].split("\n[", 1)[0].splitlines()
+    for line in blocks[1][1].splitlines():
+        assert line in chronicler
+    labels = vctx.load_block_text()["chronicler"]
+    assert labels["consolidate_voice_resident"] == "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
+    assert labels["consolidate_voice_world"] == "the world chronicler's past-tense, tactile lakeside register"
+    # Labels the drafts do not give stay empty until written.
+    assert set(vctx.load_block_text()["consolidation"].values()) == {""}
