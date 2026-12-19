@@ -342,6 +342,135 @@ def test_resident_growth_failure_is_contained_and_dossier_written(sandbox):
         assert f"- `{name}`" in dossier and (chron / name).exists()
 
 
+OCTOPUS_GROWTH = "chronicler.resident.octopus"
+
+
+def _octopus_reply(*attachments):
+    reply = resident_and_story_reply(OCTOPUS_GROWTH)
+    reply["relationship_updates"] = [{"who": "inkblob", "regard": None, "closeness_delta": None,
+                                      "ways_append": [], "ways_attach_experience": list(attachments),
+                                      "ways_revise": [], "ways_remove": []}]
+    return reply
+
+
+@pytest.fixture
+def octopus_growth(sandbox):
+    wb, story, ep_dir, _ = sandbox
+    ep_path = ep_dir / "episode.json"
+    ep = json.loads(ep_path.read_text(encoding="utf-8"))
+    ep["episode"] = 2
+    ep_path.write_text(json.dumps(ep), encoding="utf-8")
+    shared, characters = vctx.load_characters(wb)
+    octopus = characters["octopus"]
+    ways = ["You rested by the rail together.", "You kept time with their tapping."]
+    octopus["relationships"]["inkblob"]["ways"] = ways
+    path = wb / "characters" / "octopus.toml"
+    path.write_text(vchron.dump_character_toml(octopus, shared, path.read_text(encoding="utf-8")), encoding="utf-8")
+    repeats = [{"index": i, "experiences": source("episode-001", way)} for i, way in enumerate(ways, 1)]
+    history = [{"episode_id": "episode-001", "field": "relationship_updates.inkblob.ways", "operation": "append",
+                "before": [], "change": {"text": way, "experiences": attach["experiences"]}}
+               for way, attach in zip(ways, repeats)]
+    notes = [{"id": f"note-{i:03d}", "status": "active", "text": way, "related_fields": ["relationship_updates"],
+              "related_residents": ["inkblob"], "experiences": attach["experiences"]}
+             for i, (way, attach) in enumerate(zip(ways, repeats), 1)]
+    ledger = vchron.default_ledger()
+    ledger.update(last_episode=1, continuity={"world": {"episodes": []}, "residents": {
+        "octopus": {"episodes": [{"id": "episode-001", "episode": 1, "text": "You waited by the rail."}],
+                    "arc": [], "developing_notes": notes, "growth_history": history}}})
+    path = story / "state" / "ledger.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    bad = {"index": 3, "experiences": source("episode-002", "You settled as their tapping grew softer.")}
+    note_appends = [{"id": note["id"], "experiences_append": source("episode-002", f"You felt the rail shift at spot {i}.")}
+                    for i, note in enumerate(notes, 1)]
+    return path, repeats, bad, notes, note_appends
+
+
+def test_octopus_bad_attachment_keeps_both_notes_and_deduplicates_repeats(sandbox, octopus_growth, capsys):
+    wb, story, ep_dir, div = sandbox
+    ledger_path, repeats, bad, notes, appends = octopus_growth
+    first, retry = _octopus_reply(bad), _octopus_reply(*repeats, bad)
+    for reply in (first, retry):
+        reply["developing_notes"]["append_experience"] = appends
+    calls, seen = [], {}
+    summary = vchron.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
+        apply=True, no_embed=True, verbose=True,
+        caller=scripted(calls=calls, seen=seen, override={OCTOPUS_GROWTH: first, OCTOPUS_GROWTH + ".retry": retry}.get))
+    assert summary["validation"]["passed"]
+    assert [label for label in calls if label.startswith(OCTOPUS_GROWTH)] == [
+        OCTOPUS_GROWTH, OCTOPUS_GROWTH + ".retry", OCTOPUS_GROWTH + ".verify"]
+    saved = summary["resident_replies"]["octopus"]["relationship_updates"][0]
+    assert saved["ways_attach_experience"] == repeats
+    scope = json.loads(ledger_path.read_text(encoding="utf-8"))["continuity"]["residents"]["octopus"]
+    assert [note["experiences"] for note in scope["developing_notes"]] == [
+        note["experiences"] + edit["experiences_append"] for note, edit in zip(notes, appends)]
+    assert [record["operation"] for record in scope["growth_history"] if record["field"].endswith(".ways")] == ["append", "append"]
+
+    [failure] = summary["contained_failures"]
+    assert failure["kind"] == "attachment_index" and failure["item"] == bad
+    assert failure["errors"][0].startswith("relationship_updates[who=inkblob].ways_attach_experience, the 3rd item you sent")
+    assert "has 2 numbered items; valid numbers are 1-2" in failure["errors"][0]
+    assert "the 1st item you sent" in seen[OCTOPUS_GROWTH + ".retry"][-1]["content"]
+    chron = ep_dir / "chronicler"
+    validation = json.loads((chron / "chronicler-validation.json").read_text(encoding="utf-8"))
+    persisted = json.loads((ep_dir / "chronicler-summary.json").read_text(encoding="utf-8"))
+    assert validation["contained_failures"] == persisted["contained_failures"] == [failure]
+    line = next(line for line in capsys.readouterr().out.splitlines() if "[CONTAINED]" in line)
+    assert json.dumps(bad, ensure_ascii=False) in line and failure["errors"][0] in line
+    dossier = chron / failure["dossier"]
+    assert "remaining draft passed validation" in dossier.read_text(encoding="utf-8")
+    for number, sent in enumerate((first, retry), 1):
+        reply_path = chron / f"{dossier.stem}-attempt-{number:02d}-reply.json"
+        assert json.loads(reply_path.read_text(encoding="utf-8")) == sent
+
+
+@pytest.mark.parametrize("other_error", ["remove", "uncitable", "malformed"])
+def test_bad_attach_does_not_hide_another_error(sandbox, octopus_growth, other_error):
+    ledger_path, _, bad, notes, appends = octopus_growth
+    reply = _octopus_reply(copy.deepcopy(bad))
+    reply["developing_notes"]["append_experience"] = appends
+    rel = reply["relationship_updates"][0]
+    if other_error == "remove":
+        rel["ways_remove"] = [bad]
+    elif other_error == "uncitable":
+        rel["ways_attach_experience"][0]["experiences"] = source("episode-009")
+    else:
+        rel["ways_attach_experience"][0].update(index=0, unexpected=True)
+    summary = run(sandbox, scripted(override={OCTOPUS_GROWTH: reply, OCTOPUS_GROWTH + ".retry": reply}.get))
+    [failure] = summary["contained_failures"]
+    assert failure["kind"] == "invalid" and "octopus" not in summary["resident_replies"]
+    scope = json.loads(ledger_path.read_text(encoding="utf-8"))["continuity"]["residents"]["octopus"]
+    assert scope["developing_notes"] == notes
+
+
+def test_bad_attach_on_first_attempt_can_be_fixed_by_retry(sandbox, octopus_growth):
+    ledger_path, _, bad, _, _ = octopus_growth
+    corrected = {**bad, "index": 1}
+    summary = run(sandbox, scripted(override={OCTOPUS_GROWTH: _octopus_reply(bad),
+                                             OCTOPUS_GROWTH + ".retry": _octopus_reply(corrected)}.get))
+    assert summary["contained_failures"] == []
+    scope = json.loads(ledger_path.read_text(encoding="utf-8"))["continuity"]["residents"]["octopus"]
+    assert scope["growth_history"][-1]["change"] == corrected
+
+
+def test_bad_attach_in_verification_preserves_staged_changes(sandbox, octopus_growth):
+    _, _, bad, _, _ = octopus_growth
+    staged_edit = {"text": "You traced a circle near them.", "experiences": source("episode-002")}
+    first = _octopus_reply()
+    first["relationship_updates"][0]["ways_append"] = [staged_edit]
+    verification = _octopus_reply(bad)
+    verification["emergent_traits"]["attach_experience"] = [{**bad, "index": 0}]
+    verification["world_knowledge"]["attach_experience"] = [{**bad, "index": 999}]
+    calls = []
+    summary = run(sandbox, scripted(calls=calls, override={OCTOPUS_GROWTH: first,
+        OCTOPUS_GROWTH + ".verify": verification, OCTOPUS_GROWTH + ".verify.retry": verification}.get))
+    assert [label for label in calls if label.startswith(OCTOPUS_GROWTH)] == [
+        OCTOPUS_GROWTH, OCTOPUS_GROWTH + ".verify", OCTOPUS_GROWTH + ".verify.retry"]
+    assert {failure["item"]["index"] for failure in summary["contained_failures"]} == {0, 3, 999}
+    [rel] = summary["resident_replies"]["octopus"]["relationship_updates"]
+    assert rel["ways_append"] == [staged_edit] and rel["ways_attach_experience"] == []
+
+
 def test_resident_record_failure_keeps_journal_and_runs_growth(sandbox):
     _, story, ep_dir, _ = sandbox
 

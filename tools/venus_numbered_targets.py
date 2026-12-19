@@ -9,6 +9,7 @@ the failure dossier; they state facts and give no style direction.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 # Appended items, staged or new, are not in the numbered list until the episode applies.
@@ -154,7 +155,8 @@ def valid_numbers(count: int, list_name: str) -> str:
 
 
 def check_targets(where: str, key: str, targets: Any, count: int, used: dict[int, str], *,
-                  list_name: str, single: bool = False) -> list[str]:
+                  list_name: str, single: bool = False,
+                  out_of_range: Callable[[str], str] = str) -> list[str]:
     """Check one edit's target numbers; record them in ``used`` when all are valid.
 
     ``where`` names the edit (``form_vocabulary.revise[1]``), ``key`` its field
@@ -175,8 +177,8 @@ def check_targets(where: str, key: str, targets: Any, count: int, used: dict[int
             errors.append(f"{where}: {key} {'is' if single else 'contains'} {shown}, which is not a whole number. "
                           + valid_numbers(count, list_name))
         elif not 1 <= number <= count:
-            errors.append(f"{where}: {key} {'is' if single else 'contains'} {number}, which is not a numbered item. "
-                          + valid_numbers(count, list_name) + APPENDED_NOTE)
+            errors.append(out_of_range(f"{where}: {key} {'is' if single else 'contains'} {number}, which is not a numbered item. "
+                                       + valid_numbers(count, list_name) + APPENDED_NOTE))
         elif number in seen:
             errors.append(f"{where}: {key} lists {number} more than once.")
         elif number in used:

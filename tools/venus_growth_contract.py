@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import re
+from functools import partial
 from typing import Any
 
 import venus_numbered_targets as vtargets
@@ -109,6 +110,15 @@ def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove
 WAYS_OPERATIONS = ("append", "attach_experience", "revise", "remove")
 
 
+class AttachmentIndexError(str):
+    """A retry message that also identifies the attachment in the draft."""
+
+    def __new__(cls, message: str, *, field: str, who: str | None, item: dict):
+        error = super().__new__(cls, message)
+        error.field, error.who, error.item = field, who, item
+        return error
+
+
 def ways_edits(relationship: dict) -> dict:
     return {op: relationship.get(f"ways_{op}") for op in WAYS_OPERATIONS}
 
@@ -125,7 +135,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                     block_text: dict | None = None) -> list[str]:
     errors: list[str] = []
     def numbered(value: Any, current: list, label: str, removable: bool, list_name: str,
-                 op_names: dict[str, str] | None = None) -> None:
+                 op_names: dict[str, str] | None = None, who: str | None = None) -> None:
         names = op_names or {}
         ops = WAYS_OPERATIONS if removable else ("append", "revise")
         if not isinstance(value, dict) or any(not isinstance(value.get(op), list) for op in ops):
@@ -149,8 +159,11 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                         errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
                                                                 [str(line) for line in current], list_name=list_name))
                 elif op in ("attach_experience", "remove"):
+                    out_of_range = (partial(AttachmentIndexError, field=label, who=who, item=item)
+                                    if op == "attach_experience" else str)
                     errors.extend(vtargets.check_targets(where, "index", item.get("index"),
-                                                         len(current), touched, list_name=list_name, single=True))
+                                                         len(current), touched, list_name=list_name, single=True,
+                                                         out_of_range=out_of_range))
         errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
                                                        list_name=list_name, op_names=names))
     knowledge = (character.get("world") or {}).get("knowledge") or []
@@ -213,7 +226,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
         old = relationships.get(who) or {}
         numbered(ways_edits(rel), old.get("ways") or [],
                  f"relationship_updates[who={who}]", True, f"The numbered `ways` list for {who}",
-                 {op: f"ways_{op}" for op in WAYS_OPERATIONS})
+                 {op: f"ways_{op}" for op in WAYS_OPERATIONS}, who=who)
         regard = rel.get("regard")
         if regard is not None:
             errors.extend(validate_experiences(regard, allowed, f"relationship {who} regard"))
@@ -229,10 +242,12 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
     return errors
 
 
-def validate_schema(value: Any, schema: dict, path: str = "response") -> list[str]:
+def validate_schema(value: Any, schema: dict, path: str = "response", *,
+                    diagnose_attachment_indexes: bool = False, _keys: tuple[str, ...] = ()) -> list[str]:
     """Validate the subset of JSON Schema used by resident output contracts."""
     if "anyOf" in schema:
-        return [] if any(not validate_schema(value, choice, path) for choice in schema["anyOf"]) else [f"{path} does not match an allowed shape"]
+        return [] if any(not validate_schema(value, choice, path, diagnose_attachment_indexes=diagnose_attachment_indexes,
+                                            _keys=_keys) for choice in schema["anyOf"]) else [f"{path} does not match an allowed shape"]
     types = schema.get("type")
     if isinstance(types, str):
         types = [types]
@@ -249,7 +264,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
         for key, child in schema.get("properties", {}).items():
             if key in value:
                 # After an item label (which ends in a quote), `>` marks the key inside that item.
-                errors.extend(validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}"))
+                errors.extend(validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}",
+                                              diagnose_attachment_indexes=diagnose_attachment_indexes, _keys=(*_keys, key)))
         if schema.get("additionalProperties") is False:
             errors.extend(f"{path} has unknown field {k}" for k in value if k not in schema.get("properties", {}))
         return errors
@@ -261,9 +277,12 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
             errors.append(f"{path} contains duplicate items")
         if "items" in schema:
             for i, item in enumerate(value, 1):
-                errors.extend(validate_schema(item, schema["items"], vtargets.reply_item(path, i, item)))
+                errors.extend(validate_schema(item, schema["items"], vtargets.reply_item(path, i, item),
+                                              diagnose_attachment_indexes=diagnose_attachment_indexes, _keys=_keys))
         return errors
     if type(value) in (int, float) and value < schema.get("minimum", float("-inf")):
+        if diagnose_attachment_indexes and _keys[-2:] in (("attach_experience", "index"), ("ways_attach_experience", "index")):
+            return []  # Let the numbered-target check diagnose the index during recovery.
         return [f"{path} is below minimum"]
     return []
 
@@ -439,7 +458,8 @@ def sheet_with_evidence(character: dict, history: list[dict], ctx: dict) -> dict
     return sheet
 
 
-def change_history(character: dict, draft: dict, *, episode: int, promoted: list[dict] | None = None) -> list[dict]:
+def change_history(character: dict, draft: dict, *, episode: int, promoted: list[dict] | None = None,
+                   history: list[dict] | None = None) -> list[dict]:
     """Build private audit records from an already validated draft and original state."""
     records = []
 
@@ -450,8 +470,20 @@ def change_history(character: dict, draft: dict, *, episode: int, promoted: list
     def edits(field: str, original: list, value: dict) -> None:
         for item in value.get("append") or []:
             add(field, "append", item, [])
-        for item in value.get("attach_experience") or []:
-            add(field, "attach_experience", item, [original[item["index"] - 1]])
+        attachments = value.get("attach_experience") or []
+        if attachments:
+            existing = sheet_line_evidence(history, field, original)
+            for item in attachments:
+                index = item["index"] - 1
+                seen = {(exp.get("episode_id"), exp.get("experience")) for exp in existing[index].get("experiences", [])}
+                new = []
+                for exp in item["experiences"]:
+                    pair = (exp["episode_id"], exp["experience"])
+                    if pair not in seen:
+                        new.append(exp)
+                        seen.add(pair)
+                if new:
+                    add(field, "attach_experience", {**item, "experiences": new}, [original[index]])
         for item in value.get("revise") or []:
             add(field, "revise", item, [original[i - 1] for i in item["replace"]])
         for item in value.get("remove") or []:

@@ -2477,6 +2477,9 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         evidence_ctx = {"block_text": block_text, "block_text_used": set(),
                         "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
         existing_relationships = opts["character"].get("relationships") or {}
+        diagnosing_attachments = False
+        recovered_relationships: set[str] = set()
+        opts["contained_attachments"] = []
 
         def skip_relationship(rel: Any) -> bool:
             return (isinstance(rel, dict) and isinstance(rel.get("who"), str) and rel["who"] in opts["targets"]
@@ -2489,7 +2492,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             return obj, []
 
         def check_resident_schema(obj: dict[str, Any], contract: dict) -> list[str]:
-            errors = vgrowth.validate_schema(obj, contract)
+            errors = vgrowth.validate_schema(obj, contract, diagnose_attachment_indexes=diagnosing_attachments)
             if errors:
                 # Include the same target and evidence errors on shape failures and combined drafts.
                 try:
@@ -2567,7 +2570,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
             proposed_history = vgrowth.change_history(opts["character"], obj, episode=opts["episode"],
-                                                       promoted=result.pop("promotions"))
+                                                       promoted=result.pop("promotions"), history=sheet_evidence["history"])
             # Quiet notes are private to this resident but deliberately absent
             # until surfaced; an unrelated verification must not dump them all.
             original_ids = {note.get("id") for note in opts["notes"]}
@@ -2588,10 +2591,55 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             return result
 
         log = attempts if attempts is not None else []
+
+        def call_resident(name: str, messages: list[dict], checker: Callable) -> tuple[dict | None, float, list[str]]:
+            nonlocal diagnosing_attachments
+            parsed, seconds, errors = _call_with_one_retry(caller, name, messages, schema, checker, attempts=log)
+            if not errors or not isinstance(parsed, dict):
+                return parsed, seconds, errors
+            # The retry has already run with the normal messages. For diagnosis only,
+            # let the numbered check classify integers below the schema's minimum too.
+            try:
+                diagnosing_attachments = True
+                issues = checker(parsed)
+            except (TypeError, ValueError, KeyError):
+                return parsed, seconds, errors
+            finally:
+                diagnosing_attachments = False
+            if not issues or not all(isinstance(issue, vgrowth.AttachmentIndexError) for issue in issues):
+                return parsed, seconds, errors
+
+            cleaned = copy.deepcopy(parsed)
+            emptied = set()
+            for issue in issues:
+                if issue.who is None:
+                    items = cleaned[issue.field]["attach_experience"]
+                else:
+                    rel = next((rel for rel in cleaned["relationship_updates"]
+                                if rel["who"] == issue.who and issue.item in rel["ways_attach_experience"]), None)
+                    if rel is None:
+                        return parsed, seconds, errors
+                    items = rel["ways_attach_experience"]
+                    if vgrowth.blank_new_relationship({**rel, "ways_attach_experience": []}, {}):
+                        emptied.add(id(rel))
+                if issue.item not in items:
+                    return parsed, seconds, errors
+                items.remove(issue.item)
+
+            # An emptied update carries no new change ID. New blank relationships
+            # still go through the usual blank-relationship routing and reporting.
+            cleaned["relationship_updates"] = [rel for rel in cleaned["relationship_updates"]
+                if id(rel) not in emptied or not vgrowth.blank_new_relationship(rel, {}) or skip_relationship(rel)]
+            if checker(cleaned):
+                return parsed, seconds, errors
+            recovered_relationships.update(rel["who"] for rel in cleaned["relationship_updates"] if skip_relationship(rel))
+            opts["contained_attachments"].append((issues, log[-2:]))
+            return cleaned, seconds, []
+
         try:
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
                 label=label, messages=msgs,
-                call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker, attempts=log),
+                call=call_resident,
                 check=check_resident, input_check=lambda obj: check_resident_schema(route_resident(obj)[0], schema),
                 route_reply=route_resident,
                 render_staged=lambda changes: vctx.compact_chronicler_evidence(evidence_ctx, changes),
@@ -2603,7 +2651,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             if failure_path is not None:
                 _write_json(failure_path, {"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages})
             raise _call_failure(label, exc, log) from exc
-        opts["skipped_relationships"] = sorted({
+        opts["skipped_relationships"] = sorted(recovered_relationships | {
             rel["who"] for attempt in log if not attempt["errors"]
             for rel in attempt["reply"].get("relationship_updates", []) if skip_relationship(rel)})
         opts["result"] = full_preview(parsed)
@@ -3064,6 +3112,17 @@ def run_chronicler(
                                        "errors": exc.errors, "dossier": path.name})
             dropped_growth[res_id] = _empty_resident_growth()
             parsed, sec, actual_growth_prompt = None, None, growth_prompt
+        for number, (issues, attempts) in enumerate(opts["contained_attachments"], 1):
+            path = vdossier.write_dossier(
+                chron_dir, f"{g_stem}-attachments-{number:02d}", label=f"chronicler.resident.{res_id}",
+                episode=episode_num, outcome="Contained. The listed attachments were dropped from this round. "
+                "The remaining draft passed validation.", reason="; ".join(issues), attempts=attempts,
+                block_text=block_text, extra_files=[f"{g_stem}-prompt.txt"])
+            for issue in issues:
+                operation = "ways_attach_experience" if issue.who is not None else "attach_experience"
+                contained_failures.append({"label": f"chronicler.resident.{res_id}", "scope": "resident_growth",
+                                           "resident": res_id, "kind": "attachment_index", "dropped": f"{issue.field}.{operation}",
+                                           "item": issue.item, "errors": [str(issue)], "dossier": path.name})
         _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
@@ -3077,7 +3136,7 @@ def run_chronicler(
             if changed:
                 history = continuity["residents"][res_id].setdefault("growth_history", [])
                 history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num,
-                                                      promoted=opts["result"]["promotions"]))
+                                                      promoted=opts["result"]["promotions"], history=history))
                 if any(parsed["developing_notes"].values()):
                     history.append({"episode_id": f"episode-{episode_num:03d}", "field": "developing_notes",
                                     "before": private_notes, "change": copy.deepcopy(parsed["developing_notes"])})
@@ -3484,7 +3543,8 @@ def run_chronicler(
         errs = len(validation["hard_errors"])
         print(f"  [Checks] passed={validation['passed']} ({errs} hard error(s), {adj} soft adjustment(s), {props} proposal(s))")
         for item in contained_failures:
-            print(f"  [CONTAINED] {item['label']}: dropped {item['dropped']}; see chronicler/{item['dossier']}")
+            detail = f" {json.dumps(item['item'], ensure_ascii=False)} ({item['errors'][0]})" if "item" in item else ""
+            print(f"  [CONTAINED] {item['label']}: dropped {item['dropped']}{detail}; see chronicler/{item['dossier']}")
     return summary
 
 
