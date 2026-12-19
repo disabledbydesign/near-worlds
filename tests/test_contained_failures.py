@@ -342,6 +342,58 @@ def test_resident_growth_failure_is_contained_and_dossier_written(sandbox):
         assert f"- `{name}`" in dossier and (chron / name).exists()
 
 
+@pytest.mark.parametrize("missing_relationship_target", [False, True])
+def test_inkblob_growth_with_two_notes_and_first_meeting(sandbox, missing_relationship_target):
+    wb, story, ep_dir, _ = sandbox
+    ep_path = ep_dir / "episode.json"
+    ep = json.loads(ep_path.read_text(encoding="utf-8"))
+    ep["residents"]["inkblob"]["opening"]["where_i_go"] = "The Dock"
+    ep_path.write_text(json.dumps(ep), encoding="utf-8")
+
+    label = "chronicler.resident.inkblob"
+    draft = resident_and_story_reply(label)
+    regard = {"text": "You found their quiet company steadying.", "experiences": source()}
+    way = {"text": "You matched their even drift.", "experiences": source()}
+    draft["relationship_updates"] = [{"who": "axolotl", "regard": regard, "ways_append": [way],
+                                      "ways_attach_experience": [], "ways_revise": [], "ways_remove": [],
+                                      "closeness_delta": None}]
+    trait = {"text": "You learned to slow your ripples.", "related_fields": ["emergent_traits"],
+             "related_residents": ["axolotl"], "experiences_append": source()}
+    hunch = {"text": "You wondered what stirred the water.", "related_fields": ["world_hunch"],
+             "related_residents": [], "experiences_append": source()}
+    draft["developing_notes"]["start"] = [trait, hunch]
+    if missing_relationship_target:
+        hunch["related_fields"] = ["relationship_updates"]
+
+    calls = []
+    summary = run(sandbox, scripted(calls=calls, override={label: draft, label + ".retry": draft}.get))
+    inkblob_calls = [call for call in calls if call.startswith(label)]
+    if missing_relationship_target:
+        assert inkblob_calls == [label, label + ".retry"]
+        [failure] = summary["contained_failures"]
+        assert failure["errors"] == ["relationship notes require at least one related resident"]
+        assert not any("cleared related_residents" in message for message in summary["validation"]["soft_adjustments"])
+        return
+
+    assert inkblob_calls == [label, label + ".verify"]
+    assert summary["validation"]["passed"] and not summary["contained_failures"]
+    _, characters = vctx.load_characters(wb)
+    assert characters["inkblob"]["relationships"]["axolotl"] == {
+        "regard": regard["text"], "ways": [way["text"]], "closeness": 0}
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    notes = ledger["continuity"]["residents"]["inkblob"]["developing_notes"]
+    assert [(note["text"], note["related_fields"], note["related_residents"], note["experiences"]) for note in notes] == [
+        (item["text"], item["related_fields"], [], item["experiences_append"]) for item in (trait, hunch)]
+    chron = ep_dir / "chronicler"
+    validation = json.loads((chron / "chronicler-validation.json").read_text(encoding="utf-8"))
+    assert [message for message in validation["soft_adjustments"] if "cleared related_residents" in message] == [
+        'inkblob: developing_notes.start, the 1st item you sent (text "You learned to slow your ripples."): '
+        "cleared related_residents ['axolotl'] because related_fields omit relationship_updates"]
+    saved_reply = json.loads((chron / "chronicler-resident-inkblob-reply.json").read_text(encoding="utf-8"))
+    assert saved_reply["developing_notes"] == draft["developing_notes"]
+    assert saved_reply["developing_notes"]["start"][0]["related_residents"] == ["axolotl"]
+
+
 OCTOPUS_GROWTH = "chronicler.resident.octopus"
 
 
@@ -384,6 +436,29 @@ def octopus_growth(sandbox):
     note_appends = [{"id": note["id"], "experiences_append": source("episode-002", f"You felt the rail shift at spot {i}.")}
                     for i, note in enumerate(notes, 1)]
     return path, repeats, bad, notes, note_appends
+
+
+def test_appending_with_resident_tags_uses_the_existing_note_fields(sandbox, octopus_growth):
+    ledger_path, _, _, notes, appends = octopus_growth
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    notes[0].update(related_fields=["emergent_traits"], related_residents=[])
+    ledger["continuity"]["residents"]["octopus"]["developing_notes"] = notes
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+    for app in appends:
+        app["related_residents"] = ["inkblob"]
+    draft = resident_and_story_reply(OCTOPUS_GROWTH)
+    draft["developing_notes"]["append_experience"] = appends
+    calls = []
+    summary = run(sandbox, scripted(calls=calls, override={OCTOPUS_GROWTH: draft}.get))
+    assert [call for call in calls if call.startswith(OCTOPUS_GROWTH)] == [OCTOPUS_GROWTH, OCTOPUS_GROWTH + ".verify"]
+    assert summary["validation"]["passed"] and not summary["contained_failures"]
+    adjustments = summary["validation"]["soft_adjustments"]
+    assert [message for message in adjustments if "cleared related_residents" in message] == [
+        "octopus: developing_notes.append_experience, the 1st item you sent (id 'note-001'): "
+        "cleared related_residents ['inkblob'] because related_fields omit relationship_updates"]
+    saved = json.loads(ledger_path.read_text(encoding="utf-8"))
+    assert saved["continuity"]["residents"]["octopus"]["developing_notes"] == [
+        {**note, "experiences": note["experiences"] + app["experiences_append"]} for note, app in zip(notes, appends)]
 
 
 def test_octopus_bad_attachment_keeps_both_notes_and_deduplicates_repeats(sandbox, octopus_growth, capsys):

@@ -73,8 +73,8 @@ def test_append_experience_keeps_text_and_unions_tags():
         apply(before, ops(append=[{"id": "note-001", "text": "Rewritten.", "experiences_append": EP2}]))
     with pytest.raises(ValueError, match="at least one related resident"):
         apply(before, ops(append=[{"id": "note-001", "experiences_append": EP2, "related_fields": ["relationship_updates"]}]))
-    with pytest.raises(ValueError, match="unless related_fields lists relationship_updates"):
-        apply(before, ops(append=[{"id": "note-001", "experiences_append": EP2, "related_residents": ["moth"]}]))
+    stray = apply(before, ops(append=[{"id": "note-001", "experiences_append": EP2, "related_residents": ["moth"]}]))
+    assert stray == plain
 
 
 def test_quiet_note_needs_full_read_for_append_and_reactivation():
@@ -162,10 +162,11 @@ def test_rejects_unsupported_sources_and_missing_relationship_target():
     with pytest.raises(ValueError, match="not supplied"):
         apply([], ops(start=[base]), allowed=())
     stray = {**base, "related_fields": ["emergent_traits"]}
-    with pytest.raises(ValueError, match="unless related_fields lists relationship_updates"):
-        apply([], ops(start=[stray]))
+    assert apply([], ops(start=[stray]))[0]["related_residents"] == []
     with pytest.raises(ValueError, match="eligible"):
         apply([], ops(start=[{**base, "related_residents": ["stranger"]}]))
+    with pytest.raises(ValueError, match="eligible"):
+        apply([], ops(start=[{**stray, "related_residents": ["stranger"]}]))
 
 
 def test_recall_previews_pagination_and_ids_are_scoped():

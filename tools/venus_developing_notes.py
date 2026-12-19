@@ -135,13 +135,6 @@ def _check_residents(residents: Any, eligible: set[str]) -> list[str]:
     return list(residents)
 
 
-def _check_pairing(fields: list[str], residents: list[str]) -> None:
-    if "relationship_updates" in fields and not residents:
-        raise ValueError("relationship notes require at least one related resident")
-    if residents and "relationship_updates" not in fields:
-        raise ValueError("related_residents must be [] unless related_fields lists relationship_updates")
-
-
 def _check_experiences(items: Any, allowed: set[str]) -> list[dict]:
     if not isinstance(items, list) or not items:
         raise ValueError("experiences_append must be a nonempty list")
@@ -180,7 +173,8 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
 
 
 def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
-                                eligible_residents: set[str], visible_quiet_ids: set[str]) -> tuple[list[dict], list[dict]]:
+                                eligible_residents: set[str], visible_quiet_ids: set[str],
+                                soft_adjustments: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """``apply_edits``, also returning standing lines built by ``promote``.
 
     Each promoted line includes its target field and ``{"text", "experiences", "note_id"}``: the model's text and
@@ -221,6 +215,17 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
             raise ValueError(f"quiet note {ident!r} must be read in full with search_quiet_notes before {operation}")
         return note
 
+    def paired_residents(fields: list[str], supplied: list[str], where: str, previous: Any = None) -> list[str]:
+        if "relationship_updates" in fields:
+            residents = _union(previous, supplied)
+            if not residents:
+                raise ValueError("relationship notes require at least one related resident")
+            return residents
+        if supplied and soft_adjustments is not None:
+            soft_adjustments.append(f"{where}: cleared related_residents {supplied!r} because related_fields omit relationship_updates")
+        # Ignore only the newly supplied slugs. Older notes can still carry legacy tags.
+        return _union(previous, [])
+
     # Repeated append_experience items on one note are merged in order.
     for pos, change in enumerate(edits["append_experience"], 1):
         note = target(change, "append_experience", {"id", "experiences_append", "related_fields", "related_residents"}, None)
@@ -228,15 +233,11 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
         if not isinstance(note.get("experiences"), list):
             raise ValueError("stored note has invalid experiences")
         fields = _union(note.get("related_fields"), _check_fields(change["related_fields"]) if "related_fields" in change else [])
-        _check_promotion_tags(fields, reply_item("developing_notes.append_experience", pos, change))
+        where = reply_item("developing_notes.append_experience", pos, change)
+        _check_promotion_tags(fields, where)
         if "related_fields" in change or "related_residents" in change:
-            residents = _union(note.get("related_residents"), _check_residents(change["related_residents"], eligible_residents)) if "related_residents" in change else list(note.get("related_residents") or [])
-            if "relationship_updates" in fields and not residents:
-                raise ValueError("relationship notes require at least one related resident")
-            # Only the residents named now must pair with relationship_updates, so an
-            # older note whose tags predate this rule can still be extended.
-            if change.get("related_residents") and "relationship_updates" not in fields:
-                raise ValueError("related_residents must be [] unless related_fields lists relationship_updates")
+            supplied = _check_residents(change.get("related_residents", []), eligible_residents)
+            residents = paired_residents(fields, supplied, where, note.get("related_residents"))
             note["related_fields"], note["related_residents"] = fields, residents
         note["experiences"].extend(additions)
     promoted: list[dict] = []
@@ -280,9 +281,9 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
             raise ValueError("start requires text, related_fields, related_residents and experiences_append")
         text = _check_text(addition["text"], "note text")
         fields = _check_fields(addition["related_fields"])
-        _check_promotion_tags(fields, reply_item("developing_notes.start", pos, addition))
-        residents = _check_residents(addition["related_residents"], eligible_residents)
-        _check_pairing(fields, residents)
+        where = reply_item("developing_notes.start", pos, addition)
+        _check_promotion_tags(fields, where)
+        residents = paired_residents(fields, _check_residents(addition["related_residents"], eligible_residents), where)
         experiences = _check_experiences(addition["experiences_append"], allowed_episodes)
         number += 1
         result.append({"id": f"note-{number:03d}", "status": "active", "text": text,

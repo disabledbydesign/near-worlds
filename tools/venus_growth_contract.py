@@ -289,7 +289,8 @@ def validate_schema(value: Any, schema: dict, path: str = "response", *,
 
 def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, episode: int,
             allowed: set[str], targets: set[str], visible_quiet_ids: set[str],
-            history: list[dict] | None = None, name: str | None = None, block_text: dict | None = None) -> dict:
+            history: list[dict] | None = None, name: str | None = None, block_text: dict | None = None,
+            soft_adjustments: list[str] | None = None) -> dict:
     """Build a private, repeatable preview from original state and one complete draft."""
     import venus_developing_notes as note_store
     import venus_resident_map as resident_map
@@ -322,7 +323,7 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
 
     proposed_notes, promoted = note_store.apply_edits_with_promotions(
         notes, draft["developing_notes"], allowed_episodes=allowed, eligible_residents=targets,
-        visible_quiet_ids=visible_quiet_ids)
+        visible_quiet_ids=visible_quiet_ids, soft_adjustments=soft_adjustments)
     result = copy.deepcopy(character)
     personality = result.setdefault("personality", {})
     def with_promotions(field: str) -> dict:

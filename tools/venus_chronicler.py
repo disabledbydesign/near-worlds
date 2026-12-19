@@ -2561,11 +2561,12 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                                     for ident, offset in pages],
                     "quiet_notes": note_results}
 
-        def full_preview(obj: dict[str, Any]) -> dict[str, Any]:
+        def full_preview(obj: dict[str, Any], *, soft_adjustments: list[str] | None = None) -> dict[str, Any]:
             return vgrowth.preview(opts["character"], opts["notes"], obj,
                                    resident=opts["resident"], episode=opts["episode"],
                                    allowed=visible, targets=opts["targets"],
-                                   visible_quiet_ids=opts["full_note_ids"], **sheet_evidence)
+                                   visible_quiet_ids=opts["full_note_ids"], soft_adjustments=soft_adjustments,
+                                   **sheet_evidence)
 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
@@ -2654,7 +2655,8 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         opts["skipped_relationships"] = sorted(recovered_relationships | {
             rel["who"] for attempt in log if not attempt["errors"]
             for rel in attempt["reply"].get("relationship_updates", []) if skip_relationship(rel)})
-        opts["result"] = full_preview(parsed)
+        opts["soft_adjustments"] = []
+        opts["result"] = full_preview(parsed, soft_adjustments=opts["soft_adjustments"])
         opts["allowed"] = set(visible)
         return parsed, seconds, used_msgs[0]["content"]
 
@@ -2977,6 +2979,7 @@ def run_chronicler(
             print(f"  [Resident record] {cast[res_id]['name']} " + (f"({seconds}s)" if rep is not None else "CONTAINED FAILURE: arc edits dropped"))
     dropped_growth: dict[str, dict[str, Any]] = {}
     skipped_relationships = {}
+    resident_soft_adjustments: list[str] = []
     evidence_ctx = {"block_text": block_text, "block_text_used": set(),
                     "max_inline_experiences": continuity_settings.get("max_inline_experiences", 3)}
     for res_id in resident_ids:
@@ -3126,6 +3129,7 @@ def run_chronicler(
         _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
+            resident_soft_adjustments.extend(f"{res_id}: {adjustment}" for adjustment in opts["soft_adjustments"])
             if opts["skipped_relationships"]:
                 skipped_relationships[res_id] = opts["skipped_relationships"]
             continuity["residents"][res_id]["developing_notes"] = opts["result"]["developing_notes"]
@@ -3289,6 +3293,7 @@ def run_chronicler(
     if reused_world is None and (warning := world_run["entry_diagnostics"]["presence"].get("warning")):
         prepared["validation"]["soft_adjustments"].append(warning)
     prepared["validation"]["soft_adjustments"].extend(cap_warnings)
+    prepared["validation"]["soft_adjustments"].extend(resident_soft_adjustments)
 
     # ---- Step D2: G11 escalation consolidation (resident sheet lists) ----
     # A list the monitor has seen above its guide without a reduction for `escalate_after` active
