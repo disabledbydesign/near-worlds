@@ -116,18 +116,21 @@ def _read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
+def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped, *, reuse_pilot=False):
     """Load each skipped pass's applied state before any live work starts."""
     try:
-        meta = _read_json(_inside(reuse / "replay.json", reuse))
-        if (meta.get("dry_run") is not False or Path(meta["source_pilot"]).resolve() != pilot_dir
-                or meta["episodes"][:len(episodes)] != episodes):
-            raise ValueError("Reuse needs an applied replay of the same pilot starting at the same episode")
+        meta = _read_json(_inside(reuse / ("pilot.json" if reuse_pilot else "replay.json"), reuse))
         if "perspective_mode" in meta and meta["perspective_mode"] != config.perspective_mode():
-            raise ValueError("Reuse needs a replay in the current perspective mode")
-        applied = {item["episode"] for item in meta["results"] if item["status"] in APPLIED}
+            raise ValueError("Reuse needs an applied source in the current perspective mode")
+        if reuse_pilot:
+            applied = set(meta["episodes"])
+        else:
+            if (meta.get("dry_run") is not False or Path(meta["source_pilot"]).resolve() != pilot_dir
+                    or meta["episodes"][:len(episodes)] != episodes):
+                raise ValueError("Reuse needs an applied replay of the same pilot starting at the same episode")
+            applied = {item["episode"] for item in meta["results"] if item["status"] in APPLIED}
     except (KeyError, TypeError, OSError, ValueError) as exc:
-        raise ValueError(f"Cannot open reuse replay {reuse.name}: {exc}") from exc
+        raise ValueError(f"Cannot open reuse source {reuse.name}: {exc}") from exc
 
     def load_episode(number, run):
         archived = _inside(reuse / "world" / "story" / "archive" / f"episode-{number:03d}", reuse)
@@ -135,6 +138,9 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
             raise ValueError("No applied result")
         state_source = _inside(reuse / "runs" / run.name / "episode", reuse)
         _check_tree(state_source)
+        _check_tree(archived)
+        if _read_json(state_source / "episode.json")["episode"] != number:
+            raise ValueError("Saved episode.json belongs to another episode")
         for name in ("episode.json", "memory-records.jsonl"):
             original, saved = run / "episode" / name, state_source / name
             if original.exists() != saved.exists() or (original.exists() and original.read_bytes() != saved.read_bytes()):
@@ -144,12 +150,19 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
         if (summary["mode"] != "applied" or summary["episode"] != number or arch_summary["episode"] != number
                 or not summary["validation"]["passed"] or not arch_summary["validation"]["passed"]):
             raise ValueError("Chronicler did not apply the saved result")
+        if reuse_pilot and arch_summary.get("world_state") != summary["world_state"]:
+            raise ValueError("Archived world state does not match the applied summary")
+        manifest = _read_json(_inside(archived / "before" / "manifest.json", reuse))
+        if manifest["episode"] != number:
+            raise ValueError("Saved archive manifest belongs to another episode")
 
         chron_dir = state_source / "chronicler"
         preview = chron_dir / "chronicler-preview"
         ledger = _read_json(preview / "state" / "ledger.json")
         if ledger["last_episode"] != number or ledger["world_state"] != summary["world_state"]:
             raise ValueError("Saved ledger does not match the applied summary")
+        if "perspective_mode" in ledger and ledger["perspective_mode"] != config.perspective_mode():
+            raise ValueError("Saved ledger uses a different perspective mode")
         scopes = ledger["cap_monitor"]["scopes"]
         if not isinstance(scopes, dict):
             raise ValueError("Saved cap monitor is invalid")
@@ -187,9 +200,6 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
             if (not {"resident_overview", "resident_replies", "resident_record_replies"}.issubset(summary)
                     or "residents" not in ledger or "residents" not in ledger["continuity"]):
                 raise ValueError("Saved resident state or replies are incomplete")
-            manifest = _read_json(_inside(archived / "before" / "manifest.json", reuse))
-            if manifest["episode"] != number:
-                raise ValueError("Saved archive manifest belongs to another episode")
             written_sheets = [Path(item["rel_path"]) for item in manifest["files"]
                               if item["root"] == "worldbuilding"]
             written_resident_states = [Path(item["rel_path"]) for item in manifest["files"]
@@ -225,7 +235,7 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
 
 
 def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None,
-              passes=CHRONICLE_PASSES, reuse=None, embed_world_entries=False):
+              passes=CHRONICLE_PASSES, reuse=None, reuse_pilot=False, embed_world_entries=False):
     """Replay consecutive episodes, stopping at the first hold.
 
     An episode that applied with contained failures (a call's own changes dropped, its
@@ -246,10 +256,14 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
         raise ValueError("Passes must be a nonempty selection from world, resident, story, without duplicates")
     passes = [group for group in CHRONICLE_PASSES if group in passes]
     skipped = [group for group in CHRONICLE_PASSES if group not in passes]
-    if bool(skipped) != (reuse is not None):
-        raise ValueError("A selective chronicle replay requires --reuse, and a full replay does not use it")
+    if reuse is not None and reuse_pilot:
+        raise ValueError("--reuse and --reuse-pilot are mutually exclusive")
+    if bool(skipped) != (reuse is not None or reuse_pilot):
+        raise ValueError("A selective chronicle replay requires --reuse or --reuse-pilot, and a full replay does not use either")
     reused = {}
-    if reuse is not None:
+    if reuse_pilot:
+        reused = _reused_episodes(pilot_dir, pilot_dir, episodes, runs, skipped, reuse_pilot=True)
+    elif reuse is not None:
         reuse = Path(reuse).resolve()
         if out_dir.is_relative_to(reuse) or reuse.is_relative_to(out_dir):
             raise ValueError("Reuse and destination must not overlap")
@@ -260,6 +274,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
     metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
                 'perspective_mode': config.perspective_mode(), 'settings': settings or {}, 'passes': passes,
                 'reuse': str(reuse) if reuse is not None else None,
+                'reuse_pilot': reuse_pilot,
                 'embed_world_entries': embed_world_entries, 'results': []}
     def save():
         (out_dir / 'replay.json').write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -578,6 +593,26 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
     start = time.monotonic()
     try:
         rebuild_world(pilot_dir, out_dir / 'world', episode)
+        story, wb = out_dir / 'world/story', out_dir / 'world/worldbuilding'
+        ledger = chronicler.load_ledger(story)
+        ledger_path = story / 'state/ledger.json'
+        if episode > 1 and "live_happenings" not in _read_json(ledger_path):
+            prior = _runs(pilot_dir, [episode - 1])[0]
+            played = _read_json(prior / 'episode/episode.json')
+            prior_div = _read_json(prior / 'diviner/divination.json')
+            places = vctx.load_places(wb)
+            happenings = played.get('happenings', prior_div.get('happenings', []))
+            happenings, _ = carry.link_entries(
+                happenings, carry.happening_endings(played), (ledger.get('world_state') or {}).get('world_entries') or [],
+                places, {rid: row.get('ending_place') for rid, row in (played.get('residents') or {}).items()},
+                f'episode-{episode - 1:03d}')
+            ledger['live_happenings'], _ = carry.next_live_happenings(
+                {**played, 'happenings': happenings}, prior_div, [], places, rules=vdice.load_rules())
+            chronicler._write_json(ledger_path, ledger)
+        setup_path = run / 'diviner/run.json'
+        if setup_path.is_file() and not div.get('returning_thread'):
+            div['returning_thread'] = _read_json(setup_path).get('returning_thread')
+        meta['carried_happenings'] = [h['name'] for h in ledger.get('live_happenings') or []]
         ep_dir = out_dir / 'runs' / run.name / 'episode'
         sky = vdice.episode_sky(div)
         meta['divination_sky_text_predates_roll'] = not bool(sky)
@@ -589,7 +624,7 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
         div, normalizations = diviner.add_episode_sky(div, sky)
         meta.update(sky, episode_sky_normalizations=normalizations)
         narrator.run_episode(divination=div, source_label=str(run / 'diviner'), episode_num=episode, seed=meta['seed'], tired=meta['tired'],
-            worldbuilding=out_dir / 'world/worldbuilding', story_dir=out_dir / 'world/story', out_dir=ep_dir, dry_run=dry_run, no_embed=True,
+            worldbuilding=wb, story_dir=story, out_dir=ep_dir, dry_run=dry_run, no_embed=True,
             caller=None if dry_run else narrator._default_ollama_caller('gemma4:26b', pilot.NUM_CTX, 0.8, False),
             continuity_caller=None if dry_run else narrator._default_ollama_caller('gemma4:26b', pilot.NUM_CTX, 0.2, False),
             diviner_check=json.loads(check.read_text(encoding='utf-8')) if check.exists() else None,
@@ -603,6 +638,178 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
         meta['seconds'] = round(time.monotonic() - start, 3)
         _write_json(out_dir / 'narrate.json', meta)
     return meta
+
+
+def _loop_reading(number, setup, episode, before, after, result, injection=None):
+    def show(value):
+        return value or "none"
+
+    def item_text(item):
+        return (item.get('question') or item.get('text') or '') if isinstance(item, dict) else item
+
+    thread = setup.get('returning_thread') or {}
+    lines = [f"## Episode {number}", "",
+             "- Carried: " + show(", ".join(h['name'] for h in setup['carried'])),
+             "- Rolled starting place: " + show(", ".join(setup['rolled_places'])),
+             "- Returning thread: " + (f"{thread['text']} ({thread['place']})" if thread else "none"),
+             "- Signal in the record before tonight: " + show(before.get('active_deep_signal')),
+             "- Signal beside Venus's light: " + show(setup.get('deep_signal')),
+             "- Venus's light tonight: " + show(episode.get('venus_message')), "", "### Happenings", ""]
+    for h in episode['happenings']:
+        turn = episode['unengaged_closing_turns'].get(h['name'])
+        text = carry.sensed_text(h) if h.get('carried_from') else h.get('what_begins')
+        lines.append(f"- **{h['name']}** ({show(h.get('kind'))}, {h['where']}, {show(turn)}). {show(text)}")
+    if not result or result.get('dry_run'):
+        lines.extend(("", "The world record was not applied.", ""))
+        return lines
+    before_state, after_state = (ledger.get('world_state') or {} for ledger in (before, after))
+    old_entries = {e['id']: e for e in before_state.get('world_entries') or []}
+    lines.extend(("", "### What changed in the world record", ""))
+    for entry in after_state.get('world_entries') or []:
+        old = old_entries.get(entry['id'])
+        if old is None:
+            lines.append(f"- Added {entry['id']}: {entry['text']}")
+        elif old.get('active', True) and not entry.get('active', True):
+            into = entry.get('merged_into')
+            change = f"Woven into {into}" if into else "Faded"
+            lines.append(f"- {change} ({entry['id']}): {old['text']}")
+        elif (old.get('text'), old.get('where'), old.get('kind')) != (
+                entry.get('text'), entry.get('where'), entry.get('kind')):
+            lines.append(f"- Revised {entry['id']}: {old['text']} → {entry['text']}")
+    for label, state in (("Mysteries before tonight", before_state), ("Mysteries after tonight", after_state)):
+        mysteries = [item_text(item) for item in state.get('open_mysteries') or []
+                     if not isinstance(item, dict) or item.get('active', True)]
+        lines.extend([f"- {label}:", *[f"  - {text}" for text in mysteries or ["none"]]])
+    for link in result.get('happening_entry_links') or []:
+        lines.append(f"- {link['name']} links to {link['world_entry_id'] or 'no standing entry'}.")
+    lines.extend(("- Waiting signal after the world passes: " + show(after.get('active_deep_signal')),
+                  "- Reply waiting for the Anglerfish: " + show(after.get('pending_deep_reply'))))
+    if injection:
+        lines.append(f"- Placed by this test from the pilot's Episode {number} Anglerfish journal: {injection}")
+    lines.extend(("", "### What stays live", ""))
+    for item in after.get('live_happenings') or []:
+        resumed = item['resumed']
+        lines.append(f"- {item['name']} at {resumed['where']}: {carry.sensed_text(item['happening'] | resumed)}")
+    return [*lines, ""]
+
+
+def loop(pilot_dir, out_dir, episodes, *, currents_replay, dry_run=False, signal_after=None,
+         embed_world_entries=False, diviner_caller=None, world_caller=None):
+    """Run the Diviner and the two world passes on one evolving, resident-free world."""
+    if not dry_run:
+        vctx.require_ready_prompts()
+    pilot_dir, out_dir, currents_replay = (Path(path).resolve() for path in (pilot_dir, out_dir, currents_replay))
+    for source in (pilot_dir, currents_replay):
+        if out_dir.is_relative_to(source) or source.is_relative_to(out_dir):
+            raise ValueError('Source and destination must not overlap')
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        raise ValueError('Replay output directory is not empty')
+    episodes = list(episodes)
+    runs = _runs(pilot_dir, episodes)
+    currents_meta = _read_json(currents_replay / 'replay.json')
+    if Path(currents_meta['source_pilot']).resolve() != pilot_dir or currents_meta.get('dry_run') is not False:
+        raise ValueError('Loop needs a completed Currents replay of the same pilot')
+    completed = {r['episode']: r['run'] for r in currents_meta['results'] if r['status'] == 'completed'}
+    selected = list(zip(episodes, runs))[:1] if dry_run else list(zip(episodes, runs))
+    for number, run in selected:
+        if completed.get(number) != run.name:
+            raise ValueError(f'Missing completed Currents replay for episode {number}')
+    signal = None
+    if signal_after is not None:
+        if signal_after not in episodes:
+            raise ValueError('--signal-after must name one of the selected episodes')
+        signal_run = runs[episodes.index(signal_after)]
+        saved = _read_json(signal_run / 'episode/episode.json')
+        signal = ((((saved.get('residents') or {}).get('anglerfish') or {}).get('journal') or {})
+                  .get('deep_signal') or '').strip()
+        if not signal:
+            raise ValueError(f'The pilot Anglerfish journal has no signal in episode {signal_after}')
+    settings = {'model': 'gemma4:26b', 'num_ctx': DIVINER_NUM_CTX, 'diviner_temperature': 0.8,
+                'world_temperatures': dict(chronicler.vworld.TEMPERATURES), 'think': False}
+    if not dry_run and world_caller is None:
+        world_caller = chronicler._default_ollama_caller(
+            settings['model'], DIVINER_NUM_CTX, 0.5, False)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    story, wb = out_dir / 'world/story', out_dir / 'world/worldbuilding'
+    metadata = {'command': 'loop', 'source_pilot': str(pilot_dir), 'source_currents': str(currents_replay),
+                'episodes': episodes, 'settings': settings, 'git': _git_revision(), 'dry_run': dry_run,
+                'embed_world_entries': embed_world_entries, 'signal_after': signal_after, 'results': []}
+    reading = ["# Diviner and world record replay", ""]
+    try:
+        rebuild_world(pilot_dir, out_dir / 'world', episodes[0])
+        places = vctx.load_places(wb)
+        mode = chronicler.check_mode_change(story, confirm_mode_change=False)
+        for number, run in selected:
+            started = time.monotonic()
+            entry = {'episode': number, 'run': run.name, 'status': 'held', 'seconds': None, 'error': None}
+            metadata['results'].append(entry)
+            setup = episode = result = injection = after = None
+            before = chronicler.load_ledger(story)
+            try:
+                run_out = out_dir / 'runs' / run.name
+                source = _inside(currents_replay / 'runs' / run.name / 'currents', currents_replay)
+                _check_tree(source)
+                shutil.copytree(source, run_out / 'currents')
+                packet = _read_json(run_out / 'currents/input.json')
+                day = _read_json(run_out / 'currents' / currents.HANDOFF_FILE)
+                seed = _read_json(run / 'episode/episode.json')['dice_seed']
+                div = pilot.run_diviner(day, packet, run_out / 'diviner', wb, story, dry_run,
+                                        dice_seed=seed, perspective_mode=mode, caller=diviner_caller,
+                                        check_continuity=False, match_threads=embed_world_entries,
+                                        diagnostics_root=out_dir / 'diagnostics')
+                setup = _read_json(run_out / 'diviner/run.json')
+                div_check = _read_json(run_out / 'diviner/continuity-check-diviner.json')
+                carry_diagnostics = []
+                happenings = carry.play_happenings(div, setup['carried'], number, diagnostics=carry_diagnostics)
+                dice = vdice.Dice(seed=seed)
+                turns, effects = ({}, {}) if dry_run else narrator.unattended_turns(dice, happenings, places)
+                episode = {'episode': number, 'no_residents': True, 'perspective_mode': mode, 'dice_seed': seed,
+                           'source': str(run_out / 'diviner'), 'active_residents': [], 'away_residents': [],
+                           'opening_order': [], 'residents': {}, 'rounds': [], 'happenings': happenings,
+                           'unengaged_closing_turns': turns, 'closing_turn_effects': effects, 'memory_record_count': 0,
+                           'continuity_checks': {'diviner': div_check, 'narrator': None},
+                           **vdice.episode_sky(div), 'venus_message': div.get('venus_message')}
+                if carry_diagnostics:
+                    episode['carry_diagnostics'] = carry_diagnostics
+                ep_dir = run_out / 'episode'
+                ep_dir.mkdir()
+                _write_json(ep_dir / 'episode.json', episode)
+                (ep_dir / 'memory-records.jsonl').touch()
+                dice.save(ep_dir / 'dice-rolls.json', sky=vdice.episode_sky(div))
+                _write_json(ep_dir / diviner.HANDOFF_FILE, div)
+                result = chronicler.run_chronicler(
+                    ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story, apply=not dry_run,
+                    dry_run=dry_run, no_embed=True, embed_world_entries=embed_world_entries, caller=world_caller)
+                after = chronicler.load_ledger(story)
+                if dry_run:
+                    entry['status'] = 'dry_run'
+                elif result.get('mode') == 'applied' and result['validation']['passed']:
+                    entry['status'] = 'applied_with_contained_failures' if result.get('contained_failures') else 'applied'
+                    if number == signal_after:
+                        ledger = {**after, 'active_deep_signal': signal}
+                        chronicler._write_json(story / 'state/ledger.json', ledger)
+                        injection = signal
+                        entry['test_signal'] = {'source': 'pilot Anglerfish journal', 'episode': number, 'signal': signal}
+                else:
+                    entry['error'] = 'Chronicler held the episode'
+            except Exception as exc:
+                entry['status'] = 'held'
+                entry['error'] = f'{type(exc).__name__}: {exc}'
+            finally:
+                entry['seconds'] = round(time.monotonic() - started, 3)
+                if setup is not None and episode is not None:
+                    reading.extend(_loop_reading(number, setup, episode, before, after or before,
+                                                 result if entry['status'] != 'held' else None, injection))
+                if entry['error']:
+                    reading.extend([f"Episode {number} held. {entry['error']}", ""])
+                _write_json(out_dir / 'replay.json', metadata)
+                (out_dir / 'reading.md').write_text("\n".join(reading), encoding='utf-8')
+            if entry['status'] == 'held':
+                break
+    finally:
+        _write_json(out_dir / 'replay.json', metadata)
+        (out_dir / 'reading.md').write_text("\n".join(reading), encoding='utf-8')
+    return metadata
 
 
 def _divination_for_record(divination, worldbuilding):
@@ -843,7 +1050,9 @@ def main(argv=None):
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--passes', nargs='+', metavar='PASS', default=CHRONICLE_PASSES,
                    help='world (both passes), resident (including consolidation), and/or story; default all')
-    p.add_argument('--reuse', metavar='NAME', help='applied replay folder in private/replays for skipped passes')
+    reuse_source = p.add_mutually_exclusive_group()
+    reuse_source.add_argument('--reuse', metavar='NAME', help='applied replay folder in private/replays for skipped passes')
+    reuse_source.add_argument('--reuse-pilot', action='store_true', help='use the source pilot for skipped passes')
     p.add_argument('--embed-world-entries', action='store_true',
                    help='check for near-duplicate world entries with the local CPU embedding model')
     p.add_argument('--model', default='gemma4:26b')
@@ -885,6 +1094,14 @@ def main(argv=None):
     d.add_argument('--model', default='gemma4:26b')
     d.add_argument('--num-ctx', type=int, default=DIVINER_NUM_CTX)
     d.add_argument('--temperature', type=float, default=0.5)
+    l = sub.add_parser('loop', help='replay the Diviner and world record together without residents')
+    l.add_argument('--pilot', required=True)
+    l.add_argument('--name', required=True)
+    l.add_argument('--currents', required=True, help='completed Currents replay under private/replays')
+    l.add_argument('--episodes', type=_episode_range)
+    l.add_argument('--signal-after', type=int)
+    l.add_argument('--embed-world-entries', action='store_true')
+    l.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     try:
         private = (config.REPO / 'private').resolve()
@@ -936,9 +1153,19 @@ def main(argv=None):
                 print(f"  {r.get('episode') or r.get('label')}: failed: {r['error']}")
             return 1 if failed else 0
         episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
+        if args.command == 'loop':
+            source = _inside(private / 'replays' / args.currents, private / 'replays')
+            result = loop(pilot, output, episodes, currents_replay=source, dry_run=args.dry_run,
+                          signal_after=args.signal_after, embed_world_entries=args.embed_world_entries)
+            print(f"Loop: {len(result['results'])} episode(s); output: {output}")
+            for item in result['results']:
+                if item['error']:
+                    print(f"  Episode {item['episode']}: held: {item['error']}")
+            return 1 if any(item['status'] == 'held' for item in result['results']) else 0
         reuse = _inside(private / 'replays' / args.reuse, private / 'replays') if args.reuse else None
         passes = [group for part in args.passes for group in part.split(',')]
         result = chronicle(pilot, output, episodes, dry_run=args.dry_run, passes=passes, reuse=reuse,
+                           reuse_pilot=args.reuse_pilot,
                            embed_world_entries=args.embed_world_entries,
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")

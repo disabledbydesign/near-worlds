@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import config
+import venus_carry as vcarry
 import venus_context as vctx
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
@@ -659,6 +660,18 @@ class WorldPasses:
         self.linger_places = set(linger_places or ())
         self.signal = {"active_signal_for_diviner": signal.get("active_signal_for_diviner"),
                        "pending_reply_for_away_anglerfish": signal.get("pending_reply_for_away_anglerfish")}
+        self.happenings = (self.episode_slice.get("divination") or {}).get("happenings") or []
+        sky = vdice.episode_sky(self.episode_slice.get("divination") or {})
+        message = ((self.episode_slice.get("divination") or {}).get("venus_message") or "").strip()
+        self.delivered_signal = ((self.signal["active_signal_for_diviner"] or "").strip()
+                                 if sky.get("venus_visible") and message else "")
+        self.signal_delivery_lines = []
+        if self.delivered_signal:
+            self.signal_delivery_lines.append(self._fill("signal_delivered", signal=self.delivered_signal,
+                                                         venus_message=message))
+            if not any(row["id"] == "anglerfish" for row in self.episode_slice.get("resident_trajectories") or []):
+                self.signal_delivery_lines.append(self.labels["signal_delivered_anglerfish_away"])
+        self.skipped_live_fades = []
         prior = sorted((r for r in world_episodes if r.get("id") != self.episode_id), key=lambda r: int(r["episode"]))
         self.by_id = {r["id"]: r for r in prior}
         # The Diviner's next window holds the n most recent episodes including
@@ -755,11 +768,30 @@ class WorldPasses:
             self.record_prompt,
             self.labels["world_entries_heading"] + "\n\n" + listing + self._cue(len(active), SOFT_WORLD_ENTRIES),
             *self._presence_sections(),
+            *self._happening_links(active),
             self.labels["anchors_heading"] + "\n\n" + render_anchor_vocabulary(self.places, self.residents, self.block_text),
             self._episodes_section(),
         ])
         return [{"role": "system", "content": system},
                 {"role": "user", "content": self._fill("record_request", episode=self.episode)}]
+
+    def _happening_links(self, active: list[dict]) -> list[str]:
+        numbers = {entry["id"]: index for index, entry in enumerate(active, 1)}
+        entries = {entry["id"]: entry for entry in self.entries}
+        sections = {"carried_happenings": [], "returning_thread": []}
+        for h in self.happenings:
+            thread = h.get("returning_thread") or {}
+            entry_id, _ = vcarry.active_entry_link(h.get("world_entry_id") or thread.get("entry_id"), entries)
+            index = numbers.get(entry_id)
+            if h.get("carried_from"):
+                key = "carried_happenings_item" if index else "carried_happenings_unlinked"
+                sections["carried_happenings"].append(self._fill(
+                    key, name=h["name"], place=h["where"], from_episode=h["carried_from"], index=index))
+            if thread and index:
+                sections["returning_thread"].append(self._fill(
+                    "returning_thread_item", name=h["name"], place=h["where"], index=index))
+        return ["\n\n".join((self.labels[f"{key}_heading"], self.labels[f"{key}_intro"], "\n".join(lines)))
+                for key, lines in sections.items() if lines]
 
     def growth_messages(self, record_preview: dict) -> list[dict]:
         themes = self._numbered(self.themes, SOFT_EMERGING_THEMES) + "\n\n" + self.labels["themes_rule"]
@@ -786,6 +818,7 @@ class WorldPasses:
             self.labels["themes_heading"] + "\n\n" + themes,
             self.labels["signal_heading"] + "\n\n" + self.labels["signal_intro"] + "\n\n"
             + json.dumps(self.signal, ensure_ascii=False, indent=2),
+            *self.signal_delivery_lines,
             self._turns_section(),
             self._episodes_section(),
         ])
@@ -809,8 +842,19 @@ class WorldPasses:
 
     def code_fades(self, draft: dict) -> list[dict]:
         """Phenomena that code fades once this draft applies (G6)."""
-        return unseen_phenomena(self.entries_after(draft), episode_numbers=self.episode_numbers, tonight=self.episode,
-                                default_span=self.phenomenon_fade)
+        after = self.entries_after(draft)
+        entries = {entry["id"]: entry for entry in after}
+        live = {}
+        for h in self.happenings:
+            thread = h.get("returning_thread") or {}
+            entry_id, _ = vcarry.active_entry_link(h.get("world_entry_id") or thread.get("entry_id"), entries)
+            if entry_id:
+                live.setdefault(entry_id, []).append(h["name"])
+        fades = unseen_phenomena(after, episode_numbers=self.episode_numbers, tonight=self.episode,
+                                 default_span=self.phenomenon_fade)
+        self.skipped_live_fades = [{**fade, "reason": "linked_happening_live", "happenings": live[fade["id"]]}
+                                   for fade in fades if fade["id"] in live]
+        return [fade for fade in fades if fade["id"] not in live]
 
     def record_preview(self, draft: dict, *, code_fades: list[dict] | None = None, include_presence: bool = True) -> dict:
         """The world record after this draft. Pass 1's own preview shows its changes only;
@@ -1022,7 +1066,9 @@ class WorldPasses:
         timings[RECORD_LABEL] = record_seconds
         code_fades = self.code_fades(record)
         _write(Path(chron_dir) / "chronicler-world-code-fades.json",
-               _json({"episode_id": self.episode_id, "phenomenon_fade_after_unseen": self.phenomenon_fade, "fades": code_fades}))
+               _json({"episode_id": self.episode_id, "phenomenon_fade_after_unseen": self.phenomenon_fade,
+                      "fades": code_fades,
+                      **({"skipped_live": self.skipped_live_fades} if self.skipped_live_fades else {})}))
         try:
             growth, growth_seconds = self._pass(
                 label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record, code_fades=code_fades)),

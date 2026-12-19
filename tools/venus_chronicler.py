@@ -749,6 +749,10 @@ def _keep_happening_kinds(world_details: dict[str, Any], divination: dict[str, A
         kind = original.get("kind") if isinstance(original, dict) else None
         if isinstance(kind, str) and kind.strip() and kept.get("name") == original.get("name", "Unnamed"):
             kept["kind"] = kind.strip()
+        if kept.get("name") == original.get("name", "Unnamed"):
+            for key in ("carried_from", "returning_thread"):
+                if original.get(key):
+                    kept[key] = copy.deepcopy(original[key])
     errors: list[str] = []
     _check_story_dates("happening kind", [h.get("kind") for h in stored if h.get("kind")], errors)
     if errors:
@@ -850,6 +854,12 @@ def _sanitize_divination_for_world_chronicler(divination: dict, valid_places: se
             "woven_into_places_and_residents": h.get("woven_into_places_and_residents", ""),
             "what_it_leaves_open": h.get("what_it_leaves_open", ""),
         }
+        if h.get("carried_from"):
+            h2.update(carried_from=h["carried_from"], edge_only=h.get("edge_only", False),
+                      what_begins=vcarry.sensed_text(h))
+        for key in ("world_entry_id", "returning_thread"):
+            if h.get(key):
+                h2[key] = copy.deepcopy(h[key])
         clean_haps.append(h2)
     out["happenings"] = clean_haps
     return out
@@ -1191,7 +1201,8 @@ def world_history_digest(source: dict[str, Any], block_text: dict | None = None)
     rounds = source.get("round_summaries") or []
     for h in (source.get("divination") or {}).get("happenings") or []:
         name = h["name"]
-        lines.append(vctx._t(ctx, "world_digest.happening", name=name, where=h.get("where", ""), what=h.get("what_begins", "")))
+        lines.append(vctx.carried_happening_line(ctx, h) if h.get("carried_from") else
+                     vctx._t(ctx, "world_digest.happening", name=name, where=h.get("where", ""), what=h.get("what_begins", "")))
         lines.append(vctx._t(ctx, "world_digest.caught" if name in caught else "world_digest.not_caught"))
         turns = [(r.get("round"), (r.get("happening_turns") or {}).get(name)) for r in rounds]
         if name in caught:
@@ -1334,6 +1345,7 @@ def build_story_chronicler_slice(
             "happening_id": h.get("happening_id"),
             "where": h.get("where", "?"),
             "what_begins": h.get("what_begins", ""),
+            **({"carried_from": h["carried_from"]} if h.get("carried_from") else {}),
             "closing_turn": vdice.canonical_turn(closing_turns.get(h["name"])),
         }
         for h in clean_div.get("happenings") or []
@@ -1867,8 +1879,10 @@ def validate_and_prepare_updates(
                 episode_digest = ""
     elif isinstance(world_reply, dict) and "episode_digest" in world_reply:
         episode_digest = _strip_leading_md_heading(str(world_reply.get("episode_digest") or ""))
-    else:
+    elif not ep.get("no_residents"):
         soft_adjustments.append("Storyteller reply unavailable; continuity can still be staged")
+        episode_digest = ""
+    else:
         episode_digest = ""
 
     if reused_world is not None:
@@ -2218,18 +2232,25 @@ def _resolve_divination_for_episode(ep: dict[str, Any], ep_dir: Path) -> dict[st
     raise FileNotFoundError(f"Could not locate divination JSON for episode source {src!r}")
 
 
-def _stage_carry_state(ep, divination, prior_ledger, prepared, places, chron_dir, returning_thread):
+def _stage_carry_state(ep, divination, prior_ledger, prepared, places, chron_dir, embedder):
     carried = prior_ledger.get("live_happenings") or []
-    live, rolls = vcarry.next_live_happenings(ep, divination, carried, places, rules=vdice.load_rules(),
-                                             returning_thread=returning_thread)
-    assigned = vcarry.returning_indices(divination.get("happenings") or [], returning_thread)
     next_ledger = prepared["next_ledger"]
+    happenings, decisions = vcarry.link_entries(
+        divination.get("happenings") or [], vcarry.happening_endings(ep),
+        next_ledger["world_state"]["world_entries"], places,
+        {rid: info.get("ending_place") for rid, info in (ep.get("residents") or {}).items()},
+        f"episode-{int(ep['episode']):03d}", embedder)
+    live, rolls = vcarry.next_live_happenings({**ep, "happenings": happenings}, divination,
+                                             carried, places, rules=vdice.load_rules())
     next_ledger["live_happenings"] = live
-    next_ledger["last_returning_thread"] = returning_thread if assigned else None
+    next_ledger["last_returning_thread"] = next((h["returning_thread"] for h in happenings
+                                                if h.get("returning_thread")), None)
     _write_json(chron_dir / "run.json", {"episode": ep["episode"], "dice_rolls": rolls,
-                                       "live_happenings": live, "last_returning_thread": next_ledger["last_returning_thread"]})
+                                       "live_happenings": live, "last_returning_thread": next_ledger["last_returning_thread"],
+                                       "happening_entry_links": decisions})
     _write_json(chron_dir / "dice-rolls.json", {"seed": ep.get("dice_seed", divination.get("dice_seed", ep["episode"])),
                                               "rules_file": "rules/dice.toml", "rolls": rolls})
+    return decisions
 
 
 class CallFailure(RuntimeError):
@@ -2784,7 +2805,20 @@ def run_chronicler(
         raise RuntimeError("Existing story ledger predates the new continuity records; preserve it and migrate its episode history before running the new Chroniclers.")
 
     div = copy.deepcopy(div_raw)
+    if "happenings" in ep:
+        div["happenings"] = copy.deepcopy(ep["happenings"])
+    # Old episodes can still have the returning-thread roll beside the Diviner handoff.
+    if diviner_run is None and not div.get("returning_thread") and divination is None:
+        if source := _episode_divination_path(ep, ep_dir):
+            diviner_run = source.with_name("run.json")
+    if diviner_run is not None and not div.get("returning_thread") and Path(diviner_run).is_file():
+        div["returning_thread"] = json.loads(Path(diviner_run).read_text(encoding="utf-8")).get("returning_thread")
+    if div.get("returning_thread") and not any(h.get("returning_thread") for h in div.get("happenings") or []):
+        div["happenings"] = vcarry.tonights_happenings(div, [])
+    prior_links = {h["happening_id"]: h.get("world_entry_id") for h in prior_ledger.get("live_happenings") or []}
     for h in div.get("happenings") or []:
+        if h.get("carried_from") and h.get("id") in prior_links:
+            h["world_entry_id"] = prior_links[h["id"]]
         if h.get("where"):
             h["where"] = vn._normalize_place(h["where"], valid_places)
         for s in h.get("how_it_can_be_sensed") or []:
@@ -2811,6 +2845,7 @@ def run_chronicler(
     episode_num = int(ep["episode"])
     reuse = reuse or {}
     reused_residents, reused_world, reused_story = (reuse.get(group) for group in ("resident", "world", "story"))
+    write_story = reused_story is None and not ep.get("no_residents")
     resident_ids = active_ids if reused_residents is None else ()
     for saved in reuse.values():
         for name, content in saved["artifacts"].items():
@@ -2855,7 +2890,7 @@ def run_chronicler(
             for label in (vworld.RECORD_LABEL, vworld.GROWTH_LABEL)
         }
 
-    if reused_story is None:
+    if write_story:
         story_slice = build_story_chronicler_slice(ep, div, cast, valid_places)
         story_prompt = vctx.assemble_context(
             "chronicler.story",
@@ -2874,6 +2909,7 @@ def run_chronicler(
     ep_id = f"episode-{episode_num:03d}"
     if reused_residents is not None:
         continuity["residents"] = copy.deepcopy(reused_residents["ledger"]["continuity"]["residents"])
+    entry_embedder = None
     if reused_world is None:
         # The world's history is the deterministic digest of the outward slice
         # (plan §2.1); the retired world arc is no longer kept.
@@ -2883,7 +2919,6 @@ def run_chronicler(
                                "episodes": prior_world_episodes + [{
                                    "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
                                    "details": world_details, "perspective_mode": perspective_mode}]}
-        entry_embedder = None
         check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
         if check_entry_meaning and not dry_run:
             embedding_cfg = config.embedding_settings()
@@ -2919,14 +2954,14 @@ def run_chronicler(
                 print(f"  chronicler.resident.{res_id:11}: {len(p.verbatim):,} chars (~{round(len(p.verbatim)/4):,} tok)")
             for label, size in world_prompt_chars.items():
                 print(f"  {label:29}: {size:,} chars (~{round(size/4):,} tok)")
-            if reused_story is None:
+            if write_story:
                 print(f"  chronicler.story              : {len(story_prompt.verbatim):,} chars (~{round(len(story_prompt.verbatim)/4):,} tok)")
         return {
             "dry_run": True,
             "episode": episode_num,
             "resident_prompt_chars": {r: len(p.verbatim) for r, p in resident_prompts.items()},
             "world_prompt_chars": world_prompt_chars,
-            "story_prompt_chars": 0 if reused_story is not None else len(story_prompt.verbatim),
+            "story_prompt_chars": len(story_prompt.verbatim) if write_story else 0,
         }
 
     assert caller is not None, "caller is required when dry_run=False"
@@ -3178,6 +3213,7 @@ def run_chronicler(
             "world_code_fades": {
                 "phenomenon_fade_after_unseen": world_run["phenomenon_fade_after_unseen"],
                 "fades": world_run["code_fades"],
+                **({"skipped_live": world_passes.skipped_live_fades} if world_passes.skipped_live_fades else {}),
             },
         }
         call_timings.update(world_run["timings"])
@@ -3207,7 +3243,7 @@ def run_chronicler(
                              for key in ("world_entry_checks", "world_code_fades")
                              if key in reused_world["summary"]}
     # ---- Step C: Story Chronicler call (dedicated multi-paragraph episode story) ----
-    if reused_story is None:
+    if write_story:
         s_msgs = [
             {"role": "system", "content": story_prompt.verbatim.strip()},
             {"role": "user", "content": f"Write the full multi-paragraph story of Episode {episode_num} as JSON."},
@@ -3229,8 +3265,10 @@ def run_chronicler(
             _write_json(chron_dir / "chronicler-story-reply.json", story_reply)
         if verbose:
             print(f"  [Storyteller]         episode story ({s_sec}s)")
-    else:
+    elif reused_story is not None:
         story_reply = reused_story["summary"]["story_reply"]
+    else:
+        story_reply = None
     # ---- Step D: Deterministic Python Rule Checks & File Preparation ----
     existing_res_states = {
         r: (sdir / "state" / f"{r}.md").read_text(encoding="utf-8")
@@ -3273,11 +3311,19 @@ def run_chronicler(
     # Keep all source records for lookup; render only the recent window plus arc.
     prepared["next_ledger"]["continuity"] = continuity
     prepared["next_ledger"]["schema_version"] = 3
+    if (reused_world is None and not world_run.get("growth_failure") and world_passes.delivered_signal
+            and (world_reply["deep_signal_update"].get("active_signal_for_diviner") or "").strip()
+            == world_passes.delivered_signal):
+        prepared["validation"]["soft_adjustments"].append("world: Pass 2 left the delivered deep signal waiting")
     if apply:
-        if diviner_run is None and (source := _episode_divination_path(ep, ep_dir)) is not None:
-            diviner_run = source.with_name("run.json")
-        setup = json.loads(diviner_run.read_text(encoding="utf-8")) if diviner_run and diviner_run.is_file() else {}
-        _stage_carry_state(ep, div_raw, prior_ledger, prepared, places_data, chron_dir, setup.get("returning_thread"))
+        if reused_world is not None and "live_happenings" in reused_world["ledger"]:
+            for key in ("live_happenings", "last_returning_thread"):
+                prepared["next_ledger"][key] = copy.deepcopy(reused_world["ledger"].get(key))
+            if "happening_entry_links" in reused_world["summary"]:
+                world_diagnostics["happening_entry_links"] = reused_world["summary"]["happening_entry_links"]
+        elif prepared["validation"]["passed"]:
+            world_diagnostics["happening_entry_links"] = _stage_carry_state(
+                ep, div, prior_ledger, prepared, places_data, chron_dir, entry_embedder)
     for res_id in list(prepared["resident_states_md"]):
         if reused_residents is not None and res_id != "anglerfish":
             continue

@@ -452,6 +452,12 @@ lasting_change = "recorded {age}"
 # Full suffix placed after an entry line:
 suffix = " ({label})"
 
+[narrator_carried]
+heading = "### Still lingering from an earlier night"
+intro = "These happenings were already stirring around the lakeside last night and remain live where they settled. Play each one as something that has lived in its place through the hours between—recognisable to any creature who met it before, slightly weathered or shifted by time passing, and clear enough that a newcomer can walk right into it fresh:"
+item = "- **{name}** ({place}, carried from Episode {from_episode}{note}): {what}"
+edge_only_note = "; faded to its faint edge"
+
 [world_digest]
 # Happening line in stored world digest (tools/venus_chronicler.py world_history_digest).
 happening = "{name} — {where}: {what}"

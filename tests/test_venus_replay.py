@@ -345,6 +345,32 @@ def test_narrate_wiring(pilot, tmp_path, monkeypatch):
     assert calls[0]['no_embed'] and calls[0]['dry_run'] and calls[0]['caller'] is None
 
 
+def test_narrate_recovers_carry_from_an_older_pilot(pilot, tmp_path, monkeypatch):
+    old = {'name': 'The soft knock', 'where': 'The Porch',
+           'how_it_can_be_sensed': [{'from': 'The Porch', 'what': 'A soft knock.', 'edge': 'A faint tapping.'}]}
+    first = pilot / 'runs/episode-001-day'
+    second = pilot / 'runs/episode-002-day'
+    write(first / 'diviner/divination.json', json.dumps({'happenings': [old]}))
+    write(first / 'episode/episode.json', json.dumps({
+        'episode': 1, 'dice_seed': 5, 'unengaged_closing_turns': {old['name']: 'fades'}}))
+    write(second / 'episode/episode.json', json.dumps({'episode': 2, 'dice_seed': 6}))
+    write(second / 'currents/input.json', '{}')
+    monkeypatch.setattr(replay.vctx, 'load_places', lambda path: {'_reaches': {}, 'The Porch': {'reaches': []}})
+    original = tree(pilot)
+
+    def narrator(**kwargs):
+        assert kwargs['dry_run'] and kwargs['seed'] == 6
+        [h] = replay.chronicler.load_ledger(kwargs['story_dir'])['live_happenings']
+        assert h['happening_id'] == 'episode-001/happening-1' and h['name'] == old['name']
+        assert h['resumed']['edge_only'] is True
+
+    monkeypatch.setattr(replay.narrator, 'run_episode', narrator)
+    result = replay.narrate(pilot, tmp_path / 'narrate-carry', 2, dry_run=True)
+    assert result['status'] == 'dry_run', result['error']
+    assert result['carried_happenings'] == [old['name']]
+    assert tree(pilot) == original
+
+
 # ---------- Diviner-only replay (D1a kinds) ----------
 
 KIND_SEED = """# The World Seed
@@ -721,11 +747,11 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
         )
         assert summary["mode"] == "applied"
 
-    def run(out, passes=replay.CHRONICLE_PASSES, reuse=None):
+    def run(out, passes=replay.CHRONICLE_PASSES, reuse=None, *, reuse_pilot=False):
         numbers = iter((1, 2))
         calls = []
         result = replay.chronicle(
-            pilot, out, [1, 2], dry_run=False, passes=passes, reuse=reuse,
+            pilot, out, [1, 2], dry_run=False, passes=passes, reuse=reuse, reuse_pilot=reuse_pilot,
             caller_factory=lambda: replies(next(numbers), calls=calls, allowed=passes),
         )
         assert [row["status"] for row in result["results"]] == ["applied", "applied"], result["results"]
@@ -768,6 +794,14 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
             resident_history = ledger["continuity"]["residents"]["cat"]["episodes"]
             assert [episode["episode"] for episode in resident_history] == list(range(1, n + 1))
     assert tree(base) == previous
+    original_bytes = tree(pilot)
+    pilot_reuse = tmp_path / "pilot-reuse"
+    result, calls = run(pilot_reuse, ("world",), reuse_pilot=True)
+    assert result["reuse_pilot"] and calls
+    assert all(".world" in label for label in calls)
+    assert tree(pilot) == original_bytes
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        run(tmp_path / "two-sources", ("world",), base, reuse_pilot=True)
 
     bad = tmp_path / "bad"
     other_mode = "situated_knowledge" if replay.config.perspective_mode() == "multinatural" else "multinatural"

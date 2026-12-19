@@ -236,6 +236,96 @@ def tonights_happenings(divination: dict, carried: list[dict], *, returning_thre
     ]
 
 
+def play_happenings(divination: dict, carried: list[dict], episode: int, *, diagnostics=None) -> list[dict]:
+    happenings = tonights_happenings(divination, carried, diagnostics=diagnostics)
+    names, ids = set(), set()
+    for index, happening in enumerate(happenings, 1):
+        name = happening.get("name")
+        if not isinstance(name, str) or not name.strip() or name.casefold() in names:
+            raise ValueError(f"Happening names must be nonempty and unique: {name!r}")
+        if not happening.get("carried_from"):
+            happening["id"] = f"episode-{episode:03d}/happening-{index}"
+        if happening["id"] in ids:
+            raise ValueError(f"Happening IDs must be unique: {happening['id']!r}")
+        names.add(name.casefold())
+        ids.add(happening["id"])
+    return happenings
+
+
+def sensed_text(happening: dict) -> str:
+    """What it is like where it sits; every cue only when none belongs to that place."""
+    key = "edge" if happening.get("edge_only") else "what"
+    senses = happening.get("how_it_can_be_sensed") or []
+    here = [cue for cue in senses if cue.get("from") == happening.get("where") and (cue.get(key) or "").strip()]
+    cues = (cue.get(key) for cue in here or senses)
+    return " ".join(dict.fromkeys(text.strip() for text in cues if text and text.strip())) or (
+        happening.get("what_begins") or "").strip()
+
+
+def active_entry_link(entry_id, entries: dict) -> tuple[str | None, str]:
+    seen = set()
+    while entry_id and entry_id not in seen and (entry := entries.get(entry_id)):
+        if entry.get("active", True):
+            return entry_id, "followed_merge" if seen else "kept"
+        seen.add(entry_id)
+        entry_id = entry.get("merged_into")
+    return None, "entry_ended"
+
+
+def link_entries(happenings: list[dict], endings: dict, entries: list[dict], places: dict,
+                 resident_places: dict, episode_id: str, embedder=None) -> tuple[list[dict], list[dict]]:
+    """Link played happenings against the final, applied-world entries."""
+    entries_by_id = {entry["id"]: entry for entry in entries}
+    anchors = {}
+    for entry in active_world_entries(entries):
+        if any(exp.get("episode_id") == episode_id for exp in entry.get("experiences") or []):
+            matches, _ = vreach.expand_anchors(entry.get("where") or [], places, resident_places)
+            anchors[entry["id"]] = {match["place"] for match in matches}
+    threshold = config.world_entries_settings()["returning_thread_match_threshold"]
+    linked, decisions = [], []
+    for happening in happenings:
+        thread = happening.get("returning_thread") or {}
+        previous = happening.get("world_entry_id") or thread.get("entry_id")
+        scores = {}
+        candidates = []
+        if previous:
+            entry_id, reason = active_entry_link(previous, entries_by_id)
+        else:
+            ending = endings.get(happening["name"], {})
+            resumed = _resumed(happening, ending, places)
+            cues = [*(happening.get("how_it_can_be_sensed") or []), *resumed["how_it_can_be_sensed"]]
+            footprint = {happening["where"], resumed["where"], *(
+                cue["from"] for cue in vreach.expand_sensing(cues, places))}
+            # An entry at the happening's own place outranks one its wider reach merely touches.
+            centers = {happening["where"], resumed["where"]}
+            candidates = ([key for key, reached in anchors.items() if reached & centers]
+                          or [key for key, reached in anchors.items() if reached & footprint])
+            entry_id, reason = None, "no_candidate"
+            if len(candidates) == 1:
+                entry_id, reason = candidates[0], "only_candidate"
+            elif candidates:
+                reason = "ambiguous_without_embeddings"
+                if embedder is not None:
+                    reason = "embedding_unavailable"
+                    try:
+                        vectors = embedder.embed([sensed_text(happening),
+                                                  *(entries_by_id[key]["text"] for key in candidates)],
+                                                 use_cache=False)
+                        if len(vectors) == len(candidates) + 1:
+                            scores = {key: cosine_similarity(vectors[0], vector)
+                                      for key, vector in zip(candidates, vectors[1:])}
+                            best, runner_up, *_ = sorted(scores, key=scores.get, reverse=True)
+                            reason = "embedding_match_uncertain"
+                            if scores[best] >= threshold and scores[best] - scores[runner_up] >= 0.03:
+                                entry_id, reason = best, "embedding_match"
+                    except (RuntimeError, OSError, ValueError):
+                        pass
+        linked.append({**happening, "world_entry_id": entry_id})
+        decisions.append({"happening_id": happening.get("id"), "name": happening["name"], "previous": previous,
+                          "world_entry_id": entry_id, "reason": reason, "candidates": candidates, "scores": scores})
+    return linked, decisions
+
+
 def happening_endings(episode: dict) -> dict:
     """Read accepted sensing changes and turn footprints, including legacy closing turns."""
     endings = {}
@@ -298,24 +388,17 @@ def next_live_happenings(episode: dict, divination: dict, carried: list[dict], p
     episode_num = int(episode["episode"])
     seed = episode.get("dice_seed", divination.get("dice_seed", episode_num))
     endings = happening_endings(episode)
-    played = {h["name"]: h for h in episode.get("happenings") or []}
-    new = divination.get("happenings") or []
-    if "happenings" not in divination:
-        new = episode.get("happenings") or []
-    playing = tonights_happenings({"happenings": new}, carried, returning_thread=returning_thread)
-    new_names = {item["name"] for item in new if not item.get("carried_from")}
+    playing = episode.get("happenings")
+    if playing is None:
+        playing = tonights_happenings(divination, [], returning_thread=returning_thread)
+    played = {h["id"]: h for h in playing if h.get("carried_from")}
     live, rolls = [], []
-    for index, (original, happening) in enumerate(zip(new, playing)):
+    for index, happening in enumerate(playing, 1):
         if happening.get("carried_from") or happening.get("returning_thread"):
             continue
         name = happening["name"]
-        played_happening = played.get(name) or played.get(original["name"]) or {}
-        ident = (played_happening.get("id") if not played_happening.get("carried_from") else None) or original.get("id")
-        ident = ident or f"episode-{episode_num:03d}/happening-{index + 1}"
-        ending = endings.get(name)
-        if ending is None and not played_happening.get("carried_from"):
-            ending = endings.get(original["name"])
-        ending = ending or {}
+        ident = happening.get("id") or f"episode-{episode_num:03d}/happening-{index}"
+        ending = endings.get(name, {})
         due = bool(ending.get("lingered"))
         reason = "lingered" if due else "rolled"
         if not due:
@@ -327,21 +410,18 @@ def next_live_happenings(episode: dict, divination: dict, carried: list[dict], p
                                    inputs={"episode_seed": seed, "carry_seed": carry_seed, "chance": chance,
                                            "roll": roll, "happening_id": ident}).as_dict() | {"seq": len(rolls) + 1})
         live.append({"happening_id": ident, "name": name, "from_episode": episode_num,
-                     "happening": deepcopy(original), "resumed": _resumed(happening, ending, places),
+                     "happening": deepcopy(happening), "resumed": _resumed(happening, ending, places),
                      "extra_nights": 0, "second_night_due": due, "second_night_reason": reason,
-                     "world_entry_id": played_happening.get("world_entry_id", happening.get("world_entry_id"))})
+                     "world_entry_id": happening.get("world_entry_id")})
 
     for item in carried:
         if item["extra_nights"] >= 1:
             continue
         name = item["name"]
-        played_happening = played.get(name, {})
-        # Until play receives the merged list, a colliding raw name belongs to tonight's fresh happening.
-        if name in new_names and played_happening.get("id") != item["happening_id"]:
-            played_happening = {}
-            ending = {}
-        else:
-            ending = endings.get(name, {})
+        played_happening = played.get(item["happening_id"], {})
+        if "happenings" in episode and not played_happening:
+            continue
+        ending = endings.get(name, {})
         if ending.get("turn") in ("fades", "becomes ordinary"):
             continue
         if not (item["second_night_due"] or ending.get("lingered")):

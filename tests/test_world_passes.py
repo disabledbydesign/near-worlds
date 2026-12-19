@@ -118,6 +118,8 @@ def test_applied_carry_chain_and_archive_rewind(sandbox, tmp_path, monkeypatch):
         (ep_dir / "episode.json").write_text(json.dumps({
             "episode": number, "perspective_mode": "multinatural", "dice_seed": number,
             "rounds": [], "residents": {}, "active_residents": [], "unengaged_closing_turns": closing,
+            "happenings": carry.play_happenings(
+                {**draft, "returning_thread": night.returning_thread}, night.carried, number),
         }), encoding="utf-8")
         setup_file = ep_dir / "diviner-run.json"
         setup_file.write_text(json.dumps(night.audit()), encoding="utf-8")

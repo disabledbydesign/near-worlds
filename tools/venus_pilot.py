@@ -149,12 +149,15 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
     return handoff
 
 
-def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None, diagnostics_root: Path | None = None) -> dict:
+def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *,
+                perspective_mode: str | None = None, diagnostics_root: Path | None = None,
+                dice_seed: int | None = None, caller=None, check_continuity: bool = True,
+                match_threads: bool = True) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
     places_data = vctx.load_places(wb)
-    night = carry.prepare_night(chronicler.load_ledger(story), places_data,
+    night = carry.prepare_night(chronicler.load_ledger(story), places_data, seed=dice_seed,
                                 late_night=bool(packet.get("late_night")),
-                                embedder=None if dry_run else diviner.thread_embedder())
+                                embedder=diviner.thread_embedder() if not dry_run and match_threads else None)
     dice, sky = night.dice, night.sky
     assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode,
                                                 night=night)
@@ -172,8 +175,9 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
                   "happenings": [], "dice_seed": dice.seed, **sky}
         diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
-    response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False,
-                                    schema=diviner.night_schema(places_data, night))
+    schema = diviner.night_schema(places_data, night)
+    response = (caller(messages, schema) if caller is not None else
+                currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False, schema=schema))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
@@ -181,9 +185,13 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     result, normalizations = diviner.add_episode_sky(result, sky)
     checks = diviner.check_night(reading, result, response, NUM_CTX, terms, night)
     result["dice_seed"] = dice.seed
+    if night.returning_thread:
+        result["returning_thread"] = night.returning_thread
     _write(out / "checks.json", {**checks, **sensing_checks, **diviner.prompt_size(messages), "episode_sky_normalizations": normalizations})
     _write(out / diviner.HANDOFF_FILE, result)
-    diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, diagnostics_root=diagnostics_root)
+    diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out,
+                             mode=perspective_mode, diagnostics_root=diagnostics_root,
+                             skip_reason=None if check_continuity else "Stage A2 runs the Diviner and world passes only")
     return result
 
 

@@ -222,20 +222,21 @@ def save_diviner_records(assembled, *, worldbuilding, story_dir, out_dir, mode):
     return full
 
 
-def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None, diagnostics_root=None):
+def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None,
+                     diagnostics_root=None, skip_reason=None):
     record = save_diviner_records(assembled, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=out_dir, mode=mode)
     ledger = chronicler.load_ledger(story_dir)
     episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
     draft = [{k: h[k] for k in ("name", "where", "what_begins", "what_it_leaves_open", "how_it_can_be_sensed") if k in h}
              for h in divination.get("happenings", [])]
-    if caller is None and not dry_run and episodes:
+    if caller is None and not dry_run and episodes and not skip_reason:
         import venus_narrator as narrator
         caller = narrator._default_ollama_caller("gemma4:26b", 65536, 0.2, False)
     return continuity_checks.run_check("diviner", worldbuilding=worldbuilding, story_dir=story_dir,
         episode=chronicler.next_episode_number(story_dir), mode=mode, out_dir=out_dir, caller=caller,
         record=record, draft=draft, dry_run=dry_run, diagnostics_root=diagnostics_root,
         record_modes=[{"episode": e.get("episode") or e.get("id") or i, "mode": e.get("perspective_mode")} for i, e in enumerate(episodes[-config.continuity_settings()["recent_episodes"]:], start=max(1, len(episodes) - config.continuity_settings()["recent_episodes"] + 1))],
-        skip_reason=None if episodes else "No world record yet (first episode)")
+        skip_reason=skip_reason or (None if episodes else "No world record yet (first episode)"))
 
 
 def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None, *,
@@ -442,7 +443,10 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     checks = check_night(reading, output, response, args.num_ctx, terms, night)
     checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations)
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
-    (run_dir / HANDOFF_FILE).write_text(json.dumps({**output, "dice_seed": dice.seed}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    handoff = {**output, "dice_seed": dice.seed}
+    if night.returning_thread:
+        handoff["returning_thread"] = night.returning_thread
+    (run_dir / HANDOFF_FILE).write_text(json.dumps(handoff, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     check_divination(assembled, output, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode)
     print_checks(checks)
     return 0

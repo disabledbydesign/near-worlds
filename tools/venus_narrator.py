@@ -34,6 +34,7 @@ from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
+import venus_carry as vcarry  # noqa: E402
 import venus_continuity_checks as continuity_checks
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
@@ -939,6 +940,20 @@ def _judge_exchange_group(request: dict, resident_state: dict) -> tuple[list[str
     return kept, rejection
 
 
+def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
+                     caught=(), prior_turns=None, shared=()) -> tuple[dict, dict]:
+    turns, effects = {}, {}
+    prior_turns = prior_turns or {}
+    for happening in happenings:
+        name = happening["name"]
+        if name in caught:
+            continue
+        if name not in prior_turns:
+            effects[name] = roll_happening_turn(dice, happening, places, shared_footprint=name in shared)
+        turns[name] = prior_turns.get(name) or effects[name]["turn"]
+    return turns, effects
+
+
 def run_episode(
     *,
     divination: dict,
@@ -1009,17 +1024,19 @@ def run_episode(
     reaches = places_toml.get("_reaches", {})
     vantage = vctx.load_block_text()["reach_vantage"]
     div = normalize_divination_places(divination, valid_places, reaches=reaches)
+    carry_diagnostics = []
+    div["happenings"] = vcarry.play_happenings(
+        div, vchron.load_ledger(story_dir).get("live_happenings") or [], episode_num,
+        diagnostics=carry_diagnostics)
+    div = normalize_divination_places(div, valid_places, reaches=reaches)
     deep_place = vctx.load_context_map()["blocks"]["anglerfish_deep_sight"]["place"]
     topside_cues = {}
     for h in div.get("happenings") or []:
         topside_cues.update(vreach.topside_sensing(h.get("how_it_can_be_sensed") or [], places_toml, deep_place))
-    happening_ids = {}
-    for index, happening in enumerate(div.get("happenings") or [], 1):
-        name = happening.get("name")
-        if not isinstance(name, str) or not name.strip() or name.casefold() in {n.casefold() for n in happening_ids}:
-            raise ValueError(f"Happening names must be nonempty and unique: {name!r}")
-        happening["id"] = f"episode-{episode_num:03d}/happening-{index}"
-        happening_ids[name] = happening["id"]
+    happening_ids = {h["name"]: h["id"] for h in div["happenings"]}
+    carried_ids = {h["id"] for h in div["happenings"] if h.get("carried_from")}
+    slugs = [vctx.slug(h["name"]) for h in div["happenings"] if h["id"] not in carried_ids]
+    duplicate_slugs = {slug for slug in slugs if slugs.count(slug) > 1}
     sky = vdice.episode_sky(div)
     if sky:
         div, sky_normalizations = vd.add_episode_sky(div, sky)
@@ -1061,11 +1078,12 @@ def run_episode(
         turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
         resident_episode_transcripts.setdefault(res_id, []).append(turn)
 
-    def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str]) -> vm.RetrievalResult:
+    def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
+                   happening_tags=()) -> vm.RetrievalResult:
         q_text, q_tags = vm.turn_query(place=place, others_here=others, texts=texts)
         result = vm.recall(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
-            query_text=q_text, query_tags=q_tags, embedder=embedder,
+            query_text=q_text, query_tags=[*q_tags, *happening_tags], embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
             **vm.recall_limits(stored_memories, res_id, ecfg),
         )
@@ -1126,9 +1144,10 @@ def run_episode(
                 place = resident_state[rid]["place"]
                 sense = _sensed_places(h, places_toml, vantage=vantage).get(place)
                 if sense:
-                    edge_only = place in vreach.edge_only_places(h.get("how_it_can_be_sensed") or [], places_toml)
+                    edge_only = h.get("edge_only") or place in vreach.edge_only_places(h.get("how_it_can_be_sensed") or [], places_toml)
                     sample_catches.append({"resident": rid, "place": place, "happening": h["name"],
-                                           "strength": "edge" if edge_only else "full", "text": sense["what"]})
+                                           "strength": "edge" if edge_only else "full",
+                                           "text": sense["edge"] if h.get("edge_only") else sense["what"]})
                     break
         if active_ids and not sample_catches:
             sample_catches.append({"resident": active_ids[0], "place": "Example place", "happening": "Example happening",
@@ -1407,6 +1426,7 @@ def run_episode(
                 [n["text"] for n in round_notices[res_id]]
                 + ([st["last_outcome"]] if st["last_outcome"] else [])
                 + place_events,
+                happening_tags=[n["happening_id"] for n in round_notices[res_id] if n["happening_id"] in carried_ids],
             )
             established_by_resident[res_id] = {
                 "memories": [memory.record["text"] for memory in mem_rnd.memories],
@@ -1441,8 +1461,11 @@ def run_episode(
                     mem_parts.append(f"How I made sense of it: {reading}")
                 if why:
                     mem_parts.append(f"How it felt: {why}")
+                slug = vctx.slug(n["happening"])
+                memory_key = (n["happening_id"]
+                              if n["happening_id"] in carried_ids or slug in duplicate_slugs else slug)
                 candidate_memories.append({
-                    "id": f"ep{episode_num:03d}-r{round_num}-{vctx.slug(n['happening'])}-{res_id}",
+                    "id": f"ep{episode_num:03d}-r{round_num}-{memory_key}-{res_id}",
                     "episode": episode_num,
                     "kind": "perceived",
                     "perspective": res_id,
@@ -1944,15 +1967,9 @@ def run_episode(
         for n in (nlist or [])
         if n.get("happening")
     }
-    unengaged_closing_turns: dict[str, str] = {}
-    closing_turn_effects = {}
-    for h in div.get("happenings") or []:
-        h_name = h.get("name", "")
-        if h_name and h_name not in caught_happening_names:
-            if h_name not in last_rolled_turns:
-                closing_turn_effects[h_name] = roll_happening_turn(
-                    dice, h, places_toml, shared_footprint=h_name in shared_happenings)
-            unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or closing_turn_effects[h_name]["turn"]
+    unengaged_closing_turns, closing_turn_effects = unattended_turns(
+        dice, div["happenings"], places_toml, caught=caught_happening_names,
+        prior_turns=last_rolled_turns, shared=shared_happenings)
 
     narrator_check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=continuity_caller or caller, rounds=continuity_checks.narrator_rounds(rounds_log, perspective_mode), residents=active_ids, diagnostics_root=diagnostics_root, record_modes=[{"episode": episode_num, "mode": perspective_mode}])
 
@@ -2002,8 +2019,10 @@ def run_episode(
         text = view["experience"]
         if view.get("what_remains_open"):
             text += " " + view["what_remains_open"]
+        memory_key = (happening_id.replace("/", "-") if happening_id in carried_ids
+                      else happening_id.rsplit("/", 1)[-1])
         candidate_memories.append({
-            "id": f"ep{episode_num:03d}-continuing-{happening_id.rsplit('/', 1)[-1]}-{res_id}",
+            "id": f"ep{episode_num:03d}-continuing-{memory_key}-{res_id}",
             "episode": episode_num, "kind": "continuing", "perspective": res_id,
             "visible_to": [res_id], "places": [resident_state[res_id]["place"]],
             "characters": [res_id], "tags": [vctx.slug(view["happening"]), happening_id],
@@ -2015,6 +2034,7 @@ def run_episode(
         "episode": episode_num,
         "perspective_mode": perspective_mode,
         "happenings": copy.deepcopy(div.get("happenings") or []),
+        **({"carry_diagnostics": carry_diagnostics} if carry_diagnostics else {}),
         "source": source_label,
         "dice_seed": dice.seed,
         **sky,
@@ -2654,6 +2674,17 @@ def render_transcript(
 ) -> str:
     """Render a full, unabridged, author-labelled trace of the episode (literal model JSON + code steps)."""
     rolls = list(dice_log or [])
+    if ep.get("no_residents"):
+        lines = [f"# Episode {ep['episode']} — Diviner and world record", "",
+                 f"**Source divination:** `{ep['source']}` · **Dice seed:** `{ep['dice_seed']}`",
+                 "", "No residents played this episode. Every happening received an unattended closing turn.",
+                 "", "## Diviner handoff and carried happenings", "", *_json_block(div),
+                 "", "## Unattended closing turns", "", *_json_block(ep["closing_turn_effects"])]
+        if chronicler_summary:
+            lines += ["", "## World record", "", *_render_chronicler_detail_section(chronicler_summary)]
+        if rolls:
+            lines += ["", "## Dice log", "", *[f"- {_format_code_roll(roll)}" for roll in rolls]]
+        return "\n".join(lines) + "\n"
     lines = [
         f"# Episode {ep['episode']} — Full Author-Labelled Transcript",
         "",

@@ -1654,6 +1654,14 @@ def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
     )
 
 
+def carried_happening_line(ctx: dict, happening: dict) -> str:
+    from venus_carry import sensed_text
+
+    return _t(ctx, "narrator_carried.item", name=happening["name"], place=happening["where"],
+              from_episode=happening["carried_from"], what=sensed_text(happening),
+              note=_t(ctx, "narrator_carried.edge_only_note") if happening.get("edge_only") else "")
+
+
 def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
     """Episode's divination for the Narrator (stripped of host-PC current names)."""
     div = ctx.get("divination") or {}
@@ -1669,10 +1677,12 @@ def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
     if div.get("sky_and_weather"):
         lines.append(f"**Sky and weather:** {div['sky_and_weather'].strip()}")
     happenings = div.get("happenings") or []
-    if happenings:
+    fresh = [h for h in happenings if not h.get("carried_from")]
+    carried = [h for h in happenings if h.get("carried_from")]
+    if fresh:
         lines.append("")
         lines.append("### Happenings stirring")
-        for h in happenings:
+        for h in fresh:
             lines.append(f"- **{h.get('name', 'Unnamed')}** (starts at: {h.get('where', '?')})")
             if h.get("what_begins"):
                 lines.append(f"  - *What begins:* {h['what_begins'].strip()}")
@@ -1682,6 +1692,9 @@ def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
                 lines.append(f"  - *Leaves open:* {h['what_it_leaves_open'].strip()}")
             for s in h.get("how_it_can_be_sensed") or []:
                 lines.append(f"  - *From {s['from']}:* full: {s['what'].strip()} | edge: {s['edge'].strip()}")
+    if carried:
+        lines.extend(["", _t(ctx, "narrator_carried.heading"), _t(ctx, "narrator_carried.intro"),
+                      *(carried_happening_line(ctx, h) for h in carried)])
     ctx["withheld"].append("Host-PC readings, day_summary, work, and current names (`carries`) withheld from Narrator")
     return "\n".join(lines), "episode divination.json (in-world fields only)", {"happening_count": len(happenings)}
 
@@ -2056,7 +2069,7 @@ def _gen_chronicler_resident_episode(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"episode {ep_num} sealed resident slice ({res_id})", {"episode": ep_num, "resident_id": res_id}
 
 
-def _render_chronicler_divination_lines(div: dict, *, world_heading: str | None = None) -> list[str]:
+def _render_chronicler_divination_lines(ctx: dict, div: dict, *, world_heading: str | None = None) -> list[str]:
     weave = (div.get("episode_weave") or div.get("tonights_weave") or "").strip()
     lines = [world_heading or "### What stirred in the world (Divination, in-world thematic & sensory fields)"]
     if weave:
@@ -2066,6 +2079,9 @@ def _render_chronicler_divination_lines(div: dict, *, world_heading: str | None 
     if div.get("sky_and_weather"):
         lines.append(f"- **Sky and weather:** {div['sky_and_weather'].strip()}")
     for h in div.get("happenings") or []:
+        if h.get("carried_from"):
+            lines.append(carried_happening_line(ctx, h))
+            continue
         lines.append(f"- **Happening — {h.get('name', 'Unnamed')}** (began at {h.get('where', '?')})")
         if h.get("what_begins"):
             lines.append(f"  - *What began:* {h['what_begins'].strip()}")
@@ -2116,7 +2132,8 @@ def render_world_presence_events(episode_slice: dict, block_text: dict) -> str:
     happenings = [_t(ctx, "world_passes.presence_happenings_heading")]
     for happening in (episode_slice.get("divination") or {}).get("happenings") or []:
         name = happening["name"]
-        happenings.append(_t(ctx, "world_passes.presence_happening_item", name=name,
+        happenings.append(carried_happening_line(ctx, happening) if happening.get("carried_from") else
+                          _t(ctx, "world_passes.presence_happening_item", name=name,
                              place=happening["where"], text=happening.get("what_begins", "")))
         if name in closing:
             turns = [f"Closing turn: `{vdice.canonical_turn(closing[name])}`"]
@@ -2146,7 +2163,7 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     # The standing numbered lists each world pass tends are added by
     # tools/venus_world_passes.py, so each appears once per input.
     lines.extend(_render_chronicler_divination_lines(
-        div, world_heading=_t(ctx, "chronicler.world_episode_opening_heading")))
+        ctx, div, world_heading=_t(ctx, "chronicler.world_episode_opening_heading")))
     lines.append("")
 
     lines.append("### Active and away cast")
@@ -2192,7 +2209,7 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
     sky_line = _episode_sky_line(ctx, div, "storyteller_line")
     if sky_line:
         lines.append(sky_line)
-    lines.extend(_render_chronicler_divination_lines(div))
+    lines.extend(_render_chronicler_divination_lines(ctx, div))
     lines.append("")
 
     lines.append("### Active and away cast")
@@ -2267,7 +2284,8 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
     if cd.get("unnoticed_happenings"):
         lines.append("\n### Happenings no creature directly caught")
         for u in cd["unnoticed_happenings"]:
-            lines.append(f"- {u['name']} at {u.get('where', '?')}: {u.get('what_begins', '')} (closing turn: {vdice.canonical_turn(u.get('closing_turn'))})")
+            what = "" if u.get("carried_from") else f": {u.get('what_begins', '')}"
+            lines.append(f"- {u['name']} at {u.get('where', '?')}{what} (closing turn: {vdice.canonical_turn(u.get('closing_turn'))})")
     lines.append("")
 
     ctx["withheld"].append(
