@@ -19,6 +19,14 @@ from pathlib import Path
 PROJECT_CONTEXT_CHARS = 1500
 
 
+def use_utf8_output():
+    """Write UTF-8 whatever the console code page is. Piped on Windows, stdout defaults to cp1252,
+    which cannot write characters such as the arrow and would stop the run; the caller
+    (tools/venus_activity.py) reads this script's output as UTF-8."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+
+
 def when(value):
     if not value:
         return None
@@ -46,6 +54,7 @@ def values(obj):
 
 
 def main():
+    use_utf8_output()
     parser = argparse.ArgumentParser()
     parser.add_argument("--cd-repo", required=True)
     parser.add_argument("--since", required=True)
