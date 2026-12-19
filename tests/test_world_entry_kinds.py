@@ -227,8 +227,10 @@ def test_pass1_evidence_budget_keeps_recent_experiences_and_one_revision_highlig
     monkeypatch.setattr(config, "continuity_settings", lambda: {**settings, "max_inline_experiences": 1})
     smaller = world_passes([standing], episode=51).record_messages()[0]["content"]
     assert "EVIDENCE_049" not in smaller and "[... 48 earlier episodes in history;" in smaller
-def presence_check(index, outcome="not_present", evidence=None):
-    return {"index": index, "tonight_evidence": evidence, "outcome": outcome}
+def presence_check(index, outcome="not_present", evidence=None, *, source=None):
+    if source is None:
+        source = "none" if outcome == "not_present" else "round_event"
+    return {"index": index, "matched_source": source, "tonight_evidence": evidence, "outcome": outcome}
 
 
 @pytest.mark.parametrize(("checks", "error"), [
@@ -236,9 +238,14 @@ def presence_check(index, outcome="not_present", evidence=None):
     ([presence_check(2), presence_check(2)], "repeated indexes [2]"),
     ([presence_check(1), presence_check(2)], "index 1 is not a numbered active phenomenon"),
     ([presence_check(True)], "index has invalid type"),
+    ([{"index": 2, "tonight_evidence": None, "outcome": "not_present"}], "is missing matched_source"),
+    ([presence_check(2, source="guessed")], "matched_source has invalid value"),
     ([presence_check(2, [])], "outcome has invalid type"),
     ([presence_check(2, "guessed")], "outcome has invalid value"),
     ([presence_check(2, "not_present", "It rang.")], "requires null tonight_evidence"),
+    ([presence_check(2, evidence="")], "requires null tonight_evidence"),
+    ([presence_check(2, source="happening")], "matched_source='happening', outcome='not_present'"),
+    ([presence_check(2, "continued_same", "It rang.", source="none")], "matched_source='none', outcome='continued_same'"),
     ([presence_check(2, "continued_same")], "requires nonempty tonight_evidence"),
     ([presence_check(2, "shifted", "  ")], "requires nonempty tonight_evidence"),
     ([presence_check(2, "explicitly_ended", 5)], "tonight_evidence has invalid type"),
@@ -250,11 +257,14 @@ def test_presence_validation(checks, error):
     assert set(valid) == ({2} if error.startswith("index 1") else set())
 
 
-def test_presence_schema_and_empty_evidence_normalization():
+def test_presence_schema_and_temperature():
     schema = vworld.presence_schema()["properties"]["checks"]["items"]
-    assert list(schema["properties"]) == schema["required"] == ["index", "tonight_evidence", "outcome"]
-    assert vworld.validate_presence_reply({"checks": [presence_check(2, evidence="")]}, {2}) == ({2: presence_check(2)}, [])
+    assert list(schema["properties"]) == schema["required"] == ["index", "matched_source", "tonight_evidence", "outcome"]
+    assert schema["properties"]["matched_source"]["enum"] == ["happening", "round_event", "both", "none"]
+    assert vworld.validate_presence_reply({"checks": [presence_check(2)]}, {2}) == ({2: presence_check(2)}, [])
     assert vworld.validate_presence_reply({"checks": [presence_check(2)], "extra": ""}, {2})[0] == {}
+    assert vworld.temperature_for(vworld.PRESENCE_LABEL, 0.8) == 0.2
+    assert vworld.temperature_for(vworld.PRESENCE_LABEL + ".retry", 0.8) == 0.2
 
 
 @pytest.mark.parametrize(("episode", "entries"), [
@@ -300,8 +310,8 @@ def test_outcomes_apply_using_original_indexes_and_keep_verbatim_evidence(tmp_pa
     entries[3]["where"] = [{"type": "place", "id": "The Dock"}]
     passes = world_passes(entries, span=2)
     ended, same, shifted = "It went silent.  ", "  The sheen still hung.", "It split into two thin strands. "
-    checks = [presence_check(2, "explicitly_ended", ended), presence_check(3, "continued_same", same),
-              presence_check(4, "continued_same", "It still shone."), presence_check(5, "shifted", shifted),
+    checks = [presence_check(2, "explicitly_ended", ended), presence_check(3, "continued_same", same, source="both"),
+              presence_check(4, "continued_same", "It still shone."), presence_check(5, "shifted", shifted, source="happening"),
               presence_check(6, "shifted", "It narrowed to a thread."), presence_check(7)]
     record = empty_record()
     record["world_entries"]["revise"] = [{**item(text="The lit ring grew smaller.", episode=3), "replace": [4]},
@@ -321,8 +331,12 @@ def test_outcomes_apply_using_original_indexes_and_keep_verbatim_evidence(tmp_pa
     chron = tmp_path / "chronicler-presence-world"
     assert chron.with_name(chron.name + "-call-01-reply.json").read_bytes() == raw.encode()
     assert chron.with_name(chron.name + "-reply.json").read_bytes() == raw.encode()
+    raw_checks = json.loads(chron.with_name(chron.name + "-reply.json").read_bytes())["checks"]
+    assert all(list(check) == ["index", "matched_source", "tonight_evidence", "outcome"] for check in raw_checks)
     assert chron.with_name(chron.name + "-call-01-input.txt").read_bytes() == vworld.vc.model_input_text(passes.presence_messages()).encode()
-    assert json.loads(chron.with_name(chron.name + "-schema.json").read_text(encoding="utf-8")) == vworld.presence_schema()
+    saved_schema = json.loads(chron.with_name(chron.name + "-schema.json").read_bytes())
+    assert saved_schema == vworld.presence_schema()
+    assert list(saved_schema["properties"]["checks"]["items"]["properties"]) == list(raw_checks[0])
     presence = passes.presence_messages()[0]["content"]
     record_prompt = seen[vworld.RECORD_LABEL][0]["content"]
     labels = passes.labels
@@ -342,6 +356,10 @@ def test_outcomes_apply_using_original_indexes_and_keep_verbatim_evidence(tmp_pa
     assert after[6]["experiences"] == [exp(3)]
     saved = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
     assert saved["presence"]["checks"] == checks and saved["presence"]["shifted_fallback"] == [5]
+    for check in saved["presence"]["checks"]:
+        del check["matched_source"]
+    passes.presence_checks = saved["presence"]["checks"]
+    assert passes.entries_after(result["record_reply"]) == after
 
 
 @pytest.mark.parametrize("operation", ["revise", "fade"])
@@ -370,11 +388,11 @@ def test_presence_reads_only_current_outward_events():
     }
     div = {**withheld, "happenings": [
         {**withheld, "name": "Closing Name", "where": "The Dock", "what_begins": "SHOW_OPENING"},
-        {"name": "WITHHOLD_OPENING_NAME", "where": "The Dock", "what_begins": "SHOW_SECOND_OPENING"},
+        {"name": "Round Name", "where": "The Dock", "what_begins": "SHOW_SECOND_OPENING"},
     ]}
     ep = {"episode": 2, "unengaged_closing_turns": {"Closing Name": "hides"}, "rounds": [{
         "round": 1,
-        "happening_turns": {"Round Name": "lingers past dawn"},
+        "happening_turns": {"Round Name": "deepens", "Closing Name": "shifts"},
         "exchanges": [{"place": "The Dock", "beats": [{"speaker": "cat", "listener": "octopus",
                        "what_they_did": "SHOW_EXCHANGE", "private": "WITHHOLD_EXCHANGE_PRIVATE"}]}],
         "notices": {},
@@ -386,17 +404,23 @@ def test_presence_reads_only_current_outward_events():
             "outcomes": [{"resident": "cat", "new_place": "The Dock", "visible_activity": "SHOW_ACTION",
                           "private": "WITHHOLD_ACTION_PRIVATE"}],
         },
-    }]}
+    }, {"round": 2, "happening_turns": {"Round Name": "lingers past dawn"}}]}
     sliced = vchron.build_world_chronicler_slice(ep, div, {}, {"The Dock"}, {"active_deep_signal": "WITHHOLD_SIGNAL"})
     sliced["prior_world_episodes"] = [{"text": "WITHHOLD_PRIOR_RECAP"}]
     original = {**entry(1, "phenomenon", [], text="SHOW_ENTRY"), "experiences": [exp(1, "WITHHOLD_EVIDENCE")],
                 "history": [{"text": "WITHHOLD_OLD_TEXT"}]}
     passes = world_passes([original], episode=2, episode_slice=sliced)
     prompt = vworld.vc.model_input_text(passes.presence_messages())
-    for material in ("SHOW_ENTRY", "SHOW_OPENING", "SHOW_SECOND_OPENING", "SHOW_SHIFT",
-                     "SHOW_EXCHANGE", "SHOW_EVENT", "SHOW_ACTION", "Happening turn (Round Name)",
-                     "Closing Name", "closing turn: `hides`"):
-        assert material in prompt
+    happenings, rounds = prompt.split("\n## What unfolded in the rounds", 1)
+    assert "## What stirred in the world tonight\n" in happenings
+    assert "- **Closing Name** (The Dock): SHOW_OPENING\n  - *How it turned tonight:* Closing turn: `hides`" in happenings
+    assert ("- **Round Name** (The Dock): SHOW_SECOND_OPENING\n  - *How it turned tonight:* "
+            "Round 1: `deepens` · Round 2: `lingers into the next night`") in happenings
+    assert "`shifts`" not in happenings
+    for material in ("SHOW_ENTRY", "SHOW_SHIFT", "SHOW_EXCHANGE", "SHOW_EVENT", "SHOW_ACTION"):
+        assert material in rounds
+    assert "*Happening turn (" not in rounds
+    assert "### Diviner opening before play" not in prompt and "What begins:" not in prompt
     assert "WITHHOLD_" not in prompt and "DIGEST_" not in prompt
 
 

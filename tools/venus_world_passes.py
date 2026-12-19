@@ -38,10 +38,11 @@ from venus_world_entries import (DURATION_KINDS, PASSING_DURATIONS, NearDuplicat
                                  world_entry_anchor_line)
 
 PRESENCE_LABEL = "chronicler.presence.world"
+PRESENCE_SOURCES = ("happening", "round_event", "both", "none")
 PRESENCE_OUTCOMES = ("not_present", "explicitly_ended", "continued_same", "shifted")
 RECORD_LABEL = "chronicler.record.world"
 GROWTH_LABEL = "chronicler.growth.world"
-TEMPERATURES = {RECORD_LABEL: 0.4, GROWTH_LABEL: 0.55}
+TEMPERATURES = {PRESENCE_LABEL: 0.2, RECORD_LABEL: 0.4, GROWTH_LABEL: 0.55}
 SOFT_WORLD_ENTRIES = 15
 SOFT_OPEN_MYSTERIES = 12
 SOFT_EMERGING_THEMES = 8
@@ -355,11 +356,17 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                             labels = vctx.load_block_text()["world_passes"]
                         errors.append(labels["mystery_needs_question"].replace("{text}", text))
                 if operation == "revise":
-                    target_errors = vtargets.check_targets(label, "replace", item.get("replace"), count, used,
-                                                           list_name=f"The numbered `{field}` list")
+                    replace = item.get("replace")
+                    if is_mystery and isinstance(replace, list) and len(replace) != 1:
+                        if labels is None:
+                            labels = vctx.load_block_text()["world_passes"]
+                        target_errors = [labels["mystery_revise_single_target"].format(text=text, replace=replace)]
+                    else:
+                        target_errors = vtargets.check_targets(label, "replace", replace, count, used,
+                                                               list_name=f"The numbered `{field}` list")
                     errors.extend(target_errors)
                     if not target_errors:
-                        errors.extend(vtargets.duplicate_errors(label, text, item.get("replace"),
+                        errors.extend(vtargets.duplicate_errors(label, text, replace,
                                                                 [item_text(i) for i in active_items(current)],
                                                                 list_name=f"The numbered `{field}` list"))
                 elif operation == "fade":
@@ -416,6 +423,7 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
 def presence_schema() -> dict:
     properties = {
         "index": {"type": "integer"},
+        "matched_source": {"type": "string", "enum": list(PRESENCE_SOURCES)},
         "tonight_evidence": {"type": ["string", "null"]},
         "outcome": {"type": "string", "enum": list(PRESENCE_OUTCOMES)},
     }
@@ -438,17 +446,20 @@ def validate_presence_reply(reply: Any, indexes: set[int]) -> tuple[dict[int, di
     for item in checks:
         if vgrowth.validate_schema(item, item_schema):
             continue
-        index, evidence, outcome = item["index"], item["tonight_evidence"], item["outcome"]
+        index, source = item["index"], item["matched_source"]
+        evidence, outcome = item["tonight_evidence"], item["outcome"]
         if index not in indexes:
             errors.append(f"checks: index {index} is not a numbered active phenomenon")
         elif counts[index] > 1:
             continue
-        elif outcome == "not_present" and evidence not in (None, ""):
+        elif (source == "none") != (outcome == "not_present"):
+            errors.append(f"checks: index {index}: matched_source={source!r}, outcome={outcome!r}")
+        elif source == "none" and evidence is not None:
             errors.append(f"checks: index {index} requires null tonight_evidence")
-        elif outcome != "not_present" and (evidence is None or not evidence.strip()):
+        elif source != "none" and (evidence is None or not evidence.strip()):
             errors.append(f"checks: index {index} requires nonempty tonight_evidence")
         else:
-            valid[index] = {**item, "tonight_evidence": evidence or None}
+            valid[index] = item.copy()
     if repeated := sorted(index for index, count in counts.items() if count > 1):
         errors.append(f"checks: repeated indexes {repeated}")
     if missing := sorted(indexes - counts.keys()):
@@ -514,7 +525,7 @@ def notes_schema(note_ids: list[str]) -> dict:
 
 
 def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] | None = None) -> dict:
-    mysteries = vgrowth.numbered_schema(removable=True, text_key="question")
+    mysteries = vgrowth.numbered_schema(removable=True, single_revision=True, text_key="question")
     mysteries["properties"]["fade"] = mysteries["properties"].pop("remove")
     mysteries["required"] = ["append", "revise", "fade"]
     if not has_mysteries:
@@ -870,7 +881,8 @@ class WorldPasses:
             raw = (chron_dir / filename).read_bytes()
             (chron_dir / f"{stem}-reply.json").write_bytes(raw)
         unchecked = sorted(self.phenomena.keys() - valid.keys())
-        self.presence_checks = [valid.get(index, {"index": index, "tonight_evidence": None, "outcome": "not_present"})
+        self.presence_checks = [valid.get(index, {"index": index, "matched_source": "none",
+                                                  "tonight_evidence": None, "outcome": "not_present"})
                                 for index in self.phenomena]
         self.presence_diagnostics.update(status="contained" if errors else "checked", checks=self.presence_checks,
                                          attempt_errors=attempts, unchecked_indexes=unchecked)

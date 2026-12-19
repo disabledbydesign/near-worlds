@@ -467,6 +467,35 @@ def test_mystery_fade_keeps_the_item_inactive():
     assert vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["open_mysteries"]["properties"]["fade"]["maxItems"] == 0
 
 
+@pytest.mark.parametrize(("phase", "replace"), [("", [1, 2]), (".verify", [1, 2]), (".verify", [])])
+def test_mystery_revise_single_target_in_draft_and_verify(tmp_path, phase, replace):
+    mysteries = [{"text": "Where does the dock's hum travel?"}, {"text": "What taps the boathouse?"}]
+    passes = make_passes(world_state={"open_mysteries": mysteries, "emerging_themes": mysteries})
+    schema = passes.growth_schema()["properties"]
+    mystery, theme = (schema[field]["properties"]["revise"]["items"]["properties"]["replace"]
+                      for field in ("open_mysteries", "emerging_themes"))
+    assert mystery["minItems"] == mystery["maxItems"] == theme["minItems"] == 1
+    assert "maxItems" not in theme
+
+    question = "Where does the hum go when moonlight breaks into threads beneath the dock?"
+    bad = empty_growth()
+    bad["open_mysteries"]["revise"] = [{"replace": replace, "question": question, "experiences": source("episode-003")}]
+    good = copy.deepcopy(bad)
+    good["open_mysteries"]["revise"][0]["replace"] = [1]
+    expected = passes.labels["mystery_revise_single_target"].format(text=question, replace=replace)
+    assert passes.check_growth(bad, set(passes.authorized)) == [expected]
+
+    label = vworld.GROWTH_LABEL + phase
+    retry = label + ".retry"
+    seen = {}
+    replies = {label: bad, retry: good}
+    result = passes.run(caller=scripted(seen=seen, override=lambda call: replies.pop(call, None)), chron_dir=tmp_path,
+                        call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert expected in seen[retry][-1]["content"]
+    revised = vworld.apply_growth_ops(passes.mysteries, result["growth_reply"]["open_mysteries"])
+    assert [item["text"] for item in revised] == [question, mysteries[1]["text"]]
+
+
 @pytest.mark.parametrize("operation", ["append", "revise"])
 def test_mystery_retry_asks_what_remains_unknown(tmp_path, operation):
     old = {"text": "Why does the dock hum?", "experiences": source()}
@@ -1061,14 +1090,14 @@ def test_world_record_rejects_removed_attachment_operation(tmp_path):
     assert set(result["record_reply"]["world_entries"]) == {"append", "revise", "fade"}
 
 
-def test_world_prompts_use_section_22_1_verbatim(sandbox):
+def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     import re
     import tomllib
 
     _, _, ep_dir, _ = sandbox
     run(sandbox, scripted())
-    section = (vworld.config.REPO / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8").split("\n## 22.", 1)[1]
-    presence_and_record = section.split("### 22.2", 1)[0]
+    drafts = (vworld.config.REPO / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    presence_and_record = drafts.split("\n## 22.", 1)[1].split("### 22.2", 1)[0]
     presence, record = presence_and_record.split("3. **`prompts/roles/chronicler-record-world.md`", 1)
     prompts_dir = vctx.PROMPTS
     record_prompt = (ep_dir / "chronicler" / "chronicler-record-world-prompt.txt").read_text(encoding="utf-8")
@@ -1080,13 +1109,27 @@ def test_world_prompts_use_section_22_1_verbatim(sandbox):
             for block in re.findall(rf"(?ms)^{margin}```{language}\n(.*?)^{margin}```$", source)
         ]
 
-    job_section = presence.split("2. **`prompts/block-text.toml`", 1)[0]
-    job = job_section.split("   ```markdown\n", 1)[1].rsplit("   ```", 1)[0]
-    expected_job = "\n".join(line[3:] for line in job.splitlines()) + "\n"
-    assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_bytes() == expected_job.encode()
     for block in blocks(record, "markdown", 5) + blocks(record, "json", 5):
         assert block in record_prompt
     assert "attach_experience" not in record_prompt
-    labels = vctx.load_block_text()["world_passes"]
+
+    section = drafts.split("\n## 24.", 1)[1].split("\n## ", 1)[0]
+    presence_24, mystery, revision, reveals = re.split(r"(?m)^### 24\.[234] ", section)
+    job = presence_24.split("   ````markdown\n", 1)[1].split("   ````\n", 1)[0]
+    expected_job = "\n".join(line[3:] for line in job.splitlines()) + "\n"
+    assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_bytes() == expected_job.encode()
+    growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
+    [bullet] = blocks(mystery, "markdown", 0)
+    [example] = blocks(revision, "markdown", 3)
+    assert bullet in growth_job
+    promotion = next(i for i, line in enumerate(growth_job) if line.startswith("- Promoting an eligible world note after review"))
+    assert growth_job[promotion + 1] == example
+
+    labels = vctx.load_block_text()
+    new_labels = set()
+    for block in blocks(presence_24, "toml", 3) + blocks(revision, "toml", 3) + blocks(reveals, "toml", 0):
+        for table, entries in tomllib.loads(block).items():
+            new_labels.update(entries)
+            assert all(labels[table][key] == value for key, value in entries.items())
     [block] = blocks(presence, "toml", 3)
-    assert all(labels[key] == value for key, value in tomllib.loads(block).items())
+    assert all(labels["world_passes"][key] == value for key, value in tomllib.loads(block).items() if key not in new_labels)

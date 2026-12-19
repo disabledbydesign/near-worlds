@@ -104,6 +104,27 @@ def test_turn_effects_and_updates_keep_compact_keys(places, medium, turn):
     assert resolved["edge_only"] == (turn == "hides")
 
 
+@pytest.mark.parametrize(("footprint", "was_shared", "shared"), [
+    (["sky"], False, True),
+    (["The Forest", "sky"], False, True),
+    (["The Forest"], True, True),
+    (["The Forest"], False, False),
+])
+def test_reveals_uses_the_happenings_shared_footprint(places, footprint, was_shared, shared):
+    name, origin = "A ticking", "The Forest"
+    happening = {"name": name, "where": origin, "edge_only": True,
+                 "how_it_can_be_sensed": [cue(place) for place in footprint]}
+    roller = dice.Dice(31, rules={"turns": {"reveals": 1}})
+    effect = narrator.roll_happening_turn(roller, happening, places, shared_footprint=was_shared)
+    block_text = context.load_block_text()
+    labels = block_text["narrator_resolve"]
+    line = context._happening_turn_line({"block_text": block_text, "block_text_used": set()}, name, effect)
+    key = "turn_effect_reveals_shared" if shared else "turn_effect_reveals"
+    text = labels[key].format(origin=origin, places=", ".join(footprint))
+    assert line == labels["happening_turn_effect"].format(name=name, turn="reveals", effect=text)
+    assert effect["places"] == footprint and not effect["edge_only"]
+
+
 def test_catching_expands_full_open_cues_but_delivers_only_edges_to_shelters_and_deep(places, monkeypatch):
     monkeypatch.setattr(dice.Dice, "d20", lambda self: 20)
     sky = cue("sky")

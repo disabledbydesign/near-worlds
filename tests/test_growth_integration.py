@@ -572,21 +572,21 @@ def test_section_10_examples_remain_after_promotion_review_update():
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
 
 
-def test_section_22_2_mystery_instructions_are_verbatim():
+def test_section_22_2_mystery_retry_and_example_remain_verbatim():
     import re
     import tomllib
 
     root = Path(__file__).resolve().parent.parent
     drafts = (root / "docs" / "post-pilot-prompt-drafts.md").read_bytes().replace(b"\r\n", b"\n")
     section = drafts.split(b"\n### 22.2 ", 1)[1].split(b"\n## 23.", 1)[0]
-    label, bullet, example = (block for _, block in re.findall(
+    label, replaced_bullet, example = (block for _, block in re.findall(
         rb"^( +)```(?:toml|markdown|json)\n\1([^\n]+)\n\1```$", section, re.M))
     block_text = (root / "prompts" / "block-text.toml").read_bytes().splitlines()
     assert label in block_text
     assert context.load_block_text()["world_passes"]["mystery_needs_question"] == tomllib.loads(
         label.decode("utf-8"))["mystery_needs_question"]
     prompt = (root / "prompts" / "roles" / "chronicler-growth-world.md").read_bytes().replace(b"\r\n", b"\n")
-    assert bullet in prompt.splitlines()
+    assert replaced_bullet not in prompt.splitlines()
     example = re.sub(rb'"world_developing_notes":\{"start":\[\],("append_experience":\[.*?\])(?=,"promote")',
                      rb'"world_developing_notes":{\1,"start":[]', example)
     assert prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0] == example

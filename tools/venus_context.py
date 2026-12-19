@@ -1734,6 +1734,9 @@ def _happening_turn_line(ctx: dict, name: str, effect: dict) -> str:
     prefix = "narrator_resolve.turn_effect_"
     places = ", ".join(effect["places"])
     targets = effect["target_places"]
+    # Only a local reveal targets its origin, even after a shared happening shifts.
+    if turn == "reveals" and effect["origin"] not in targets:
+        key = "reveals_shared"
     target = targets[0] if targets else ""
     spreading = turn in ("echoes", "is shared", "answers")
     text = _t(ctx, prefix + key, origin=effect["origin"],
@@ -2033,10 +2036,11 @@ def _render_chronicler_divination_lines(div: dict, *, world_heading: str | None 
     return lines
 
 
-def _world_round_events(round_summary: dict) -> list[str]:
+def _world_round_events(round_summary: dict, *, include_turns: bool = True) -> list[str]:
     lines = []
-    for hn, ht in (round_summary.get("happening_turns") or {}).items():
-        lines.append(f"  - *Happening turn ({hn}):* `{vdice.canonical_turn(ht)}`")
+    if include_turns:
+        for hn, ht in (round_summary.get("happening_turns") or {}).items():
+            lines.append(f"  - *Happening turn ({hn}):* `{vdice.canonical_turn(ht)}`")
     for hu in round_summary.get("happening_updates") or []:
         if isinstance(hu, dict) and hu.get("what_shifted"):
             lines.append(f"  - *Happening shift ({hu.get('happening', '?')}):* {hu['what_shifted']}")
@@ -2062,19 +2066,25 @@ def _world_unattended_turns(ctx: dict, episode_slice: dict) -> list[str]:
 def render_world_presence_events(episode_slice: dict, block_text: dict) -> str:
     """Render only the outward material the presence check is allowed to read."""
     ctx = {"block_text": block_text, "block_text_used": set()}
-    sections = []
-    openings = []
+    rounds = sorted(episode_slice.get("round_summaries") or [], key=lambda row: row["round"])
+    closing = {item["name"]: item["closing_turn"]
+               for item in episode_slice.get("unnoticed_happenings") or [] if item.get("closing_turn")}
+    happenings = [_t(ctx, "world_passes.presence_happenings_heading")]
     for happening in (episode_slice.get("divination") or {}).get("happenings") or []:
-        if happening.get("what_begins"):
-            text = _t(ctx, "continuity_check.what_begins", text=happening["what_begins"])
-            openings.append("- " + _t(ctx, "continuity_check.room_event", place=happening["where"], event=text))
-    if openings:
-        sections.append("\n".join([_t(ctx, "chronicler.world_episode_opening_heading"), *openings]))
-    for round_summary in episode_slice.get("round_summaries") or []:
+        name = happening["name"]
+        happenings.append(_t(ctx, "world_passes.presence_happening_item", name=name,
+                             place=happening["where"], text=happening.get("what_begins", "")))
+        if name in closing:
+            turns = [f"Closing turn: `{vdice.canonical_turn(closing[name])}`"]
+        else:
+            turns = [f"Round {row['round']}: `{vdice.canonical_turn(turn)}`" for row in rounds
+                     if (turn := (row.get("happening_turns") or {}).get(name))]
+        if turns:
+            happenings.append(_t(ctx, "world_passes.presence_happening_turns", turns=" · ".join(turns)))
+    sections = ["\n".join(happenings), _t(ctx, "world_passes.presence_rounds_heading")]
+    for round_summary in rounds:
         heading = _t(ctx, "continuity_check.round_heading", round=round_summary["round"])
-        sections.append("\n".join([heading, *_world_round_events(round_summary)]))
-    if turns := _world_unattended_turns(ctx, episode_slice):
-        sections.append("\n".join(turns))
+        sections.append("\n".join([heading, *_world_round_events(round_summary, include_turns=False)]))
     return "\n\n".join(sections)
 
 
