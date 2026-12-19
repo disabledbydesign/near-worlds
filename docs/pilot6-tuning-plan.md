@@ -97,7 +97,7 @@ Keep the currents private and lived-in: never name people, places, institutions,
    ```markdown
    ## Where the story stands
 
-   You are given the lakeside as it stands tonight: a brief line for each thing still sitting in the world (and how long ago it was last met), any emerging themes, the kinds of happenings that began recently, and—when the dice stir one—an older thread returning for another turn. Treat what is still sitting in the world as the quiet backdrop of shore, woods, water, and house: new happenings begin *among* those standing conditions without contradicting them and without having to be about them. Residents roll fresh moods and choose where to go anew each episode.
+   You are given the lakeside as it stands tonight: a brief line for each thing still sitting in the world (and how long ago it was last met), any emerging themes, the kinds of happenings that began recently, and—when the dice stir one—an older thread returning for another turn. Treat what already sits around the shore, woods, water, and house as the quiet backdrop of the evening: new happenings begin *among* those lingering things without contradicting them and without having to be about them. Residents roll fresh moods and choose where to go anew each episode.
    ```
 
 2. **`prompts/block-text.toml` (`[diviner_story]` / `[diviner_returning_thread]`) — labels for the returning thread and deep signal beside `venus_message`:**
@@ -117,9 +117,7 @@ Keep the currents private and lived-in: never name people, places, institutions,
    ```markdown
    - `venus_message`: when Venus is visible in the episode's rolled phase (evening star or morning star), what Venus sends across the water in this episode, as living images: light, colour, slant, warmth, coolness, drift, or stillness (never words or a letter). When **A pulse from The Deep reaching Venus tonight** appears above, weave Venus's oblique, non-verbal answer straight into the way the starlight meets the lake. A full paragraph. When the rolled phase is `deep_night` (Venus below the horizon), return `null`—do not invent Venus light or treat the Milky Way as a stand-in for Venus.
    ```
-   ```markdown
-   - `happenings`: set in motion the exact number of happenings called for tonight—**two fresh beginnings** (one centered at the rolled starting place, and one wherever the episode's weave leads), **plus one returning thread** whenever **An older thread stirring again tonight** appears above (centered at that thread's own place, starting from what has quietly shifted there while nobody was looking). Give the two fresh beginnings distinct places, distinct creature-scale events, and distinct feelings, so a reader would not guess they came from the same evening. Allegory is one way to carry a current; others are inversion (the current turned inside out), displacement (felt somewhere unexpected, by something unexpected), an echo across a threshold, or an odd small absence.
-   ```
+   *(For the complete final `happenings` bullet—integrating P6-2, P6-8 carried happenings, and Brief 16—see §6.2 below.)*
    Under `what_begins` (R1b — tactile, positive, zero quoted machine clichés):
    ```markdown
      - `what_begins`: a full paragraph on what concretely starts to happen in the world, matching the `kind` and `where` you chose first. Begin from something already lying, growing, pooling, or living at that place—a row of snails all turned uphill, warm damp earth under a loose flagstone, a windfall plum rolling off moss, or twilight catching wet timber—and ask what a paw, a tentacle, or a wet nose would meet first. Strange, eerie, and quietly alien moments belong here when the kind calls for them: let that strangeness be the lakeside's own damp, organic things doing what they do not usually do, and let homely, warm, playful, or mildly funny moments stay light and small.
@@ -184,7 +182,7 @@ Keep the currents private and lived-in: never name people, places, institutions,
    - **`regard` bullet:**
      > `regard`: Leave `regard: null` by default unless {name}'s overall feeling toward this resident genuinely shifted—one warm or tense night does not require rewriting `regard`. When their view truly changes (or on a meaningful first meeting), write `regard` as **one or two plain, grounded sentences** capturing how {name} would feel seeing that creature come round the corner tomorrow—preserving what still matters from their shared history and leaving room for mixed feelings, written in **second person (`you`/`your`, never `I`/`me`/`my`)** and calling the other resident **`they`/`them`/`their` (never `it`/`its`)**. Leave `relationship_updates` without an empty entry when `regard` is `null` and no `ways` apply for someone not yet on {name}'s sheet.
    - **`ways` bullet:**
-     > `ways_append`, `ways_attach_experience`, `ways_revise`, `ways_remove`: genuinely **distinct** angles of how {name} has met, played with, read, or steadied this resident—written in **second person (`you`/`your`)** and **past tense** as brief lived moments {name} can lean on or break from (e.g., *"You eased a length back and matched their slow pulse until they drifted closer"*). When tonight echoed an existing numbered way of meeting, pin tonight's moment onto that line with `ways_attach_experience`—or park it in `set_aside` (`passing_one_off`)—so each numbered line stays a distinct kind of contact.
+     > `ways_append`, `ways_attach_experience`, `ways_revise`, `ways_remove`: genuinely **distinct** angles of how {name} has met, played with, read, or steadied this resident—written in **second person (`you`/`your`)** and **past tense** as brief lived moments {name} can lean on or break from (e.g., *"You eased a length back and matched their slow pulse until they drifted closer"*). When tonight echoed an existing numbered way of meeting, pin tonight's moment onto that line with `ways_attach_experience`—or park it in `set_aside` (`passing_one_off`)—so each numbered line stays a distinct kind of meeting.
    - **Move `developing_notes` ahead of `world_knowledge`** (matching the reordered JSON schema), and add one line under `developing_notes.append_experience`:
      > Extend a `relationship_updates` note only on a night when {name} actually crossed paths with that named resident—when tonight involved a different companion, leave that note quietly alone.
 
@@ -237,7 +235,7 @@ Keep the currents private and lived-in: never name people, places, institutions,
    ```markdown
    - **Ask one plain question of what changed** (not of the object it happened to): *if someone walked past at noon on a still, ordinary day, would they still find that change sitting there?*
      - **`a_few_nights`**: anything that needs the dusk, the sound, the light, or the strange mood to be there at all—a hum, a lantern or pane flickering oddly, a shifting sheen on water or glass, a hovering residue, a drifting pattern, a persistent mist, or a quiet offstage shift in air or sound. When an undamaged fixture or familiar object behaves strangely—like a gate that sighs when nobody touches it, or a brass lantern ticking out of time—the change is the *behaviour*, so it belongs in `a_few_nights`. These last while something keeps meeting them and otherwise fade naturally after unseen nights.
-     - **`until_changed`**: a concrete physical alteration that would still be plainly sitting there in ordinary noon daylight—a gate off its hinge, a cracked saucer on the bench, a newly washed-up curio resting on the boards, a potted shoot—or an object carried away by a resident, or an explicit promise between creatures. Stays until a later event mends, moves, or closes it. If a newly settled physical object also hums or glows, record only the physical object as `until_changed`, and track any lingering light or sound separately as `a_few_nights`. For an unvisited offstage happening, lean toward `a_few_nights` unless an unmistakable physical object or structural trace would still sit there at noon. A creature's body, posture, or momentary contact between creatures belongs in `set_aside` under `resident_body`, never in `world_entries`.
+     - **`until_changed`**: a real, tangible mark or object that would still be plainly sitting there in ordinary noon daylight—a gate off its hinge, a cracked saucer on the bench, a newly washed-up curio resting on the boards, a potted shoot—or an object carried away by a resident, or an explicit promise between creatures. Stays until a later event mends, moves, or closes it. If a newly settled object also hums or glows, record only the tangible object as `until_changed`, and track any lingering light or sound separately as `a_few_nights`. For an unvisited offstage happening, lean toward `a_few_nights` unless an unmistakable object or lasting mark would still sit there at noon. A creature's body, posture, or momentary contact between creatures belongs in `set_aside` under `resident_body`, never in `world_entries`.
    ```
 
 2. **`prompts/roles/chronicler-growth-world.md` — draw the question out from the twilight moment (`open_mysteries` bullet, R4):**
@@ -299,27 +297,21 @@ Keep the currents private and lived-in: never name people, places, institutions,
 2. **Diviner — carried happenings already live tonight (`prompts/block-text.toml` + `prompts/roles/diviner-job.md`):**
    ```toml
    [diviner_carried]
-   heading = "### Still live around the lakeside tonight (carried from earlier nights)"
-   intro = "These happenings are already stirring in their places tonight—code carries them straight into play, so they do not count toward your new beginnings. Set your fresh happenings in other places and give them their own distinct feel, scale, and sensory texture:"
+   heading = "### Still live around the lakeside tonight (lingering from earlier nights)"
+   intro = "These happenings are already stirring in their places tonight and continue moving through the dusk on their own, so they do not count toward your two fresh beginnings. Set your fresh happenings in other corners of the map and give them their own distinct feel, scale, and sensory texture:"
    item = "- **{name}** ({where}): {summary}"
    ```
-   Line for `prompts/roles/diviner-job.md` (under `happenings`):
-   ```markdown
-   When **Still live around the lakeside tonight** lists carried happenings above, leave those places to the threads already living there—begin your two fresh happenings in other corners of the map, with textures and moods that stand apart from what is already lingering.
-   ```
+   *(The `prompts/roles/diviner-job.md` `happenings` sentence referencing this block is folded into the complete final `happenings` bullet in §6.2 below.)*
 
 3. **World Pass 1 — carried happening linked to its standing entry (`prompts/block-text.toml` + `prompts/roles/chronicler-record-world.md`):**
    ```toml
    # Under [world_passes]
-   carried_happenings_heading = "### Carried happenings still live tonight (linked to existing numbered entries)"
-   carried_happenings_intro = "Each happening below is the same event continuing from an earlier night, already tracked under its linked number in `## What the world holds now`. If tonight shifted how it sits or behaves, update that existing number with `world_entries.revise`—or leave it untouched if it held steady—so the same event stays on one line:"
-   carried_happenings_item = "- **{name}** ({place}, carried from Episode {from_episode}) -> standing entry #{index}"
-   carried_happenings_unlinked = "- **{name}** ({place}, carried from Episode {from_episode}) -> no standing entry yet"
+   carried_happenings_heading = "### Still lingering from earlier nights (already in your numbered list)"
+   carried_happenings_intro = "Each happening below is the same lakeside thing continuing from an earlier dusk, already resting in `## What the world holds now` under its numbered line. If tonight changed how it sits, looks, or behaves, update that numbered line with `world_entries.revise`—or leave it quietly as it is if it held steady—so the same thing stays on one line:"
+   carried_happenings_item = "- **{name}** ({place}, lingering from Episode {from_episode}) -> numbered line #{index}"
+   carried_happenings_unlinked = "- **{name}** ({place}, lingering from Episode {from_episode}) -> no numbered line yet"
    ```
-   Line for `prompts/roles/chronicler-record-world.md` (under *Revise shifted entries rather than duplicating them*):
-   ```markdown
-   When `### Carried happenings still live tonight` links a continuing happening to an existing numbered entry, treat it as that same thing met again on a later night—revise that number if its state shifted, or leave it be if it held steady, rather than starting a fresh line for it.
-   ```
+   *(See §6.5 for the combined `chronicler-record-world.md` sentence covering both carried happenings and returning threads.)*
 
 **Watch for:** nights that feel crowded, or run much longer than about 75 minutes; residents chasing every happening and losing quiet nights; a carried Study happening keeping housemates indoors.
 
@@ -380,3 +372,101 @@ All five review points from Claude's code-and-pilot check are folded directly in
 - **R3 (staged Opening mobility):** Stage B2 tests the `seen_departures` (`dest == origin`) fix alone first, adding plain random 1–2 known-place glimpses only if housemates still stay put, and mood weighting only if random picks feel off.
 - **R4 (`open_mysteries` from the twilight moment):** Reframed `open_mysteries` and `revise` around someone walking home along the shore turning over one fresh wondering—removing prescribed syntax shapes and quoted inspection nouns.
 - **Code note (`venus_currents.py` line 223):** Added the `c.get(k) or ""` guard to P6-1's engineering spec alongside the log-only `check()` flag for equipment/machine words.
+
+---
+
+## 6. Wording Additions (Brief 16)
+
+Fills the wording gaps identified against the build branch (`private/gemini-brief-16-pilot6-wording-gaps.md`). Prompt files are untouched here so the build branch can paste these in cleanly.
+
+### 6.1. World Pass 2: Notice that the waiting pulse reached Venus tonight
+
+- **File:** `prompts/block-text.toml` (under `[world_passes]`)
+- **Keys:** `signal_delivered`, `signal_delivered_anglerfish_away` (new; covers the same-night new-pulse case inside `signal_delivered`, so no third key is needed)
+- **Final text:**
+  ```toml
+  signal_delivered = "The waiting pulse from The Deep reached Venus tonight:\n- **Pulse from The Deep:** {signal}\n- **Venus's light tonight:** {venus_message}\nBecause this waiting pulse has now met Venus's light across the water, clear it from `active_signal_for_diviner` (`null`)—unless the Anglerfish was present tonight and sent a fresh pulse of their own upward into the dark, in which case carry that new pulse forward in `active_signal_for_diviner` instead."
+  signal_delivered_anglerfish_away = "The Anglerfish was away from The Deep tonight and did not catch Venus's answer for themselves: leave a brief, luminous image of how Venus's light leaned toward or answered their pulse in `pending_reply_for_away_anglerfish` so it waits for them in the dark water when they return."
+  ```
+
+### 6.2. `prompts/roles/diviner-job.md`: Align stale lines & complete `happenings` bullet
+
+- **File:** `prompts/roles/diviner-job.md`
+- **2a — Under `## How your work is used`:**
+  - *Replaces:* `The world's standing record comes back to you as "Where the story stands" alongside recent happenings and their recorded outward outcomes, so a happening you begin can grow over several episodes or across exchanges within one episode.`
+  - *Final text:*
+    ```markdown
+    Each fresh happening you begin lingers around the lakeside on its own for one or two more nights, and on some evenings the dice stir an older thread from what still sits in the world so it returns a step further along—letting quiet things ripen across nights and across exchanges in their own unhurried time.
+    ```
+- **2b — Under `episode_weave`:**
+  - *Replaces:* `How does this episode sit in the world's slow conversation between the sky and the deep, its open mysteries, its soul?`
+  - *Final text (keeps the seed's sense of mystery without pointing at a missing list):*
+    ```markdown
+    How does this episode sit in the world's slow conversation between the sky and the deep, its quiet unanswered wonders, and its soul?
+    ```
+- **2c — Under `## The Diviner's Job` (opening paragraph):**
+  - *Replaces:* `(the day's patterns as Venus sensed them: forces and weathers, each with its texture, strength, movement and what it left unresolved)`
+  - *Final text:*
+    ```markdown
+    (the day's patterns as Venus sensed them: weathers, drifts, reliefs, snags, and turns, each with its feel, pull, arc, and—when something stayed hanging in the air—what it left unresolved)
+    ```
+- **2d — Under `woven_into_the_currents`:**
+  - *Replaces:* `what of the currents it takes up (their weight, their movement, what they left unresolved, the way two of them meet)`
+  - *Final text:*
+    ```markdown
+    what of the currents it takes up (their feel, tempo, arc, the way two of them meet, and anything still hanging in the air when a current left something unresolved)
+    ```
+- **Complete final `happenings` bullet (restores the `episode_weave` connection and `"For each:"` lead-in, and integrates P6-8 carried happenings):**
+  - *Replaces:* the `happenings` intro bullet in `prompts/roles/diviner-job.md` (superseding the earlier partial draft in P6-2 / P6-8)
+  - *Final text:*
+    ```markdown
+    - `happenings`: set in motion tonight's happenings—**two fresh beginnings** (one centered at the rolled starting place, and one in another open spot wherever the evening's weave leads), **plus one returning thread** whenever **An older thread stirring again tonight** appears above (centered at that thread's own place, starting from what has quietly shifted there while nobody was looking). When **Still live around the lakeside tonight** lists lingering happenings above, leave those places to the threads already living there and let your two fresh beginnings stand apart from what is already lingering. They grow out of `episode_weave`: where the weave finds currents meeting, let at least one happening carry that meeting. A happening can carry one current, or two or more where they meet, rub against each other, or pull apart. Give the two fresh beginnings distinct places, distinct small creature-scale stirrings, and distinct moods, so a reader would never guess they came from the same evening. Allegory is one way to carry a current; others are inversion (the current turned inside out), displacement (felt somewhere unexpected, by something unexpected), an echo across a threshold, or an odd small absence. Let this episode's happenings take different approaches. For each:
+    ```
+
+### 6.3. Rolled starting place label
+
+- **File:** `prompts/block-text.toml` (under `[diviner_starting_places]`)
+- **Keys:** `one`, `many` (replaces existing keys so `one` matches the exact 2-fresh-happenings + carried-places rule, and `many` stays consistent)
+- **Final text:**
+  ```toml
+  [diviner_starting_places]
+  one = "This episode's dice rolled **{place}** as a starting place. Begin exactly one of your two fresh happenings at **{place}**—growing what starts out of what actually lives and sits there (its damp wood, stone, water, warmth, scents, small creatures, and quiet habits), and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Begin your second fresh happening in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
+  many = "This episode's dice rolled these starting places: {places}. Begin one fresh happening in each—growing what starts out of what actually lives and sits there, and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Any remaining fresh happening begins in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
+  ```
+
+### 6.4. Returning thread grown from an open mystery
+
+- **File:** `prompts/block-text.toml` (under `[diviner_returning_thread]`)
+- **Key:** `item_mystery` (added alongside `item`, so a world entry uses `item` and an open mystery uses `item_mystery` without inviting Gemma to solve the question)
+- **Final text:**
+  ```toml
+  item_mystery = "- **Open wondering:** {thread} *(Leave this question unanswered—stir one fresh odd lakeside detail, quirk, or quiet shift around it so the wondering moves a step further along and stays open.)*"
+  ```
+
+### 6.5. World Pass 1: Returning thread linked to its standing entry
+
+- **File 1:** `prompts/block-text.toml` (under `[world_passes]`)
+- **Keys:** `returning_thread_heading`, `returning_thread_intro`, `returning_thread_item` (new)
+- **Final text:**
+  ```toml
+  returning_thread_heading = "### An older thread that stirred again tonight (already in your numbered list)"
+  returning_thread_intro = "This happening woke something already resting in `## What the world holds now` under its numbered line. If tonight changed how it sits, looks, or behaves, update that numbered line with `world_entries.revise`—or leave it quietly as it is if nothing changed—so the same thing stays on one line:"
+  returning_thread_item = "- **{name}** ({place}) -> numbered line #{index}"
+  ```
+- **File 2:** `prompts/roles/chronicler-record-world.md` (under *Revise shifted entries rather than duplicating them*)
+- **Replaces:** the P6-8 carried-happenings sentence so one sentence covers both carried happenings and returning threads
+- **Final text:**
+  ```markdown
+  When `### Still lingering from earlier nights` or `### An older thread that stirred again tonight` ties a happening to an existing numbered line, treat it as that same lakeside thing met again on a later dusk—update that numbered line if tonight changed how it sits or behaves, or leave it quietly as it is if it held steady, rather than starting a second line for it.
+  ```
+
+### 6.6. Resident-stage confirmations (`6a`–`6c`)
+
+- **6a — `prompts/roles/chronicler-growth-resident.md` (closing `**Before you write:**` paragraph):**
+  - *Replaces:* `**Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. Glance first at any lived (non-baseline) sheet lines tonight echoed (`attach_experience`), unsettled (`revise`), or outgrew (`remove`), leaving starting home facts alone unless home itself changed. Then scan `## Your private active developing notes` first—if tonight touches an existing wondering, bond, or budding habit, deepen it with `append_experience` before starting a new note, and use `promote` only when an eligible note's full trail genuinely holds together. Park built-in species startles and passing one-offs in `set_aside`; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.`
+  - *Final text (notes before standing sheet lines, matching the reordered schema, with single `"first"`):*
+    ```markdown
+    **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)** and calling other creatures `they`/`them`/`their`. Tuck familiar reflexes from {name}'s starting sheet and passing one-offs into `set_aside`, then scan `## Your private active developing notes`—deepen any living wondering, bond, or budding habit tonight touched with `append_experience` (extending a `relationship_updates` note only when {name} crossed paths with that companion tonight) before starting a fresh note, and use `promote` only when an eligible note's full trail genuinely holds together. Next, glance at any lived (non-baseline) sheet lines tonight echoed (`attach_experience`), unsettled (`revise`), or outgrew (`remove`), leaving starting home facts alone unless home itself changed; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+    ```
+- **6b — `prompts/roles/chronicler-growth-resident.md` empty example JSON:** Confirmed—no objection to reordering the empty JSON to `set_aside`, `developing_notes`, `world_knowledge`, `known_places`, `relationship_updates`, `emergent_traits`, `form_vocabulary`, then the lookups.
+- **6c — `prompts/venus-currents.md` final line:** Confirmed—no objection to keeping `Write in English. Return only the JSON that matches the schema.` as the closing line after Layer 2.
