@@ -33,6 +33,11 @@ Ollama's schema-constrained JSON fills properties in schema order. Whatever Gemm
 ### Field definitions overpower general style and tense rules
 A general bullet saying *"write in the past tense"* loses every time to a field definition that calls a field *"lasting discoveries, recurring patterns"* (`world_knowledge`) or *"what you actually do with them"* (`ways`), or to an example written in the opposite tense (Test 5). Make the field definition, the rule bullet, and every worked example agree on tense and voice.
 
+### Write all Gemma-facing language in the tone of the world
+Every prompt, field definition, section heading, block label, turn cue, and retry message that reaches `gemma4:26b` colors how it writes. Check `world/worldbuilding/seed.md` (*Vibe and Tone*) before drafting or editing any model-facing text: keep the voice aligned with the world's tactile, dusk-lit, damp, quietly strange—and occasionally dryly silly—register, cozy without being saccharine and eerie without being hostile.
+- **Avoid clinical or textbook phrasing** even in narrow mechanical checks or retry messages (prefer concrete lakeside language like *"a phenomenon of the lake, air, or light"* or *"what stirred in the world tonight"* over dry classifier phrasing like *"environmental phenomenon"*).
+- **Avoid flattening the strangeness into plain pastoral weather** when steering away from over-dramatic or teleological habits—leave room for quiet alienness, odd correspondences, and small curiosities alongside earthy, lived-in detail.
+
 ### Examples act as templates and menus
 - Worked examples get copied closely—use strictly fictional, non-canon details and placeholder IDs (`<supplied-note-id>`, never `note-001`, which caused a live hold when Gemma tried to revise a nonexistent `note-001`).
 - Lists of quoted adjective examples (such as 7 happening-kind labels) become a rotation menu that Gemma cycles through mechanically without changing the underlying event (D1a). Prefer concrete event shapes in prose over quoted label menus.
