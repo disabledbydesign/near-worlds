@@ -24,7 +24,7 @@ def _with_continuity(caller):
     """Adapt legacy scenario content to the resident growth contract."""
     def wrapped(label, messages, schema):
         if label.startswith("chronicler.record.world"):
-            return {"parsed": {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []},
+            return {"parsed": {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": []},
                                "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.growth.world"):
             # Scenarios still describe the world in the old single-call shape;
@@ -45,8 +45,8 @@ def _with_continuity(caller):
             return {"parsed": {"arc": {"append": [], "revise": []}, "lookup_episodes": []},
                     "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.resident.") and label.endswith(".verify"):
-            return {"parsed": {"world_knowledge": {"append": [], "revise": [], "remove": []},
-                               "emergent_traits": {"append": [], "revise": [], "remove": []},
+            return {"parsed": {"world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+                               "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
                                "form_vocabulary": {"append": [], "revise": []},
                                "relationship_updates": [], "known_places": {"append": [], "revise": []},
                                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
@@ -67,6 +67,7 @@ def _with_continuity(caller):
                     "revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("revise", [])],
                 }
                 if key != "form_vocabulary":
+                    nested[key]["attach_experience"] = []
                     nested[key]["remove"] = []
             rels = []
             for old in obj.get("relationship_updates") or []:
@@ -74,7 +75,7 @@ def _with_continuity(caller):
                              "regard": {"text": old["regard"], "experiences": copy.deepcopy(source)} if old.get("regard") else None,
                              "ways_append": [{"text": x, "experiences": copy.deepcopy(source)} for x in old.get("ways_append", [])],
                              "ways_revise": [{**x, "experiences": copy.deepcopy(source)} for x in old.get("ways_revise", [])],
-                             "ways_remove": [], "closeness_delta": None})
+                             "ways_attach_experience": [], "ways_remove": [], "closeness_delta": None})
             result["parsed"] = {**nested, "relationship_updates": rels,
                                 "known_places": {"append": [], "revise": []},
                                 "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
@@ -388,10 +389,16 @@ def test_hermetic_visibility_isolation_in_chronicler_resident_and_world_prompts(
 
     # 2. Anglerfish's chronicler receives zero topside Study/seedling/dock leaks
     assert "ANGLERFISH_PRIVATE_JOURNAL_SECRET" in ang_prompt
+    # The shared Growth role contains approved fictional topside examples.
+    # The assembled world and resident material must still stay within the Deep.
+    growth_role = (vctx.PROMPTS / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8")
+    name = "The Anglerfish"
+    role = vctx.fill_placeholders(growth_role.strip(), {"{Name}": name, "{name}": vctx.display_name(name),
+                                                        "{n}": str(vctx.config.continuity_settings()["recent_episodes"])})
+    assert role in ang_prompt
+    in_world = ang_prompt.replace(role, "").replace("sitting beside a dim monitor at dusk", "").replace("across the porch", "")
     for topside in ("The Study", "The Porch", "The Forest", "The Dock", "seedling", "telescope", "monitor"):
-        # Allow seed_tone_guardrails line ("sitting beside a dim monitor at dusk"), check outside guardrails
-        ang_without_guardrails = ang_prompt.replace("sitting beside a dim monitor at dusk", "").replace("across the porch", "")
-        assert topside.lower() not in ang_without_guardrails.lower(), f"Topside {topside!r} leaked into anglerfish chronicler"
+        assert topside.lower() not in in_world.lower(), f"Topside {topside!r} leaked into anglerfish chronicler"
 
     # 3. Octopus (who stayed alone in The Study) never sees Cat/Axolotl dock exchange
     assert "OCTOPUS_PRIVATE_JOURNAL_SECRET" in octo_prompt

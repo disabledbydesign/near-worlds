@@ -552,6 +552,13 @@ See [docs/gemma-tuning-guide.md](gemma-tuning-guide.md) for the consolidated emp
 5. **`section17-world` follow-ups, two-level schema order & `gone_in` physical-duration routing (§18.5):** Lowers `[world_entries] near_duplicate_threshold` from `0.92` to `0.88`, passes Pass 1's same-episode `set_aside` items read-only into Pass 2, tightens the `resident` anchor rule conceptually against resident bodies/contact, puts `set_aside` first at the top level across all three Chronicler schemas, adds verify-step `set_aside` deduplication guidance, and replaces Pass 1's `kind` + `fade_after_unseen` with entry-first `gone_in` (`seconds_or_minutes` | `by_dawn` | `a_few_nights` | `until_changed`)—auto-routing `seconds_or_minutes` and `by_dawn` appends into `set_aside` (`passing_moment`) because `section17-world` showed momentary window sheen and the Ep 2 knot still landing in `lasting_change` even with `set_aside` active.
 6. **G5 Path B — replacing verbatim `entry_checks` with `world_entries.attach_experience` (§18.6):** Drops brittle verbatim substring quote checking from Pass 1 and replaces it with text-free `world_entries.attach_experience` (mirroring §18.2) so confirmations stay in the chronicler's own past-tense voice, unseen phenomena fade cleanly when left untouched, and raw Diviner `"begins to..."` sentences stop polluting world history.
 
+**Build status (2026-12-18):** Section 18 is built with Gemini's §21.1 and §21.3–21.5 wording (Brief 13). It passes 537 tests with fake callers; live replays are queued. Some retries reuse wording already in the repo, as Brief 13 Part C confirmed:
+- `gone_in` on a revise reuses the §18.5 `fade` sentence.
+- A note mixing tags reuses §18.1's "never combine" words.
+- `attach_experience` uses the shared numbered-target messages.
+
+Live runs refuse to start while any `PENDING-GEMINI` placeholder remains in `prompts/`.
+
 #### Physical duration vs. subjective salience (design boundary)
 - **`gone_in` applies strictly to `world_entries` (World Pass 1).** World entries track whether a physical alteration or phenomenon is still sitting in the lakeside world on a later night.
 - **Never apply physical-duration filtering to resident sheets or `developing_notes`.** A 3-second flash, startle, or unexpected kindness can vanish physically (`seconds_or_minutes` in Pass 1) while legitimately shifting a resident's `regard`, sparking a `world_hunch` or `relationship_updates` developing note, adding a lived belief in `world_knowledge`, updating `known_places`, or adding a learned shape to the Inkblob's `form_vocabulary`.

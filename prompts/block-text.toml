@@ -196,6 +196,7 @@ checklist = "- Write in {name}'s own sentence rhythm and imagery above rather th
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]
+experiences_omitted_note = "[... {omitted} earlier episodes in history; request via lookup_episodes if needed]"
 # Labels used when assembling chronicler.resident and the world Chronicler pass inputs.
 resident_dossier_intro = "Current character sheet and numbered continuity lists for **{name}** (`{resident_id}.toml`):"
 soft_consolidate_note = "*(Consolidation cue: this list now holds {count} items, above its soft threshold of {threshold}. Nothing is cut automatically—where numbered entries overlap or belong to one evolving thread, weave them together with `revise` (`replace: [i, j]`) so standing entries stay vivid while specific past moments live in the memory archive.)*"
@@ -212,8 +213,10 @@ world_episode_unattended_heading = "### Recorded turns for happenings no residen
 holding_reaction_resident = "*Caught off guard (failed Holding roll):*"
 holding_reaction_story = "Sudden jolt (failed Holding roll):"
 story_episode_intro = "**Episode {episode}** — complete dramatic record (atmosphere, resident openings, round perceptions & inner readings, actions, beat-by-beat exchanges, outcomes, unseen happenings, and private end-of-episode journals):"
-# Shown only on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
-note_ready_mark = "[eligible to review for promotion — {count} episodes]"
+# Shown on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+note_ready_mark = "[eligible to review for promotion to emergent_traits — {count} episodes]"
+# Shown on active resident notes tagged `world_hunch` with 2+ distinct episodes.
+note_ready_mark_world_hunch = "[eligible to review for promotion to world_knowledge as a belief — {count} episodes]"
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
@@ -267,9 +270,9 @@ world_entries_heading = "## What the world holds now (numbered `world_entries`)"
 entry_kind_lasting_change = " [lasting change]"
 entry_kind_phenomenon = " [phenomenon — fades after unseen nights]"
 # Gemini brief 12 §4: retry label with {new} (append text) and {close} (entry number and text).
-near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
+near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). Do not append a duplicate: if this episode showed that same entry continuing unchanged, use `attach_experience` on its number; if its state genuinely shifted, use `revise` on its number. Keep a separate append only if it is genuinely a different condition or trace—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
 # Gemini brief 12 §5: retry label for a sky-only phenomenon, optionally with {text}.
-sky_only_phenomenon = "A sky-only phenomenon ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `lasting_change` may carry a sky-only anchor."
+sky_only_phenomenon = "A sky-only weather or light effect ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `until_changed` shift may carry a sky-only anchor."
 none_yet = "None yet."
 anchors_heading = "## Exact IDs for `where`"
 episodes_heading = "## World-authorized episode IDs"
@@ -280,6 +283,13 @@ leaving_heading = "## The episode about to leave the Diviner's recent view"
 lookup_heading = "Requested world episode records"
 staged_entries_heading = "## World Record pass: staged `world_entries` (read-only)"
 staged_entries_intro = "What the world holds after this episode once the World Record pass's staged changes apply, and any entries those changes faded or wove together:"
+faded_entries_heading = "### World entries faded this episode (read-only)"
+faded_entries_intro = "These standing entries faded this episode (either through the World Record pass or after going unseen). Review `open_mysteries` below and `fade` any mystery that hung solely on one of these spent entries unless a wider, still-active question remains:"
+pass1_set_aside_heading = "### Items World Pass 1 set aside this episode (read-only)"
+pass1_set_aside_intro = "The World Record pass already set these aside as passing moments, resident bodies, or opening weather. Usually leave them out of `open_mysteries` and `world_developing_notes` unless a genuinely wider world question remains open:"
+verify_set_aside_hint = "Leave `set_aside` empty (`[]`) during this check unless you are setting aside a genuinely new item—items you already set aside earlier are already recorded, so do not repeat or reword them."
+revision_highlight = "Earlier wording (revised in {episode}): {text}"
+revision_highlight_no_episode = "Earlier wording (before revision): {text}"
 mysteries_heading = "## Current numbered `open_mysteries`"
 world_developing_notes_heading = "## Current active `world_developing_notes`"
 themes_heading = "## Current numbered `emerging_themes`"

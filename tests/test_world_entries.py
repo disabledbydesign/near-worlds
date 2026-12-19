@@ -12,12 +12,12 @@ EPISODES = {"episode-001", "episode-002"}
 
 
 def item(text="A mark.", where=None, episode="episode-001"):
-    return {"kind": "lasting_change", "fade_after_unseen": None, "text": text, "where": where if where is not None else [],
+    return {"gone_in": "until_changed", "text": text, "where": where if where is not None else [],
             "experiences": [{"episode_id": episode, "experience": "A mark appeared."}]}
 
 
-def ops(append=None, revise=None, fade=None):
-    return {"append": append or [], "revise": revise or [], "fade": fade or []}
+def ops(append=None, revise=None, fade=None, attach_experience=None):
+    return {"append": append or [], "attach_experience": attach_experience or [], "revise": revise or [], "fade": fade or []}
 
 
 def validate(operations, entries=()):

@@ -18,15 +18,16 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}, "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}
+    return {"set_aside": [], "world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": []},
+            "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def empty_growth(signal: dict | None = None) -> dict:
-    return {"open_mysteries": {"append": [], "revise": [], "fade": []},
+    return {"set_aside": [], "open_mysteries": {"append": [], "revise": [], "fade": []},
             "world_developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
             "emerging_themes": {"append": [], "revise": []},
             "deep_signal_update": copy.deepcopy(signal or NO_SIGNAL), "world_proposals": [],
-            "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}
+            "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def world_pass_reply(label: str, record: dict | None = None, growth: dict | None = None) -> dict | None:
@@ -43,8 +44,8 @@ def resident_and_story_reply(label: str) -> dict:
     if label.startswith("chronicler.record.resident."):
         return {"arc": {"append": [], "revise": []}, "lookup_episodes": []}
     if label.startswith("chronicler.resident."):
-        return {"emergent_traits": {"append": [], "revise": [], "remove": []},
-                "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
+        return {"emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+                "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []}, "relationship_updates": [],
                 "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
                 "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "set_aside": [], "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": []}
@@ -86,7 +87,7 @@ def run(sandbox, caller, **kw):
                                  apply=True, no_embed=True, caller=caller, verbose=False, **kw)
 
 
-DOCK_ENTRY = {"kind": "lasting_change", "fade_after_unseen": None, "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
+DOCK_ENTRY = {"gone_in": "until_changed", "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
 MYSTERY = {"text": "Why the lantern glass answers the mist is not yet known.", "experiences": source()}
 
@@ -106,14 +107,15 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     assert world_calls == ["chronicler.record.world", "chronicler.record.world.verify",
                            "chronicler.growth.world", "chronicler.growth.world.verify"]
     # The preview check shows staged change IDs and the resulting list, then the verbatim plan text.
+    hint = vctx.load_block_text()["world_passes"]["verify_set_aside_hint"]
     record_verify = seen["chronicler.record.world.verify"]
     assert "## Staged changes and resulting preview" in record_verify[0]["content"]
     assert '"change-001"' in record_verify[0]["content"]
     assert DOCK_ENTRY["text"] in record_verify[0]["content"]
-    assert record_verify[-1] == {"role": "user", "content": vworld.RECORD_VERIFY}
+    assert record_verify[-1] == {"role": "user", "content": vworld.RECORD_VERIFY + f" ({hint})"}
     assert "with the complete signal values" not in vworld.RECORD_VERIFY
     growth_verify = seen["chronicler.growth.world.verify"]
-    assert growth_verify[-1] == {"role": "user", "content": vworld.GROWTH_VERIFY}
+    assert growth_verify[-1] == {"role": "user", "content": vworld.GROWTH_VERIFY + f" ({hint})"}
     assert vworld.GROWTH_VERIFY.endswith("withdrawals with the complete signal values shown in the preview to confirm.")
     assert "Three slow pulses rose toward the ceiling." in growth_verify[0]["content"]
 
@@ -803,3 +805,203 @@ def test_world_promote_applies_through_a_full_run(sandbox):
     assert notes["wnote-003"]["status"] == "quiet" and notes["wnote-003"]["experiences"] == READY_NOTE["experiences"]
     assert notes["wnote-004"]["status"] == "active"
     assert summary["world_reply"]["world_developing_notes"]["promote"] == growth["world_developing_notes"]["promote"]
+
+
+def test_generated_world_schemas_and_fake_replies_follow_property_order(sandbox):
+    record_order = ["set_aside", "world_entries", "lookup_episodes", "withdraw_staged_changes"]
+    growth_order = ["set_aside", "open_mysteries", "world_developing_notes", "emerging_themes",
+                    "deep_signal_update", "world_proposals", "lookup_episodes", "withdraw_staged_changes"]
+    state = sandbox[1] / "state"
+    state.mkdir(exist_ok=True)
+    existing = {"id": "we-001", "text": "A gap ran under the plank.", "kind": "lasting_change",
+                "where": [], "experiences": source("episode-000"), "active": True}
+    (state / "ledger.json").write_text(json.dumps({"last_episode": 0, "continuity_format": "stage2-v1",
+                                                  "world_state": {"world_entries": [existing]}}), encoding="utf-8")
+    record = empty_record()
+    record["world_entries"]["append"] = [DOCK_ENTRY]
+    record["world_entries"]["revise"] = [{**DOCK_ENTRY, "text": "The gap ran up to the piling.", "replace": [1]}]
+    orders = {vworld.RECORD_LABEL: record_order, vworld.GROWTH_LABEL: growth_order}
+    seen = {}
+
+    def caller(label, messages, schema):
+        seen[label] = messages
+        reply = world_pass_reply(label, record=record)
+        if reply is None:
+            return {"parsed": resident_and_story_reply(label), "seconds": 0}
+        order = orders[label.removesuffix(".verify")]
+        assert list(schema["properties"]) == list(reply) == order
+        if label == vworld.RECORD_LABEL:
+            for operation in ("append", "revise"):
+                assert next(iter(schema["properties"]["world_entries"]["properties"][operation]["items"]["properties"])) == "gone_in"
+                assert next(iter(reply["world_entries"][operation][0])) == "gone_in"
+        content = json.dumps(reply)
+        return {"parsed": json.loads(content), "raw": {"message": {"content": content}}, "seconds": 0}
+
+    assert run(sandbox, caller)["validation"]["passed"]
+    highlight = "Earlier wording (revised in episode-001): A gap ran under the plank."
+    for label in (vworld.RECORD_LABEL + ".verify", vworld.GROWTH_LABEL, vworld.GROWTH_LABEL + ".verify"):
+        assert highlight in seen[label][0]["content"]
+    ledger = json.loads((state / "ledger.json").read_text(encoding="utf-8"))
+    assert ledger["world_state"]["world_entries"][0]["history"][-1]["episode_id"] == "episode-001"
+    for label, order in orders.items():
+        path = sandbox[2] / "chronicler" / f"{label.replace('.', '-')}-schema.json"
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        assert list(schema["properties"]) == schema["required"] == order
+
+
+def test_pass2_gets_only_tonights_fades_and_set_aside_and_ledger_stays_clean(sandbox, monkeypatch):
+    wb, story, ep_dir, div = sandbox
+    monkeypatch.setenv("VENUS_PHENOMENON_FADE", "1")
+    state = story / "state"
+    state.mkdir(exist_ok=True)
+    path = state / "ledger.json"
+    manual, code, older = "A rattle stopped at the rail.", "A mist went quiet.", "An old stain dried away."
+    previous = [{"id": f"we-{index:03d}", "kind": kind, "text": text, "active": active,
+                 "where": [], "experiences": source("episode-000"), "history": []}
+                for index, (kind, text, active) in enumerate(
+                    [("lasting_change", manual, True), ("phenomenon", code, True), ("phenomenon", older, False)], 1)]
+    path.write_text(json.dumps({"last_episode": 0, "continuity_format": "stage2-v1",
+                                "world_state": {"world_entries": previous}}), encoding="utf-8")
+    explicit = {"bucket": "resident_body", "note": "A brief shoulder brush by a window."}
+    fleeting = [("seconds_or_minutes", "Iridescence flickered on a leaf."),
+                ("by_dawn", "Thin fog drained off the path.")]
+    record = empty_record()
+    record["set_aside"] = [explicit]
+    record["world_entries"]["append"] = [DOCK_ENTRY, *({**DOCK_ENTRY, "gone_in": duration, "text": text}
+                                                       for duration, text in fleeting)]
+    record["world_entries"]["fade"] = [{"index": 1, "experiences": source()}]
+    set_aside = [explicit, *({"bucket": "passing_moment", "note": text} for _, text in fleeting)]
+    seen, calls = {}, []
+    first = run(sandbox, scripted(record=record, seen=seen, calls=calls))
+    assert first["set_aside"]["world_record"] == set_aside
+    assert all(not call.endswith(".retry") for call in calls)
+    assert [fade["id"] for fade in first["world_code_fades"]["fades"]] == ["we-002"]
+    preview = json.loads(seen[vworld.RECORD_LABEL + ".verify"][0]["content"].split(
+        "## Staged changes and resulting preview\n", 1)[1])
+    assert preview["preview"]["set_aside"] == set_aside[1:]
+    assert [change["operation"] for change in preview["staged_changes"]] == ["append", "fade"]
+    assert [e["text"] for e in preview["preview"]["world_entries_after_this_episode"]] == [code, DOCK_ENTRY["text"]]
+
+    prompt = seen[vworld.GROWTH_LABEL][0]["content"]
+    labels = vctx.load_block_text()["world_passes"]
+    headings = ["staged_entries_heading", "faded_entries_heading", "pass1_set_aside_heading", "mysteries_heading"]
+    positions = [prompt.index(labels[key]) for key in headings]
+    assert positions == sorted(positions)
+    assert manual in prompt and code in prompt and older not in prompt
+    assert json.loads(prompt[positions[2]:positions[3]].split(labels["pass1_set_aside_intro"])[1]) == set_aside
+
+    for file in (path, state / "world.md"):
+        text = file.read_text(encoding="utf-8")
+        assert "set_aside" not in text and all(item["note"] not in text for item in set_aside)
+    assert [entry["text"] for entry in json.loads(path.read_text(encoding="utf-8"))["world_state"]["world_entries"]
+            if entry["active"]] == [DOCK_ENTRY["text"]]
+
+    later, later_div = _synthetic_episode_dir(ep_dir.parent / "next", wb)
+    saved = json.loads((later / "episode.json").read_text(encoding="utf-8"))
+    (later / "episode.json").write_text(json.dumps({**saved, "episode": 2}), encoding="utf-8")
+    (later / "memory-records.jsonl").unlink()
+    later_seen = {}
+    assert run((wb, story, later, later_div), scripted(seen=later_seen))["validation"]["passed"]
+    for messages in later_seen.values():
+        text = json.dumps(messages)
+        assert all(item["note"] not in text for item in set_aside)
+
+def test_evidence_budget_apply_and_lookup_with_fifty_episodes(sandbox, monkeypatch):
+    import config
+    import venus_growth_contract as vgrowth
+
+    wb, story, ep_dir, _ = sandbox
+    ep_path = ep_dir / "episode.json"
+    ep = json.loads(ep_path.read_text(encoding="utf-8"))
+    ep["episode"] = 51
+    ep_path.write_text(json.dumps(ep), encoding="utf-8")
+    settings = config.continuity_settings()
+    monkeypatch.setattr(config, "continuity_settings", lambda: {**settings, "max_inline_experiences": 2})
+    shared, characters = vctx.load_characters(wb)
+    cat = characters["cat"]
+    cat["world"]["knowledge"].append("You suspected the rail held the mist.")
+    cat["personality"]["emergent_traits"] = ["You waited to see mist collect."]
+    cat["relationships"]["octopus"]["ways"] = ["You waited together by the rail."]
+    stranger = next(who for who in characters if who != "cat" and who not in cat["relationships"])
+    sheet_path = wb / "characters" / "cat.toml"
+    sheet_path.write_text(vchron.dump_character_toml(cat, shared, sheet_path.read_text(encoding="utf-8")), encoding="utf-8")
+    trail = [{"episode_id": f"episode-{n:03d}", "experience": f"TRAIL_{n:03d} " + "faint mist " * 100}
+             for n in range(1, 51)]
+    history = [
+        {"field": "world_knowledge", "operation": "append", "before": [],
+         "change": {"text": "You saw mist on the rail.", "experiences": trail[:48]}},
+        {"field": "world_knowledge", "operation": "revise", "episode_id": "episode-049",
+         "before": ["You saw mist on the rail."],
+         "change": {"text": cat["world"]["knowledge"][-1], "experiences": trail[48:]}},
+    ]
+    note = {"id": "note-001", "text": "You wondered about mist.", "status": "active",
+            "related_fields": ["world_hunch", "relationship_updates"], "related_residents": [stranger],
+            "experiences": trail,
+            "history": [{"text": "You wondered about the rail.",
+                         "experiences": source("episode-046", "You lingered by the rail.")}]}
+    episodes = [{"id": item["episode_id"], "episode": n, "text": f"ARCHIVE_{n:03d}", "perspective_mode": config.perspective_mode()}
+                for n, item in enumerate(trail, 1)]
+    world_entry = {"id": "we-001", "kind": "lasting_change", "text": "Mist stained the rail.",
+                   "active": True, "where": [], "experiences": trail[48:],
+                   "history": [{"text": "Mist dampened the rail.", "experiences": trail[:48]}]}
+    world_note = {"id": "wnote-001", "text": "Mist held near the rail.", "status": "active", "experiences": trail}
+    ledger = vchron.default_ledger()
+    ledger.update(last_episode=50, continuity={"world": {"episodes": episodes}, "residents": {
+        "cat": {"episodes": episodes, "arc": [], "growth_history": history, "developing_notes": [note]}}})
+    ledger["world_state"].update(world_entries=[world_entry], world_developing_notes=[world_note])
+    state = story / "state"
+    state.mkdir(exist_ok=True)
+    path = state / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    experiences = source("episode-051", "You met cool mist at the rail again.")
+    reply = resident_and_story_reply("chronicler.resident.cat")
+    reply["lookup_episodes"] = ["episode-001"]
+    reply["world_knowledge"]["attach_experience"] = [{"index": len(cat["world"]["knowledge"]), "experiences": experiences}]
+    reply["emergent_traits"]["attach_experience"] = [{"index": 1, "experiences": experiences}]
+
+    def relationship(who, regard, attachments):
+        return {"who": who, "regard": regard, "closeness_delta": None, "ways_append": [],
+                "ways_attach_experience": attachments, "ways_revise": [], "ways_remove": []}
+
+    reply["relationship_updates"] = [
+        relationship("octopus", None, [{"index": 1, "experiences": experiences}]),
+        relationship(stranger, {"text": "", "experiences": []}, []),
+    ]
+    seen = {}
+    result = run(sandbox, scripted(seen=seen, override={"chronicler.resident.cat": reply}.get))
+    assert result["validation"]["passed"] and result["contained_failures"] == []
+    assert result["skipped_blank_relationships"] == {"cat": [stranger]}
+    cat_input = seen["chronicler.resident.cat"][0]["content"]
+    cat_verify = seen["chronicler.resident.cat.verify"][0]["content"]
+    for prompt in (cat_input, cat_verify, seen[vworld.RECORD_LABEL][0]["content"],
+                   seen[vworld.RECORD_LABEL + ".verify"][0]["content"],
+                   seen[vworld.GROWTH_LABEL][0]["content"], seen[vworld.GROWTH_LABEL + ".verify"][0]["content"]):
+        assert "TRAIL_001" not in prompt
+        assert "TRAIL_050" in prompt and "TRAIL_048" in prompt
+        assert "earlier episodes in history; request via lookup_episodes if needed" in prompt
+        assert len(prompt) < 60_000
+    for prompt in (cat_input, cat_verify):
+        assert "Earlier wording (revised in episode-049): You saw mist on the rail." in prompt
+        assert "Earlier wording (before revision): You wondered about the rail." in prompt
+    for label in (vworld.RECORD_LABEL, vworld.RECORD_LABEL + ".verify",
+                  vworld.GROWTH_LABEL, vworld.GROWTH_LABEL + ".verify"):
+        assert "Earlier wording (before revision): Mist dampened the rail." in seen[label][0]["content"]
+    assert "ARCHIVE_001" not in cat_input and "ARCHIVE_001" in cat_verify
+    assert "You met cool mist at the rail again." in cat_verify
+    assert "skipped blank relationship" not in cat_verify
+    cat_sheet_preview = cat_verify.split("## Staged changes and resulting preview\n", 1)[1].split('"developing_notes"', 1)[0]
+    assert "TRAIL_049" not in cat_sheet_preview
+    _, updated = vctx.load_characters(wb)
+    assert vgrowth.resident_visible_sheet(updated["cat"]) == vgrowth.resident_visible_sheet(cat)
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    scope = snapshot["continuity"]["residents"]["cat"]
+    assert scope["developing_notes"][0]["experiences"] == trail
+    assert snapshot["world_state"]["world_developing_notes"][0]["experiences"] == trail
+    assert snapshot["world_state"]["world_entries"][0]["history"] == world_entry["history"]
+    assert scope["growth_history"][:2] == history
+    attachments = [item for item in scope["growth_history"] if item["operation"] == "attach_experience"]
+    assert {item["field"] for item in attachments} == {"world_knowledge", "emergent_traits", "relationship_updates.octopus.ways"}
+    [line] = vgrowth.sheet_line_evidence(scope["growth_history"], "world_knowledge", cat["world"]["knowledge"][-1:])
+    assert [e["episode_id"] for e in line["experiences"]] == [item["id"] for item in episodes] + ["episode-051"]
+    own_sheet = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
+    assert all(marker not in own_sheet for marker in ("TRAIL_050", "earlier episodes in history", "eligible to review for promotion"))

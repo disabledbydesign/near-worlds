@@ -777,7 +777,12 @@ def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[st
         schema["properties"]["search_quiet_notes"] = vnotes.search_schema()
         schema["properties"]["lookup_episodes"] = {"type": "array", "items": {"type": "string"}}
         schema["properties"]["withdraw_staged_changes"] = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
-        schema["required"].extend(["developing_notes", "set_aside", "search_quiet_notes", "lookup_episodes"])
+        order = ("set_aside", "world_knowledge", "known_places", "relationship_updates", "emergent_traits",
+                 "form_vocabulary", "developing_notes", "search_quiet_notes", "lookup_episodes",
+                 "lookup_map_history", "withdraw_staged_changes")
+        schema["properties"] = {key: schema["properties"][key] for key in order}
+        required = {*schema["required"], "developing_notes", "set_aside", "search_quiet_notes", "lookup_episodes"}
+        schema["required"] = [key for key in order if key in required]
         schema["additionalProperties"] = False
         return schema
     raise ValueError("growth schemas are resident-only; the world passes use tools/venus_world_passes.py")
@@ -1578,11 +1583,11 @@ def validate_and_prepare_updates(
                 surviving_conds.append(c2)
 
         # Privacy check across all resident-bound strings
-        promoted_traits = [item for item in rep.get("_promoted_traits") or [] if isinstance(item, dict)]
+        promotions = rep.get("_promotions") or []
         strings_to_check = [
             rep.get("story_arc", ""),
             *_extract_edit_texts(rep.get("emergent_traits")),
-            *(str(item.get("text") or "") for item in promoted_traits),
+            *(str(item.get("text") or "") for item in promotions),
             *_extract_edit_texts(rep.get("world_knowledge")),
             *_extract_edit_texts(rep.get("form_vocabulary")),
             json.dumps(rep.get("known_places") or {}, ensure_ascii=False),
@@ -1604,8 +1609,7 @@ def validate_and_prepare_updates(
 
         pers = ch.setdefault("personality", {})
         prev_em = list(pers.get("emergent_traits") or [])
-        # Traits code built from promoted developing notes follow the reply's own appends.
-        em_append = [*(em_obj.get("append") or []), *promoted_traits]
+        em_append = [*(em_obj.get("append") or []), *(item for item in promotions if item["field"] == "emergent_traits")]
         if em_append or em_obj.get("revise") or em_obj.get("remove"):
             new_em, em_counts = apply_numbered_edits(
                 prev_em,
@@ -1659,7 +1663,7 @@ def validate_and_prepare_updates(
         wk_obj = rep.get("world_knowledge") if isinstance(rep.get("world_knowledge"), dict) else {}
         next_knowledge, wk_counts = apply_numbered_edits(
             prev_knowledge,
-            append=wk_obj.get("append"),
+            append=[*(wk_obj.get("append") or []), *(item for item in promotions if item["field"] == "world_knowledge")],
             revise=wk_obj.get("revise"),
             remove=wk_obj.get("remove"),
             label=f"{res_id}.world.knowledge",
@@ -1720,6 +1724,9 @@ def validate_and_prepare_updates(
                 hard_errors.append(
                     f"chronicler.resident.{res_id}: relationship update toward unencountered resident {who!r}"
                 )
+                continue
+            if vgrowth.blank_new_relationship(ru, rels_tbl):
+                soft_adjustments.append(f"{res_id} -> {who}: skipped blank relationship update")
                 continue
             is_new = who not in rels_tbl
             prev_rel = rels_tbl.get(who) or {}
@@ -1853,10 +1860,10 @@ def validate_and_prepare_updates(
             # Pass 2 already enforced the three-episode rule on new theme changes;
             # standing themes from earlier episodes are carried as they are.
             try:
-                entries = apply_world_entries_ops(entries, world_reply["world_entries"], world_reply.get("entry_checks"),
-                                                  f"episode-{episode_num:03d}")
+                episode_id = f"episode-{episode_num:03d}"
+                entries = apply_world_entries_ops(entries, world_reply["world_entries"], episode_id=episode_id)
                 # G6: phenomena unseen for their span, as the world passes computed them.
-                entries = apply_code_fades(entries, world_reply.get("code_fades"), f"episode-{episode_num:03d}")
+                entries = apply_code_fades(entries, world_reply.get("code_fades"), episode_id)
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
                 # A promoted note becomes a new theme carrying the note's experiences; the note is quieted.
                 promoted = vworld.promoted_themes(world_notes, world_reply.get("world_developing_notes"))
@@ -2185,8 +2192,8 @@ class CallFailure(RuntimeError):
 
 def _empty_resident_growth() -> dict[str, Any]:
     """A growth reply with no changes, so a resident whose growth was dropped still gets code bookkeeping."""
-    return {"emergent_traits": {"append": [], "revise": [], "remove": []},
-            "world_knowledge": {"append": [], "revise": [], "remove": []},
+    return {"emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+            "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
             "relationship_updates": [], "known_places": {"append": [], "revise": []},
             "form_vocabulary": {"append": [], "revise": []},
             "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "_map_allowed": []}
@@ -2419,12 +2426,25 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         seen_searches: set[str] = set()
 
         combined_schema = {**schema, "required": [k for k in schema.get("required", []) if k != "set_aside"]}
+        block_text = opts.get("block_text") or vctx.load_block_text()
+        evidence_ctx = {"block_text": block_text, "block_text_used": set(),
+                        "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
+        existing_relationships = opts["character"].get("relationships") or {}
 
-        def check_resident(obj: dict[str, Any]) -> list[str]:
-            errors = vgrowth.validate_schema(obj, combined_schema)
+        def skip_relationship(rel: Any) -> bool:
+            return (isinstance(rel, dict) and isinstance(rel.get("who"), str) and rel["who"] in opts["targets"]
+                    and vgrowth.blank_new_relationship(rel, existing_relationships))
+
+        def route_resident(obj: dict) -> tuple[dict, list]:
+            relationships = obj.get("relationship_updates")
+            if isinstance(relationships, list):
+                return {**obj, "relationship_updates": [rel for rel in relationships if not skip_relationship(rel)]}, []
+            return obj, []
+
+        def check_resident_schema(obj: dict[str, Any], contract: dict) -> list[str]:
+            errors = vgrowth.validate_schema(obj, contract)
             if errors:
-                # Conditional schemas guide generation; also give the model
-                # actionable domain errors instead of only an anyOf mismatch.
+                # Include the same target and evidence errors on shape failures and combined drafts.
                 try:
                     errors.extend(vgrowth.validate_growth(obj, visible, opts["character"], opts["resident"], opts["targets"]))
                 except (TypeError, ValueError, KeyError, AttributeError):
@@ -2434,7 +2454,12 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                                        eligible_residents=opts["targets"], visible_quiet_ids=opts["full_note_ids"])
                 except (TypeError, ValueError, KeyError) as exc:
                     errors.append(str(exc))
-                return list(dict.fromkeys(errors))
+            return list(dict.fromkeys(errors))
+
+        def check_resident(obj: dict[str, Any]) -> list[str]:
+            errors = check_resident_schema(obj, combined_schema)
+            if errors:
+                return errors
             if any(x not in by_id for x in obj["lookup_episodes"]):
                 return ["lookup_episodes must name available earlier records"]
             for item in obj["lookup_map_history"]:
@@ -2493,14 +2518,16 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
-            result.pop("promoted_traits", None)  # already shown in the sheet's emergent_traits
+            proposed_history = vgrowth.change_history(opts["character"], obj, episode=opts["episode"],
+                                                       promoted=result.pop("promotions"))
             # Quiet notes are private to this resident but deliberately absent
             # until surfaced; an unrelated verification must not dump them all.
             original_ids = {note.get("id") for note in opts["notes"]}
             # An existing note that this draft made ready carries its ready mark.
             result["developing_notes"] = [
-                vnotes.with_ready_marks([note], opts["ready_mark"])[0] if opts.get("ready_mark") and note.get("id") in original_ids else note
-                for note in result["developing_notes"]
+                vctx.chronicler_evidence_item(evidence_ctx, note)
+                for note in vnotes.with_ready_marks(result["developing_notes"], block_text["chronicler"]["note_ready_mark"],
+                                                    block_text["chronicler"]["note_ready_mark_world_hunch"])
                 if note.get("status") == "active" or note.get("id") in opts["full_note_ids"]]
             started_number = 0
             for note in result["developing_notes"]:
@@ -2508,7 +2535,8 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                     started_number += 1
                     note.pop("id", None)
                     note["draft_start_index"] = started_number
-            result["character"] = vgrowth.resident_visible_sheet(result["character"])
+            result["character"] = vgrowth.sheet_with_evidence(
+                result["character"], [*(scope.get("growth_history") or []), *proposed_history], evidence_ctx)
             return result
 
         log = attempts if attempts is not None else []
@@ -2516,14 +2544,20 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
                 label=label, messages=msgs,
                 call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker, attempts=log),
-                check=check_resident, input_check=lambda obj: vgrowth.validate_schema(obj, schema),
+                check=check_resident, input_check=lambda obj: check_resident_schema(route_resident(obj)[0], schema),
+                route_reply=route_resident,
+                render_staged=lambda changes: vctx.compact_chronicler_evidence(evidence_ctx, changes),
                 lookup_fields=["lookup_episodes", "lookup_map_history", "search_quiet_notes"],
                 resolve_lookups=resolve_resident, preview=preview_resident, verify=True,
-                max_verifications=opts.get("max_verifications", 3))
+                max_verifications=opts.get("max_verifications", 3),
+                set_aside_hint=opts["set_aside_hint"])
         except vdrafts.DraftLoopError as exc:
             if failure_path is not None:
                 _write_json(failure_path, {"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages})
             raise _call_failure(label, exc, log) from exc
+        opts["skipped_relationships"] = sorted({
+            rel["who"] for attempt in log if not attempt["errors"]
+            for rel in attempt["reply"].get("relationship_updates", []) if skip_relationship(rel)})
         opts["result"] = full_preview(parsed)
         opts["allowed"] = set(visible)
         return parsed, seconds, used_msgs[0]["content"]
@@ -2679,7 +2713,7 @@ def run_chronicler(
             story_dir=sdir,
             resident_id=res_id,
             characters_override=characters,
-            chronicler_data=r_slice,
+            chronicler_data={**r_slice, "growth_history": old_scope.get("growth_history") or []},
             perspective_mode=perspective_mode,
         )
         resident_prompts[res_id] = p
@@ -2688,9 +2722,13 @@ def run_chronicler(
 
     if reused_world is None:
         world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger)
+        prior_episodes = ((prior_ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
+        prior_episodes = sorted((record for record in prior_episodes if int(record["episode"]) < episode_num),
+                                key=lambda record: int(record["episode"]))
+        world_context = {**world_slice, "prior_world_episodes": prior_episodes[-_recent_window():]}
         world_prompts = {
             label: vctx.assemble_context(label, worldbuilding=wb, story_dir=sdir, characters_override=characters,
-                                         chronicler_data=world_slice, perspective_mode=perspective_mode)
+                                         chronicler_data=world_context, perspective_mode=perspective_mode)
             for label in (vworld.RECORD_LABEL, vworld.GROWTH_LABEL)
         }
 
@@ -2736,9 +2774,7 @@ def run_chronicler(
                     "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
             places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
             recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
-            entry_embedder=entry_embedder,
-            tonight_slice=next(b.text for b in world_prompts[vworld.RECORD_LABEL].blocks
-                               if b.block_id == "chronicler_world_episode"))
+            entry_embedder=entry_embedder)
     else:
         continuity["world"] = copy.deepcopy(reused_world["ledger"]["continuity"]["world"])
     role_dir = REPO / "prompts" / "roles"
@@ -2834,6 +2870,9 @@ def run_chronicler(
         if verbose:
             print(f"  [Resident record] {cast[res_id]['name']} " + (f"({seconds}s)" if rep is not None else "CONTAINED FAILURE: arc edits dropped"))
     dropped_growth: dict[str, dict[str, Any]] = {}
+    skipped_relationships = {}
+    evidence_ctx = {"block_text": block_text, "block_text_used": set(),
+                    "max_inline_experiences": continuity_settings.get("max_inline_experiences", 3)}
     for res_id in resident_ids:
         r_slice = resident_slices[res_id]
         private_notes = copy.deepcopy(continuity["residents"][res_id].get("developing_notes") or [])
@@ -2863,9 +2902,10 @@ def run_chronicler(
         growth_prompt += "\n\n" + _resident_episode_context(r_slice)
         growth_prompt += "\n\n## Eligible relationship residents\n" + json.dumps(r_slice["eligible_relationship_targets"], ensure_ascii=False)
         recall_previews = vnotes.recall_matches(private_notes, resident=res_id, recalled_episode_ids=recalled_ids)
-        ready_mark = block_text["chronicler"]["note_ready_mark"]
+        active_notes = vnotes.with_ready_marks(vnotes.active_notes(private_notes), block_text["chronicler"]["note_ready_mark"],
+                                               block_text["chronicler"]["note_ready_mark_world_hunch"])
         growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(
-            vnotes.with_ready_marks(vnotes.active_notes(private_notes), ready_mark), ensure_ascii=False, indent=1)
+            [vctx.chronicler_evidence_item(evidence_ctx, note) for note in active_notes], ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Active note soft guides\n" + json.dumps(vnotes.soft_guides(private_notes), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Quiet notes linked to recalled episodes\n" + json.dumps(recall_previews, ensure_ascii=False, indent=1)
         resident_map = vrmap.entries(characters[res_id], res_id)
@@ -2884,7 +2924,7 @@ def run_chronicler(
                 if len(item[key]) > (place_knowledge_cap if key == "knowledge" else 12):
                     item[key + "_consolidation_note"] = "Above the soft guide; weave genuinely overlapping entries when helpful. Nothing is cut automatically."
             numbered_map.append(item)
-        growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + json.dumps(numbered_map, ensure_ascii=False, indent=1)
+        growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + json.dumps(vctx.compact_chronicler_evidence(evidence_ctx, numbered_map), ensure_ascii=False, indent=1)
         if len(numbered_map) > 15:
             growth_prompt += "\nThe place list is above its soft guide; combine genuinely overlapping places when helpful. Nothing is cut automatically."
         visible_ids = [r["id"] for r in recent_history(continuity["residents"][res_id].get("episodes") or [], limit=_recent_window())]
@@ -2939,7 +2979,8 @@ def run_chronicler(
                                              num_gpu=embedding_cfg["num_gpu"], cache_dir=embedding_cfg["cache_dir"])
         opts = {"resident": res_id, "episode": episode_num, "character": characters[res_id],
                 "notes": private_notes, "targets": set(r_slice["eligible_relationship_targets"]),
-                "recalled_ids": recalled_ids, "embedder": note_embedder, "ready_mark": ready_mark,
+                "recalled_ids": recalled_ids, "embedder": note_embedder, "block_text": block_text,
+                "set_aside_hint": block_text["world_passes"]["verify_set_aside_hint"],
                 "max_verifications": config.continuity_settings().get("growth_verification_calls", 3),
                 "visible_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)} | {n["id"] for n in recall_previews["quiet_note_matches"]},
                 "full_note_ids": {n["id"] for n in vnotes.active_notes(private_notes)}}
@@ -2965,6 +3006,8 @@ def run_chronicler(
         _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
+            if opts["skipped_relationships"]:
+                skipped_relationships[res_id] = opts["skipped_relationships"]
             continuity["residents"][res_id]["developing_notes"] = opts["result"]["developing_notes"]
             continuity["residents"][res_id]["developing_notes_version"] = 1
             changed = any(parsed.get(key) for key in ("relationship_updates",)) or any(
@@ -2973,7 +3016,7 @@ def run_chronicler(
             if changed:
                 history = continuity["residents"][res_id].setdefault("growth_history", [])
                 history.extend(vgrowth.change_history(characters[res_id], parsed, episode=episode_num,
-                                                      promoted=opts["result"]["promoted_traits"]))
+                                                      promoted=opts["result"]["promotions"]))
                 if any(parsed["developing_notes"].values()):
                     history.append({"episode_id": f"episode-{episode_num:03d}", "field": "developing_notes",
                                     "before": private_notes, "change": copy.deepcopy(parsed["developing_notes"])})
@@ -2982,7 +3025,7 @@ def run_chronicler(
             if notes_set_aside:
                 set_aside["resident_growth"][res_id] = notes_set_aside
             resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"]),
-                                        "_promoted_traits": copy.deepcopy(opts["result"]["promoted_traits"])}
+                                        "_promotions": copy.deepcopy(opts["result"]["promotions"])}
         if verbose:
             print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s)" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 
@@ -2995,7 +3038,7 @@ def run_chronicler(
         if world_reply is not None:
             set_aside["world_growth"] = world_reply.pop("set_aside", [])
         world_diagnostics = {
-            "world_entry_checks": world_run["entry_checks"],
+            "world_entry_checks": world_run["entry_diagnostics"],
             "world_code_fades": {
                 "phenomenon_fade_after_unseen": world_run["phenomenon_fade_after_unseen"],
                 "fades": world_run["code_fades"],
@@ -3065,7 +3108,6 @@ def run_chronicler(
     prepared_world_reply = None if reused_world is not None else {
         **copy.deepcopy(world_reply),
         "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
-        "entry_checks": copy.deepcopy(world_record_reply.get("entry_checks") or []),
         "code_fades": copy.deepcopy(world_run["code_fades"]),
     }
     prepared = validate_and_prepare_updates(
@@ -3337,6 +3379,7 @@ def run_chronicler(
         "resident_overview": resident_overview_rows,
         "resident_replies": resident_replies,
         "resident_record_replies": record_replies,
+        "skipped_blank_relationships": skipped_relationships,
         "world_record_reply": world_record_reply,
         **world_diagnostics,
         "world_reply": world_reply,

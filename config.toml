@@ -54,6 +54,7 @@ recent_count = 3
 [continuity]
 recent_episodes = 3
 growth_verification_calls = 3
+max_inline_experiences = 3
 # World entries shown to the Diviner and narrator carry how long ago they were last
 # seen, counted in world episodes; beyond this many nights the age reads "long ago".
 entry_age_long_ago_after = 10
@@ -80,7 +81,7 @@ narrator_conflict_policy = "log_only"
 [world_entries]
 phenomenon_fade_after_unseen = 2
 # Provisional cosine thresholds. Log the lower band for close reading before tuning the retry threshold.
-near_duplicate_threshold = 0.92
+near_duplicate_threshold = 0.88
 near_duplicate_note_threshold = 0.82
 # First contact (narrator.first_contact) is shown each catcher's body lines and what they
 # sense well or poorly. With first_contact_sensing_only, lines the sheet labels as a

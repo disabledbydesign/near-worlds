@@ -83,7 +83,7 @@ def narrator_settings() -> dict:
 
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window, and the Chronicler's soft-guide escalation."""
-    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "entry_age_long_ago_after": 10,
+    settings = {"recent_episodes": 3, "growth_verification_calls": 3, "max_inline_experiences": 3, "entry_age_long_ago_after": 10,
                 "recent_kinds_episodes": 3, "consolidation_after_observations": 3, "place_knowledge_soft_cap": 15,
                 "diviner_conflict_policy": "log_only", "narrator_conflict_policy": "log_only",
                 **_merged_section("continuity")}
@@ -93,6 +93,9 @@ def continuity_settings() -> dict:
     count = settings["recent_episodes"]
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise ValueError("[continuity].recent_episodes must be a positive integer")
+    inline = settings["max_inline_experiences"]
+    if type(inline) is not int or inline < 0:
+        raise ValueError("[continuity].max_inline_experiences must be a nonnegative integer")
     reviews = settings["growth_verification_calls"]
     if not isinstance(reviews, int) or isinstance(reviews, bool) or reviews < 1:
         raise ValueError("[continuity].growth_verification_calls must be a positive integer")
@@ -119,7 +122,7 @@ def world_entries_settings() -> dict:
     phenomenon fade span for one run, so replays can compare spans from one commit."""
     settings = {
         "phenomenon_fade_after_unseen": 2,
-        "near_duplicate_threshold": 0.92,
+        "near_duplicate_threshold": 0.88,
         "near_duplicate_note_threshold": 0.82,
         **_merged_section("world_entries"),
     }

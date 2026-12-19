@@ -72,6 +72,20 @@ heading = "## Places: openness and neighbours"
 visibility = ["diviner", "narrator", "chronicler"]
 description = "What each place is open to and which places neighbour which (from world/worldbuilding/places.toml)"
 
+[blocks.prior_diviner_multinatural]
+kind = "file"
+source = "shared/prior-diviner-multinatural.md"
+visibility = ["diviner", "narrator", "chronicler"]
+optional = true
+requires_diviner_output = true
+
+[blocks.prior_diviner_situated_knowledge]
+kind = "file"
+source = "shared/prior-diviner-situated-knowledge.md"
+visibility = ["diviner", "narrator", "chronicler"]
+optional = true
+requires_diviner_output = true
+
 [blocks.diviner_story_so_far]
 kind = "generator"
 source = "diviner_story_so_far"
@@ -536,6 +550,8 @@ blocks = [
   { id = "seed_full_diviner" },
   { id = "places_reach_diviner" },
   { id = "diviner_story_so_far" },
+  { id = "prior_diviner_multinatural", mode = "multinatural" },
+  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
   { id = "ontology_multinatural", mode = "multinatural" },
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "diviner_job" },
@@ -631,6 +647,8 @@ blocks = [
   { id = "seed_tone_guardrails" },
   { id = "places_reach_diviner" },
   { id = "narrator_story_so_far" },
+  { id = "prior_diviner_multinatural", mode = "multinatural" },
+  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
   { id = "explain_character_sheets" },
   { id = "explain_dice" },
   { id = "narrator_cast_dossier" },
@@ -723,6 +741,8 @@ blocks = [
   { id = "places_reach_diviner" },
   { id = "seed_cast_overview" },
   { id = "chronicler_world_episode" },
+  { id = "prior_diviner_multinatural", mode = "multinatural" },
+  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
 ]
 
 [contexts."chronicler.growth.world"]
@@ -746,6 +766,8 @@ blocks = [
   { id = "places_reach_diviner" },
   { id = "seed_cast_overview" },
   { id = "chronicler_world_episode" },
+  { id = "prior_diviner_multinatural", mode = "multinatural" },
+  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
 ]
 
 [contexts."chronicler.story"]

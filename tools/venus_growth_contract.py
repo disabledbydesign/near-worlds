@@ -38,7 +38,10 @@ def numbered_schema(*, removable: bool = False, disabled: bool = False, single_r
     if single_revision:
         revision["properties"]["replace"]["maxItems"] = 1
     removal = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": source}, "required": ["index", "experiences"], "additionalProperties": False}
-    props = {"append": {"type": "array", "items": append}, "revise": {"type": "array", "items": revision}}
+    props = {"append": {"type": "array", "items": append}}
+    if removable:
+        props["attach_experience"] = {"type": "array", "items": removal}
+    props["revise"] = {"type": "array", "items": revision}
     if disabled:
         props = {k: {"type": "array", "maxItems": 0} for k in props}
     if removable:
@@ -53,7 +56,8 @@ def relationship_schema(targets: list[str], *, existing: set[str] | None = None)
     regarding = {"type": "object", "properties": {"text": {"type": "string"}, "experiences": experiences_schema()}, "required": ["text", "experiences"]}
     delta = {"type": "object", "properties": {"value": {"type": "integer", "enum": [-1, 1]}, "experiences": experiences_schema()}, "required": ["value", "experiences"]}
     props = {"who": {"type": "string", "enum": targets}, "regard": {"anyOf": [regarding, {"type": "null"}]},
-             "ways_append": edits["append"], "ways_revise": edits["revise"], "ways_remove": edits["remove"],
+             "ways_append": edits["append"], "ways_attach_experience": edits["attach_experience"],
+             "ways_revise": edits["revise"], "ways_remove": edits["remove"],
              "closeness_delta": {"anyOf": [delta, {"type": "null"}]}}
     item = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     if existing is None:
@@ -101,12 +105,26 @@ def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove
     return errors
 
 
+WAYS_OPERATIONS = ("append", "attach_experience", "revise", "remove")
+
+
+def ways_edits(relationship: dict) -> dict:
+    return {op: relationship.get(f"ways_{op}") for op in WAYS_OPERATIONS}
+
+
+def blank_new_relationship(relationship: dict, existing: dict) -> bool:
+    regard = relationship.get("regard")
+    text = regard.get("text") if isinstance(regard, dict) else regard
+    return (relationship.get("who") not in existing and (text is None or isinstance(text, str) and not text.strip())
+            and relationship.get("closeness_delta") is None and not any(ways_edits(relationship).values()))
+
+
 def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str]) -> list[str]:
     errors: list[str] = []
     def numbered(value: Any, current: list, label: str, removable: bool, list_name: str,
                  op_names: dict[str, str] | None = None) -> None:
         names = op_names or {}
-        ops = ["append", "revise", "remove"] if removable else ["append", "revise"]
+        ops = WAYS_OPERATIONS if removable else ("append", "revise")
         if not isinstance(value, dict) or any(not isinstance(value.get(op), list) for op in ops):
             errors.append(f"{label} must contain its edit arrays")
             return
@@ -118,7 +136,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                 errors.extend(validate_experiences(item, allowed, where))
                 if not isinstance(item, dict):
                     continue
-                if op != "remove" and (not isinstance(item.get("text"), str) or not item["text"].strip()):
+                if op in ("append", "revise") and (not isinstance(item.get("text"), str) or not item["text"].strip()):
                     errors.append(f"{where}: text must be nonempty")
                 if op == "revise":
                     target_errors = vtargets.check_targets(where, "replace", item.get("replace"),
@@ -127,7 +145,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                     if not target_errors:
                         errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
                                                                 [str(line) for line in current], list_name=list_name))
-                elif op == "remove":
+                elif op in ("attach_experience", "remove"):
                     errors.extend(vtargets.check_targets(where, "index", item.get("index"),
                                                          len(current), touched, list_name=list_name, single=True))
         errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
@@ -175,10 +193,13 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
             continue
         who = rel["who"]
         seen.add(who)
-        old = (character.get("relationships") or {}).get(who) or {}
-        numbered({"append": rel.get("ways_append"), "revise": rel.get("ways_revise"), "remove": rel.get("ways_remove")}, old.get("ways") or [],
+        relationships = character.get("relationships") or {}
+        if blank_new_relationship(rel, relationships):
+            continue
+        old = relationships.get(who) or {}
+        numbered(ways_edits(rel), old.get("ways") or [],
                  f"relationship_updates[who={who}]", True, f"The numbered `ways` list for {who}",
-                 {"append": "ways_append", "revise": "ways_revise", "remove": "ways_remove"})
+                 {op: f"ways_{op}" for op in WAYS_OPERATIONS})
         regard = rel.get("regard")
         if regard is not None:
             errors.extend(validate_experiences(regard, allowed, f"relationship {who} regard"))
@@ -264,17 +285,18 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
                 result.append(text)
         return result
 
-    # A promoted trait note becomes an emergent trait carrying the note's experiences.
     proposed_notes, promoted = note_store.apply_edits_with_promotions(
         notes, draft["developing_notes"], allowed_episodes=allowed, eligible_residents=targets,
         visible_quiet_ids=visible_quiet_ids)
     result = copy.deepcopy(character)
     personality = result.setdefault("personality", {})
-    traits = dict(draft["emergent_traits"])
-    traits["append"] = [*(traits.get("append") or []), *promoted]
-    personality["emergent_traits"] = edit_list(personality.get("emergent_traits") or [], traits)
+    def with_promotions(field: str) -> dict:
+        return {**draft[field], "append": [*draft[field]["append"],
+                                          *(item for item in promoted if item["field"] == field)]}
+
+    personality["emergent_traits"] = edit_list(personality.get("emergent_traits") or [], with_promotions("emergent_traits"))
     world = result.setdefault("world", {})
-    world["knowledge"] = edit_list(world.get("knowledge") or [], draft["world_knowledge"])
+    world["knowledge"] = edit_list(world.get("knowledge") or [], with_promotions("world_knowledge"))
     if resident in {"cat", "octopus", "inkblob"} and not any("seedling" in item.lower() for item in world["knowledge"]):
         anchor = next((item for item in (character.get("world") or {}).get("knowledge") or [] if "seedling" in item.lower()), None)
         if anchor:
@@ -288,6 +310,8 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
     relationships = result.setdefault("relationships", {})
     for rel in draft["relationship_updates"]:
         who = rel["who"]
+        if blank_new_relationship(rel, relationships):
+            continue
         old = relationships.get(who) or {}
         current = copy.deepcopy(old)
         if resident in {"cat", "octopus", "inkblob"} and who in {"cat", "octopus", "inkblob"}:
@@ -296,12 +320,12 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
             current["regard"] = rel["regard"]["text"].strip()
         else:
             current.setdefault("regard", "")
-        current["ways"] = edit_list(old.get("ways") or [], {"append": rel["ways_append"], "revise": rel["ways_revise"], "remove": rel["ways_remove"]})
+        current["ways"] = edit_list(old.get("ways") or [], ways_edits(rel))
         delta = rel["closeness_delta"]
         current["closeness"] = max(-2, min(3, int(old.get("closeness", 0)) + (delta["value"] if delta else 0)))
         relationships[who] = current
     return {"character": result, "developing_notes": proposed_notes, "map_history": map_history,
-            "promoted_traits": promoted}
+            "promotions": promoted}
 
 
 def resident_visible_sheet(character: dict) -> dict:
@@ -332,12 +356,70 @@ def resident_visible_sheet(character: dict) -> dict:
     return visible
 
 
-def change_history(character: dict, draft: dict, *, episode: int, promoted: list[dict] | None = None) -> list[dict]:
-    """Build private audit records from an already validated draft and original state.
+def sheet_line_evidence(history: list[dict], field: str, lines: list[str]) -> list[dict]:
+    """Rebuild the evidence for current lines from private history."""
+    def merge(*lists: list) -> list[dict]:
+        merged = []
+        for values in lists:
+            for item in values:
+                if isinstance(item, dict) and item not in merged:
+                    merged.append(item)
+        return merged
 
-    ``promoted`` holds the traits code built from promoted notes (``preview``'s
-    ``promoted_traits``); each is recorded as an ``emergent_traits`` ``promote``.
-    """
+    by_text: dict[str, dict] = {}
+    for record in history:
+        if not isinstance(record, dict) or record.get("field") != field:
+            continue
+        change = record.get("change")
+        if not isinstance(change, dict):
+            continue
+        own = change.get("experiences") or []
+        op = record.get("operation")
+        before = record.get("before") or []
+        text = vtargets.normalize_text(change.get("text"))
+        if op in ("append", "promote"):
+            prior = by_text.get(text, {})
+            by_text[text] = {**prior, "experiences": merge(prior.get("experiences", []), own)}
+        elif op == "attach_experience" and before:
+            prior = by_text.setdefault(vtargets.normalize_text(before[0]), {})
+            prior["experiences"] = merge(prior.get("experiences", []), own)
+        elif op in ("revise", "consolidate") and before:
+            prior = [by_text.pop(vtargets.normalize_text(line), {}) for line in before]
+            stored = record.get("before_experiences") or []
+            earlier = [merge(item.get("experiences", []), stored[i] if i < len(stored) else [])
+                       for i, item in enumerate(prior)]
+            by_text[text] = {"experiences": merge(*earlier, own),
+                             "revision": {"text": before[0], "experiences": earlier[0],
+                                          "episode_id": record.get("episode_id")}}
+        elif op == "remove":
+            for line in before:
+                by_text.pop(vtargets.normalize_text(line), None)
+    return [by_text.get(vtargets.normalize_text(line), {}) for line in lines]
+
+
+def sheet_with_evidence(character: dict, history: list[dict], ctx: dict) -> dict:
+    """Render a Growth-only view with bounded sources beside standing lines."""
+    import venus_context as vctx
+
+    def shown(field: str, lines: list[str]) -> list:
+        return [vctx.chronicler_evidence_item(ctx, {"text": line, "experiences": evidence["experiences"]},
+                                             revision=evidence.get("revision")) if evidence else line
+                for line, evidence in zip(lines, sheet_line_evidence(history, field, lines))]
+
+    sheet = resident_visible_sheet(character)
+    for section, key, field in (("world", "knowledge", "world_knowledge"),
+                                ("personality", "emergent_traits", "emergent_traits"),
+                                ("body", "form_vocabulary", "form_vocabulary")):
+        if key in sheet[section]:
+            sheet[section][key] = shown(field, sheet[section][key])
+    for who, rel in sheet["relationships"].items():
+        if "ways" in rel:
+            rel["ways"] = shown(f"relationship_updates.{who}.ways", rel["ways"])
+    return sheet
+
+
+def change_history(character: dict, draft: dict, *, episode: int, promoted: list[dict] | None = None) -> list[dict]:
+    """Build private audit records from an already validated draft and original state."""
     records = []
 
     def add(field: str, operation: str, change: dict, before: Any) -> None:
@@ -347,6 +429,8 @@ def change_history(character: dict, draft: dict, *, episode: int, promoted: list
     def edits(field: str, original: list, value: dict) -> None:
         for item in value.get("append") or []:
             add(field, "append", item, [])
+        for item in value.get("attach_experience") or []:
+            add(field, "attach_experience", item, [original[item["index"] - 1]])
         for item in value.get("revise") or []:
             add(field, "revise", item, [original[i - 1] for i in item["replace"]])
         for item in value.get("remove") or []:
@@ -355,14 +439,18 @@ def change_history(character: dict, draft: dict, *, episode: int, promoted: list
     edits("world_knowledge", (character.get("world") or {}).get("knowledge") or [], draft["world_knowledge"])
     edits("emergent_traits", (character.get("personality") or {}).get("emergent_traits") or [], draft["emergent_traits"])
     for item in promoted or []:
-        add("emergent_traits", "promote", item, [])
+        field = item["field"]
+        add(field, "promote", {key: value for key, value in item.items() if key != "field"}, [])
     edits("form_vocabulary", (character.get("body") or {}).get("form_vocabulary") or [], draft["form_vocabulary"])
     for rel in draft["relationship_updates"]:
         who = rel["who"]
-        old = (character.get("relationships") or {}).get(who) or {}
+        relationships = character.get("relationships") or {}
+        if blank_new_relationship(rel, relationships):
+            continue
+        old = relationships.get(who) or {}
         if rel["regard"] is not None:
             add(f"relationship_updates.{who}.regard", "revise", rel["regard"], old.get("regard"))
         if rel["closeness_delta"] is not None:
             add(f"relationship_updates.{who}.closeness", "revise", rel["closeness_delta"], old.get("closeness", 0))
-        edits(f"relationship_updates.{who}.ways", old.get("ways") or [], {"append": rel["ways_append"], "revise": rel["ways_revise"], "remove": rel["ways_remove"]})
+        edits(f"relationship_updates.{who}.ways", old.get("ways") or [], ways_edits(rel))
     return records

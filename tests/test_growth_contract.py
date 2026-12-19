@@ -11,8 +11,8 @@ SOURCE = [{"episode_id": "episode-001", "experience": "You tried again."}]
 
 
 def _response():
-    return {"world_knowledge": {"append": [], "revise": [], "remove": []},
-            "emergent_traits": {"append": [], "revise": [], "remove": []},
+    return {"world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+            "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
             "form_vocabulary": {"append": [], "revise": []}, "relationship_updates": []}
 
 
@@ -83,7 +83,7 @@ def test_note_schema_has_no_text_rewrite_and_append_needs_new_experience():
 
 def test_relationship_schema_restricts_first_meeting_closeness():
     schema = growth.relationship_schema(["newcomer", "friend"], existing={"friend"})
-    item = {"who": "newcomer", "regard": None, "ways_append": [], "ways_revise": [], "ways_remove": [],
+    item = {"who": "newcomer", "regard": None, "ways_append": [], "ways_revise": [], "ways_attach_experience": [], "ways_remove": [],
             "closeness_delta": {"value": 1, "experiences": SOURCE}}
     assert growth.validate_schema([item], schema)
     item["closeness_delta"] = None
@@ -147,8 +147,8 @@ def test_preview_and_history_carry_a_promoted_trait():
                              targets=set(), visible_quiet_ids=set())
     assert preview["character"]["personality"]["emergent_traits"] == ["You hesitate.", "You wait out the water's pause."]
     assert preview["developing_notes"][0]["status"] == "quiet"
-    assert preview["promoted_traits"] == [{"text": "You wait out the water's pause.", "experiences": TWO, "note_id": "note-001"}]
-    history = growth.change_history(character, obj, episode=2, promoted=preview["promoted_traits"])
+    assert preview["promotions"] == [{"text": "You wait out the water's pause.", "experiences": TWO, "note_id": "note-001", "field": "emergent_traits"}]
+    history = growth.change_history(character, obj, episode=2, promoted=preview["promotions"])
     assert history == [{"episode_id": "episode-002", "field": "emergent_traits", "operation": "promote", "before": [],
                         "change": {"text": "You wait out the water's pause.", "experiences": TWO, "note_id": "note-001"}}]
     assert growth.change_history(character, obj, episode=2) == []

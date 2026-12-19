@@ -2318,9 +2318,10 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
         out += [f"#### `{res_id}` record", "", *_json_block(rep), ""]
     if chronicler_summary.get("world_record_reply") is not None:
         out += ["#### World record pass, confirmed (`chronicler-record-world-reply.json`)", "", *_json_block(chronicler_summary["world_record_reply"]), ""]
-    if chronicler_summary.get("world_entry_checks") is not None:
-        out += ["#### World entry checks: confirmed, counts and every attempt (`chronicler-record-world-entry-checks.json`)", "",
-                *_json_block(chronicler_summary["world_entry_checks"]), ""]
+    if (entry_diagnostics := chronicler_summary.get("world_entry_checks")) is not None:
+        heading = ("World entry checks" if "counts" in entry_diagnostics else "World entry near-duplicate diagnostics")
+        out += [f"#### {heading} (`chronicler-record-world-entry-checks.json`)", "",
+                *_json_block(entry_diagnostics), ""]
     if chronicler_summary.get("world_code_fades") is not None:
         out += ["#### Unseen phenomena faded by code (`chronicler-world-code-fades.json`)", "",
                 *_json_block(chronicler_summary["world_code_fades"]), ""]

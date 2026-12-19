@@ -57,13 +57,13 @@ def test_relationship_ways_world_entries_arc_map_and_notes_messages():
     character = {"relationships": {"octopus": {"closeness": 1, "ways": ["a", "b"]}}}
     reply = resident_and_story_reply("chronicler.resident.cat")
     reply["relationship_updates"] = [{"who": "octopus", "regard": None, "ways_append": [], "ways_revise": [],
-                                      "ways_remove": [{"index": 3, "experiences": SRC}], "closeness_delta": None}]
+                                      "ways_attach_experience": [], "ways_remove": [{"index": 3, "experiences": SRC}], "closeness_delta": None}]
     assert vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", {"octopus"}) == [
         'relationship_updates[who=octopus].ways_remove, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 3, which is not a numbered item. '
         "The numbered `ways` list for octopus has 2 numbered items; valid numbers are 1-2." + APPENDED]
 
     entries = [{"id": "w1", "text": "A swirl.", "where": [], "experiences": SRC, "active": True}]
-    ops = {"world_entries": {"append": [], "revise": [], "fade": [{"index": 4, "experiences": SRC}]}}
+    ops = {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": [{"index": 4, "experiences": SRC}]}}
     errors = ventries.validate_world_entries_reply(ops, entries, ["The Dock"], [], {}, {"episode-001"}, lambda *a: None)
     assert errors == ['world_entries.fade, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 4, which is not a numbered item. '
                       "The numbered `world_entries` list has 1 numbered item; the only valid number is 1." + APPENDED]
@@ -92,7 +92,7 @@ THRUM = ("A heavy, rhythmic thrumming vibrates through the silt of the lake bed,
          "to the darkness and causing the underwater reeds to stand more rigid.")
 SEEDLING = "The potted seedling has settled more deeply into its terracotta base, its stem holding itself with a new, rigid strength."
 WHERE = [{"type": "place", "id": "The Deep"}]
-KIND = {"kind": "phenomenon", "fade_after_unseen": None}  # G6: every appended or revised entry has a kind
+DURATION = {"gone_in": "a_few_nights"}
 
 
 def _world_entries() -> list[dict]:
@@ -102,7 +102,7 @@ def _world_entries() -> list[dict]:
 
 
 def _check_entries(ops: dict) -> list[str]:
-    reply = {"world_entries": {"append": [], "revise": [], "fade": [], **ops}}
+    reply = {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": [], **ops}}
     return ventries.validate_world_entries_reply(reply, _world_entries(), ["The Deep"], [], {},
                                                  {"episode-004", "episode-005"}, lambda *a: None)
 
@@ -110,9 +110,9 @@ def _check_entries(ops: dict) -> list[str]:
 def test_reply_item_error_names_its_place_in_the_reply_and_quotes_it():
     """Test 2 replay, Episode 5: the 7th appended item cited an unsupplied episode; the old
     message said append[7], which the model read as numbered world entry 7 (the seedling)."""
-    appends = [{**KIND, "text": f"New thing {n}.", "where": WHERE, "experiences": source("episode-005")} for n in range(1, 7)]
+    appends = [{**DURATION, "text": f"New thing {n}.", "where": WHERE, "experiences": source("episode-005")} for n in range(1, 7)]
     # (Not entry 1's own text: an append repeating an active entry is its own error.)
-    appends.append({**KIND, "text": THRUM.replace("heavy", "low"), "where": WHERE,
+    appends.append({**DURATION, "text": THRUM.replace("heavy", "low"), "where": WHERE,
                     "experiences": source("episode-001", "The Settling began.")})
     assert _check_entries({"append": appends}) == [
         'world_entries.append, the 7th item you sent (text "A low, rhythmic thrumming vibrates through the silt of the..."): '
@@ -140,7 +140,7 @@ def test_schema_errors_count_reply_items_from_one_and_quote_them():
 
 def test_revise_repeating_an_active_entry_it_does_not_replace_is_rejected():
     """The same replay's retry: revise replace [7] (the seedling) with entry 1's text."""
-    revise = {**KIND, "replace": [7], "text": THRUM, "where": WHERE, "experiences": source("episode-005")}
+    revise = {**DURATION, "replace": [7], "text": THRUM, "where": WHERE, "experiences": source("episode-005")}
     assert _check_entries({"revise": [revise]}) == [
         'world_entries.revise, the 1st item you sent (text "A heavy, rhythmic thrumming vibrates through the silt of the..."): '
         'text is the same as item 1 of the numbered `world_entries` list ("A heavy, rhythmic thrumming vibrates through the '
@@ -154,7 +154,7 @@ def test_revise_repeating_an_active_entry_it_does_not_replace_is_rejected():
     # A faded entry is no longer active, so it is not compared.
     entries = _world_entries()
     entries[0]["active"] = False
-    reply = {"world_entries": {"append": [], "revise": [dict(revise, replace=[6])], "fade": []}}
+    reply = {"world_entries": {"append": [], "attach_experience": [], "revise": [dict(revise, replace=[6])], "fade": []}}
     assert ventries.validate_world_entries_reply(reply, entries, ["The Deep"], [], {}, {"episode-005"}, lambda *a: None) == []
 
 
@@ -185,7 +185,7 @@ HUM_LABEL = 'the 1st item you sent (text "A rhythmic, low-frequency hum emanates
 
 
 def _entry(text: str, **extra) -> dict:
-    return {**KIND, "text": text, "where": WHERE, "experiences": source("episode-005"), **extra}
+    return {**DURATION, "text": text, "where": WHERE, "experiences": source("episode-005"), **extra}
 
 
 def test_an_append_repeating_an_active_entry_is_rejected():
@@ -231,7 +231,7 @@ def test_duplicate_append_check_covers_world_growth_and_resident_lists():
     reply["world_knowledge"]["append"] = [{"text": "The reeds lean.", "experiences": SRC},
                                           {"text": "The reeds  lean.", "experiences": SRC}]
     reply["relationship_updates"] = [{"who": "octopus", "regard": None, "ways_append": [
-        {"text": "we share the warm stone.", "experiences": SRC}], "ways_revise": [], "ways_remove": [], "closeness_delta": None}]
+        {"text": "we share the warm stone.", "experiences": SRC}], "ways_revise": [], "ways_attach_experience": [], "ways_remove": [], "closeness_delta": None}]
     assert vgrowth.validate_growth(reply, {"episode-001"}, character, "cat", {"octopus"}) == [
         'world_knowledge.append, the 2nd item you sent (text "The reeds lean."): text is the same as world_knowledge.append, '
         'the 1st item you sent (text "The reeds lean."). An append may not repeat another append in this draft; send the entry once.',
@@ -409,6 +409,7 @@ def test_only_model_failures_are_containable():
 def test_replay_continues_past_contained_failures_and_stops_on_hold(pilot, tmp_path, monkeypatch):
     root = pilot
     out = tmp_path / "replay"
+    monkeypatch.setattr(replay.vctx, "require_ready_prompts", lambda: None)
     monkeypatch.setattr(replay.chronicler, "check_mode_change", lambda *a, **k: None)
     results = iter([
         {"mode": "applied", "validation": {"passed": True},

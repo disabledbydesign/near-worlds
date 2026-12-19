@@ -21,15 +21,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 import config
+import venus_context as vctx
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
 from venus_memory import OllamaEmbedder
-from venus_world_entries import (ENTRY_KINDS, NearDuplicateEntries, active_world_entries, apply_code_fades, apply_world_entries_ops,
-                                 check_entry_checks, render_anchor_vocabulary, render_numbered_world_entries,
-                                 unseen_phenomena, validate_world_entries_reply)
+from venus_world_entries import (DURATION_KINDS, PASSING_DURATIONS, NearDuplicateEntries, active_world_entries,
+                                 apply_code_fades, apply_world_entries_ops, render_anchor_vocabulary,
+                                 render_numbered_world_entries, unseen_phenomena, validate_world_entries_reply)
 
 RECORD_LABEL = "chronicler.record.world"
 GROWTH_LABEL = "chronicler.growth.world"
@@ -386,34 +387,20 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
 # Schemas (format=schema shapes only; input-dependent rules are validated above)
 # ---------------------------------------------------------------------------
 
-def entry_checks_schema(active_count: int) -> dict:
-    """``entry_checks`` (G5): one check per numbered active entry the model chooses to check."""
-    if active_count < 1:
-        return {"type": "array", "maxItems": 0}
-    check = {"type": "object", "properties": {
-        "index": {"type": "integer", "enum": list(range(1, active_count + 1))},
-        "status": {"type": "string", "enum": ["shown", "not_shown"]},
-        "evidence_quote": {"type": ["string", "null"]}},
-        "required": ["index", "status", "evidence_quote"], "additionalProperties": False}
-    return {"type": "array", "items": check}
-
-
 def record_schema(places, reaches, residents, *, has_entries: bool, active_count: int = 0) -> dict:
     anchor = {"type": "object", "properties": {
         "type": {"type": "string", "enum": ["place", "reach", "resident", "unknown"]},
         "id": {"type": "string", "enum": sorted(set(places) | set(reaches) | set(residents) | {"unknown"})}},
         "required": ["type", "id"], "additionalProperties": False}
-    # G6: kind comes first, then the optional shorter span, then the text, so the
-    # chronicler decides what sort of thing it records before describing it
-    # (Ollama fills properties in schema order).
-    entry = {"type": "object", "properties": {"kind": {"type": "string", "enum": list(ENTRY_KINDS)},
-                                              "fade_after_unseen": {"type": ["integer", "null"], "enum": [1, None]},
-                                              "text": {"type": "string"}, "where": {"type": "array", "items": anchor},
-                                              "experiences": vgrowth.experiences_schema()},
-             "required": ["kind", "fade_after_unseen", "text", "where", "experiences"], "additionalProperties": False}
+    # Duration comes before prose in schema-constrained replies.
+    entry = {"type": "object", "properties": {
+        "gone_in": {"type": "string", "enum": list(DURATION_KINDS)},
+        "text": {"type": "string"}, "where": {"type": "array", "items": anchor},
+        "experiences": vgrowth.experiences_schema()},
+        "required": ["gone_in", "text", "where", "experiences"], "additionalProperties": False}
     revision = copy.deepcopy(entry)
     revision["properties"]["replace"] = {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}
-    revision["required"] = ["replace", "kind", "fade_after_unseen", "text", "where", "experiences"]
+    revision["required"].append("replace")
     if has_entries:
         entry["properties"]["differs_from"] = {
             "type": ["object", "null"], "properties": {
@@ -421,20 +408,24 @@ def record_schema(places, reaches, residents, *, has_entries: bool, active_count
                 "difference": {"type": "string"},
             }, "required": ["index", "difference"], "additionalProperties": False,
         }
-    fade = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": vgrowth.experiences_schema()},
-            "required": ["index", "experiences"], "additionalProperties": False}
+    target = {"type": "object", "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "experiences": vgrowth.experiences_schema()},
+        "required": ["index", "experiences"], "additionalProperties": False}
+    attachment = copy.deepcopy(target)
+    if active_count:
+        attachment["properties"]["index"]["enum"] = list(range(1, active_count + 1))
     ops = {"append": {"type": "array", "items": entry},
+           "attach_experience": {"type": "array", "items": attachment} if has_entries else {"type": "array", "maxItems": 0},
            "revise": {"type": "array", "items": revision} if has_entries else {"type": "array", "maxItems": 0},
-           "fade": {"type": "array", "items": fade} if has_entries else {"type": "array", "maxItems": 0}}
-    # entry_checks comes first, so each kept entry is checked against tonight's
-    # slice before any revise that a changed state calls for (G5).
-    return {"type": "object", "properties": {
-        "entry_checks": entry_checks_schema(active_count),
-        "world_entries": {"type": "object", "properties": ops, "required": ["append", "revise", "fade"], "additionalProperties": False},
+           "fade": {"type": "array", "items": target} if has_entries else {"type": "array", "maxItems": 0}}
+    properties = {
         "set_aside": vgrowth.set_aside_schema("passing_moment", "resident_body", "sky_or_weather", "other"),
+        "world_entries": {"type": "object", "properties": ops, "required": list(ops), "additionalProperties": False},
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
-        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-        "required": ["entry_checks", "world_entries", "set_aside", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+    }
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
 def notes_schema(note_ids: list[str]) -> dict:
@@ -475,15 +466,16 @@ def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] 
         "active_signal_for_diviner": {"type": ["string", "null"]},
         "pending_reply_for_away_anglerfish": {"type": ["string", "null"]}},
         "required": ["active_signal_for_diviner", "pending_reply_for_away_anglerfish"], "additionalProperties": False}
-    return {"type": "object", "properties": {
+    properties = {
+        "set_aside": vgrowth.set_aside_schema("resident_behavior", "passing_detail", "other"),
         "open_mysteries": mysteries, "world_developing_notes": notes_schema(note_ids or []),
         "emerging_themes": themes, "deep_signal_update": signal,
         "world_proposals": {"type": "array", "items": proposal},
-        "set_aside": vgrowth.set_aside_schema("resident_behavior", "passing_detail", "other"),
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
-        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-        "required": ["open_mysteries", "world_developing_notes", "emerging_themes", "deep_signal_update",
-                     "world_proposals", "set_aside", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+        "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+    }
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
 
 
 # ---------------------------------------------------------------------------
@@ -537,23 +529,27 @@ class _CallLog:
 # The passes
 # ---------------------------------------------------------------------------
 
+def _route_passing_appends(reply: dict) -> tuple[dict, list[dict]]:
+    """Route transient appends to the same diagnostic sink as explicit set-asides."""
+    ops = reply["world_entries"]
+    standing, passing = [], []
+    for item in ops["append"]:
+        if item["gone_in"] in PASSING_DURATIONS:
+            passing.append({"bucket": "passing_moment", "note": item["text"]})
+        else:
+            standing.append(item)
+    return {**reply, "world_entries": {**ops, "append": standing}}, passing
+
+
 class WorldPasses:
     """Inputs, validation, previews and the run for both world passes of one episode."""
 
     def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
-                 happening_turns: list[str] | None = None, tonight_slice: str | None = None,
+                 happening_turns: list[str] | None = None,
                  phenomenon_fade_after_unseen: int | None = None, entry_embedder: OllamaEmbedder | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
-        # Tonight's outward episode slice exactly as Pass 1 receives it (the
-        # assembled "This episode across the world" block); entry_checks quotes
-        # are verified against it (G5).
-        self.tonight_slice = tonight_slice
-        self.entry_check_attempts: list[dict] = []
-        # Checks that still failed after the retry, turned into not_shown (or dropped)
-        # so the rest of Pass 1 applies; listed in the entry-checks report.
-        self.failed_checks_converted: list[dict] = []
         # G6: code fades a phenomenon unseen for this many episodes (config default,
         # overridable by VENUS_PHENOMENON_FADE) unless the entry set a shorter span.
         entry_settings = config.world_entries_settings()
@@ -564,12 +560,14 @@ class WorldPasses:
         self.place_names = [name for name in places if not name.startswith("_")]
         self.reach_ids = list((places.get("_reaches") or {}).keys())
         self.block_text = block_text
+        self.evidence_ctx = {"block_text": block_text, "block_text_used": set(),
+                             "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
         self.labels, self.notes = block_text["world_passes"], block_text["chronicler"]
         self.check_story_dates = check_story_dates
         self.entries = copy.deepcopy(world_state.get("world_entries") or [])
         self.near_duplicates = NearDuplicateEntries(
             active_world_entries(self.entries), entry_embedder, entry_settings["near_duplicate_threshold"],
-            entry_settings["near_duplicate_note_threshold"], self.labels.get("near_duplicate_append", ""))
+            entry_settings["near_duplicate_note_threshold"], self.labels["near_duplicate_append"])
         self.mysteries = normalize_items(world_state.get("open_mysteries"))
         self.themes = normalize_items(world_state.get("emerging_themes"))
         # Pass 2's own working threads; an older ledger without them starts with none.
@@ -602,6 +600,11 @@ class WorldPasses:
             return ""
         return "\n" + self.notes["soft_consolidate_note"].replace("{count}", str(count)).replace("{threshold}", str(soft))
 
+    def _evidence_lines(self, item: dict) -> list[str]:
+        recent, _, omitted = vctx.chronicler_evidence(self.evidence_ctx, item.get("experiences") or [])
+        citations = vctx.chronicler_citations(recent)
+        return ([self._fill("item_episodes", citations=citations)] if citations else []) + ([omitted] if omitted else [])
+
     def _numbered(self, items: list[dict], soft: int) -> str:
         items = active_items(items)
         if not items:
@@ -609,9 +612,7 @@ class WorldPasses:
         lines = []
         for number, item in enumerate(items, 1):
             lines.append(f"{number}. {item['text']}")
-            citations = "; ".join(f"{e.get('episode_id')}: {e.get('experience')}" for e in item.get("experiences") or [])
-            if citations:
-                lines.append(self._fill("item_episodes", citations=citations))
+            lines.extend(self._evidence_lines(item))
         return "\n".join(lines) + self._cue(len(items), soft)
 
     def _notes_listing(self) -> str:
@@ -623,9 +624,7 @@ class WorldPasses:
             count = ready_count(note)
             mark = " " + self._fill("note_ready_mark", count=count) if count is not None else ""
             lines.append(f"- {note['id']}{mark}: {note['text']}")
-            citations = "; ".join(f"{e.get('episode_id')}: {e.get('experience')}" for e in note["experiences"])
-            if citations:
-                lines.append(self._fill("item_episodes", citations=citations))
+            lines.extend(self._evidence_lines(note))
         return "\n".join(lines)
 
     def _turns_section(self) -> str:
@@ -646,7 +645,9 @@ class WorldPasses:
 
     def record_messages(self) -> list[dict]:
         active = active_world_entries(self.entries)
-        listing = render_numbered_world_entries(self.entries, self.block_text) if active else self.labels["none_yet"]
+        budget = self.evidence_ctx["max_inline_experiences"]
+        listing = (render_numbered_world_entries(self.entries, self.block_text, max_inline_experiences=budget)
+                   if active else self.labels["none_yet"])
         system = "\n\n".join([
             self.record_prompt,
             self.labels["world_entries_heading"] + "\n\n" + listing + self._cue(len(active), SOFT_WORLD_ENTRIES),
@@ -658,10 +659,24 @@ class WorldPasses:
 
     def growth_messages(self, record_preview: dict) -> list[dict]:
         themes = self._numbered(self.themes, SOFT_EMERGING_THEMES) + "\n\n" + self.labels["themes_rule"]
+        ended = record_preview["faded_or_woven_together"]
+        standing = {
+            "world_entries_after_this_episode": record_preview["world_entries_after_this_episode"],
+            "faded_or_woven_together": [entry for entry in ended if "woven_into" in entry],
+        }
+        handoff = []
+        faded = [entry["text"] for entry in ended if entry.get("faded")]
+        if faded:
+            handoff.append("\n\n".join((self.labels["faded_entries_heading"], self.labels["faded_entries_intro"],
+                                        "\n".join(f"- {text}" for text in faded))))
+        if set_aside := record_preview.get("set_aside"):
+            handoff.append("\n\n".join((self.labels["pass1_set_aside_heading"], self.labels["pass1_set_aside_intro"],
+                                        json.dumps(set_aside, ensure_ascii=False, indent=2))))
         system = "\n\n".join([
             self.growth_prompt,
             self.labels["staged_entries_heading"] + "\n\n" + self.labels["staged_entries_intro"] + "\n\n"
-            + json.dumps(record_preview, ensure_ascii=False, indent=2),
+            + json.dumps(standing, ensure_ascii=False, indent=2),
+            *handoff,
             self.labels["mysteries_heading"] + "\n\n" + self._numbered(self.mysteries, SOFT_OPEN_MYSTERIES),
             self.labels["world_developing_notes_heading"] + "\n\n" + self._notes_listing(),
             self.labels["themes_heading"] + "\n\n" + themes,
@@ -683,39 +698,48 @@ class WorldPasses:
 
     # -- previews --------------------------------------------------------------
     def entries_after(self, draft: dict) -> list[dict]:
-        """Pass 1's changes and verified entry checks applied, before code fading."""
-        return apply_world_entries_ops(self.entries, draft["world_entries"], draft.get("entry_checks"), self.episode_id)
+        """Pass 1's changes applied, before code fading."""
+        return apply_world_entries_ops(self.entries, draft["world_entries"], episode_id=self.episode_id)
 
     def code_fades(self, draft: dict) -> list[dict]:
         """Phenomena that code fades once this draft applies (G6)."""
         return unseen_phenomena(self.entries_after(draft), episode_numbers=self.episode_numbers, tonight=self.episode,
                                 default_span=self.phenomenon_fade)
 
-    def record_preview(self, draft: dict, *, with_code_fades: bool = False) -> dict:
+    def record_preview(self, draft: dict, *, code_fades: list[dict] | None = None) -> dict:
         """The world record after this draft. Pass 1's own preview shows its changes only;
         Pass 2 reads the record after code fading too, which is what the world holds."""
         after = self.entries_after(draft)
-        if with_code_fades:
-            after = apply_code_fades(after, self.code_fades(draft), self.episode_id)
+        if code_fades:
+            after = apply_code_fades(after, code_fades, self.episode_id)
         before_active = {e["id"] for e in active_world_entries(self.entries)}
+        standing = []
+        for entry in active_world_entries(after):
+            revisions = [old for old in entry.get("history") or [] if old.get("text")]
+            item = {key: entry[key] for key in ("kind", "fade_after_unseen", "text", "where", "experiences") if key in entry}
+            standing.append(vctx.chronicler_evidence_item(
+                self.evidence_ctx, item, revision=revisions[-1] if revisions else None,
+                history=[exp for old in revisions[:-1] for exp in old.get("experiences") or []]))
         return {
-            "world_entries_after_this_episode": [{k: copy.deepcopy(e.get(k)) for k in
-                                                  [*(k for k in ("kind", "fade_after_unseen") if k in e), "text", "where", "experiences"]}
-                                                 for e in active_world_entries(after)],
+            **({"set_aside": copy.deepcopy(draft["set_aside"])} if draft.get("set_aside") else {}),
+            "world_entries_after_this_episode": standing,
             "faded_or_woven_together": [{"text": e["text"], **({"woven_into": next(x["text"] for x in after if x["id"] == e["merged_into"])} if e.get("merged_into") else {"faded": True})}
                                         for e in after if e["id"] in before_active and not e.get("active", True)],
         }
 
     def growth_preview(self, draft: dict) -> dict:
-        shown = lambda items: [{"text": i["text"], "experiences": i["experiences"]} for i in active_items(items)]
+        def shown(items: list[dict]) -> list[dict]:
+            return [vctx.chronicler_evidence_item(self.evidence_ctx, {"text": item["text"], "experiences": item["experiences"]})
+                    for item in active_items(items)]
         before = {note["id"]: note["status"] for note in self.dev_notes}
         notes = []
         for note in apply_notes_ops(self.dev_notes, draft["world_developing_notes"]):
             if note["status"] != "active" and before.get(note["id"]) == note["status"]:
                 continue
             count = ready_count(note) if note["id"] in before else None
-            notes.append({"id": note["id"], "ready_mark": self._fill("note_ready_mark", count=count), **note}
-                         if count is not None else note)
+            shown_note = vctx.chronicler_evidence_item(self.evidence_ctx, note)
+            notes.append({"id": note["id"], "ready_mark": self._fill("note_ready_mark", count=count), **shown_note}
+                         if count is not None else shown_note)
         themes = apply_growth_ops(self.themes, draft["emerging_themes"])
         themes.extend({**theme, "history": []} for theme in promoted_themes(self.dev_notes, draft["world_developing_notes"]))
         return {
@@ -727,15 +751,14 @@ class WorldPasses:
         }
 
     def empty_record(self) -> dict:
-        return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}}
+        return {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": []}}
 
     # -- one pass --------------------------------------------------------------
     def _pass(self, *, label: str, messages: list[dict], schema: dict, check: Callable, preview: Callable,
               change_fields: list[str], whole_fields: tuple[str, ...], verify_instruction: str,
               caller: Callable, chron_dir: Path, call_with_retry: Callable, max_verifications: int,
-              salvage: Callable | None = None) -> tuple[dict, float]:
-        """One pass through the draft loop. ``salvage(reply, checker, call, source)`` may turn a
-        reply that still failed after the retry into a passing one (Pass 1's entry checks)."""
+              route_reply: Callable | None = None) -> tuple[dict, float]:
+        """Run, validate and record one world pass through the draft loop."""
         stem = label.replace(".", "-")
         _write(Path(chron_dir) / f"{stem}-schema.json", _json(schema))
         log = _CallLog(chron_dir, stem)
@@ -770,28 +793,7 @@ class WorldPasses:
         attempts: list[dict] = []
 
         def call(name: str, msgs: list[dict], checker: Callable) -> tuple[Any, float, list[str]]:
-            if salvage is None:
-                return call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
-            replies: list[Any] = []
-
-            def recording(call_label: str, call_messages: list[dict], call_schema: dict) -> dict:
-                result = logged(call_label, call_messages, call_schema)
-                replies.append(result.get("parsed") if isinstance(result, dict) else None)
-                return result
-
-            parsed, seconds, errors = call_with_retry(recording, name, msgs, schema, checker, attempts=attempts)
-            if not errors:
-                return parsed, seconds, errors
-            if isinstance(parsed, dict):
-                candidates = [(parsed, "the last reply")]
-            else:
-                # The retry reply was not valid JSON: fall back to the first reply.
-                candidates = [(replies[0], "the first reply (the retry reply was not valid JSON)")] if replies else []
-            for reply, source in candidates:
-                fixed = salvage(reply, checker, name, source)
-                if fixed is not None:
-                    return fixed, seconds, []
-            return parsed, seconds, errors
+            return call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
 
         try:
             reply, seconds, _ = vdrafts.run_incremental_loop(
@@ -799,7 +801,9 @@ class WorldPasses:
                 check=lambda combined: check(combined, visible), input_check=input_check,
                 lookup_fields=["lookup_episodes"], resolve_lookups=resolve, preview=preview, verify=True,
                 max_verifications=max_verifications, change_fields=change_fields, whole_fields=whole_fields,
-                verify_instruction=verify_instruction, material_heading=self.labels["lookup_heading"])
+                verify_instruction=verify_instruction, set_aside_hint=self.labels["verify_set_aside_hint"],
+                material_heading=self.labels["lookup_heading"], route_reply=route_reply,
+                render_staged=lambda changes: vctx.compact_chronicler_evidence(self.evidence_ctx, changes))
         except vdrafts.DraftLoopError as exc:
             _write(Path(chron_dir) / f"{stem}-held.json",
                    _json({"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages}))
@@ -814,85 +818,13 @@ class WorldPasses:
     def check_record(self, combined: dict, visible: set[str]) -> list[str]:
         errors = validate_world_entries_reply(combined, self.entries, self.place_names, self.reach_ids,
                                               self.residents, visible, self.check_story_dates,
-                                              sky_only_phenomenon=self.labels.get("sky_only_phenomenon", ""))
+                                              labels=self.labels)
         if not errors:
             errors.extend(self.near_duplicates.check(combined["world_entries"]["append"]))
-        active = active_world_entries(self.entries)
-        check_errors, outcomes = check_entry_checks(combined.get("entry_checks"), len(active), self.tonight_slice,
-                                                    [str(e.get("text") or "") for e in active])
-        # Every distinct check the model offered, verified or not, for the episode report.
-        for outcome in outcomes:
-            if outcome not in self.entry_check_attempts:
-                self.entry_check_attempts.append(outcome)
-        return errors + check_errors
+        return errors
 
-    def salvage_record(self, reply: Any, checker: Callable, call: str, source: str) -> dict | None:
-        """Pass 1 fails soft on entry checks: after the retry, a reply whose only failing part
-        is ``entry_checks`` passes with each failing check turned into ``not_shown`` (evidence
-        null). A check naming no entry, or an entry already checked, is dropped instead. Every
-        change is logged in ``failed_checks_converted``. Returns None when anything else in the
-        reply still fails, so the pass fails as before.
-        """
-        if not isinstance(reply, dict):
-            return None
-        active = active_world_entries(self.entries)
-        checks = reply.get("entry_checks")
-        kept: list[Any] = []
-        converted: list[dict] = []
-        if isinstance(checks, list):
-            _, outcomes = check_entry_checks(checks, len(active), self.tonight_slice,
-                                             [str(e.get("text") or "") for e in active])
-            for check, outcome in zip(checks, outcomes):
-                if outcome["outcome"] in ("verified", "not_shown"):
-                    kept.append(check)
-                    continue
-                entry = {"call": call, "reply_used": source, "check": copy.deepcopy(check),
-                         "evidence_quote": check.get("evidence_quote") if isinstance(check, dict) else None,
-                         "outcome": outcome["outcome"], "errors": list(outcome.get("errors") or [])}
-                if outcome["outcome"] in ("invalid", "unknown_index", "duplicate_index"):
-                    entry["converted_to"] = "dropped"
-                else:
-                    kept.append({"index": outcome["index"], "status": "not_shown", "evidence_quote": None})
-                    entry["converted_to"] = "not_shown"
-                converted.append(entry)
-        else:
-            converted.append({"call": call, "reply_used": source, "check": copy.deepcopy(checks), "evidence_quote": None,
-                              "outcome": "invalid", "errors": ["entry_checks: expected a list"], "converted_to": "dropped"})
-        if not converted:
-            return None
-        candidate = {**copy.deepcopy(reply), "entry_checks": kept}
-        try:
-            if checker(candidate):
-                return None
-        except (TypeError, ValueError, KeyError, AttributeError):
-            return None
-        self.failed_checks_converted.extend(converted)
-        print(f"  [{call}] {len(converted)} entry check(s) still failed after the retry; converted to not_shown "
-              f"and the rest of the reply kept (see {RECORD_LABEL.replace('.', '-')}-entry-checks.json)")
-        return candidate
-
-    def entry_checks_report(self, record: dict | None) -> dict:
-        """What the reviewer counts: confirmed checks by status, and every attempt including failed quotes."""
-        active = active_world_entries(self.entries)
-        confirmed = []
-        for check in (record or {}).get("entry_checks") or []:
-            entry = active[check["index"] - 1]
-            confirmed.append({**check, "entry_id": entry.get("id"), "entry_text": entry.get("text")})
-        failed = [a for a in self.entry_check_attempts if a["outcome"] not in ("verified", "not_shown")]
-        return {
-            "episode_id": self.episode_id,
-            "active_entries_checked_against": len(active),
-            "confirmed": confirmed,
-            "counts": {"shown": sum(c["status"] == "shown" for c in confirmed),
-                       "not_shown": sum(c["status"] == "not_shown" for c in confirmed),
-                       "unchecked": len(active) - len(confirmed),
-                       "failed_attempts": len(failed),
-                       "failed_quotes": sum(a["outcome"] == "quote_not_found" for a in failed),
-                       "converted": len(self.failed_checks_converted)},
-            "attempts": copy.deepcopy(self.entry_check_attempts),
-            "failed_checks_converted": copy.deepcopy(self.failed_checks_converted),
-            "near_duplicates": copy.deepcopy(self.near_duplicates.report),
-        }
+    def entry_diagnostics(self) -> dict:
+        return {"episode_id": self.episode_id, "near_duplicates": copy.deepcopy(self.near_duplicates.report)}
 
     def check_growth(self, combined: dict, visible: set[str]) -> list[str]:
         return validate_growth_reply(combined, self.mysteries, self.themes, visible, self.check_story_dates, notes=self.dev_notes)
@@ -923,25 +855,24 @@ class WorldPasses:
         """
         common = {"caller": caller, "chron_dir": chron_dir, "call_with_retry": call_with_retry,
                   "max_verifications": max_verifications}
-        record = None
         try:
             record, record_seconds = self._pass(
                 label=RECORD_LABEL, messages=self.record_messages(), schema=self.record_schema(),
-                check=self.check_record, preview=self.record_preview, change_fields=["entry_checks", "world_entries"],
-                whole_fields=(), verify_instruction=RECORD_VERIFY, salvage=self.salvage_record, **common)
+                check=self.check_record, preview=self.record_preview, change_fields=["world_entries"],
+                whole_fields=(), verify_instruction=RECORD_VERIFY, route_reply=_route_passing_appends, **common)
         except WorldPassHeld as exc:
             self._dossier(exc, chron_dir, "Held. The world record pass (Pass 1) failed, so nothing from this episode was applied: "
                                           "no world, resident or story changes, and the ledger is unchanged.")
             raise
         finally:
             _write(Path(chron_dir) / f"{RECORD_LABEL.replace('.', '-')}-entry-checks.json",
-                   _json(self.entry_checks_report(record)))
+                   _json(self.entry_diagnostics()))
         code_fades = self.code_fades(record)
         _write(Path(chron_dir) / "chronicler-world-code-fades.json",
                _json({"episode_id": self.episode_id, "phenomenon_fade_after_unseen": self.phenomenon_fade, "fades": code_fades}))
         try:
             growth, growth_seconds = self._pass(
-                label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record, with_code_fades=True)),
+                label=GROWTH_LABEL, messages=self.growth_messages(self.record_preview(record, code_fades=code_fades)),
                 schema=self.growth_schema(), check=self.check_growth, preview=self.growth_preview, change_fields=list(GROWTH_FIELDS),
                 whole_fields=("deep_signal_update",), verify_instruction=GROWTH_VERIFY, **common)
         except WorldPassHeld as exc:
@@ -954,12 +885,12 @@ class WorldPasses:
                                                  "unchanged, and the deep-signal values stay as they stood (an active Anglerfish's "
                                                  "journal deep_signal still reaches the Diviner through code). Pass 1's world_entries, "
                                                  "the residents and the story applied.")
-            return {"record_reply": record, "growth_reply": None, "entry_checks": self.entry_checks_report(record),
+            return {"record_reply": record, "growth_reply": None, "entry_diagnostics": self.entry_diagnostics(),
                     "code_fades": code_fades, "phenomenon_fade_after_unseen": self.phenomenon_fade,
                     "growth_failure": {"label": exc.label, "kind": exc.kind, "errors": exc.errors, "dossier": path.name,
                                        "dropped": "world growth pass (Pass 2) changes"},
                     "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: None}}
-        return {"record_reply": record, "growth_reply": growth, "entry_checks": self.entry_checks_report(record),
+        return {"record_reply": record, "growth_reply": growth, "entry_diagnostics": self.entry_diagnostics(),
                 "code_fades": code_fades, "phenomenon_fade_after_unseen": self.phenomenon_fade,
                 "timings": {RECORD_LABEL: record_seconds, GROWTH_LABEL: growth_seconds}}
 
@@ -969,9 +900,10 @@ class WorldPasses:
         Pass 2's input shows the standing entries without Pass 1 changes, because
         none exist without a model call; code fading of unseen phenomena still applies.
         """
+        record = self.empty_record()
         for label, messages, schema in (
                 (RECORD_LABEL, self.record_messages(), self.record_schema()),
-                (GROWTH_LABEL, self.growth_messages(self.record_preview(self.empty_record(), with_code_fades=True)),
+                (GROWTH_LABEL, self.growth_messages(self.record_preview(record, code_fades=self.code_fades(record))),
                  self.growth_schema())):
             stem = label.replace(".", "-")
             _write(Path(chron_dir) / f"{stem}-prompt.txt", vc.model_input_text(messages))

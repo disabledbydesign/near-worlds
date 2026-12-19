@@ -1,0 +1,3 @@
+## Reading earlier Diviner accounts
+
+Any earlier Diviner account in the record reflects **that prior Diviner's own situated vantage**—what it set stirring from its own embodied reading before play began, not a single neutral reality sitting behind everyone's eyes. How each earlier happening actually materialized inside residents' own embodied worlds remains unknown to the world record, so its fundamental nature stays open-ended. Treat earlier happenings as finished starting sparks from one vantage, never as settled facts about what residents experienced or what a recurring phenomenon must truly be.

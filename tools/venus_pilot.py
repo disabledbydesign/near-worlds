@@ -17,6 +17,7 @@ import venus_diviner as diviner
 import venus_narrator as narrator
 import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
+import venus_context as vctx
 
 PILOTS = config.REPO / "private" / "pilot"
 # One context size for every step. Ollama reloads the whole model (about 22 GB in RAM) whenever
@@ -173,6 +174,8 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
 
 
 def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool = False, diagnostics_root: Path | None = None) -> None:
+    if not dry_run:
+        vctx.require_ready_prompts()
     date = dt.date.fromisoformat(day)
     if date.isoformat() != day:
         raise ValueError("Day must be YYYY-MM-DD")

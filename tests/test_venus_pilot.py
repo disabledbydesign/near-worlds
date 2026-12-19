@@ -35,6 +35,7 @@ def test_new_copies_and_refuses_existing(setup_pilot):
 
 
 def stub_steps(monkeypatch, root, mode='applied'):
+    monkeypatch.setattr(pilot.vctx, 'require_ready_prompts', lambda: None)
     called = []
     monkeypatch.setattr(pilot.chronicler, 'next_episode_number', lambda story: 1)
     monkeypatch.setattr(pilot, 'collect_day', lambda day, out, strict=True: {'items': []})
@@ -214,3 +215,12 @@ def test_migration_reminder_prints_until_canonical_world_is_migrated(tmp_path, m
     migrate.apply(real / 'worldbuilding', preview_dir)
     pilot.status('remind')
     assert 'legacy string resident maps' not in capsys.readouterr().out
+
+
+
+def test_live_pilot_is_blocked_before_opening_the_pilot(tmp_path, monkeypatch):
+    (tmp_path / "block-text.toml").write_text("PENDING-GEMINI", encoding="utf-8")
+    monkeypatch.setattr(pilot.vctx, "PROMPTS", tmp_path)
+    monkeypatch.setattr(pilot, "_pilot", lambda name: pytest.fail("pilot opened before prompt guard"))
+    with pytest.raises(RuntimeError, match="PENDING-GEMINI.*block-text.toml"):
+        pilot.run("saved", "2026-01-01")

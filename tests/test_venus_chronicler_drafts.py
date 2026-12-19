@@ -197,7 +197,7 @@ def test_set_aside_is_validated_deduplicated_and_absent_from_followup_prompts():
     import venus_world_passes as world
 
     schema = world.record_schema([], [], [], has_entries=False)
-    empty = {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []},
+    empty = {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": []},
              "lookup_episodes": [], "withdraw_staged_changes": []}
     invalid = {"bucket": "resident_behavior", "note": "Draft diagnostic rejected."}
     passing = {"bucket": "passing_moment", "note": "Draft diagnostic accepted."}
@@ -222,7 +222,7 @@ def test_set_aside_is_validated_deduplicated_and_absent_from_followup_prompts():
         input_check=lambda obj: growth.validate_schema(obj, schema),
         check=check_state, lookup_fields=["lookup_episodes"], resolve_lookups=lambda obj: [],
         preview=lambda obj: {"world_entries": obj["world_entries"]},
-        verify=True, change_fields=("world_entries", "entry_checks"),
+        verify=True, change_fields=("world_entries",),
     )
     assert labels == ["world.record", "world.record.retry", "world.record.verify"]
     assert attempts[0]["reply"]["set_aside"] == [invalid]

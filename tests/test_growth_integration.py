@@ -19,13 +19,14 @@ TWO_EPISODES = [{"episode_id": "episode-004", "experience": "You held back."},
 
 def empty_reply():
     return {
-        "world_knowledge": {"append": [], "revise": [], "remove": []},
+        "set_aside": [],
+        "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
         "known_places": {"append": [], "revise": []},
         "relationship_updates": [],
-        "emergent_traits": {"append": [], "revise": [], "remove": []},
+        "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
         "form_vocabulary": {"append": [], "revise": []},
         "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
-        "set_aside": [], "lookup_episodes": [], "lookup_map_history": [], "search_quiet_notes": [],
+        "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
     }
 
 
@@ -42,6 +43,7 @@ def setup_resident(monkeypatch):
         resident_id="cat", eligible_relationship_targets=[], valid_places=[], addable_places=[]), resident=True)
     opts = {"resident": "cat", "episode": 6, "character": character, "notes": notes,
             "targets": set(), "recalled_ids": set(), "embedder": None,
+            "set_aside_hint": context.load_block_text()["world_passes"]["verify_set_aside_hint"],
             "visible_note_ids": set(), "full_note_ids": set()}
     return character, notes, scope, schema, opts
 
@@ -189,11 +191,11 @@ def test_relationship_components_from_different_turns_are_combined(monkeypatch):
     first = empty_reply()
     first["lookup_episodes"] = ["episode-001"]
     first["relationship_updates"] = [{"who": "moth", "regard": {"text": "You trust them.", "experiences": source},
-        "ways_append": [], "ways_revise": [], "ways_remove": [], "closeness_delta": None}]
+        "ways_append": [], "ways_revise": [], "ways_attach_experience": [], "ways_remove": [], "closeness_delta": None}]
     second = empty_reply()
     second["relationship_updates"] = [{"who": "moth", "regard": None,
         "ways_append": [{"text": "You wait together.", "experiences": source}],
-        "ways_revise": [], "ways_remove": [], "closeness_delta": None}]
+        "ways_revise": [], "ways_attach_experience": [], "ways_remove": [], "closeness_delta": None}]
     caller, _ = scripted(first, second, empty_reply())
     result, _, _ = run(caller, scope, schema, opts)
     assert len(result["relationship_updates"]) == 1
@@ -201,18 +203,19 @@ def test_relationship_components_from_different_turns_are_combined(monkeypatch):
     assert result["relationship_updates"][0]["ways_append"][0]["text"] == "You wait together."
 
 
-def test_empty_relationship_update_still_creates_record(monkeypatch):
+def test_empty_relationship_update_is_skipped_without_model_message(monkeypatch):
     _, _, scope, _, opts = setup_resident(monkeypatch)
     opts["targets"] = {"moth"}
     schema = chronicler._growth_schema(chronicler.resident_chronicler_schema(
         resident_id="cat", eligible_relationship_targets=["moth"], valid_places=[], addable_places=[]), resident=True)
     draft = empty_reply()
     draft["relationship_updates"] = [{"who": "moth", "regard": None, "ways_append": [],
-                                       "ways_revise": [], "ways_remove": [], "closeness_delta": None}]
+                                       "ways_revise": [], "ways_attach_experience": [], "ways_remove": [], "closeness_delta": None}]
     caller, _ = scripted(draft, empty_reply())
     result, _, _ = run(caller, scope, schema, opts)
-    assert result["relationship_updates"] == draft["relationship_updates"]
-    assert opts["result"]["character"]["relationships"]["moth"]["closeness"] == 0
+    assert result["relationship_updates"] == []
+    assert "moth" not in opts["result"]["character"]["relationships"]
+    assert opts["skipped_relationships"] == ["moth"]
 
 
 def test_lookups_do_not_authorize_sources_before_result(monkeypatch):
@@ -420,7 +423,7 @@ def test_preview_matches_apply_and_preserves_duplicate_slots(with_changes):
         exp = [{"episode_id": "episode-005", "experience": "You shaped a new gesture."}]
         draft["form_vocabulary"]["append"] = [{"text": "category: description: a lantern", "experiences": exp}]
         draft["relationship_updates"] = [{"who": "cat", "regard": {"text": "A closer friend", "experiences": exp},
-            "ways_append": [], "ways_revise": [], "ways_remove": [], "closeness_delta": {"value": 1, "experiences": exp}}]
+            "ways_append": [], "ways_revise": [], "ways_attach_experience": [], "ways_remove": [], "closeness_delta": {"value": 1, "experiences": exp}}]
     before = copy.deepcopy(character)
     preview = growth.preview(character, [], draft, resident="inkblob", episode=6,
                              allowed={"episode-005"}, targets={"cat"}, visible_quiet_ids=set())["character"]
@@ -476,12 +479,14 @@ def test_one_episode_trait_is_rejected_and_a_looked_up_episode_counts(monkeypatc
     assert opts["result"]["character"]["personality"]["emergent_traits"] == ["You approach slowly."]
 
 
-def test_promote_in_the_growth_loop_and_ready_mark_in_the_preview(monkeypatch):
+@pytest.mark.parametrize("tag,section,key", [
+    ("emergent_traits", "personality", "emergent_traits"), ("world_hunch", "world", "knowledge")])
+def test_promote_in_the_growth_loop_and_ready_mark_in_the_preview(monkeypatch, tag, section, key):
     character, notes, scope, schema, opts = setup_resident(monkeypatch)
-    label = context.load_block_text()["chronicler"]["note_ready_mark"]
-    opts["ready_mark"] = label
+    label_key = "note_ready_mark_world_hunch" if tag == "world_hunch" else "note_ready_mark"
+    label = context.load_block_text()["chronicler"][label_key]
     notes.append({"id": "note-002", "status": "active", "text": "You waited by the sill.",
-                  "related_fields": ["emergent_traits"], "related_residents": [],
+                  "related_fields": [tag], "related_residents": [],
                   "experiences": [{"episode_id": "episode-004", "experience": "You waited by the sill."}]})
     opts["visible_note_ids"].add("note-002")
     opts["full_note_ids"].add("note-002")
@@ -497,13 +502,13 @@ def test_promote_in_the_growth_loop_and_ready_mark_in_the_preview(monkeypatch):
     assert label.replace("{count}", "2") in first_preview
     assert result["developing_notes"]["append_experience"] == extend["developing_notes"]["append_experience"]
     assert result["developing_notes"]["promote"] == promote["developing_notes"]["promote"]
-    assert opts["result"]["character"]["personality"]["emergent_traits"] == ["You wait out a faltering glow by the sill."]
-    assert opts["result"]["promoted_traits"][0]["experiences"] == [
+    assert opts["result"]["character"][section][key] == ["You wait out a faltering glow by the sill."]
+    assert opts["result"]["promotions"][0]["experiences"] == [
         {"episode_id": "episode-004", "experience": "You waited by the sill."},
         {"episode_id": "episode-005", "experience": "You waited by the sill again."}]
     assert next(n for n in opts["result"]["developing_notes"] if n["id"] == "note-002")["status"] == "quiet"
     # The model-visible preview carries the trait on the sheet, not a separate internal list.
-    assert "promoted_traits" not in json.dumps(calls[2][1])
+    assert "promotions" not in json.dumps(calls[2][1])
     assert "You wait out a faltering glow by the sill." in json.dumps(calls[2][1])
 
 
@@ -534,16 +539,13 @@ def test_section_10_examples_remain_after_promotion_review_update():
     diviner = (root / "roles" / "diviner-job.md").read_text(encoding="utf-8")
     # Section 17 supersedes the promotion instructions, eligibility labels, and adds required `set_aside`.
     assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
-    expected_promote_example = blocks[7].replace(
-        '"world_proposals":[],"lookup_episodes":[]',
-        '"world_proposals":[],"set_aside":[],"lookup_episodes":[]',
-    )
+    expected_promote_example = '{"set_aside":[],' + blocks[7][1:]
     assert expected_promote_example in world
     for index, lines in ((5, world), (9, resident)):
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)
     assert any("(`start`, `append_experience`, `promote`, `set_status`)" in line for line in world)
-    first = next(line for line in world if line.startswith('{"open_mysteries":{"append":[{"text":"Pale light'))
+    first = next(line for line in world if '"open_mysteries":{"append":[{"text":"Pale light' in line)
     assert '"world_developing_notes":{"start":[],"append_experience":[' in first and '"promote":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
@@ -558,11 +560,120 @@ def test_section_17_promotion_review_is_in_place_verbatim():
     drafts = (root / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
     review = drafts.split("### 17.4 ", 1)[1].split("### 17.5 ", 1)[0]
     blocks = re.findall(r"^[ \t]*```(?:toml|markdown)\n(.*?)^[ \t]*```[ \t]*$", review, re.M | re.S)
-    world_mark, resident_mark, themes, world_rule, resident_rule = map(textwrap.dedent, blocks)
+    world_mark, _, themes, world_rule, _ = map(textwrap.dedent, blocks)
     labels = context.load_block_text()
     assert labels["world_passes"]["note_ready_mark"] == tomllib.loads(world_mark)["note_ready_mark"]
-    assert labels["chronicler"]["note_ready_mark"] == tomllib.loads(resident_mark)["note_ready_mark"]
     assert labels["world_passes"]["themes_rule"] == tomllib.loads(themes)["themes_rule"]
-    for role, rule in (("world", world_rule), ("resident", resident_rule)):
-        prompt = (root / "prompts" / "roles" / f"chronicler-growth-{role}.md").read_text(encoding="utf-8")
-        assert rule.strip() in prompt
+    prompt = (root / "prompts" / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8")
+    assert world_rule.strip() in prompt
+
+
+def test_resident_growth_schema_and_fake_reply_emit_set_aside_first(monkeypatch):
+    _, _, scope, schema, opts = setup_resident(monkeypatch)
+    order = ["set_aside", "world_knowledge", "known_places", "relationship_updates", "emergent_traits",
+             "form_vocabulary", "developing_notes", "search_quiet_notes", "lookup_episodes",
+             "lookup_map_history", "withdraw_staged_changes"]
+    assert list(json.loads(json.dumps(schema))["properties"]) == order
+    calls = []
+
+    def caller(label, messages, schema):
+        reply = json.loads(json.dumps({**empty_reply(), "withdraw_staged_changes": []}))
+        assert list(reply) == order
+        calls.append(messages)
+        return {"parsed": reply, "seconds": 0}
+
+    parsed, _, _ = run(caller, scope, schema, opts)
+    assert parsed["world_knowledge"] == empty_reply()["world_knowledge"]
+    hint = opts["set_aside_hint"]
+    assert hint not in calls[0][-1]["content"]
+    assert calls[1][-1] == {"role": "user",
+                            "content": chronicler.vdrafts.RESIDENT_VERIFY_INSTRUCTION + f" ({hint})"}
+
+@pytest.mark.parametrize("field", ["world_knowledge", "emergent_traits", "ways"])
+def test_attachment_uses_original_index_across_rounds(monkeypatch, field):
+    character, _, scope, _, opts = setup_resident(monkeypatch)
+    character["world"]["knowledge"] = ["You noticed a quiet sill."]
+    character["personality"]["emergent_traits"] = ["You waited by a quiet sill."]
+    character["relationships"] = {"moth": {"regard": "You liked them.", "ways": ["You waited with them."]}}
+    opts["targets"] = {"moth"}
+    schema = chronicler._growth_schema(chronicler.resident_chronicler_schema(
+        resident_id="cat", eligible_relationship_targets=["moth"], valid_places=[], addable_places=[]), resident=True)
+
+    def reply(operation, *items):
+        draft = empty_reply()
+        if field == "ways":
+            rel = {"who": "moth", "regard": None, "closeness_delta": None,
+                   **{f"ways_{op}": [] for op in growth.WAYS_OPERATIONS}}
+            rel[f"ways_{operation}"] = list(items)
+            draft["relationship_updates"] = [rel]
+        else:
+            draft[field][operation] = list(items)
+        return draft
+
+    attach = {"index": 1, "experiences": TWO_EPISODES[1:]}
+    changed = {"index": 1, "experiences": TWO_EPISODES[:1]}
+    invalid_number = reply("attach_experience", {**attach, "index": 0})
+    duplicate = reply("attach_experience", attach, attach)
+    for invalid in (invalid_number, duplicate):
+        assert growth.validate_growth(invalid, {"episode-005"}, character, "cat", {"moth"})
+    first = reply("attach_experience", attach)
+    first["lookup_episodes"] = ["episode-001"]
+    caller, calls = scripted(first, reply("remove", changed), reply("attach_experience", attach), empty_reply())
+    parsed, _, _ = run(caller, scope, schema, opts)
+    retry = calls[2][1][-1]["content"]
+    assert "Each numbered item can be the target of one edit per draft." in retry
+    assert "attach_experience" in retry
+    assert growth.resident_visible_sheet(opts["result"]["character"]) == growth.resident_visible_sheet(character)
+    [record] = growth.change_history(character, parsed, episode=6)
+    assert record["operation"] == "attach_experience" and record["change"] == attach
+    [sources] = growth.sheet_line_evidence([record], record["field"], record["before"])
+    assert sources["experiences"] == TWO_EPISODES[1:]
+    assert opts["result"]["character"]["relationships"]["moth"]["ways"] == ["You waited with them."]
+
+
+@pytest.mark.parametrize("operation", ["start", "append_experience"])
+def test_mixed_note_tags_get_verbatim_item_label_on_retry(monkeypatch, operation):
+    _, notes, scope, schema, opts = setup_resident(monkeypatch)
+    notes[0]["status"] = "active"
+    opts["full_note_ids"] = {"note-001"}
+    bad = empty_reply()
+    item = {"experiences_append": TWO_EPISODES[1:], "related_fields": ["world_hunch"]}
+    if operation == "start":
+        item.update(text="You wondered by the sill.", related_fields=["emergent_traits", "world_hunch"],
+                    related_residents=[])
+    else:
+        item["id"] = notes[0]["id"]
+    bad["developing_notes"][operation] = [item]
+    caller, calls = scripted(bad, empty_reply(), empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    retry = calls[1][1][-1]["content"]
+    tick = chr(96)
+    assert f"developing_notes.{operation}, the 1st item you sent (" in retry
+    assert f"never combine {tick}emergent_traits{tick} and {tick}world_hunch{tick} on the same note" in retry
+    assert result["developing_notes"][operation] == []
+
+
+def test_section_18_resident_prompt_matches_approved_blocks():
+    import re
+    import textwrap
+    import tomllib
+
+    root = Path(__file__).resolve().parent.parent
+    draft = (root / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
+    section_1, section_2, section_3 = re.split(r"^### 18\.[1234] .*\n", draft, flags=re.M)[1:4]
+    prompt = (root / "prompts" / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8")
+
+    def blocks(section, kind):
+        return [textwrap.dedent(block) for block in re.findall(
+            rf"^[ \t]*\x60\x60\x60{kind}\n(.*?)^[ \t]*\x60\x60\x60", section, re.M | re.S)]
+
+    section_21_1 = draft.split("### 21.1 ", 1)[1].split("### 21.2 ", 1)[0]
+    [append_experience] = blocks(section_21_1, "markdown")
+    for block in blocks(section_1, "markdown") + blocks(section_2, "markdown") + blocks(section_2, "json"):
+        approved = re.sub(r"^  - \x60append_experience\x60:.*",
+                          lambda _: "  " + append_experience.rstrip(), block, flags=re.M)
+        assert approved.strip() in prompt
+    for key, value in tomllib.loads(blocks(section_1, "toml")[0] + blocks(section_2, "toml")[0]).items():
+        assert context.load_block_text()["chronicler"][key] == value
+    for mode, block in zip(("multinatural", "situated-knowledge"), blocks(section_3, "markdown"), strict=True):
+        assert (root / "prompts" / "shared" / f"prior-diviner-{mode}.md").read_text(encoding="utf-8") == block

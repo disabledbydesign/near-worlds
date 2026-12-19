@@ -263,7 +263,7 @@ def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def set_aside_entries(archives, runs):
+def chronicler_summaries(archives, runs):
     """Read one Chronicler summary per episode, preferring the applied archive."""
     summaries = {}
     for directory, relative_path in ((archives, 'chronicler-summary.json'),
@@ -272,11 +272,32 @@ def set_aside_entries(archives, runs):
             number = episode_number(episode_dir.name)
             path = episode_dir / relative_path
             if number is not None and number not in summaries and path.is_file():
-                summaries[number] = path
+                summaries[number] = read_json(path)
+    return dict(sorted(summaries.items()))
 
+
+def near_duplicate_reports(archives, runs, summaries):
+    """The original entry-checks artifact and archive key also carry near-duplicate diagnostics."""
+    reports = {}
+    for number, summary in summaries.items():
+        if (report := (summary.get('world_entry_checks') or {}).get('near_duplicates')) is not None:
+            reports[number] = report
+    filename = 'chronicler-record-world-entry-checks.json'
+    for directories, relative in ((archives, 'chronicler'), (runs, 'episode/chronicler')):
+        for directory in directories:
+            number = episode_number(directory.name)
+            path = directory / relative / filename
+            if number is None or number in reports or not path.is_file():
+                continue
+            if (report := read_json(path).get('near_duplicates')) is not None:
+                reports[number] = report
+    return {str(number): report for number, report in sorted(reports.items())}
+
+
+def set_aside_entries(summaries):
     grouped = {}
-    for number, path in sorted(summaries.items()):
-        log = read_json(path).get('set_aside', {})
+    for number, summary in summaries.items():
+        log = summary.get('set_aside', {})
         for role in SET_ASIDE_ROLES:
             records = log.get(role, {} if role == 'resident_growth' else [])
             groups = sorted(records.items()) if role == 'resident_growth' else [(None, records)]
@@ -338,7 +359,9 @@ def build_report(root):
     voice = {}
     for resident, eps in resident_episodes.items():
         voice[resident] = {'images': voice_images([t for texts in eps.values() for t in texts]), 'phrases': recurring_phrases(eps)}
-    return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries'])}, 'notes': resident_notes(final), 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(archives, runs)}
+    summaries = chronicler_summaries(archives, runs)
+    return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries']),
+            'near_duplicates': near_duplicate_reports(archives, runs, summaries)}, 'notes': resident_notes(final), 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(summaries)}
 
 def headlines(report):
     g=report['generalization']; w=report['world']; n=report['narrator']; notes=report['notes']['total']
@@ -378,7 +401,8 @@ def set_aside_markdown(grouped, *, heading_level=3):
 
 def markdown(report):
     h=headlines(report); g=report['generalization']; n=report['narrator']
-    out=['## Generalization', f"- Can lines: {sum(map(len,g['can'].values()))}; conditional lines: {sum(map(len,g['conditional'].values()))}; stale entries: {len(g['stale'])}.", f"- World knowledge added / revised / removed: {h['world knowledge added / revised / removed']}; emergent traits added: {h['emergent traits added']}.", f"- Active entry tense (present / past / mixed / unknown): {h['active entries present / past / mixed / unknown']}.", f"- Single-episode additions: {sum(len(lines) for residents in g['single_episode_additions'].values() for lines in residents.values())}.", '## World chronicler', f"- Active world entries by episode: {h['world active by episode']}; inactive at end: {h['world inactive at end']}.", f"- Final open mysteries: {h['open mysteries at end']}; emerging themes: {h['emerging themes at end']}; either/or matches: {len(report['world']['either_or'])}.", '## Resident notes', f"- Started: {h['notes started']}; quieted: {h['notes quieted']}; extended: {h['notes extended']}.", '## Narrator', f"- Holding checks: {h['holding checks']}; recorded rolls: {h['holding rolls']}; failed: {h['holding failed']}; held: {sum(x['held'] for x in n['holding'].values())}.", f"- Question overlap of at least five words: {sum(x['hit'] for items in n['leakage'].values() for x in items)}; repeated views: {sum(map(len,n['repeated_views'].values()))}.", '## Voice', f"- Residents measured: {len(report['voice']['residents'])}; vocabulary candidates: {len(report['voice']['vocabulary'])}. Full matches and per-episode details are available in JSON."]
+    comparisons = sum(len(item.get('comparisons', [])) for item in report['world'].get('near_duplicates', {}).values())
+    out=['## Generalization', f"- Can lines: {sum(map(len,g['can'].values()))}; conditional lines: {sum(map(len,g['conditional'].values()))}; stale entries: {len(g['stale'])}.", f"- World knowledge added / revised / removed: {h['world knowledge added / revised / removed']}; emergent traits added: {h['emergent traits added']}.", f"- Active entry tense (present / past / mixed / unknown): {h['active entries present / past / mixed / unknown']}.", f"- Single-episode additions: {sum(len(lines) for residents in g['single_episode_additions'].values() for lines in residents.values())}.", '## World chronicler', f"- Active world entries by episode: {h['world active by episode']}; inactive at end: {h['world inactive at end']}.", f"- Final open mysteries: {h['open mysteries at end']}; emerging themes: {h['emerging themes at end']}; either/or matches: {len(report['world']['either_or'])}.", f"- Logged near-duplicate comparisons: {comparisons}.", '## Resident notes', f"- Started: {h['notes started']}; quieted: {h['notes quieted']}; extended: {h['notes extended']}.", '## Narrator', f"- Holding checks: {h['holding checks']}; recorded rolls: {h['holding rolls']}; failed: {h['holding failed']}; held: {sum(x['held'] for x in n['holding'].values())}.", f"- Question overlap of at least five words: {sum(x['hit'] for items in n['leakage'].values() for x in items)}; repeated views: {sum(map(len,n['repeated_views'].values()))}.", '## Voice', f"- Residents measured: {len(report['voice']['residents'])}; vocabulary candidates: {len(report['voice']['vocabulary'])}. Full matches and per-episode details are available in JSON."]
     return '\n\n'.join((MEASURES_GUIDANCE, '\n'.join(out), SET_ASIDE_HEADING,
                         set_aside_markdown(report.get('set_aside', {}))))
 
@@ -387,6 +411,9 @@ def compare_markdown(report_a, report_b):
     a, b = headlines(report_a), headlines(report_b)
     rows = ['| Measure | A | B |', '|---|---:|---:|']
     rows.extend(f'| {key} | {a[key]} | {b[key]} |' for key in a)
+    pairs = [sum(len(item.get('comparisons', [])) for item in report['world'].get('near_duplicates', {}).values())
+             for report in (report_a, report_b)]
+    rows.append(f'| Logged near-duplicate comparisons | {pairs[0]} | {pairs[1]} |')
     return '\n\n'.join((
         MEASURES_GUIDANCE, '\n'.join(rows), SET_ASIDE_HEADING,
         '### Run A', set_aside_markdown(report_a.get('set_aside', {}), heading_level=4),

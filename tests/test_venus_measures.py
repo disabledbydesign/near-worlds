@@ -127,3 +127,30 @@ def test_either_or_catches_paired_explanations():
     ]
     found = m.either_or([{"text": x} for x in texts])
     assert found == texts[:3]
+
+
+
+def test_report_and_compare_load_legacy_entry_check_files_and_new_archive_summaries(tmp_path, monkeypatch, capsys):
+    def put(root, path, data):
+        path = root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    for root in (old, new):
+        put(root, "world/story/state/ledger.json", {"last_episode": 1})
+    old_report = {"status": "checked", "threshold": 0.92, "comparisons": []}
+    new_report = {"status": "checked", "threshold": 0.88, "comparisons": [{"outcome": "retry_required", "cosine": 0.897}]}
+    put(old, "runs/episode-001-test/episode/chronicler/chronicler-record-world-entry-checks.json",
+        {"confirmed": [{"status": "shown"}], "counts": {"shown": 1}, "near_duplicates": old_report})
+    put(old, "runs/episode-002-test/episode/chronicler/chronicler-record-world-entry-checks.json",
+        {"confirmed": [], "counts": {"shown": 0}})
+    put(new, "world/story/archive/episode-001/before/manifest.json", {"files": []})
+    put(new, "world/story/archive/episode-001/chronicler-summary.json",
+        {"world_entry_checks": {"near_duplicates": new_report}})
+
+    assert m.build_report(old)["world"]["near_duplicates"] == {"1": old_report}
+    assert m.build_report(new)["world"]["near_duplicates"] == {"1": new_report}
+    monkeypatch.setattr(sys, "argv", ["venus_measures.py", "compare", str(old), str(new)])
+    m.main()
+    assert "| Logged near-duplicate comparisons | 0 | 1 |" in capsys.readouterr().out

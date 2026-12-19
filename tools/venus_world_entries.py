@@ -5,21 +5,26 @@ import copy
 import math
 import re
 
+import venus_context as vctx
 from venus_memory import OllamaEmbedder, cosine_similarity
 import venus_numbered_targets as vtargets
 
 
-ENTRY_CHECK_STATUSES = ("shown", "not_shown")
 # G6: the kind of a world entry decides how long it lasts. Code fades an unseen
 # phenomenon; a lasting change stays until an event changes it. An entry stored
 # before kinds existed has no kind and is never faded by code.
 ENTRY_KINDS = ("lasting_change", "phenomenon")
-ENTRY_FIELDS = ("kind", "fade_after_unseen", "text", "where", "experiences")
+ENTRY_FIELDS = ("text", "where", "experiences")
+DURATION_KINDS = {
+    "seconds_or_minutes": None,
+    "by_dawn": None,
+    "a_few_nights": "phenomenon",
+    "until_changed": "lasting_change",
+}
+PASSING_REVISE = ("To retire an existing entry that has genuinely ended or mended, use `world_entries.fade` "
+                  "(never `revise` with `seconds_or_minutes` or `by_dawn`).")
+PASSING_DURATIONS = ("seconds_or_minutes", "by_dawn")
 MAX_DISTINCTION_CHARS = 240
-# Straight and curly quote marks compare equal when a quote is checked against
-# tonight's slice; nothing else but whitespace is normalised.
-_QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
-                              "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"', "\u2033": '"'})
 
 
 def active_world_entries(entries: list[dict]) -> list[dict]:
@@ -89,104 +94,8 @@ class NearDuplicateEntries:
                     self.report["comparisons"].append(attempt)
             if best_score >= self.threshold and not distinguished:
                 close = f"{best_index}. {best_text}"
-                # Gemini brief 12 §4 will supply the retry wording.
-                template = self.retry_text or (
-                    "The proposed entry {new} is very close in meaning to {close}. Revise that numbered entry "
-                    'or set differs_from to {"index": NUMBER, "difference": "one short phrase"} to explain the distinction.'
-                )
-                errors.append(re.sub(r"\{(new|close)\}", lambda match: {"new": new, "close": close}[match[1]], template))
+                errors.append(self.retry_text.format(new=new, close=close))
         return errors
-
-
-def normalize_quote_text(text: str) -> str:
-    """Whitespace runs become one space and curly quotes become straight; case is kept."""
-    return re.sub(r"\s+", " ", str(text).translate(_QUOTE_MARKS)).strip()
-
-
-def quote_in_slice(quote: str, tonight_slice: str) -> bool:
-    """Whether a quote appears word for word in tonight's episode slice."""
-    needle = normalize_quote_text(quote)
-    return bool(needle) and needle in normalize_quote_text(tonight_slice)
-
-
-_ELLIPSES = ("...", "\u2026")
-
-
-def _check_label(pos: int, check, entry_texts: list[str] | None) -> str:
-    """Name one entry check by its place among the checks sent and the entry it checks."""
-    label = f"entry_checks, the {vtargets.ordinal(pos)} item you sent"
-    index = check.get("index") if isinstance(check, dict) else None
-    if type(index) is int and entry_texts and 1 <= index <= len(entry_texts):
-        return f"{label} (index {index}, entry text {vtargets.quote(entry_texts[index - 1])})"
-    return f"{label} (index {index!r})" if isinstance(check, dict) and "index" in check else label
-
-
-def _quote_not_found(label: str, quote: str) -> str:
-    """The whole failed quote, and a plain note when it ends with an ellipsis."""
-    flat = " ".join(quote.split())
-    message = (f'{label}: evidence_quote "{flat}" does not appear word for word in tonight\'s episode slice; '
-               "copy the words exactly as they stand there, or mark the entry not_shown with evidence_quote null.")
-    tail = next((mark for mark in _ELLIPSES if flat.endswith(mark)), None)
-    if tail:
-        message += (f' The quote ends with "{tail}", and the episode text has no ellipsis there; '
-                    "a quote can stop partway through a sentence without one.")
-    return message
-
-
-def check_entry_checks(checks, active_count: int, tonight_slice: str | None,
-                       entry_texts: list[str] | None = None) -> tuple[list[str], list[dict]]:
-    """Validate ``entry_checks`` (G5, show the line) and say what each check came to.
-
-    Returns ``(errors, outcomes)``. Each outcome is the check as given plus an
-    ``outcome``: ``verified`` (shown, quote found), ``not_shown``, or the reason it
-    failed, with that check's ``errors``. Entries left unchecked are allowed.
-    ``entry_texts`` (the numbered active entries' texts) lets a message quote the
-    entry a check names.
-    """
-    if not isinstance(checks, list):
-        return ["entry_checks: expected a list"], []
-    errors: list[str] = []
-    outcomes: list[dict] = []
-    used: set[int] = set()
-    for pos, check in enumerate(checks, 1):
-        label = _check_label(pos, check, entry_texts)
-        if not isinstance(check, dict):
-            message = f"{label}: expected an object"
-            errors.append(message)
-            outcomes.append({"check": check, "outcome": "invalid", "errors": [message]})
-            continue
-        index, status, quote = check.get("index"), check.get("status"), check.get("evidence_quote")
-        failed = None
-        own: list[str] = []
-        if type(index) is not int or not 1 <= index <= active_count:
-            failed = "unknown_index"
-            own.append(f"{label}: index {index!r} is not a numbered active entry"
-                       + (f" (1..{active_count})" if active_count else " (there are no numbered active entries)"))
-        elif index in used:
-            failed = "duplicate_index"
-            own.append(f"{label}: entry {index} is checked more than once; give one check per entry")
-        else:
-            used.add(index)
-        if status not in ENTRY_CHECK_STATUSES:
-            failed = failed or "invalid_status"
-            own.append(f"{label}: status must be one of {list(ENTRY_CHECK_STATUSES)}")
-        elif status == "not_shown":
-            if quote is not None:
-                failed = failed or "not_shown_with_quote"
-                own.append(f"{label}: a not_shown check must have evidence_quote null")
-        elif not isinstance(quote, str) or not quote.strip():
-            failed = failed or "missing_quote"
-            own.append(f"{label}: a shown check needs an evidence_quote copied word for word from tonight's episode slice")
-        elif tonight_slice is None or not quote_in_slice(quote, tonight_slice):
-            failed = failed or "quote_not_found"
-            own.append(_quote_not_found(label, quote))
-        errors.extend(own)
-        outcome = {"index": index, "status": status, "evidence_quote": quote,
-                   "outcome": failed or ("verified" if status == "shown" else "not_shown")}
-        if own:
-            outcome["errors"] = own
-        outcomes.append(outcome)
-    return errors, outcomes
 
 
 _EPISODE_NUMBER = re.compile(r"(\d+)$")
@@ -232,7 +141,7 @@ def entry_age_nights(entry: dict, world_episodes: list[dict]) -> int | None:
 
 
 def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
-                                 authorized_episode_ids, check_story_dates, *, sky_only_phenomenon: str = "") -> list[str]:
+                                 authorized_episode_ids, check_story_dates, *, labels: dict | None = None) -> list[str]:
     """Validate operations against the original active list and caller-supplied vocabularies."""
     errors = []
     ops = reply.get("world_entries") if isinstance(reply, dict) else None
@@ -241,8 +150,10 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
     vocab = {"place": set(places), "reach": set(reaches), "resident": set(residents), "unknown": {"unknown"}}
     authorized = set(authorized_episode_ids)
     used: dict[int, str] = {}
-    count = len(active_world_entries(world_entries))
-    for operation in ("append", "revise", "fade"):
+    active_texts = [str(entry.get("text") or "") for entry in active_world_entries(world_entries)]
+    count = len(active_texts)
+    labels = labels if labels is not None else vctx.load_block_text()["world_passes"]
+    for operation in ("append", "revise", "fade", "attach_experience"):
         items = ops.get(operation)
         if not isinstance(items, list):
             errors.append(f"world_entries.{operation}: expected a list")
@@ -258,9 +169,9 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                 errors.extend(target_errors)
                 if not target_errors:
                     errors.extend(vtargets.duplicate_errors(label, item.get("text"), item.get("replace"),
-                                                            [str(e.get("text") or "") for e in active_world_entries(world_entries)],
+                                                            active_texts,
                                                             list_name="The numbered `world_entries` list"))
-            elif operation == "fade":
+            elif operation in ("fade", "attach_experience"):
                 errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                      list_name="The numbered `world_entries` list", single=True))
             texts = []
@@ -277,15 +188,12 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         errors.append(f"{label}: differs_from.difference must be a short, nonempty phrase")
                     else:
                         texts.append(phrase)
-            if operation != "fade":
-                kind = item.get("kind")
-                if kind not in ENTRY_KINDS:
-                    errors.append(f"{label}: kind must be one of {list(ENTRY_KINDS)}")
-                span = item.get("fade_after_unseen", "missing")
-                if span is not None and not (type(span) is int and span == 1):
-                    errors.append(f"{label}: fade_after_unseen must be 1 or null")
-                elif kind == "lasting_change" and span is not None:
-                    errors.append(f"{label}: fade_after_unseen must be null for a lasting_change (code never fades lasting changes)")
+            if operation in ("append", "revise"):
+                gone_in = item.get("gone_in")
+                if not isinstance(gone_in, str) or gone_in not in DURATION_KINDS:
+                    errors.append(f"{label}: gone_in must be one of {list(DURATION_KINDS)}")
+                elif operation == "revise" and gone_in in PASSING_DURATIONS:
+                    errors.append(f"{label}: {PASSING_REVISE}")
                 value = item.get("text")
                 if not isinstance(value, str) or not value.strip():
                     errors.append(f"{label}: text must be nonempty")
@@ -307,10 +215,8 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                             errors.append(f"{label}: duplicate anchor {kind}:{ident}")
                         seen.add((kind, ident))
                         texts.extend([kind, ident])
-                    if item.get("kind") == "phenomenon" and seen and seen <= {("place", "sky"), ("reach", "sky")}:
-                        # Gemini brief 12 §5 will supply the retry wording.
-                        message = sky_only_phenomenon or "A phenomenon cannot be anchored only to the sky."
-                        errors.append(f"{label}: {message.replace('{text}', str(value))}")
+                    if gone_in == "a_few_nights" and seen and seen <= {("place", "sky"), ("reach", "sky")}:
+                        errors.append(f"{label}: {labels['sky_only_phenomenon'].format(text=value)}")
             experiences = item.get("experiences")
             if not isinstance(experiences, list) or not experiences:
                 errors.append(f"{label}: experiences must be a nonempty list")
@@ -328,19 +234,13 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         texts.append(experience)
             check_story_dates(label, texts, errors)
     errors.extend(vtargets.append_duplicate_errors(
-        "world_entries", ops, [str(e.get("text") or "") for e in active_world_entries(world_entries)],
+        "world_entries", ops, active_texts,
         list_name="The numbered `world_entries` list"))
     return errors
 
 
-def apply_world_entries_ops(world_entries: list[dict], ops: dict, checks: list[dict] | None = None,
-                            episode_id: str | None = None) -> list[dict]:
-    """Apply previously validated operations without mutating inputs or reusing IDs.
-
-    A verified ``shown`` entry check (G5) adds tonight's quote to that entry's
-    experiences, after any revise in the same reply, so a revised or woven-together
-    entry receives it; an identical experience is not added twice.
-    """
+def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id: str | None = None) -> list[dict]:
+    """Apply confirmed standing edits without mutating inputs or reusing IDs."""
     result = copy.deepcopy(world_entries)
     active = active_world_entries(result)
     for item in ops["revise"]:
@@ -349,32 +249,31 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, checks: list[d
         for old in targets:
             snapshot = {key: copy.deepcopy(old.get(key, [] if key != "text" else "")) for key in ("text", "where", "experiences")}
             snapshot.update({key: old[key] for key in ("kind", "fade_after_unseen") if key in old})
+            if episode_id is not None:
+                snapshot["episode_id"] = episode_id
             old.setdefault("history", []).append(snapshot)
             if old is not target:
                 old["active"] = False
                 old["merged_into"] = target["id"]
         for key in ENTRY_FIELDS:
-            if key in item:
-                target[key] = copy.deepcopy(item[key])
+            target[key] = copy.deepcopy(item[key])
+        target["kind"] = DURATION_KINDS[item["gone_in"]]
+        target.pop("fade_after_unseen", None)
     for item in ops["fade"]:
         target = active[item["index"] - 1]
         target.setdefault("history", []).append({"fade": copy.deepcopy(item["experiences"])})
         target["active"] = False
-    by_id = {entry.get("id"): entry for entry in result}
-    for check in checks or []:
-        if check.get("status") != "shown":
-            continue
-        target = active[check["index"] - 1]
-        if target.get("merged_into") in by_id:
-            target = by_id[target["merged_into"]]
-        experience = {"episode_id": episode_id, "experience": check["evidence_quote"]}
-        if experience not in target.setdefault("experiences", []):
-            target["experiences"].append(experience)
+    for item in ops["attach_experience"]:
+        target = active[item["index"] - 1]
+        experiences = target.setdefault("experiences", [])
+        for experience in item["experiences"]:
+            if experience not in experiences:
+                experiences.append(copy.deepcopy(experience))
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1
-        result.append({"id": f"we-{max_id:03d}", **{key: copy.deepcopy(item[key]) for key in ENTRY_FIELDS if key in item},
-                       "history": [], "active": True})
+        result.append({"id": f"we-{max_id:03d}", "kind": DURATION_KINDS[item["gone_in"]],
+                       **{key: copy.deepcopy(item[key]) for key in ENTRY_FIELDS}, "history": [], "active": True})
     return result
 
 
@@ -426,9 +325,10 @@ def apply_code_fades(world_entries: list[dict], fades: list[dict] | None, episod
     return result
 
 
-def render_numbered_world_entries(world_entries: list[dict], block_text: dict | None = None) -> str:
-    import venus_context as vctx
-    ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(), "block_text_used": set()}
+def render_numbered_world_entries(world_entries: list[dict], block_text: dict | None = None,
+                                  *, max_inline_experiences: int = 3) -> str:
+    ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(),
+           "block_text_used": set(), "max_inline_experiences": max_inline_experiences}
     lines = []
     kind_labels = ctx["block_text"].get("world_passes", {})
     for number, entry in enumerate(active_world_entries(world_entries), 1):
@@ -438,8 +338,20 @@ def render_numbered_world_entries(world_entries: list[dict], block_text: dict | 
         if kind_label:
             header += f" {kind_label}"
         anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or vctx._t(ctx, "world_entry_labels.none")
-        citations = "; ".join(f"{e['episode_id']}: {e['experience']}" for e in entry.get("experiences", [])) or vctx._t(ctx, "world_entry_labels.none")
-        lines.append(header + "\n" + vctx._t(ctx, "world_entry_labels.where", anchors=anchors) + "\n" + vctx._t(ctx, "world_entry_labels.episodes", citations=citations))
+        revisions = [old for old in entry.get("history") or [] if old.get("text")]
+        revision = revisions[-1] if revisions else {}
+        recent, earlier, omitted = vctx.chronicler_evidence(
+            ctx, entry.get("experiences") or [], earlier=revision.get("experiences") or [],
+            history=[exp for old in revisions[:-1] for exp in old.get("experiences") or []])
+        citations = vctx.chronicler_citations(recent) or vctx._t(ctx, "world_entry_labels.none")
+        lines.extend([header, vctx._t(ctx, "world_entry_labels.where", anchors=anchors),
+                      vctx._t(ctx, "world_entry_labels.episodes", citations=citations)])
+        if revision:
+            lines.append(vctx.chronicler_revision_highlight(ctx, revision))
+            if earlier:
+                lines.append(vctx._t(ctx, "world_entry_labels.episodes", citations=vctx.chronicler_citations(earlier)))
+        if omitted:
+            lines.append(omitted)
     return "\n".join(lines)
 
 

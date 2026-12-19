@@ -13,11 +13,14 @@ import re
 from typing import Any, Iterable
 
 import venus_memory as memory
+from venus_numbered_targets import reply_item
 from venus_growth_contract import TRAIT_MIN_EPISODES
 
 # Fields a new note may tag. `world_knowledge` no longer uses developing notes
 # (tuning plan D-ii.5); notes already tagged with it stay readable and usable.
-FIELDS = frozenset({"emergent_traits", "relationship_updates"})
+PROMOTION_FIELDS = {"emergent_traits": "emergent_traits", "world_hunch": "world_knowledge"}
+FIELDS = frozenset((*PROMOTION_FIELDS, "relationship_updates"))
+MIXED_PROMOTION_TAGS = "never combine `emergent_traits` and `world_hunch` on the same note"
 OPERATIONS = ("start", "append_experience", "promote", "set_status")
 # A reply saved before `promote` existed has only these three.
 LEGACY_OPERATIONS = ("start", "append_experience", "set_status")
@@ -65,19 +68,29 @@ def distinct_episodes(note: dict) -> list[str]:
                    if isinstance(e, dict) and isinstance(e.get("episode_id"), str)})
 
 
+def promotion_field(fields: list[str]) -> str | None:
+    matches = PROMOTION_FIELDS.keys() & set(fields)
+    return PROMOTION_FIELDS[next(iter(matches))] if len(matches) == 1 else None
+
+
+def _check_promotion_tags(fields: list[str], where: str) -> None:
+    if PROMOTION_FIELDS.keys() <= set(fields):
+        raise ValueError(f"{where}: {MIXED_PROMOTION_TAGS}")
+
+
 def ready_count(note: dict) -> int | None:
     """The episode count to show in a ready mark, or None.
 
-    A note is ready to promote when it is active, tagged ``emergent_traits``, and its
-    experiences cite ``TRAIT_MIN_EPISODES`` or more distinct episodes.
+    A note is ready to promote when it is active, has one promotable tag, and its
+    experiences cite enough distinct episodes.
     """
-    if note.get("status") != "active" or "emergent_traits" not in (note.get("related_fields") or []):
+    if note.get("status") != "active" or not promotion_field(note.get("related_fields") or []):
         return None
     count = len(distinct_episodes(note))
     return count if count >= TRAIT_MIN_EPISODES else None
 
 
-def with_ready_marks(notes: list[dict], mark: str) -> list[dict]:
+def with_ready_marks(notes: list[dict], mark: str, world_hunch_mark: str) -> list[dict]:
     """Copies of the notes with ``ready_mark`` (the filled ``mark`` label) right after the ID of each ready note."""
     out = []
     for note in notes:
@@ -85,7 +98,8 @@ def with_ready_marks(notes: list[dict], mark: str) -> list[dict]:
         if count is None:
             out.append(copy.deepcopy(note))
             continue
-        marked = {"id": note["id"], "ready_mark": mark.replace("{count}", str(count))}
+        template = world_hunch_mark if promotion_field(note["related_fields"]) == "world_knowledge" else mark
+        marked = {"id": note["id"], "ready_mark": template.replace("{count}", str(count))}
         marked.update({key: copy.deepcopy(value) for key, value in note.items() if key not in marked})
         out.append(marked)
     return out
@@ -153,7 +167,7 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
 
     ``start`` adds a note with the next code-assigned ID. ``append_experience`` adds
     experiences (and may extend related tags) without changing a note's text.
-    ``promote`` turns a ready active ``emergent_traits`` note into a trait (see
+    ``promote`` turns a ready active note into a standing line (see
     ``apply_edits_with_promotions``) and quiets it. ``set_status`` quiets or
     reactivates a note. A quiet note must already have been read in full
     (``visible_quiet_ids``), not just matched by a preview. Repeated
@@ -167,9 +181,9 @@ def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
 
 def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
                                 eligible_residents: set[str], visible_quiet_ids: set[str]) -> tuple[list[dict], list[dict]]:
-    """``apply_edits``, also returning the traits built by ``promote``.
+    """``apply_edits``, also returning standing lines built by ``promote``.
 
-    Each promoted trait is ``{"text", "experiences", "note_id"}``: the model's text and
+    Each promoted line includes its target field and ``{"text", "experiences", "note_id"}``: the model's text and
     the note's full experience trail, including this draft's ``append_experience``
     items on that note, which apply first. A note is ready when, after those appends,
     its experiences cite ``TRAIT_MIN_EPISODES`` or more distinct episodes.
@@ -208,13 +222,14 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
         return note
 
     # Repeated append_experience items on one note are merged in order.
-    for change in edits["append_experience"]:
+    for pos, change in enumerate(edits["append_experience"], 1):
         note = target(change, "append_experience", {"id", "experiences_append", "related_fields", "related_residents"}, None)
         additions = _check_experiences(change.get("experiences_append"), allowed_episodes)
         if not isinstance(note.get("experiences"), list):
             raise ValueError("stored note has invalid experiences")
+        fields = _union(note.get("related_fields"), _check_fields(change["related_fields"]) if "related_fields" in change else [])
+        _check_promotion_tags(fields, reply_item("developing_notes.append_experience", pos, change))
         if "related_fields" in change or "related_residents" in change:
-            fields = _union(note.get("related_fields"), _check_fields(change["related_fields"])) if "related_fields" in change else list(note.get("related_fields") or [])
             residents = _union(note.get("related_residents"), _check_residents(change["related_residents"], eligible_residents)) if "related_residents" in change else list(note.get("related_residents") or [])
             if "relationship_updates" in fields and not residents:
                 raise ValueError("relationship notes require at least one related resident")
@@ -226,22 +241,26 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
         note["experiences"].extend(additions)
     promoted: list[dict] = []
     promoting: set[str] = set()
-    for change in edits["promote"]:
+    for pos, change in enumerate(edits["promote"], 1):
         if not isinstance(change, dict) or set(change) != {"id", "text"}:
             raise ValueError("developing_notes.promote requires id and text")
         note = target(change, "promote", {"id", "text"}, promoting)
         ident = note["id"]
         if note.get("status") != "active":
             raise ValueError(f"developing_notes.promote: note {ident!r} is quiet; promote applies only to active notes")
-        if "emergent_traits" not in (note.get("related_fields") or []):
+        fields = note.get("related_fields") or []
+        _check_promotion_tags(fields, reply_item("developing_notes.promote", pos, change))
+        field = promotion_field(fields)
+        if not field:
             raise ValueError(f"developing_notes.promote: note {ident!r} is tagged {note.get('related_fields')}; "
-                             "promote applies only to notes tagged emergent_traits")
+                             "promote applies only to notes tagged emergent_traits or world_hunch")
         cited = distinct_episodes(note)
         if len(cited) < TRAIT_MIN_EPISODES:
             raise ValueError(f"developing_notes.promote: note {ident!r} cites {len(cited)} distinct episode ID(s) {cited}, "
                              f"counting this reply's append_experience; promote needs {TRAIT_MIN_EPISODES} or more")
         promoted.append({"text": _check_text(change["text"], "promote text"),
-                         "experiences": copy.deepcopy(note["experiences"]), "note_id": ident})
+                         "experiences": copy.deepcopy(note["experiences"]), "note_id": ident,
+                         "field": field})
     statused: set[str] = set()
     for change in edits["set_status"]:
         note = target(change, "set_status", {"id", "status"}, statused)
@@ -256,11 +275,12 @@ def apply_edits_with_promotions(notes: list[dict], edits: dict, *, allowed_episo
     for ident in promoting:
         by_id[ident]["status"] = "quiet"
     number = max((int(m.group(1)) for ident in by_id if (m := re.fullmatch(r"note-(\d+)", ident))), default=0)
-    for addition in edits["start"]:
+    for pos, addition in enumerate(edits["start"], 1):
         if not isinstance(addition, dict) or set(addition) != {"text", "related_fields", "related_residents", "experiences_append"}:
             raise ValueError("start requires text, related_fields, related_residents and experiences_append")
         text = _check_text(addition["text"], "note text")
         fields = _check_fields(addition["related_fields"])
+        _check_promotion_tags(fields, reply_item("developing_notes.start", pos, addition))
         residents = _check_residents(addition["related_residents"], eligible_residents)
         _check_pairing(fields, residents)
         experiences = _check_experiences(addition["experiences_append"], allowed_episodes)
@@ -276,14 +296,14 @@ def active_notes(notes: list[dict]) -> list[dict]:
 
 def soft_guides(notes: list[dict]) -> dict:
     active = active_notes(notes)
-    traits = sum("emergent_traits" in n.get("related_fields", []) for n in active)
+    guides = {tag: {"count": sum(tag in note.get("related_fields", []) for note in active), "guide": 8}
+              for tag in PROMOTION_FIELDS}
     relationships: dict[str, int] = {}
     for note in active:
         if "relationship_updates" in note.get("related_fields", []):
             for resident in note.get("related_residents", []):
                 relationships[resident] = relationships.get(resident, 0) + 1
-    return {"emergent_traits": {"count": traits, "guide": 8},
-            "relationships": {who: {"count": count, "guide": 3} for who, count in sorted(relationships.items())}}
+    return {**guides, "relationships": {who: {"count": count, "guide": 3} for who, count in sorted(relationships.items())}}
 
 
 def _fingerprint(notes: list[dict]) -> str:

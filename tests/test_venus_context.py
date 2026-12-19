@@ -524,3 +524,60 @@ def test_narrator_story_world_entries_carry_their_age(monkeypatch):
     story = next(b.text for b in p.blocks if b.block_id == "narrator_story_so_far")
     assert f"AGED_MARK ({here}) (last seen 3 nights ago)" in story
     assert f"LEGACY_MARK ({here})" in story and "LEGACY_MARK (" + here + ") (" not in story
+
+
+
+def test_live_prompt_guard_recurses_and_clears_when_wording_is_ready(tmp_path):
+    from venus_context import require_ready_prompts
+
+    nested = tmp_path / "roles"
+    nested.mkdir()
+    prompt = nested / "example.md"
+    prompt.write_text("Before PENDING-GEMINI 18.5.example after", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Live model run blocked.*PENDING-GEMINI.*roles/example.md"):
+        require_ready_prompts(tmp_path)
+    prompt.write_text("Resolved", encoding="utf-8")
+    require_ready_prompts(tmp_path)
+
+
+def test_live_prompt_guard_accepts_the_repository_prompts():
+    vctx.require_ready_prompts()
+
+
+@pytest.mark.parametrize("mode", ["multinatural", "situated_knowledge"])
+def test_prior_diviner_framing_is_mode_selected_and_optional(tmp_path, mode):
+    import json
+    import venus_chronicler as chronicler
+
+    story = tmp_path / "story"
+    (story / "state").mkdir(parents=True)
+    ledger = chronicler.default_ledger()
+    ledger["continuity"] = {"world": {"episodes": []}}
+    ledger_path = story / "state" / "ledger.json"
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+    div = {"happenings": [{"name": "A test shimmer", "where": "The Study", "what_begins": "A shimmer began."}]}
+    contexts = {"diviner.system": {}, "narrator.system": {"divination": div},
+                "chronicler.record.world": {"chronicler_data": {"divination": div}},
+                "chronicler.growth.world": {"chronicler_data": {"divination": div}}}
+    common = {"worldbuilding": WB, "story_dir": story, "perspective_mode": mode}
+    for name in contexts.keys() - {"narrator.system"}:
+        assert "## Reading earlier Diviner accounts" not in vctx.assemble_context(name, **common).verbatim
+    with pytest.raises(ValueError, match="Required block 'narrator_divination' rendered empty"):
+        vctx.assemble_context("narrator.system", **common)
+
+    ledger["continuity"]["world"]["episodes"].append({
+        "id": "episode-001", "episode": 1, "text": "The shimmer began.\nNot caught.",
+        "details": {"divination": div}})
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+    expected = (vctx.PROMPTS / "shared" / f"prior-diviner-{mode.replace('_', '-')}.md").read_text(encoding="utf-8").strip()
+    for name, data in contexts.items():
+        prompt = vctx.assemble_context(name, **common, **data)
+        [block] = [block for block in prompt.blocks if block.block_id.startswith("prior_diviner_")]
+        assert block.text == expected
+        assert block.block_id == f"prior_diviner_{mode}"
+
+    unrelated = set(vctx.load_context_map()["contexts"]) - contexts.keys()
+    assert all(not any(ref["id"].startswith("prior_diviner_") for ref in spec["blocks"])
+               for name, spec in vctx.load_context_map()["contexts"].items() if name in unrelated)
+    assert expected not in vctx.assemble_context("chronicler.story", **common, chronicler_data={"divination": div}).verbatim
+    assert expected not in vctx.assemble_context("resident.system", **common, resident_id="cat").verbatim

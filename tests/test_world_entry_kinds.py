@@ -29,8 +29,8 @@ def entry(n: int, kind: str | None, seen: list[int], span=None, text: str | None
     return out
 
 
-def item(kind="phenomenon", span=None, text="A pale sheen lay on the planks.", episode=2) -> dict:
-    return {"kind": kind, "fade_after_unseen": span, "text": text, "where": [], "experiences": [exp(episode)]}
+def item(gone_in="a_few_nights", text="A pale sheen lay on the planks.", episode=2) -> dict:
+    return {"gone_in": gone_in, "text": text, "where": [], "experiences": [exp(episode)]}
 
 
 def fades(entries, tonight, default=2, numbers=None):
@@ -38,51 +38,31 @@ def fades(entries, tonight, default=2, numbers=None):
     return [f["id"] for f in vwe.unseen_phenomena(entries, episode_numbers=numbers, tonight=tonight, default_span=default)]
 
 
-def validate(ops):
-    return vchron.validate_world_entries_reply({"world_entries": {"append": [], "revise": [], "fade": [], **ops}},
-                                               [entry(1, None, [1])], ["The Dock"], [], {}, {"episode-001", "episode-002"})
-
-
-def test_kind_and_span_come_before_text_in_the_schema():
+def test_schema_puts_gone_in_first_for_append_and_revise():
     schema = vworld.record_schema(["The Dock"], [], ["cat"], has_entries=True, active_count=1)
     ops = schema["properties"]["world_entries"]["properties"]
+    assert list(ops) == ["append", "attach_experience", "revise", "fade"]
     for operation in ("append", "revise"):
         props = ops[operation]["items"]["properties"]
-        assert list(props)[:3] == ["kind", "fade_after_unseen", "text"], operation
-        assert props["kind"]["enum"] == ["lasting_change", "phenomenon"]
-        assert props["fade_after_unseen"] == {"type": ["integer", "null"], "enum": [1, None]}
-        assert {"kind", "fade_after_unseen"} <= set(ops[operation]["items"]["required"])
+        assert list(props)[:4] == ["gone_in", "text", "where", "experiences"], operation
+        assert props["gone_in"] == {"type": "string", "enum": ["seconds_or_minutes", "by_dawn", "a_few_nights", "until_changed"]}
+        assert ops[operation]["items"]["required"][0] == "gone_in"
+        assert not {"kind", "fade_after_unseen"} & props.keys()
     assert list(ops["fade"]["items"]["properties"]) == ["index", "experiences"]
 
 
-def test_span_must_be_null_for_a_lasting_change_and_only_one_may_be_set():
-    assert validate({"append": [item("phenomenon", 1), item("phenomenon", None, text="A hum rose."),
-                                item("lasting_change", None, text="A plank split.")]}) == []
-    assert validate({"append": [item("lasting_change", 1)]}) == [
-        'world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
-        "fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
-    assert validate({"append": [item("phenomenon", 3)]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
-        "fade_after_unseen must be 1 or null"]
-    assert validate({"append": [item("phenomenon", True)]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
-        "fade_after_unseen must be 1 or null"]
-    missing = item()
-    del missing["kind"]
-    assert validate({"append": [missing]}) == ['world_entries.append, the 1st item you sent (text "A pale sheen lay on the planks."): '
-        "kind must be one of ['lasting_change', 'phenomenon']"]
-    assert validate({"revise": [{**item("lasting_change", 1), "replace": [1]}]}) == [
-        'world_entries.revise, the 1st item you sent (text "A pale sheen lay on the planks."): '
-        "fade_after_unseen must be null for a lasting_change (code never fades lasting changes)"]
-
-
-def test_kind_is_stored_and_revise_keeps_the_earlier_kind_in_history():
-    stored = vwe.apply_world_entries_ops([], {"append": [item("phenomenon", 1)], "revise": [], "fade": []})
-    assert stored[0]["kind"] == "phenomenon" and stored[0]["fade_after_unseen"] == 1
-    revised = vwe.apply_world_entries_ops(stored, {"append": [], "fade": [],
-                                                   "revise": [{**item("lasting_change", None, "The sheen dried to a stain."), "replace": [1]}]})
-    assert revised[0]["kind"] == "lasting_change" and revised[0]["fade_after_unseen"] is None
+def test_duration_maps_to_kind_and_revise_keeps_the_earlier_kind_in_history():
+    ops = empty_record()["world_entries"]
+    stored = vwe.apply_world_entries_ops([], {**ops, "append": [item(), item("until_changed", "A plank split.")]})
+    assert [entry["kind"] for entry in stored] == ["phenomenon", "lasting_change"]
+    assert all("gone_in" not in e and "fade_after_unseen" not in e for e in stored)
+    # Existing span overrides stay available until an entry is revised.
+    stored[0]["fade_after_unseen"] = 1
+    revise = {**item("until_changed", "The sheen dried to a stain."), "replace": [1]}
+    revised = vwe.apply_world_entries_ops(stored, {**ops, "revise": [revise]})
+    assert revised[0]["kind"] == "lasting_change" and "fade_after_unseen" not in revised[0]
     assert revised[0]["history"][0]["kind"] == "phenomenon" and revised[0]["history"][0]["fade_after_unseen"] == 1
-    # A legacy entry gains a kind only when it is revised.
-    legacy = vwe.apply_world_entries_ops([entry(1, None, [1])], {"append": [], "fade": [], "revise": [{**item(), "replace": [1]}]})
+    legacy = vwe.apply_world_entries_ops([entry(1, None, [1])], {**ops, "revise": [{**item(), "replace": [1]}]})
     assert legacy[0]["kind"] == "phenomenon" and "kind" not in legacy[0]["history"][0]
 
 
@@ -92,7 +72,7 @@ def test_phenomenon_fades_after_the_default_span_of_unseen_nights():
     assert fades(entries, tonight=2) == []          # one unseen night
     assert fades(entries, tonight=3) == ["we-001"]  # two unseen nights
     assert fades(entries, tonight=2, default=1) == ["we-001"]
-    # Seen again tonight (a revise, or a verified "shown" check): no unseen nights.
+    # Seen again tonight (a revise, or an attachment): no unseen nights.
     assert fades([entry(1, "phenomenon", [1, 3])], tonight=3) == []
     # Nights are counted along the episode sequence, not by number gaps.
     assert fades(entries, tonight=7, numbers=[1, 7]) == []
@@ -147,7 +127,7 @@ def world_passes(world_entries, episode=3, span=None):
         record_prompt="RECORD ROLE", growth_prompt="GROWTH ROLE", episode=episode, world_episodes=episodes,
         world_state={"world_entries": world_entries}, signal={}, places=PLACES, residents={"cat": "The Cat"},
         recent_window=3, block_text=vctx.load_block_text(), check_story_dates=vchron._check_story_dates,
-        tonight_slice="## This episode across the world\n\nNothing returned.", phenomenon_fade_after_unseen=span)
+        phenomenon_fade_after_unseen=span)
 
 
 def test_pass2_reads_the_record_after_code_fading_and_fades_are_logged(tmp_path):
@@ -165,10 +145,12 @@ def test_pass2_reads_the_record_after_code_fading_and_fades_are_logged(tmp_path)
     record_preview = passes.record_preview(empty_record())
     assert [e["text"] for e in record_preview["world_entries_after_this_episode"]] == ["A violet mist hung by the porch.", "A pane cracked."]
     growth_input = seen["chronicler.growth.world"][0]["content"]
-    staged = json.loads(growth_input.split("any entries those changes faded or wove together:\n\n", 1)[1].split("\n\n## ", 1)[0])
+    staged_text, faded_section = growth_input.split("### World entries faded this episode (read-only)", 1)
+    staged = json.loads(staged_text.split("any entries those changes faded or wove together:\n\n", 1)[1])
     assert [e["text"] for e in staged["world_entries_after_this_episode"]] == ["A pane cracked."]
     assert staged["world_entries_after_this_episode"][0]["kind"] == "lasting_change"
-    assert staged["faded_or_woven_together"] == [{"text": "A violet mist hung by the porch.", "faded": True}]
+    assert staged["faded_or_woven_together"] == []
+    assert "- A violet mist hung by the porch." in faded_section
     saved = json.loads((tmp_path / "chronicler-world-code-fades.json").read_text(encoding="utf-8"))
     assert saved == {"episode_id": "episode-003", "phenomenon_fade_after_unseen": 2, "fades": result["code_fades"]}
 
@@ -193,3 +175,125 @@ def test_chronicler_applies_code_fades_to_the_ledger_and_reports_them(sandbox, m
     import venus_narrator as vnarr
     text = "\n".join(vnarr._render_chronicler_detail_section(summary))
     assert "chronicler-world-code-fades.json" in text
+
+
+@pytest.mark.parametrize("duration", ["seconds_or_minutes", "by_dawn"])
+def test_passing_revise_retries_instead_of_routing_or_rewriting(tmp_path, duration):
+    passes = world_passes([entry(1, "lasting_change", [1])], episode=2)
+    reply = empty_record()
+    reply["world_entries"]["revise"] = [{**item(duration), "replace": [1]}]
+    retry = empty_record()
+    retry["world_entries"]["fade"] = [{"index": 1, "experiences": [exp(2)]}]
+    seen = {}
+    result = passes.run(
+        caller=scripted(seen=seen, override={vworld.RECORD_LABEL: reply, vworld.RECORD_LABEL + ".retry": retry}.get),
+        chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert "To retire an existing entry that has genuinely ended or mended, use `world_entries.fade` (never `revise` with `seconds_or_minutes` or `by_dawn`)." in seen[vworld.RECORD_LABEL + ".retry"][-1]["content"]
+    assert result["record_reply"]["set_aside"] == []
+    assert result["record_reply"]["world_entries"]["revise"] == []
+    assert not passes.entries_after(result["record_reply"])[0]["active"]
+
+
+@pytest.mark.parametrize("operation", ["revise", "fade"])
+def test_attach_experience_cannot_target_an_entry_also_revised_or_faded(operation):
+    passes = world_passes([entry(1, "lasting_change", [1])], episode=2)
+    reply = empty_record()
+    reply["world_entries"]["attach_experience"] = [{"index": 1, "experiences": [exp(2)]}]
+    reply["world_entries"][operation] = (
+        [{**item("until_changed"), "replace": [1]}] if operation == "revise"
+        else [{"index": 1, "experiences": [exp(2)]}])
+    [error] = passes.check_record(reply, set(passes.authorized))
+    assert "Each numbered item can be the target of one edit per draft." in error
+
+
+@pytest.mark.parametrize("index", [0, -1, 2, True, "1"])
+def test_attach_experience_needs_an_original_active_index(index):
+    faded = {**entry(1, "phenomenon", [1]), "active": False}
+    passes = world_passes([faded, entry(2, "phenomenon", [1])], episode=2)
+    reply = empty_record()
+    reply["world_entries"]["attach_experience"] = [{"index": index, "experiences": [exp(2)]}]
+    [error] = passes.check_record(reply, set(passes.authorized))
+    expected = "not a numbered item" if type(index) is int else "not a whole number"
+    assert expected in error
+
+
+@pytest.mark.parametrize(("experiences", "expected"), [
+    ([], "experiences must be a nonempty list"),
+    ([exp(3)], "experiences cite episode 'episode-003'"),
+])
+def test_attach_experience_requires_authorized_evidence(experiences, expected):
+    passes = world_passes([entry(1, "phenomenon", [1])], episode=2)
+    reply = empty_record()
+    reply["world_entries"]["attach_experience"] = [{"index": 1, "experiences": experiences}]
+    [error] = passes.check_record(reply, set(passes.authorized))
+    assert expected in error
+
+
+def test_attach_experience_updates_last_seen_and_resets_the_unseen_count(sandbox, monkeypatch):
+    _, story, _, _ = sandbox
+    monkeypatch.setenv("VENUS_PHENOMENON_FADE", "1")
+    (story / "state").mkdir(exist_ok=True)
+    original = entry(1, "phenomenon", [0])
+    unseen = entry(2, "phenomenon", [0])
+    original["where"] = [{"type": "place", "id": "The Dock"}]
+    path = story / "state" / "ledger.json"
+    path.write_text(json.dumps({"last_episode": 0, "continuity_format": "stage2-v1",
+                                "world_state": {"world_entries": [original, unseen]}}), encoding="utf-8")
+    reply = empty_record()
+    fresh = exp(1, "The light wavered under the same boards.")
+    reply["world_entries"]["attach_experience"] = [{"index": 1, "experiences": [fresh]}]
+    summary = run(sandbox, scripted(record=reply))
+    assert [fade["id"] for fade in summary["world_code_fades"]["fades"]] == ["we-002"]
+    kept, faded = json.loads(path.read_text(encoding="utf-8"))["world_state"]["world_entries"]
+    assert kept == {**original, "experiences": [*original["experiences"], fresh]}
+    assert vwe.last_seen_episode(kept) == 1 and not faded["active"]
+    assert fades([kept], tonight=1, default=1) == []
+    assert fades([kept], tonight=2, default=1) == ["we-001"]
+
+
+@pytest.mark.parametrize("replacement_episode", [None, "episode-011"])
+def test_pass1_evidence_budget_keeps_recent_experiences_and_one_revision_highlight(tmp_path, monkeypatch, replacement_episode):
+    standing = entry(1, "lasting_change", [])
+    evidence = lambda night: exp(night, f"EVIDENCE_{night:03d}")
+    standing["experiences"] = [*(evidence(n) for n in range(12, 51)), evidence(11)]
+    standing["history"] = [{"text": "First prior wording.", "experiences": [evidence(n) for n in range(1, 6)]},
+                           {"text": "Newest prior wording.", "experiences": [evidence(n) for n in range(6, 11)]}]
+    if replacement_episode:
+        standing["history"][-1]["episode_id"] = replacement_episode
+    original = copy.deepcopy(standing)
+    passes = world_passes([standing], episode=51)
+    prompt = passes.record_messages()[0]["content"]
+    assert all(f"EVIDENCE_{n:03d}" in prompt for n in (10, 48, 49, 50))
+    assert all(f"EVIDENCE_{n:03d}" not in prompt for n in range(1, 48) if n != 10)
+    label = "revised in episode-011" if replacement_episode else "before revision"
+    assert f"Earlier wording ({label}): Newest prior wording." in prompt
+    assert "First prior wording." not in prompt
+    assert "[... 46 earlier episodes in history; request via lookup_episodes if needed]" in prompt
+
+    first = empty_record()
+    first["lookup_episodes"] = ["episode-001"]
+    seen = {}
+    passes.run(caller=scripted(record=first, seen=seen,
+                               override={vworld.RECORD_LABEL + ".with_history": empty_record()}.get),
+               chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert "DIGEST_1" in seen[vworld.RECORD_LABEL + ".with_history"][0]["content"]
+    assert passes.entries == [original] and standing == original
+
+    settings = config.continuity_settings()
+    monkeypatch.setattr(config, "continuity_settings", lambda: {**settings, "max_inline_experiences": 1})
+    smaller = world_passes([standing], episode=51).record_messages()[0]["content"]
+    assert "EVIDENCE_049" not in smaller and "[... 48 earlier episodes in history;" in smaller
+
+
+def test_two_identical_world_attaches_in_one_reply_retry(tmp_path):
+    passes = world_passes([entry(1, "lasting_change", [1])], episode=2)
+    duplicate = empty_record()
+    duplicate["world_entries"]["attach_experience"] = [{"index": 1, "experiences": [exp(2)]}] * 2
+    corrected = empty_record()
+    corrected["world_entries"]["attach_experience"] = duplicate["world_entries"]["attach_experience"][:1]
+    seen = {}
+    result = passes.run(caller=scripted(record=duplicate, seen=seen,
+                                        override={vworld.RECORD_LABEL + ".retry": corrected}.get),
+                        chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert "Each numbered item can be the target of one edit per draft." in seen[vworld.RECORD_LABEL + ".retry"][-1]["content"]
+    assert result["record_reply"]["world_entries"]["attach_experience"] == corrected["world_entries"]["attach_experience"]

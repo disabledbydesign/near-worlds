@@ -115,13 +115,13 @@ def test_world_knowledge_is_no_longer_a_note_field():
     addition = {"text": "You wondered where the path led.", "related_fields": ["world_knowledge"],
                 "related_residents": [], "experiences_append": [{"episode_id": "episode-001", "experience": "You followed the path."}]}
     fields_schema = dn.edit_schema()["properties"]["start"]["items"]["properties"]["related_fields"]
-    assert fields_schema["items"]["enum"] == ["emergent_traits", "relationship_updates"]
+    assert fields_schema["items"]["enum"] == ["emergent_traits", "relationship_updates", "world_hunch"]
     with pytest.raises(ValueError, match="related_fields"):
         apply([], ops(start=[addition]))
     with pytest.raises(ValueError, match="related_fields"):
         apply([note(1, status="active")], ops(append=[{"id": "note-001", "experiences_append": EP2, "related_fields": ["world_knowledge"]}]))
     guides = dn.soft_guides([note(1, status="active")])
-    assert guides == {"emergent_traits": {"count": 1, "guide": 8}, "relationships": {}}
+    assert guides == {"emergent_traits": {"count": 1, "guide": 8}, "world_hunch": {"count": 0, "guide": 8}, "relationships": {}}
 
 
 def test_legacy_world_knowledge_note_stays_readable_and_usable():
@@ -226,7 +226,7 @@ def test_promote_builds_a_trait_with_the_notes_experiences_and_quiets_the_note()
         before, promote_ops(promote=[{"id": "note-001", "text": " You waited by water. "}]),
         allowed_episodes={"episode-001", "episode-002"}, eligible_residents=set(), visible_quiet_ids=set())
     assert before == original
-    assert promoted == [{"text": "You waited by water.", "experiences": original[0]["experiences"], "note_id": "note-001"}]
+    assert promoted == [{"text": "You waited by water.", "experiences": original[0]["experiences"], "note_id": "note-001", "field": "emergent_traits"}]
     assert after[0] == {**original[0], "status": "quiet"}  # text and experiences kept
     assert after[1] == original[1]
     # apply_edits gives the same notes.
@@ -273,7 +273,7 @@ def test_promote_rejects_unready_unknown_quiet_untagged_and_double_use():
 def test_ready_marks_show_only_on_active_trait_notes_with_two_episodes():
     import venus_context as vctx
     label = vctx.load_block_text()["chronicler"]["note_ready_mark"]
-    assert label == "[eligible to review for promotion — {count} episodes]"
+    assert label == "[eligible to review for promotion to emergent_traits — {count} episodes]"
     ready = two_episode_note(1)
     three = two_episode_note(2)
     three["experiences"].append({"episode_id": "episode-003", "experience": "You paused a third time."})
@@ -282,13 +282,14 @@ def test_ready_marks_show_only_on_active_trait_notes_with_two_episodes():
     repeated["experiences"] = repeated["experiences"] * 2  # one episode cited twice is still one episode
     relationship = two_episode_note(5, fields=("relationship_updates",), residents=("moth",))
     quiet = two_episode_note(6, status="quiet")
-    marked = dn.with_ready_marks([ready, three, one, repeated, relationship, quiet], label)
+    world_hunch_label = vctx.load_block_text()["chronicler"]["note_ready_mark_world_hunch"]
+    marked = dn.with_ready_marks([ready, three, one, repeated, relationship, quiet], label, world_hunch_label)
     assert list(marked[0])[:2] == ["id", "ready_mark"]
-    assert marked[0]["ready_mark"] == "[eligible to review for promotion — 2 episodes]"
-    assert marked[1]["ready_mark"] == "[eligible to review for promotion — 3 episodes]"
+    assert marked[0]["ready_mark"] == "[eligible to review for promotion to emergent_traits — 2 episodes]"
+    assert marked[1]["ready_mark"] == "[eligible to review for promotion to emergent_traits — 3 episodes]"
     assert all("ready_mark" not in item for item in marked[2:])
     assert {k: v for k, v in marked[0].items() if k != "ready_mark"} == ready  # nothing else changes
-    assert dn.with_ready_marks([], label) == []
+    assert dn.with_ready_marks([], label, world_hunch_label) == []
 
 
 def test_a_reply_saved_before_promote_still_applies():

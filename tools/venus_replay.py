@@ -227,6 +227,8 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
     An episode that applied with contained failures (a call's own changes dropped, its
     failure dossier written) does not stop the chain.
     """
+    if not dry_run:
+        vctx.require_ready_prompts()
     pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
     if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
         raise ValueError('Source and destination must not overlap')
@@ -373,6 +375,8 @@ def _write_json(path, data):
 
 
 def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', target=None, dry_run=False, repeat=1):
+    if not dry_run:
+        vctx.require_ready_prompts()
     pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
     if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
         raise ValueError('Source and destination must not overlap')
@@ -448,6 +452,8 @@ def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', targ
 
 
 def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
+    if not dry_run:
+        vctx.require_ready_prompts()
     pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
     if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
         raise ValueError('Source and destination must not overlap')
@@ -575,6 +581,8 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
     it stood before Episode 1, with no kinds. Each extra day is a dict with `label`, `reading`
     (path), and optional `packet` (path) and `originals` (paths of the original divinations).
     """
+    if not dry_run:
+        vctx.require_ready_prompts()
     pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
     if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
         raise ValueError('Source and destination must not overlap')

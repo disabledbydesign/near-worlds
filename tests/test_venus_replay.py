@@ -76,6 +76,7 @@ def test_rebuild_missing_manifest_and_snapshot(pilot, tmp_path):
 
 
 def test_chronicle_chains_and_stops_on_hold(pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.vctx, 'require_ready_prompts', lambda: None)
     out = tmp_path / 'replay'
     calls = []
     monkeypatch.setattr(replay.chronicler, 'check_mode_change', lambda *a, **k: None)
@@ -98,6 +99,7 @@ def test_chronicle_chains_and_stops_on_hold(pilot, tmp_path, monkeypatch):
 
 
 def test_chronicle_can_enable_world_entry_embeddings_without_resident_embeddings(pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.vctx, 'require_ready_prompts', lambda: None)
     monkeypatch.setattr(replay.chronicler, 'check_mode_change', lambda *a, **k: None)
 
     def fake(**kwargs):
@@ -266,6 +268,7 @@ def replay_divination(n, kinds):
 def real_assembly(monkeypatch):
     """Assemble with the real context code over the isolated story; the cast and places come
     from the configured worldbuilding, as in tests/test_venus_diviner.py."""
+    monkeypatch.setattr(replay.vctx, 'require_ready_prompts', lambda: None)
     real = replay.diviner.assemble_diviner_system
     monkeypatch.setattr(replay.diviner, 'assemble_diviner_system', lambda **kw: real(**{**kw, 'worldbuilding': None}))
     monkeypatch.setattr(replay.config, 'perspective_mode', lambda: 'multinatural')
@@ -385,6 +388,7 @@ def test_cli_diviner_rejects_extra_day_outside_private(tmp_path, monkeypatch):
     assert exc.value.code == 2
 
 def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.vctx, 'require_ready_prompts', lambda: None)
     from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir
     from test_world_passes import DOCK_ENTRY, empty_growth, empty_record, resident_and_story_reply, scripted, source
 
@@ -427,7 +431,11 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
         model = scripted(record=record, growth=growth, calls=calls, override=override)
 
         def caller(label, messages, schema):
-            assert "Triage sentinel" not in json.dumps(messages)
+            prompt = json.dumps(messages)
+            if label.startswith("chronicler.growth.world"):
+                assert diagnostics(number, "world_record", selected)[0]["note"] in prompt
+            else:
+                assert "Triage sentinel" not in prompt
             return model(label, messages, schema)
 
         return caller
@@ -507,3 +515,63 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
         replay.chronicle(pilot, bad, [1, 2], dry_run=False, passes=["world"], reuse=base,
                          caller_factory=lambda: pytest.fail("preflight should run before constructing a caller"))
     assert not bad.exists()
+
+
+
+@pytest.mark.parametrize("command", ["chronicle", "divine", "narrate", "swap"])
+def test_live_replay_is_blocked_before_opening_the_pilot(tmp_path, monkeypatch, command):
+    (tmp_path / "block-text.toml").write_text("PENDING-GEMINI", encoding="utf-8")
+    monkeypatch.setattr(replay.vctx, "PROMPTS", tmp_path)
+
+    def forbidden():
+        pytest.fail("caller constructed despite unfinished prompts")
+
+    missing, out = tmp_path / "missing", tmp_path / "out"
+    calls = {
+        "chronicle": lambda: replay.chronicle(missing, out, [1], dry_run=False, caller_factory=forbidden),
+        "divine": lambda: replay.divine(missing, out, [1], dry_run=False, caller_factory=forbidden, settings={}),
+        "narrate": lambda: replay.narrate(missing, out, 1),
+        "swap": lambda: replay.swap(missing, out, 1, "story"),
+    }
+    with pytest.raises(RuntimeError, match="PENDING-GEMINI.*block-text.toml"):
+        calls[command]()
+    assert not out.exists()
+
+
+def test_chronicle_cli_dry_run_assembles_saved_pilot_with_unfinished_prompt_labels(tmp_path, monkeypatch):
+    from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir
+    from test_world_passes import run, scripted
+
+    root = tmp_path / "private" / "pilot" / "saved"
+    wb, story = _copy_world_sandbox(root / "world")
+    _stage_structured_maps(wb)
+    run_dir = root / "runs" / "episode-001-day"
+    synthetic, div = _synthetic_episode_dir(run_dir, wb)
+    ep_dir = run_dir / "episode"
+    synthetic.rename(ep_dir)
+    write(run_dir / "diviner" / "divination.json", json.dumps(div))
+    assert run((wb, story, ep_dir, div), scripted())["validation"]["passed"]
+    write(root / "pilot.json", json.dumps({"episodes": [1]}))
+    original = tree(root)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("caller constructed during dry run")
+
+    revision = replay._git_revision()
+    shutil.copyfile(replay.config.REPO / "config.toml", tmp_path / "config.toml")
+    monkeypatch.setattr(replay.config, "REPO", tmp_path)
+    monkeypatch.setattr(replay, "_git_revision", lambda: revision)
+    monkeypatch.setattr(replay.chronicler, "_default_ollama_caller", forbidden)
+    prompts = tmp_path / "prompts"
+    shutil.copytree(replay.vctx.PROMPTS, prompts)
+    (prompts / "unfinished.md").write_text("PENDING-GEMINI", encoding="utf-8")
+    monkeypatch.setattr(replay.vctx, "PROMPTS", prompts)
+    assert replay.main(["chronicle", "--pilot", "saved", "--name", "preview", "--dry-run"]) == 0
+    out = tmp_path / "private" / "replays" / "preview"
+    assert json.loads((out / "replay.json").read_text(encoding="utf-8"))["results"][0]["status"] == "dry_run"
+    chron = out / "runs" / run_dir.name / "episode" / "chronicler"
+    for role in ("record", "growth"):
+        stem = f"chronicler-{role}-world"
+        assert next(iter(json.loads((chron / f"{stem}-schema.json").read_text(encoding="utf-8"))["properties"])) == "set_aside"
+        assert (chron / f"{stem}-prompt.txt").is_file()
+    assert tree(root) == original

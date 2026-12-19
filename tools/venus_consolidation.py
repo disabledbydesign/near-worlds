@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import venus_chronicler_drafts as vdrafts
+import config
 import venus_context as vctx
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
@@ -177,10 +178,6 @@ def settle_monitor(monitor: dict, group: Group, *, episode: int, outcome: str, c
 # Sources: each line's recorded experiences, from the resident's growth_history
 # ---------------------------------------------------------------------------
 
-def _norm(text: Any) -> str:
-    return " ".join(str(text or "").split()).casefold()
-
-
 def _merge(*lists: list) -> list[dict]:
     out: list[dict] = []
     for values in lists:
@@ -196,20 +193,7 @@ def line_sources(history: list[dict], group: Group, lines: list[str]) -> list[li
     A revision or fold carries its own experiences plus those of every line it replaced,
     so a line's sources reach back through earlier wordings.
     """
-    by_text: dict[str, list[dict]] = {}
-    for record in history or []:
-        if not isinstance(record, dict) or record.get("field") != group.field:
-            continue
-        change = record.get("change") if isinstance(record.get("change"), dict) else {}
-        own = change.get("experiences") if isinstance(change.get("experiences"), list) else []
-        operation = record.get("operation")
-        if operation in ("append", "promote"):
-            by_text[_norm(change.get("text"))] = _merge(by_text.get(_norm(change.get("text")), []), own)
-        elif operation in ("revise", "consolidate"):
-            earlier = [by_text.get(_norm(line), []) for line in record.get("before") or []]
-            earlier += [e for e in record.get("before_experiences") or [] if isinstance(e, list)]
-            by_text[_norm(change.get("text"))] = _merge(*earlier, own)
-    return [by_text.get(_norm(line), []) for line in lines]
+    return [item.get("experiences", []) for item in vgrowth.sheet_line_evidence(history, group.field, lines)]
 
 
 # ---------------------------------------------------------------------------
@@ -244,10 +228,28 @@ class Consolidation:
         values = items(character, group)
         self.knowledge = values if group.kind == "place_knowledge" else []
         self.lines = [item["description"] for item in self.knowledge] if group.kind == "place_knowledge" else values
-        self.sources = ([item.get("experiences") or [] for item in self.knowledge]
-                        if group.kind == "place_knowledge" else line_sources(history, group, self.lines))
-        cited = {e.get("episode_id") for src in self.sources for e in src if isinstance(e.get("episode_id"), str)}
-        cited.update(item["episode_id"] for item in self.knowledge if isinstance(item.get("episode_id"), str))
+        self.evidence_ctx = {"block_text": block_text, "block_text_used": set(),
+                             "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
+        evidence = ([{"experiences": item.get("experiences") or []} for item in self.knowledge]
+                    if self.knowledge else vgrowth.sheet_line_evidence(history, group.field, self.lines))
+        self.sources = [item.get("experiences") or [] for item in evidence]
+        self.shown_entries = []
+        cited = set()
+        for number, (line, sources) in enumerate(zip(self.lines, evidence), 1):
+            revision = sources.get("revision")
+            entry = vctx.chronicler_evidence_item(
+                self.evidence_ctx, {"number": number, "text": line, "experiences": sources.get("experiences") or []},
+                revision=revision)
+            cited.update(exp["episode_id"] for exp in entry["experiences"] if isinstance(exp, dict))
+            if revision:
+                label = vctx.chronicler_revision_highlight(self.evidence_ctx, revision)
+                cited.update(exp["episode_id"] for exp in entry[label]["experiences"])
+            if self.knowledge:
+                item = self.knowledge[number - 1]
+                entry.update({key: item[key] for key in ("kind", "heard_from", "episode_id") if key in item})
+                if isinstance(item.get("episode_id"), str):
+                    cited.add(item["episode_id"])
+            self.shown_entries.append(entry)
         # Recent IDs are citable only when the label that shows them is written.
         self.recent_ids = sorted(set(recent_ids)) if _label(block_text, "episodes_intro") else []
         self.authorized = cited | set(self.recent_ids)
@@ -263,14 +265,7 @@ class Consolidation:
         rules = _label(self.block_text, f"rules_{self.group.kind}")
         if rules:
             system.append(vctx.fill_placeholders(rules, placeholders))
-        entries = []
-        for number, (line, src) in enumerate(zip(self.lines, self.sources), 1):
-            entry = {"number": number, "text": line, "experiences": src}
-            if self.knowledge:
-                item = self.knowledge[number - 1]
-                entry.update({key: item[key] for key in ("kind", "heard_from", "episode_id") if key in item})
-            entries.append(entry)
-        entries = json.dumps(entries, ensure_ascii=False, indent=1)
+        entries = json.dumps(self.shown_entries, ensure_ascii=False, indent=1)
         heading = _label(self.block_text, "entries_heading")
         system.append(f"{heading}\n\n{entries}" if heading else entries)
         if self.recent_ids:
@@ -396,7 +391,8 @@ def run_group(consolidation: Consolidation, *, caller: Callable, call_with_retry
             check=consolidation.check, input_check=input_check, lookup_fields=[],
             resolve_lookups=lambda obj: [], preview=consolidation.preview, verify=True,
             max_verifications=max_verifications, change_fields=["revise"],
-            verify_instruction=consolidation.verify_instruction())
+            verify_instruction=consolidation.verify_instruction(),
+            render_staged=lambda changes: vctx.compact_chronicler_evidence(consolidation.evidence_ctx, changes))
     except vdrafts.DraftLoopError as exc:
         vworld._write(chron_dir / f"{group.stem}-held.json",
                       vworld._json({"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages}))

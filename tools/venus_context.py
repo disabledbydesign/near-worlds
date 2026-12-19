@@ -84,6 +84,15 @@ def _validate_context_modes(data: dict) -> None:
                 config.validate_perspective_mode(ref["mode"])
 
 
+def require_ready_prompts(prompts_dir: Path | None = None) -> None:
+    """Block live model runs while any prompt contains unfinished wording."""
+    root = prompts_dir if prompts_dir is not None else PROMPTS
+    pending = [path.relative_to(root).as_posix() for path in sorted(root.rglob("*"))
+               if path.is_file() and b"PENDING-GEMINI" in path.read_bytes()]
+    if pending:
+        raise RuntimeError("Live model run blocked by PENDING-GEMINI in prompts/: " + ", ".join(pending))
+
+
 def load_block_text(prompts_dir: Path | None = None) -> dict:
     return tomllib.loads(((prompts_dir or PROMPTS) / BLOCK_TEXT_FILE).read_text(encoding="utf-8"))
 
@@ -528,6 +537,62 @@ def _t_dropping(ctx: dict, key: str, slot: str, **values: Any) -> str:
               key, **values)
 
 
+def chronicler_evidence(ctx: dict, experiences: list[dict], *,
+                        earlier: list[dict] = (), history: list[dict] = ()) -> tuple[list[dict], list[dict], str]:
+    """Select recent evidence and one earlier episode for an optional revision highlight."""
+    def episode_number(exp: dict) -> int:
+        match = re.fullmatch(r"episode-(\d+)", str(exp.get("episode_id")))
+        return int(match[1]) if match else 0
+
+    limit = ctx["max_inline_experiences"]
+    recent = sorted(experiences, key=episode_number)[-limit:] if limit else []
+    highlight = sorted(earlier, key=episode_number)[-1:]
+    shown = {e["episode_id"] for e in recent + highlight}
+    omitted = len({e["episode_id"] for e in (*experiences, *earlier, *history)} - shown)
+    return recent, highlight, _t(ctx, "chronicler.experiences_omitted_note", omitted=omitted) if omitted else ""
+
+
+def chronicler_revision_highlight(ctx: dict, revision: dict) -> str:
+    """Render the earlier wording with the episode of its replacement when recorded."""
+    episode = revision.get("episode_id")
+    if episode:
+        return _t(ctx, "world_passes.revision_highlight", episode=episode, text=revision["text"])
+    return _t(ctx, "world_passes.revision_highlight_no_episode", text=revision["text"])
+
+
+def chronicler_evidence_item(ctx: dict, item: dict, *, revision: dict | None = None,
+                             history: list[dict] = (), key: str = "experiences") -> dict:
+    """Project an evidence-bearing item for a prompt, leaving its store intact."""
+    # Older developing notes can carry earlier wording alongside their current text.
+    revisions = [old for old in item.get("history") or [] if isinstance(old, dict) and old.get("text")]
+    if revisions and revision is None:
+        revision = revisions[-1]
+        history = [*history, *(exp for old in revisions[:-1] for exp in old.get("experiences") or [])]
+        item = {field: value for field, value in item.items() if field != "history"}
+    recent, highlight, omitted = chronicler_evidence(
+        ctx, item.get(key) or [], earlier=(revision or {}).get("experiences") or [], history=history)
+    shown = {**item, key: [*recent, *([omitted] if omitted else [])]}
+    if revision:
+        shown[chronicler_revision_highlight(ctx, revision)] = {"experiences": highlight}
+    return shown
+
+
+def compact_chronicler_evidence(ctx: dict, value: Any) -> Any:
+    """Limit nested evidence in staged operations and standing map entries."""
+    if isinstance(value, list):
+        return [compact_chronicler_evidence(ctx, item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {key: (chronicler_evidence_item(ctx, {key: item}, key=key)[key]
+                  if key in ("experiences", "experiences_append") and isinstance(item, list)
+                  else compact_chronicler_evidence(ctx, item))
+            for key, item in value.items()}
+
+
+def chronicler_citations(experiences: list[dict]) -> str:
+    return "; ".join(f"{exp['episode_id']}: {exp['experience']}" for exp in experiences)
+
+
 def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
     if ctx.get("seed_override") is not None:
         return ctx["seed_override"].strip(), "injected seed override", {}
@@ -600,6 +665,13 @@ def _recent_happening_kinds(ctx: dict, episodes: list[dict]) -> str:
             + "\n" + "\n".join(items))
 
 
+def _records_include_diviner_output(ctx: dict, records: list[dict]) -> bool:
+    markers = {ctx["block_text"]["world_digest"][key] for key in ("caught", "not_caught")}
+    return any(record.get("text") and (
+        ((record.get("details") or {}).get("divination") or {}).get("happenings")
+        or markers.intersection(record["text"].splitlines())) for record in records)
+
+
 def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     meta: dict[str, Any] = {}
     if ctx.get("role") == "diviner" and not ctx.get("story_so_far"):
@@ -636,7 +708,8 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         ]
         if digests:
             sections.append(_t(ctx, "diviner_story.recent") + "\n\n" + "\n\n".join(digests))
-        return "\n\n".join(sections), "world ledger (standing state and recent world digests)", {}
+        return "\n\n".join(sections), "world ledger (standing state and recent world digests)", {
+            "has_diviner_output": bool(kinds) or _records_include_diviner_output(ctx, recent)}
     if ctx.get("story_so_far"):
         raw = ctx["story_so_far"].strip()
         source = ctx.get("story_so_far_source") or "given story state"
@@ -654,6 +727,11 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         if removed:
             ctx["withheld"].append("Macro emerging_themes withheld from Narrator (Diviner and Chronicler only)")
     return raw, source, meta
+
+
+def _has_diviner_output(divination: dict) -> bool:
+    return any(divination.get(key) for key in
+               ("episode_weave", "tonights_weave", "venus_message", "sky_and_weather", "happenings"))
 
 
 def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
@@ -682,7 +760,8 @@ def _gen_narrator_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         sections.append(_t(ctx, "narrator_story.open_mysteries") + "\n\n" + "\n".join("- " + item for item in items))
     if ledger.get("active_deep_signal"):
         sections.append(_t(ctx, "narrator_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
-    return "\n\n".join(sections) or _t(ctx, "narrator_story.empty"), "world ledger (scene-relevant standing state)", {}
+    return "\n\n".join(sections) or _t(ctx, "narrator_story.empty"), "world ledger (scene-relevant standing state)", {
+        "has_diviner_output": _has_diviner_output(ctx["divination"])}
 
 
 def _subset_layout_prose(known: list[str], places_toml: dict[str, dict]) -> str:
@@ -1684,10 +1763,28 @@ def _gen_seed_cast_overview(ctx: dict) -> tuple[str, str, dict]:
     )
 
 
-def _numbered_chronicler_items(ctx: dict, items: list[str], soft_threshold: int, indent: str = "") -> list[str]:
+def _numbered_chronicler_items(ctx: dict, items: list[str], soft_threshold: int, indent: str = "",
+                               *, field: str) -> list[str]:
     if not items:
         return [f"{indent}None yet."]
-    out = [f"{indent}{idx}. {item}" for idx, item in enumerate(items, 1)]
+    from venus_growth_contract import sheet_line_evidence
+
+    history = ctx["chronicler_data"].get("growth_history") or []
+    sources = sheet_line_evidence(history, field, items)
+    out = []
+    for idx, (item, source) in enumerate(zip(items, sources), 1):
+        out.append(f"{indent}{idx}. {item}")
+        if source:
+            revision = source.get("revision") or {}
+            recent, earlier, omitted = chronicler_evidence(ctx, source["experiences"], earlier=revision.get("experiences") or [])
+            if recent:
+                out.append(indent + _t(ctx, "world_entry_labels.episodes", citations=chronicler_citations(recent)))
+            if revision:
+                out.append(indent + chronicler_revision_highlight(ctx, revision))
+                if earlier:
+                    out.append(indent + _t(ctx, "world_entry_labels.episodes", citations=chronicler_citations(earlier)))
+            if omitted:
+                out.append(indent + omitted)
     if len(items) > soft_threshold:
         out.append(
             f"{indent}"
@@ -1713,13 +1810,13 @@ def _gen_chronicler_resident_dossier(ctx: dict) -> tuple[str, str, dict]:
     pers_tbl = ch.get("personality") or {}
     emergent = pers_tbl.get("emergent_traits") or []
     lines.append("### Current numbered `emergent_traits` (soft consolidation threshold: 15)")
-    lines.extend(_numbered_chronicler_items(ctx, emergent, 15))
+    lines.extend(_numbered_chronicler_items(ctx, emergent, 15, field="emergent_traits"))
     lines.append("")
 
     if res_id == "inkblob":
         forms = (ch.get("body") or {}).get("form_vocabulary") or []
         lines.append("### Current numbered `form_vocabulary` (soft consolidation threshold: 25)")
-        lines.extend(_numbered_chronicler_items(ctx, forms, 25))
+        lines.extend(_numbered_chronicler_items(ctx, forms, 25, field="form_vocabulary"))
         lines.append("")
 
     world_tbl = ch.get("world") or {}
@@ -1730,7 +1827,7 @@ def _gen_chronicler_resident_dossier(ctx: dict) -> tuple[str, str, dict]:
 
     knowledge = world_tbl.get("knowledge") or []
     lines.append("### Current numbered `world.knowledge` (soft consolidation threshold: 25)")
-    lines.extend(_numbered_chronicler_items(ctx, knowledge, 25))
+    lines.extend(_numbered_chronicler_items(ctx, knowledge, 25, field="world_knowledge"))
     lines.append("")
 
     rels = ch.get("relationships") or {}
@@ -1744,7 +1841,7 @@ def _gen_chronicler_resident_dossier(ctx: dict) -> tuple[str, str, dict]:
                 lines.append(f"  - `regard`: {r['regard']}")
             ways = r.get("ways") or []
             lines.append("  - numbered `ways`:")
-            lines.extend(_numbered_chronicler_items(ctx, ways, 15, indent="    "))
+            lines.extend(_numbered_chronicler_items(ctx, ways, 15, indent="    ", field=f"relationship_updates.{other}.ways"))
     else:
         lines.append("None yet (stranger to all other residents).")
     lines.append("")
@@ -1912,7 +2009,9 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         "Residents' private end-of-episode journals and secret inner thoughts withheld from World Chronicler (except outward Anglerfish deep_signal)"
     )
     ctx["withheld"].append("The Diviner's guesses about which residents might notice or take part are withheld")
-    return "\n".join(lines), f"episode {ep_num} world continuity input", {"episode": ep_num}
+    return "\n".join(lines), f"episode {ep_num} world continuity input", {
+        "episode": ep_num, "has_diviner_output": (_has_diviner_output(div)
+                                                  or _records_include_diviner_output(ctx, cd.get("prior_world_episodes") or []))}
 
 
 def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
@@ -2187,6 +2286,7 @@ def assemble_context(
         "withheld": withheld,
         "block_text": block_text,
         "block_text_used": set(),
+        "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3),
         "block_def": {},
     }
 
@@ -2219,6 +2319,11 @@ def assemble_context(
                 f"Block {block_id!r} (visibility={sorted(allowed)}) is not permitted in "
                 f"context {context_name!r} (audience={sorted(audience)})"
             )
+
+        if bdef.get("requires_diviner_output") and not any(
+                block.meta.get("has_diviner_output") for block in rendered_blocks):
+            skipped_optional.append(block_id)
+            continue
 
         kind = bdef["kind"]
         heading = fill_placeholders(bdef["heading"], fills) if bdef.get("heading") else None

@@ -59,7 +59,7 @@ def _change_items(response: dict, *, record: bool,
     if not record:
         for rel in response["relationship_updates"]:
             before = len(out)
-            for op in ("regard", "ways_append", "ways_revise", "ways_remove", "closeness_delta"):
+            for op in ("regard", "ways_append", "ways_attach_experience", "ways_revise", "ways_remove", "closeness_delta"):
                 value = rel[op]
                 if op in ("regard", "closeness_delta"):
                     if value is not None:
@@ -89,7 +89,7 @@ def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence
         field, op, value = change["field"], change["operation"], copy.deepcopy(change["value"])
         if field == "relationship_updates":
             who = change["who"]
-            rel = relationships.setdefault(who, {"who": who, "regard": None, "ways_append": [],
+            rel = relationships.setdefault(who, {"who": who, "regard": None, "ways_append": [], "ways_attach_experience": [],
                                                "ways_revise": [], "ways_remove": [], "closeness_delta": None})
             if op == "create":
                 continue
@@ -145,16 +145,21 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
                          change_fields: Sequence[str] | None = None,
                          whole_fields: Sequence[str] = (),
                          verify_instruction: str = RESIDENT_VERIFY_INSTRUCTION,
-                         material_heading: str = RESIDENT_MATERIAL_HEADING) -> tuple[dict, float, list[dict]]:
+                         material_heading: str = RESIDENT_MATERIAL_HEADING,
+                         route_reply: Callable | None = None,
+                         render_staged: Callable = list,
+                         set_aside_hint: str = "") -> tuple[dict, float, list[dict]]:
     """Stage only new changes each round; no state is persisted before confirmation.
 
     ``change_fields`` lists the staged change fields explicitly (world passes);
     ``whole_fields`` are complete values taken from the latest reply (such as
     the deep signal) and count as a change whenever they differ from the
-    previous reply. ``verify_instruction`` is sent verbatim on each preview check.
+    previous reply. Each preview check sends ``verify_instruction`` with any ``set_aside_hint``
+    appended as a parenthetical.
     ``lookup_fields`` may be empty for a call that offers no lookups (consolidation).
     Validated set-aside notes are returned with the confirmed reply for reporting.
-    They are never given change IDs or included in previews or confirmation checks.
+    They never get change IDs or affect confirmation. ``route_reply`` can return a revised
+    reply and automatically routed notes, which are also shown in that pass's preview.
     """
     if not messages or not isinstance(messages[0], dict) or messages[0].get("role") != "system":
         raise ValueError("draft loop needs a system message")
@@ -162,6 +167,8 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         raise ValueError("max_verifications must be a positive integer")
     if len(set(lookup_fields)) != len(lookup_fields):
         raise ValueError("lookup fields must be distinct")
+    if set_aside_hint:
+        verify_instruction += f" ({set_aside_hint})"
     base = copy.deepcopy(messages)
     current = copy.deepcopy(base)
     staged: list[dict] = []
@@ -173,6 +180,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
     last_reply = None
     confirmed_repeats: list[str] = []
     set_aside: dict[tuple[str, str], dict] = {}
+    auto_set_aside: dict[tuple[str, str], dict] = {}
 
     def items_of(obj):
         return _change_items(obj, record=not verify, fields=change_fields)
@@ -200,7 +208,12 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         for field, op, value, who in items_of(obj):
             # A word-for-word resend of a staged change carries nothing new: treat it as a
             # confirmation of that change (logged once validated), not as a conflicting repeat.
-            same = next((prev["id"] for prev in proposed if prev["field"] == field and prev["operation"] == op
+            is_attach = op in ("attach_experience", "ways_attach_experience")
+            # One resend from an earlier round confirms the attachment. Two
+            # attachments in the same reply must reach the target validator.
+            candidates = (prev for prev in proposed
+                          if not is_attach or (prev in staged and prev["id"] not in repeats))
+            same = next((prev["id"] for prev in candidates if prev["field"] == field and prev["operation"] == op
                          and prev["value"] == value and prev.get("who") == who), None)
             if same is not None:
                 if same not in repeats:
@@ -230,7 +243,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         if errors:
             return errors
         try:
-            _, combined, _, _ = candidate(obj)
+            _, combined, _, _ = candidate(route_reply(obj)[0] if route_reply else obj)
         except (TypeError, KeyError, ValueError) as exc:
             return [str(exc)]
         return check(combined)
@@ -249,9 +262,12 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         errors = check_response(parsed)
         if errors:
             raise DraftLoopError(f"{label}: draft failed validation: " + "; ".join(errors), reply=parsed, messages=current, errors=errors)
-        proposed, combined, repeats, added = candidate(parsed)
-        for item in parsed.get("set_aside", []):
+        routed, auto_notes = route_reply(parsed) if route_reply else (parsed, [])
+        proposed, combined, repeats, added = candidate(routed)
+        for item in [*routed.get("set_aside", []), *auto_notes]:
             set_aside.setdefault((item["bucket"], item["note"]), dict(item))
+        for item in auto_notes:
+            auto_set_aside.setdefault((item["bucket"], item["note"]), dict(item))
         for same in repeats:
             if same not in confirmed_repeats:
                 confirmed_repeats.append(same)
@@ -265,7 +281,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         if not has_requests and (not verify or (reviewing and not changed)):
             combined.pop("withdraw_staged_changes", None)
             if set_aside or "set_aside" in parsed:
-                combined["set_aside"] = list(set_aside.values())
+                combined = {"set_aside": list(set_aside.values()), **combined}
             return combined, round(elapsed, 1), current
         if has_requests:
             try:
@@ -277,8 +293,9 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         try:
             draft = _draft_without_requests(combined, lookup_fields)
             draft.pop("withdraw_staged_changes", None)
-            draft.pop("set_aside", None)
-            payload = json.dumps({"staged_changes": staged, "preview": preview(draft)}, ensure_ascii=False, indent=2)
+            if auto_set_aside:
+                draft["set_aside"] = list(auto_set_aside.values())
+            payload = json.dumps({"staged_changes": render_staged(staged), "preview": preview(draft)}, ensure_ascii=False, indent=2)
             material = json.dumps(results, ensure_ascii=False, indent=2)
         except Exception as exc:
             raise DraftLoopError(f"{label}: cannot prepare the draft preview: {exc}", reply=parsed, messages=current, kind="preview") from exc
