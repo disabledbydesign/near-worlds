@@ -87,6 +87,64 @@ def run(sandbox, caller, **kw):
                                  apply=True, no_embed=True, caller=caller, verbose=False, **kw)
 
 
+def test_applied_carry_chain_and_archive_rewind(sandbox, tmp_path, monkeypatch):
+    import venus_carry as carry
+    import venus_dice as dice
+
+    wb, story, _, sample = sandbox
+    places = vctx.load_places(wb)
+    rules = dice.load_rules()
+    rules["returning_threads"]["chance"] = 1
+    rules["carry_over"]["second_night_chance"] = 0
+    monkeypatch.setattr(dice, "load_rules", lambda: rules)
+    lingering_id = "episode-001/happening-1"
+    ledgers = []
+    for number in (1, 2, 3):
+        before = vchron.load_ledger(story)
+        night = carry.prepare_night(before, places, seed=number, rolled_place_count=0)
+        assert lingering_id in [h["happening_id"] for h in night.carried] if number > 1 else not night.carried
+        assert bool(night.returning_thread) is (number == 2)
+        draft = copy.deepcopy(sample)
+        targets = [p for p in night.allowed_places if p != "The Porch"][:2]
+        if night.returning_thread:
+            targets.append(night.returning_thread["place"])
+            draft["happenings"].append(copy.deepcopy(draft["happenings"][0]))
+        for index, (h, place) in enumerate(zip(draft["happenings"], targets), 1):
+            h.update(name=f"Warm timber {number}-{index}", where=place,
+                     how_it_can_be_sensed=[{"from": place, "what": "Damp warmth.", "edge": "Warmth."}])
+        ep_dir = tmp_path / f"carry-episode-{number}"
+        ep_dir.mkdir()
+        closing = {draft["happenings"][0]["name"]: dice.LINGER_TURN} if number == 1 else {}
+        (ep_dir / "episode.json").write_text(json.dumps({
+            "episode": number, "perspective_mode": "multinatural", "dice_seed": number,
+            "rounds": [], "residents": {}, "active_residents": [], "unengaged_closing_turns": closing,
+        }), encoding="utf-8")
+        setup_file = ep_dir / "diviner-run.json"
+        setup_file.write_text(json.dumps(night.audit()), encoding="utf-8")
+        record = empty_record()
+        if number == 1:
+            record["world_entries"]["append"] = [
+                {"gone_in": "until_changed", "text": "A glazed pot rested on the porch.",
+                 "where": [{"type": "place", "id": "The Porch"}], "experiences": source()}]
+        result = vchron.run_chronicler(ep_dir=ep_dir, divination=draft, worldbuilding=wb, story_dir=story,
+                                      apply=True, no_embed=True, caller=scripted(record), verbose=False,
+                                      rerender_transcript=False, diviner_run=setup_file)
+        assert result["mode"] == "applied"
+        ledger = vchron.load_ledger(story)
+        ledgers.append(ledger)
+        audit = json.loads((ep_dir / "chronicler" / "run.json").read_text(encoding="utf-8"))
+        rolls = json.loads((ep_dir / "chronicler" / "dice-rolls.json").read_text(encoding="utf-8"))
+        assert audit["dice_rolls"] == rolls["rolls"]
+
+    assert lingering_id not in [h["happening_id"] for h in ledgers[2]["live_happenings"]]
+    assert ledgers[1]["last_returning_thread"]["entry_id"] == "we-001"
+    assert ledgers[2]["last_returning_thread"] is None
+    assert not any(h["from_episode"] == 2 and h["resumed"]["where"] == "The Porch"
+                   for h in ledgers[1]["live_happenings"])
+    vchron.restore_archive_before(story, wb, 3)
+    assert vchron.load_ledger(story) == ledgers[1]
+
+
 DOCK_ENTRY = {"gone_in": "until_changed", "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
 MYSTERY = {"question": "Why does the lantern glass answer the mist?", "experiences": source()}
@@ -551,13 +609,15 @@ def test_world_notes_and_faded_mysteries_stay_out_of_other_contexts(monkeypatch)
                                                         {**QUIET_NOTE, "text": "QUIET_WORLD_NOTE_MARK"}]}
     monkeypatch.setattr(vchron, "load_ledger", lambda story: copy.deepcopy(ledger))
     diviner = vctx.assemble_context("diviner.system").verbatim
-    assert "OPEN_MYSTERY_MARK" in diviner and "DIGEST_ONE" in diviner
+    full = vctx.assemble_context("diviner.continuity_record").verbatim
+    assert "OPEN_MYSTERY_MARK" not in diviner and "DIGEST_ONE" not in diviner
+    assert "OPEN_MYSTERY_MARK" in full and "DIGEST_ONE" in full
     narrator = vctx.assemble_context("narrator.system", active_residents=["cat"], divination=vn.sample_divination()).verbatim
     assert "OPEN_MYSTERY_MARK" in narrator
     residents = [vctx.assemble_context(name, resident_id="cat").verbatim
                  for name in ("resident.system", "resident.opening", "resident.journal")]
     story = vctx.assemble_context("chronicler.story").verbatim
-    for text in (diviner, narrator, story, *residents):
+    for text in (diviner, full, narrator, story, *residents):
         for mark in ("WORLD_NOTE_MARK", "FADED_MYSTERY_MARK"):
             assert mark not in text
     world_md = vchron.render_world_state_md(vctx.load_block_text(), episode_num=1, world_entries=[],
@@ -1092,6 +1152,7 @@ def test_world_record_rejects_removed_attachment_operation(tmp_path):
 
 def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     import re
+    import textwrap
     import tomllib
 
     _, _, ep_dir, _ = sandbox
@@ -1101,6 +1162,7 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     presence, record = presence_and_record.split("3. **`prompts/roles/chronicler-record-world.md`", 1)
     prompts_dir = vctx.PROMPTS
     record_prompt = (ep_dir / "chronicler" / "chronicler-record-world-prompt.txt").read_text(encoding="utf-8")
+    plan = (vworld.config.REPO / "docs" / "pilot6-tuning-plan.md").read_text(encoding="utf-8")
 
     def blocks(source, language, indent):
         margin = " " * indent
@@ -1110,7 +1172,12 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
         ]
 
     for block in blocks(record, "markdown", 5) + blocks(record, "json", 5):
+        if block.startswith("Light, sheen, glow"):
+            continue
         assert block in record_prompt
+    duration = next(block for block in blocks(plan.split("### P6-6.", 1)[1], "markdown", 3)
+                    if block.startswith("- **Ask one plain question"))
+    assert "\n".join("  " + line for line in duration.splitlines()) in record_prompt
     assert "attach_experience" not in record_prompt
 
     section = drafts.split("\n## 24.", 1)[1].split("\n## ", 1)[0]
@@ -1119,17 +1186,26 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     expected_job = "\n".join(line[3:] for line in job.splitlines()) + "\n"
     assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_text(encoding="utf-8") == expected_job
     growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
-    [bullet] = blocks(mystery, "markdown", 0)
     [example] = blocks(revision, "markdown", 3)
+    bullet = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- **`open_mysteries`**"))
     assert bullet in growth_job
     promotion = next(i for i, line in enumerate(growth_job) if line.startswith("- Promoting an eligible world note after review"))
     assert growth_job[promotion + 1] == example
 
     labels = vctx.load_block_text()
     new_labels = set()
+    mystery_label = next(line.strip() for line in plan.splitlines() if line.strip().startswith("mystery_revise_single_target = "))
+    superseding = tomllib.loads(mystery_label)
     for block in blocks(presence_24, "toml", 3) + blocks(revision, "toml", 3) + blocks(reveals, "toml", 0):
         for table, entries in tomllib.loads(block).items():
             new_labels.update(entries)
-            assert all(labels[table][key] == value for key, value in entries.items())
+            assert all(labels[table][key] == superseding.get(key, value) for key, value in entries.items())
     [block] = blocks(presence, "toml", 3)
     assert all(labels["world_passes"][key] == value for key, value in tomllib.loads(block).items() if key not in new_labels)
+    for prefix, section in (("# Under [world_passes]", "### P6-8."),
+                            ("signal_delivered = ", "### 6.1."),
+                            ("returning_thread_heading = ", "### 6.5.")):
+        candidates = re.findall(r"(?ms)^ *```toml\n(.*?)^ *```$", plan.split(section, 1)[1])
+        draft = next(textwrap.dedent(block) for block in candidates if block.lstrip().startswith(prefix))
+        approved = tomllib.loads(draft)
+        assert {key: labels["world_passes"][key] for key in approved} == approved

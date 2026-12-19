@@ -124,6 +124,7 @@ def world_entries_settings() -> dict:
         "phenomenon_fade_after_unseen": 2,
         "near_duplicate_threshold": 0.88,
         "near_duplicate_note_threshold": 0.82,
+        "returning_thread_match_threshold": 0.75,
         **_merged_section("world_entries"),
     }
     override = os.environ.get(PHENOMENON_FADE_ENV)
@@ -135,7 +136,7 @@ def world_entries_settings() -> dict:
     span = settings["phenomenon_fade_after_unseen"]
     if not isinstance(span, int) or isinstance(span, bool) or span < 1:
         raise ValueError("[world_entries].phenomenon_fade_after_unseen must be a positive integer")
-    for key in ("near_duplicate_threshold", "near_duplicate_note_threshold"):
+    for key in ("near_duplicate_threshold", "near_duplicate_note_threshold", "returning_thread_match_threshold"):
         value = settings[key]
         if type(value) not in (int, float) or not 0 < value <= 1:
             raise ValueError(f"[world_entries].{key} must be greater than 0 and at most 1")

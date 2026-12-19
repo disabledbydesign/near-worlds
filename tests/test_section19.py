@@ -308,8 +308,14 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
     for heading, filename in (("19.1", "narrator-resolve.md"), ("19.2", "diviner-job.md")):
         draft = section.split(f"### {heading} ", 1)[1]
         replacement = re.search(r"```markdown\n(.*?)\n +```", draft, re.S)[1]
-        cut = "\n".join(line[3:] for line in replacement.splitlines() if "- `sensed_by_place`:" not in line)
-        assert cut in (root / "prompts/roles" / filename).read_text(encoding="utf-8")
+        cut = "\n".join(line[3:] for line in replacement.splitlines()
+                        if "- `sensed_by_place`:" not in line and "- `venus_message`:" not in line).strip()
+        job = (root / "prompts/roles" / filename).read_text(encoding="utf-8")
+        assert cut in job
+        if heading == "19.2":
+            plan = (root / "docs/pilot6-tuning-plan.md").read_text(encoding="utf-8")
+            venus = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- `venus_message`:"))
+            assert venus in job
 
 def test_hides_caps_next_round_and_fades_ends_happening(tmp_path, monkeypatch):
     place = "The Study"

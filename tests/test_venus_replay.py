@@ -442,8 +442,9 @@ def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, rea
     assert labels['recent_kinds_intro'] + '\n- Episode 1: tender; comic\n\n' in systems[1]
     # The configured window (2) holds Episodes 1 and 2 before Episode 3.
     assert labels['recent_kinds_intro'] + '\n- Episode 1: tender; comic\n- Episode 2: eerie\n\n' in systems[2]
-    # The pilot's own digests stay; only the kinds come from the replay.
-    assert 'Pilot digest 1.' in systems[1] and 'Pilot digest 2.' in systems[2]
+    assert 'Pilot digest 1.' not in systems[1] and 'Pilot digest 2.' not in systems[2]
+    assert 'Pilot digest 1.' in (out / 'ep002-diviner/diviner-record-full.txt').read_text(encoding='utf-8')
+    assert 'Pilot digest 2.' in (out / 'ep003-diviner/diviner-record-full.txt').read_text(encoding='utf-8')
     assert [json.loads(m[1]['content'].split('\n\n', 1)[1])['note'] for m in calls] == ['READING_1', 'READING_2', 'READING_3']
     ep2 = out / 'ep002-diviner'
     handoff = json.loads((ep2 / 'divination.json').read_text(encoding='utf-8'))
@@ -453,7 +454,8 @@ def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, rea
     assert handoff['sky_weather'] != json.loads((out / 'ep001-diviner/divination.json').read_text(encoding='utf-8'))['sky_weather']
     assert handoff['dice_seed'] == 102
     assert meta['chained'][1]['rolled_places'] == ['The Shore']
-    place_roll = json.loads((ep2 / 'dice-rolls.json').read_text(encoding='utf-8'))['rolls'][-1]
+    place_roll = next(roll for roll in json.loads((ep2 / 'dice-rolls.json').read_text(encoding='utf-8'))['rolls']
+                      if roll['kind'] == 'starting_place')
     assert place_roll['inputs']['recent_places'] == ['The Dock']  # replay, not the pilot's original Shore
     assert place_roll['inputs']['weights'] == {'The Shore': 1}
     assert json.loads((ep2 / 'raw-response.json').read_text(encoding='utf-8'))['message']['content'] == json.dumps(replies[1])

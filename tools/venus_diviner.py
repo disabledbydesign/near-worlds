@@ -27,11 +27,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_activity as va  # noqa: E402
-import venus_dice as vdice  # noqa: E402
+import venus_carry as carry  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_chronicler as chronicler  # noqa: E402
 import venus_continuity_checks as continuity_checks  # noqa: E402
+from venus_memory import OllamaEmbedder  # noqa: E402
 import venus_reach
 
 REPO = va.REPO
@@ -56,10 +57,11 @@ HAPPENING_FIELDS = (
 )
 
 
-def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None) -> dict:
+def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None,
+                 allowed_places: list | None = None, expected_count: int | None = 2) -> dict:
     """The reply's shape. Each happening says what can be sensed of it from which of the seed's
     places, so code can tell each resident only what reaches it where it is."""
-    place = {"type": "string", "enum": places}
+    place = {"type": "string", "enum": places if allowed_places is None else allowed_places}
     field = lambda f: (place if f == "where" else
                        {"type": "array", "items": {"type": "string"}} if f == "carries" else
                        {"type": "array", "items": {"type": "object", "properties": {
@@ -71,13 +73,15 @@ def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None)
         venus_message = {"type": "string", "minLength": 1, "pattern": r"\S"}
     elif venus_visible is False:
         venus_message = {"type": "null"}
+    bounds = {"minItems": expected_count, "maxItems": expected_count} if expected_count is not None else {}
     return {
         "type": "object",
         "properties": {
             "episode_weave": {"type": "string"},
             "venus_message": venus_message,
             "sky_and_weather": {"type": "string"},
-            "happenings": {"type": "array", "items": {"type": "object", "properties": {
+            "happenings": {"type": "array", **bounds,
+                           "items": {"type": "object", "properties": {
                 f: field(f) for f in HAPPENING_FIELDS}, "required": list(HAPPENING_FIELDS)}},
         },
         "required": ["episode_weave", "venus_message", "sky_and_weather", "happenings"],
@@ -91,16 +95,7 @@ def recent_starting_places(story_dir: Path, window: int) -> list[str]:
     """Read the places that centered happenings in the last `window` world episodes."""
     if window <= 0:
         return []
-    ledger = chronicler.load_ledger(story_dir)
-    episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
-    places = {}
-    for record in episodes[-window:]:
-        happenings = ((record.get("details") or {}).get("divination") or {}).get("happenings") or []
-        for happening in happenings:
-            where = happening.get("where") if isinstance(happening, dict) else None
-            if isinstance(where, str) and where.strip():
-                places[where.strip()] = None
-    return list(places)
+    return carry.recent_starting_places(carry.world_episodes(chronicler.load_ledger(story_dir)), window)
 
 
 def map_places(worldbuilding: Path) -> list[str]:
@@ -108,24 +103,21 @@ def map_places(worldbuilding: Path) -> list[str]:
     return [name for name in vctx.load_places(worldbuilding) if not name.startswith("_")]
 
 
-def roll_starting_places(dice: vdice.Dice, places: list[str], story_dir: Path, *,
-                         count: int | None = None) -> list[str]:
-    if count is None:
-        count = vdice.rule(dice.rules, "starting_places.count")
-    if count <= 0:
-        return []
-    window = vdice.rule(dice.rules, "starting_places.cooldown_episodes")
-    return dice.starting_places(places, recent_places=recent_starting_places(story_dir, window), count=count)
-
-
 def roll_episode_sky(story_dir: Path, *, seed: int | None = None, late_night: bool = False,
-                     previous_sky: dict | None = None) -> tuple[vdice.Dice, dict]:
-    if previous_sky is None:
-        ledger = chronicler.load_ledger(story_dir)
-        episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
-        previous_sky = ((episodes[-1].get("details") or {}).get("divination") or {}) if episodes else {}
-    dice = vdice.Dice(seed=seed)
-    return dice, dice.roll_episode_sky(late_night=late_night, previous_weather=previous_sky.get("sky_weather"))
+                     previous_sky: dict | None = None):
+    episodes = carry.world_episodes(chronicler.load_ledger(story_dir)) if previous_sky is None else []
+    return carry.roll_sky(episodes, seed=seed, late_night=late_night, previous_sky=previous_sky)
+
+
+def thread_embedder() -> OllamaEmbedder:
+    settings = config.embedding_settings()
+    return OllamaEmbedder(model=settings["model"], url=settings["url"], num_gpu=0)
+
+
+def night_schema(places: dict, night: carry.NightSetup) -> dict:
+    return build_schema([name for name in places if not name.startswith("_")],
+                        reaches=places.get("_reaches", {}), venus_visible=night.sky["venus_visible"],
+                        allowed_places=night.allowed_places, expected_count=night.expected_count)
 
 
 def add_episode_sky(reply: dict, sky: dict) -> tuple[dict, list[dict]]:
@@ -197,6 +189,7 @@ def assemble_diviner_system(
     perspective_mode: str | None = None,
     sky: dict | None = None,
     rolled_places: list[str] | None = None,
+    night: carry.NightSetup | None = None,
 ) -> vctx.AssembledPrompt:
     """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
 
@@ -211,13 +204,26 @@ def assemble_diviner_system(
         story_so_far=story_so_far,
         seed_override=seed_override,
         perspective_mode=perspective_mode,
-        divination=sky,
-        rolled_places=rolled_places,
+        divination=night.sky if night else sky,
+        rolled_places=night.rolled_places if night else rolled_places,
+        night_setup=night.audit() if night else None,
     )
 
 
+def save_diviner_records(assembled, *, worldbuilding, story_dir, out_dir, mode):
+    trimmed = next((b.text for b in assembled.blocks if b.block_id == "diviner_story_so_far"), "")
+    full = vctx.assemble_context("diviner.continuity_record", worldbuilding=worldbuilding,
+                                story_dir=story_dir, perspective_mode=mode).verbatim.strip()
+    if out_dir is not None:
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "diviner-record-trimmed.txt").write_text(trimmed + "\n", encoding="utf-8")
+        (out_dir / "diviner-record-full.txt").write_text(full + "\n", encoding="utf-8")
+    return full
+
+
 def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir, mode, dry_run=False, caller=None, diagnostics_root=None):
-    record = next(b.text for b in assembled.blocks if b.block_id == "diviner_story_so_far")
+    record = save_diviner_records(assembled, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=out_dir, mode=mode)
     ledger = chronicler.load_ledger(story_dir)
     episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
     draft = [{k: h[k] for k in ("name", "where", "what_begins", "what_it_leaves_open", "how_it_can_be_sensed") if k in h}
@@ -266,7 +272,7 @@ def reading_terms(reading: dict, step2_packet: dict | None, seed: str, handle: s
 
 
 def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
-          rolled_places: list[str] = ()) -> dict:
+          rolled_places: list[str] = (), *, expected_count: int = 2, live_places=(), returning_thread=None) -> dict:
     currents = {c.get("name") for c in reading.get("venus_currents", [])}
     happenings = output.get("happenings", [])
     texts = {k: output.get(k) or "" for k in ("episode_weave", "venus_message", "sky_and_weather")}
@@ -284,6 +290,7 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
     prompt_tokens = response.get("prompt_eval_count") or 0
     results = {
         "happening_count": len(happenings),
+        "expected_happening_count": expected_count,
         "unknown_currents_carried": sorted({c for h in happenings for c in h.get("carries", [])} - currents),
         "currents_not_carried": sorted(currents - {c for h in happenings for c in h.get("carries", [])}),
         "possible_leaks": leaks,
@@ -299,7 +306,7 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
     results["sensed_from_nowhere"] = [h.get("name") for h in happenings if not h.get("how_it_can_be_sensed")]
     if results["sensed_from_nowhere"]:
         problems.append("sensed_from_nowhere")
-    if not 3 <= len(happenings) <= vdice.MAX_HAPPENINGS:
+    if len(happenings) != expected_count:
         problems.append("happening_count")
     if prompt_tokens >= num_ctx * 0.9:
         problems.append("prompt_near_context_limit")
@@ -310,7 +317,27 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
     results["rolled_places"] = {"rolled": list(rolled_places),
                                 "matched": [place for place in rolled_places if place in centers],
                                 "missed": [place for place in rolled_places if place not in centers]}
+    thread_indices = carry.returning_indices(happenings, returning_thread)
+    returning_place = returning_thread["place"] if returning_thread else None
+    fresh = [h.get("where") for i, h in enumerate(happenings) if i not in thread_indices[:1]]
+    results["placement"] = {
+        "shared_new_places": list(dict.fromkeys(p for p in fresh if p and fresh.count(p) > 1)),
+        "returning_thread_missing": returning_place if not thread_indices else None,
+        "returning_thread_multiple": returning_place if len(thread_indices) > 1 else None,
+        "live_places": [place for place in live_places if place in centers],
+        "rolled_places_missed": results["rolled_places"]["missed"],
+    }
     return results
+
+
+def check_night(reading, output, response, num_ctx, terms, night):
+    checks = check(reading, output, response, num_ctx, terms, night.rolled_places,
+                   expected_count=night.expected_count, live_places=night.live_places,
+                   returning_thread=night.returning_thread)
+    diagnostics = []
+    carry.tonights_happenings(output, night.carried, returning_thread=night.returning_thread, diagnostics=diagnostics)
+    checks["merge_diagnostics"] = diagnostics
+    return checks
 
 
 def print_checks(checks: dict):
@@ -364,11 +391,14 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         source_name, label = str(run.relative_to(REPO)), run.name.split("_")[0]
 
     seed = seed_text(worldbuilding / "seed.md")
-    places = map_places(worldbuilding)
-    dice, sky = roll_episode_sky(story_dir, seed=args.seed, late_night=bool((step2_packet or {}).get("late_night")))
-    rolled_places = roll_starting_places(dice, places, story_dir, count=args.rolled_places)
+    places_data = vctx.load_places(worldbuilding)
+    night = carry.prepare_night(chronicler.load_ledger(story_dir), places_data, seed=args.seed,
+                                late_night=bool((step2_packet or {}).get("late_night")),
+                                rolled_place_count=args.rolled_places,
+                                embedder=None if args.dry_run else thread_embedder())
+    dice, sky = night.dice, night.sky
     assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir, perspective_mode=perspective_mode,
-                                        sky=sky, rolled_places=rolled_places)
+                                        night=night)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
@@ -384,22 +414,21 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     data.mkdir(parents=True, exist_ok=True)
     (run_dir / INPUT_FILE).write_text(vc.model_input_text(messages), encoding="utf-8")
     (run_dir / ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
-    dice.save(run_dir / "dice-rolls.json", sky=sky)
-    dice.save(data / "dice-rolls.json", sky=sky)
+    dice.save(run_dir / "dice-rolls.json", sky=night.audit())
+    dice.save(data / "dice-rolls.json", sky=night.audit())
     (data / "manifest.json").write_text(json.dumps(assembled.manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    (data / "run.json").write_text(json.dumps({"currents": source_name, "model": args.model, "num_ctx": args.num_ctx,
-                                               "temperature": args.temperature, "think": args.think, "messages": messages,
-                                               "dice_seed": dice.seed, "dice_rolls": dice.log, "rolled_places": rolled_places,
-                                               **prompt_size(messages)},
-                                              ensure_ascii=False, indent=1), encoding="utf-8")
+    run_record = {"currents": source_name, "model": args.model, "num_ctx": args.num_ctx,
+                  "temperature": args.temperature, "think": args.think, "dice_rolls": dice.log,
+                  **night.audit(), **prompt_size(messages)}
+    (run_dir / "run.json").write_text(json.dumps(run_record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (data / "run.json").write_text(json.dumps({**run_record, "messages": messages}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"reading: {source_name}; {len(reading.get('venus_currents', []))} currents -> {run_dir}")
     if args.dry_run:
         check_divination(assembled, {}, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode, dry_run=True)
         return 0
 
-    places_data = vctx.load_places(worldbuilding)
     response = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think,
-                              schema=build_schema(places, reaches=places_data.get("_reaches", {}), venus_visible=sky["venus_visible"]))
+                              schema=night_schema(places_data, night))
     (data / "raw-response.json").write_text(json.dumps(response, ensure_ascii=False, indent=1), encoding="utf-8")
     content = response.get("message", {}).get("content", "")
     try:
@@ -410,7 +439,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
     sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)
-    checks = check(reading, output, response, args.num_ctx, terms, rolled_places=rolled_places)
+    checks = check_night(reading, output, response, args.num_ctx, terms, night)
     checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations)
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
     (run_dir / HANDOFF_FILE).write_text(json.dumps({**output, "dice_seed": dice.seed}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

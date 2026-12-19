@@ -289,10 +289,11 @@ resident_deep_reply_heading = "### Waiting for you in The Deep"
 [diviner_story]
 # Sub-headings of the Diviner's "Where the story stands", built from the world ledger
 # (tools/venus_context.py _gen_diviner_story_so_far). Residents' records never appear here.
-world_entries = "### What the world still holds (standing)"
+world_entries = "### What still sits around the lakeside tonight"
 open_mysteries = "### Open mysteries"
 emerging_themes = "### Emerging themes"
 deep_signal = "### Unanswered signal from The Deep"
+deep_signal_for_venus = "### A pulse from The Deep reaching Venus tonight\n{signal}\nLet Venus's light in `venus_message` lean toward or obliquely answer this deep pulse tonight—through colour, slant, warmth, or cadence hitting the water, without words and without settling the mystery."
 recent = "### Earlier nights (finished moments — residents choose anew each episode)"
 # Episode label for each recent world digest (tools/venus_context.py _gen_diviner_story_so_far).
 recent_episode = "Episode {episode}:"
@@ -303,11 +304,20 @@ recent_kinds = "### Kinds of happenings recently set in motion"
 recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
 recent_kinds_item = "- Episode {episode}: {kinds}"
 
+[diviner_returning_thread]
+heading = "### An older thread stirring again tonight"
+intro = "Time has passed around this thread where nobody was watching. Give it one happening at **{place}**, beginning from what it has quietly become since—moved on a step, and concrete enough that a creature who never met it before can still walk right into it:"
+item = "- {thread}"
+item_mystery = "- **Open wondering:** {thread} *(Leave this question unanswered—stir one fresh odd lakeside detail, quirk, or quiet shift around it so the wondering moves a step further along and stays open.)*"
+
+[diviner_carried]
+heading = "### Still live around the lakeside tonight (lingering from earlier nights)"
+intro = "These happenings are already stirring in their places tonight and continue moving through the dusk on their own, so they do not count toward your two fresh beginnings. Set your fresh happenings in other corners of the map and give them their own distinct feel, scale, and sensory texture:"
+item = "- **{name}** ({where}): {summary}"
+
 [diviner_starting_places]
-# §4.12 / Section 20: optional block rendered before diviner_job when pre-Diviner dice roll
-# starting places (`rules/dice.toml` `[starting_places]`). Empty when `rolled_places` is empty.
-one = "This episode's dice rolled **{place}** as a starting place. Begin at least one of this episode's happenings there—building what starts out of what physically belongs to **{place}** (its materials, temperature, sounds, smells, and local processes), and let `how_it_can_be_sensed` reach only the places that would genuinely sense it. The episode's other happenings remain free to begin wherever the weave leads."
-many = "This episode's dice rolled these starting places: {places}. Begin one of this episode's happenings in each—building what starts out of what physically belongs to that place, and letting `how_it_can_be_sensed` reach only the places that would genuinely sense it. Any additional happenings remain free to begin wherever the weave leads."
+one = "This episode's dice rolled **{place}** as a starting place. Begin exactly one of your two fresh happenings at **{place}**—growing what starts out of what actually lives and sits there (its damp wood, stone, water, warmth, scents, small creatures, and quiet habits), and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Begin your second fresh happening in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
+many = "This episode's dice rolled these starting places: {places}. Begin one fresh happening in each—growing what starts out of what actually lives and sits there, and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Any remaining fresh happening begins in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
@@ -315,7 +325,16 @@ many = "This episode's dice rolled these starting places: {places}. Begin one of
 record_request = "Tend `world_entries` for Episode {episode} and return JSON."
 growth_request = "Tend the world's open mysteries, developing notes, emerging themes, signals, and proposals for Episode {episode} and return JSON."
 mystery_needs_question = "This reads like a summary of what happened ({text}) rather than something left unanswered. If something here truly remains unexplained, ask what is still unknown as a direct question; if it is simply a trace already held in `world_entries`, drop it instead."
-mystery_revise_single_target = "Your `open_mysteries.revise` entry ({text}) listed more than one number in `replace` ({replace}), which would swallow an unrelated question. Each `open_mysteries.revise` tends one mystery at a time from `## Current numbered open_mysteries`: put a single number in `replace` (such as `[1]`) for the mystery tonight deepened, let the other questions stay open as they are, and use `open_mysteries.fade` on its own only if another mystery has genuinely spent itself."
+mystery_revise_single_target = "Your `open_mysteries.revise` entry ({text}) needs exactly one number in `replace` (you sent {replace}). Each `open_mysteries.revise` tends one mystery at a time from `## Current numbered open_mysteries`: put a single number in `replace` (such as `[1]`) for the mystery tonight deepened, let the other questions stay open as they are, and use `open_mysteries.fade` on its own only if another mystery has genuinely spent itself."
+carried_happenings_heading = "### Still lingering from earlier nights (already in your numbered list)"
+carried_happenings_intro = "Each happening below is the same lakeside thing continuing from an earlier dusk, already resting in `## What the world holds now` under its numbered line. If tonight changed how it sits, looks, or behaves, update that numbered line with `world_entries.revise`—or leave it quietly as it is if it held steady—so the same thing stays on one line:"
+carried_happenings_item = "- **{name}** ({place}, lingering from Episode {from_episode}) -> numbered line #{index}"
+carried_happenings_unlinked = "- **{name}** ({place}, lingering from Episode {from_episode}) -> no numbered line yet"
+returning_thread_heading = "### An older thread that stirred again tonight (already in your numbered list)"
+returning_thread_intro = "This happening woke something already resting in `## What the world holds now` under its numbered line. If tonight changed how it sits, looks, or behaves, update that numbered line with `world_entries.revise`—or leave it quietly as it is if nothing changed—so the same thing stays on one line:"
+returning_thread_item = "- **{name}** ({place}) -> numbered line #{index}"
+signal_delivered = "The waiting pulse from The Deep reached Venus tonight:\n- **Pulse from The Deep:** {signal}\n- **Venus's light tonight:** {venus_message}\nBecause this waiting pulse has now met Venus's light across the water, clear it from `active_signal_for_diviner` (`null`)—unless the Anglerfish was present tonight and sent a fresh pulse of their own upward into the dark, in which case carry that new pulse forward in `active_signal_for_diviner` instead."
+signal_delivered_anglerfish_away = "The Anglerfish was away from The Deep tonight and did not catch Venus's answer for themselves: leave a brief, luminous image of how Venus's light leaned toward or answered their pulse in `pending_reply_for_away_anglerfish` so it waits for them in the dark water when they return."
 world_entries_heading = "## What the world holds now (numbered `world_entries`)"
 # Gemini brief 12 §3: optional suffixes next to numbered entries.
 entry_kind_lasting_change = " [lasting change]"

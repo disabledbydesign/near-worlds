@@ -661,7 +661,8 @@ def _recent_happening_kinds(ctx: dict, episodes: list[dict]) -> str:
     for index, record in enumerate(recent, start=len(episodes) - len(recent) + 1):
         happenings = ((record.get("details") or {}).get("divination") or {}).get("happenings") or []
         kinds = [h["kind"].strip() for h in happenings
-                 if isinstance(h, dict) and isinstance(h.get("kind"), str) and h["kind"].strip()]
+                 if isinstance(h, dict) and not h.get("carried_from")
+                 and isinstance(h.get("kind"), str) and h["kind"].strip()]
         if kinds:
             items.append(_t(ctx, "diviner_story.recent_kinds_item",
                             episode=record.get("episode") or record.get("id") or index, kinds="; ".join(kinds)))
@@ -678,34 +679,33 @@ def _records_include_diviner_output(ctx: dict, records: list[dict]) -> bool:
         or markers.intersection(record["text"].splitlines())) for record in records)
 
 
-def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
-    meta: dict[str, Any] = {}
-    if ctx.get("role") == "diviner" and not ctx.get("story_so_far"):
-        # Import here: the chronicler itself imports this assembler.
-        import venus_chronicler as chronicler
-        ledger = chronicler.load_ledger(ctx["story_dir"])
-        episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
-        if not episodes:
-            return _t(ctx, "story_start.diviner"), "default starting state", {}
-        state = ledger.get("world_state") or {}
-        sections = []
-        entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner",
-            resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx, world_episodes=episodes)
-        if entries:
-            sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
-        # World Pass 2's own developing notes are never rendered for the Diviner;
-        # a faded mystery stays in the ledger's history only.
-        for key in ("open_mysteries", "emerging_themes"):
-            items = [item if isinstance(item, str) else item.get("text", "") for item in state.get(key) or []
-                     if isinstance(item, str) or item.get("active", True) is not False]
-            items = [item.strip() for item in items if item and item.strip()]
-            if items:
-                sections.append(_t(ctx, f"diviner_story.{key}") + "\n\n" + "\n".join("- " + item for item in items))
-        if ledger.get("active_deep_signal"):
-            sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + ledger["active_deep_signal"].strip())
-        kinds = _recent_happening_kinds(ctx, episodes)
-        if kinds:
-            sections.append(kinds)
+def _diviner_ledger_record(ctx: dict, *, full: bool) -> tuple[str, str, dict]:
+    # Import here: the chronicler itself imports this assembler.
+    import venus_chronicler as chronicler
+    ledger = chronicler.load_ledger(ctx["story_dir"])
+    episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
+    state = ledger.get("world_state") or {}
+    sections = []
+    entries = chronicler.render_world_entries_prose(state.get("world_entries") or [], ctx["places_toml"], audience="diviner",
+        resident_names={rid: info["name"] for rid, info in ctx["cast"].items()}, ctx=ctx, world_episodes=episodes,
+        compact=not full)
+    if entries:
+        sections.append(_t(ctx, "diviner_story.world_entries") + "\n\n" + entries)
+    keys = ("open_mysteries", "emerging_themes") if full else ("emerging_themes",)
+    for key in keys:
+        items = [item if isinstance(item, str) else item.get("text") or item.get("question")
+                 for item in state.get(key) or [] if isinstance(item, str) or item.get("active", True) is not False]
+        items = [item.strip() for item in items if item and item.strip()]
+        if items:
+            sections.append(_t(ctx, f"diviner_story.{key}") + "\n\n" + "\n".join("- " + item for item in items))
+    signal = (ledger.get("active_deep_signal") or "").strip()
+    if full and signal:
+        sections.append(_t(ctx, "diviner_story.deep_signal") + "\n\n" + signal)
+    kinds = _recent_happening_kinds(ctx, episodes)
+    if kinds:
+        sections.append(kinds)
+    recent = []
+    if full:
         recent = episodes[-config.continuity_settings()["recent_episodes"]:]
         digests = [
             _t(ctx, "diviner_story.recent_episode_other_mode" if record.get("perspective_mode") and record["perspective_mode"] != ctx["perspective_mode"] else "diviner_story.recent_episode", episode=record.get("episode") or record.get("id") or index, mode=record.get("perspective_mode"))
@@ -714,8 +714,20 @@ def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
         ]
         if digests:
             sections.append(_t(ctx, "diviner_story.recent") + "\n\n" + "\n\n".join(digests))
-        return "\n\n".join(sections), "world ledger (standing state and recent world digests)", {
-            "has_diviner_output": bool(kinds) or _records_include_diviner_output(ctx, recent)}
+    if not sections and not episodes:
+        return _t(ctx, "story_start.diviner"), "default starting state", {}
+    source = "world ledger (standing state and recent world digests)" if full else "world ledger (standing backdrop)"
+    return "\n\n".join(sections), source, {"has_diviner_output": _records_include_diviner_output(ctx, recent)}
+
+
+def _gen_diviner_full_record(ctx: dict) -> tuple[str, str, dict]:
+    return _diviner_ledger_record(ctx, full=True)
+
+
+def _gen_diviner_story_so_far(ctx: dict) -> tuple[str, str, dict]:
+    meta: dict[str, Any] = {}
+    if ctx.get("role") == "diviner" and not ctx.get("story_so_far"):
+        return _diviner_ledger_record(ctx, full=False)
     if ctx.get("story_so_far"):
         raw = ctx["story_so_far"].strip()
         source = ctx.get("story_so_far_source") or "given story state"
@@ -1146,6 +1158,38 @@ def _gen_diviner_starting_places(ctx: dict) -> tuple[str, str, dict]:
     else:
         text = ""
     return text, "episode dice", {}
+
+
+def _gen_diviner_carried(ctx: dict) -> tuple[str, str, dict]:
+    items = []
+    for item in ctx["night_setup"].get("carried") or []:
+        resumed = item["resumed"]
+        where = resumed["where"]
+        senses = venus_reach.expand_sensing(resumed["how_it_can_be_sensed"], ctx["places_toml"])
+        what = next((s.get("what") or "" for s in senses if s["from"] == where), "")
+        items.append(_t(ctx, "diviner_carried.item", name=item["name"], where=where, summary=" ".join(what.split())))
+    text = "\n\n".join((_t(ctx, "diviner_carried.heading"), _t(ctx, "diviner_carried.intro"), "\n".join(items))) if items else ""
+    return text, "world ledger (live happenings)", {}
+
+
+def _gen_diviner_returning_thread(ctx: dict) -> tuple[str, str, dict]:
+    thread = ctx["night_setup"].get("returning_thread")
+    if not thread:
+        return "", "episode dice", {}
+    key = "item_mystery" if thread["kind"] == "open_mystery" else "item"
+    return "\n\n".join((_t(ctx, "diviner_returning_thread.heading"),
+                        _t(ctx, "diviner_returning_thread.intro", place=thread["place"]),
+                        _t(ctx, "diviner_returning_thread." + key, thread=thread["text"]))), "episode dice", {}
+
+
+def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
+    sky = vdice.episode_sky(ctx["divination"])
+    signal = ctx["night_setup"].get("deep_signal")
+    if sky.get("venus_visible") and "deep_signal" not in ctx["night_setup"]:
+        import venus_chronicler as chronicler
+        signal = (chronicler.load_ledger(ctx["story_dir"]).get("active_deep_signal") or "").strip()
+    text = _t(ctx, "diviner_story.deep_signal_for_venus", signal=signal) if signal and sky.get("venus_visible") else ""
+    return text, "world ledger (waiting signal)", {}
 
 
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
@@ -2236,8 +2280,12 @@ GENERATORS = {
     "seed_full_diviner": _gen_seed_full_diviner,
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
+    "diviner_full_record": _gen_diviner_full_record,
     "diviner_episode_sky": _gen_diviner_episode_sky,
     "diviner_starting_places": _gen_diviner_starting_places,
+    "diviner_carried": _gen_diviner_carried,
+    "diviner_returning_thread": _gen_diviner_returning_thread,
+    "diviner_deep_signal": _gen_diviner_deep_signal,
     "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
     "places_for_anglerfish": _gen_places_for_anglerfish,
@@ -2314,6 +2362,7 @@ def assemble_context(
     characters_override: dict[str, dict] | None = None,
     divination: dict | None = None,
     rolled_places: list[str] | None = None,
+    night_setup: dict | None = None,
     prior_leavers: list[tuple[str, ...]] | None = None,
     departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
@@ -2410,6 +2459,7 @@ def assemble_context(
         "seed_override": seed_override,
         "divination": divination or {},
         "rolled_places": rolled_places,
+        "night_setup": night_setup or {},
         "prior_leavers": prior_leavers or [],
         "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,

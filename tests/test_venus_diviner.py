@@ -32,7 +32,7 @@ READING = {"the_life_around_the_work": "Alex is applying to Harbour College.",
 def good_output():
     happening = {"name": "x", **{f: "x" for f in vd.WOVEN}, "what_begins": "The lake hums.", "where": "Shore", "how_it_can_be_sensed": [{"from": "Porch", "what": "a hum", "edge": "a buzz"}],
                  "what_it_leaves_open": "x", "carries": ["A careful weight"]}
-    return {"episode_weave": "Two pulls meet.", "venus_message": "Slow rose light.", "sky_and_weather": "Mist.", "happenings": [happening] * 3}
+    return {"episode_weave": "Two pulls meet.", "venus_message": "Slow rose light.", "sky_and_weather": "Mist.", "happenings": [happening] * 2}
 
 
 def test_seed_is_sections_one_to_seven_verbatim(tmp_path):
@@ -63,7 +63,7 @@ def test_checks_catch_leaks_numbers_and_unknown_currents():
     assert {"Harbour", "College", "Obsidian", "CV", "Alex"} <= terms and "Venus" not in terms
     out = good_output()
     out["venus_message"] = "Alex's Obsidian light at 11:30."
-    out["happenings"] = out["happenings"][:2] + [dict(out["happenings"][0], carries=["Invented current"])]
+    out["happenings"] = out["happenings"][:1] + [dict(out["happenings"][0], carries=["Invented current"])]
     checks = vd.check(READING, out, {"prompt_eval_count": 100, "done_reason": "length"}, 32768, terms)
     assert checks["possible_leaks"] == [{"in": "venus_message", "terms": ["Alex", "Obsidian"]}]
     assert checks["times_or_numbers"] == ["venus_message"]
@@ -102,7 +102,7 @@ def test_places_come_from_the_seed_and_bound_the_senses():
 
 def test_a_happening_sensed_from_nowhere_is_a_problem():
     out = good_output()
-    out["happenings"] = out["happenings"][:2] + [dict(out["happenings"][0], name="z", how_it_can_be_sensed=[])]
+    out["happenings"] = out["happenings"][:1] + [dict(out["happenings"][0], name="z", how_it_can_be_sensed=[])]
     checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768, set())
     assert checks["sensed_from_nowhere"] == ["z"] and "sensed_from_nowhere" in checks["problems"]
 
@@ -142,15 +142,25 @@ def test_diviner_world_record_privacy_and_window(tmp_path, monkeypatch):
                              'residents': {'cat': {'episodes': [{'journal': marker, 'notices': marker, 'views': marker}]}}}}
     (story / 'state' / 'ledger.json').write_text(json.dumps(ledger), encoding='utf-8')
     monkeypatch.setattr(vd.config, 'continuity_settings', lambda: {'recent_episodes': 1, 'recent_kinds_episodes': 3})
-    result = vd.assemble_diviner_system(story_dir=story, handle='the Human').verbatim
-    for expected in ('A branch rests.', 'The Dock', 'A question remains.', 'Slow echoes.', 'A deep pulse.', 'A ripple begins.', 'The ripple thins.'):
+    wb = vd.config.story_paths()["worldbuilding"]
+    assembled = vd.assemble_diviner_system(story_dir=story, handle='the Human')
+    result = assembled.verbatim
+    full = vd.save_diviner_records(assembled, worldbuilding=wb, story_dir=story, out_dir=tmp_path, mode=None)
+    for expected in ('A branch rests.', 'The Dock', 'Slow echoes.'):
         assert expected in result
-    assert 'Episode 2:\n' + digest in result
+    for expected in ('A branch rests.', 'The Dock', 'A question remains.', 'Slow echoes.', 'A deep pulse.', 'A ripple begins.', 'The ripple thins.'):
+        assert expected in full
+    assert 'Episode 2:\n' + digest in full
+    assert (tmp_path / "diviner-record-full.txt").read_text(encoding="utf-8").strip() == full
+    trimmed = (tmp_path / "diviner-record-trimmed.txt").read_text(encoding="utf-8")
+    assert 'A branch rests.' in trimmed
+    for forbidden in ('A question remains.', 'A deep pulse.', 'A ripple begins.', 'The ripple thins.', 'Reading earlier Diviner accounts'):
+        assert forbidden not in result and forbidden not in trimmed
     monkeypatch.setattr(vd.config, 'continuity_settings', lambda: {'recent_episodes': 2, 'recent_kinds_episodes': 3})
-    result_two = vd.assemble_diviner_system(story_dir=story, handle='the Human').verbatim
+    result_two = vd.save_diviner_records(assembled, worldbuilding=wb, story_dir=story, out_dir=None, mode=None)
     assert result_two.index('Episode 1:\nOLD_DIGEST') < result_two.index('Episode 2:\n' + digest)
     for forbidden in (marker, 'FADED_MARKER', 'we-001', 'OLD_DIGEST', 'INVENTED_OUTCOME', '"where":'):
-        assert forbidden not in result
+        assert forbidden not in result and forbidden not in full
 
 
 def test_diviner_mode_blocks_and_job_text(tmp_path):
@@ -163,7 +173,7 @@ def test_diviner_mode_blocks_and_job_text(tmp_path):
         if mode == 'multinatural':
             assert ids[job + 1] == 'diviner_multinatural'
     job_text = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
-    assert 'tonight' not in job_text.lower()
+    assert "two fresh beginnings" in job_text
 
 
 def test_diviner_refuses_unconfirmed_mode_change(tmp_path, monkeypatch):
@@ -233,8 +243,10 @@ def test_section_6_wording_is_in_place_verbatim():
     where_line = next(line.lstrip() for line in section20.splitlines() if '- `where`: choose this' in line)
     assert job.count(kind_line + '\n  ' + where_line + '\n  - `name`: a short phrase.\n  - `carries`:') == 1
     old_tie, new_tie = quotes
-    assert job.count(new_tie.replace('matching the `kind` you chose first',
-                                     'matching the `kind` and `where` you chose first')) == 1
+    plan = (vd.REPO / 'docs/pilot6-tuning-plan.md').read_text(encoding='utf-8')
+    what_begins = next(line.strip() for line in plan.splitlines() if line.strip().startswith('- `what_begins`:'))
+    assert job.count(what_begins) == 1
+    assert new_tie not in job
     assert old_tie not in job
     section21_2 = drafts.split('### 21.2 ', 1)[1].split('### 21.3 ', 1)[0]
     budget = re.search(r'^```markdown\n([^\n]+)\n```', section21_2, re.M)[1]
@@ -296,7 +308,7 @@ def test_sensing_schema_and_placeholder_stripping_leave_compact_reaches():
         *({"happening": "Flash", **row} for row in [*empty_what, *empty_edge]),
         {"happening": "Empty", **both},
     ]
-    checks = vd.check({}, output, {"done_reason": "stop"}, 1000, set())
+    checks = vd.check({}, output, {"done_reason": "stop"}, 1000, set(), expected_count=3)
     assert checks["sensed_from_nowhere"] == ["Empty"]
     assert checks["problems"] == ["sensed_from_nowhere"]
 
@@ -304,6 +316,8 @@ def test_sensing_schema_and_placeholder_stripping_leave_compact_reaches():
 def test_recent_starting_places_reads_only_recent_world_episodes(tmp_path):
     episodes = [{"details": {"divination": {"happenings": [{"where": place} for place in places]}}}
                 for places in (["Older"], ["First", "Second"], ["First", ""])]
+    episodes[1]["details"]["divination"]["happenings"][1]["returning_thread"] = {"id": "earlier"}
+    episodes[2]["details"]["divination"]["happenings"].append({"where": "Carried", "carried_from": 2})
     episodes.append({"details": {"divination": {"happenings": [{"name": "Legacy"}]}}})
     ledger = tmp_path / "state" / "ledger.json"
     ledger.parent.mkdir()
@@ -369,7 +383,8 @@ def test_recent_kinds_are_listed_for_the_configured_window(tmp_path, monkeypatch
     # Episode 2 was saved before D1a: no `kind` on its happenings, and a legacy record with no details at all.
     episodes = [_record(1, ['eerie']), _record(2, [None, None]), _record(3, ['tender', 'quietly funny']),
                 {'id': 'episode-004', 'episode': 4, 'text': 'Digest 4.', 'perspective_mode': 'multinatural'},
-                _record(5, ['small and homely', '  ', 'eerie'])]
+                _record(5, ['small and homely', 'already living', 'eerie'])]
+    episodes[-1]['details']['divination']['happenings'][1]['carried_from'] = 4
     story = _kinds_story(tmp_path, episodes)
 
     def prompt(n):
@@ -381,8 +396,7 @@ def test_recent_kinds_are_listed_for_the_configured_window(tmp_path, monkeypatch
                 + '- Episode 3: tender; quietly funny\n- Episode 5: small and homely; eerie')
     assert expected in three
     assert '- Episode 1:' not in three and '- Episode 2:' not in three and '- Episode 4:' not in three
-    # In the order the job prompt names them: deep signal, recent kinds, then recent happenings.
-    assert three.index('A deep pulse.') < three.index(labels['recent_kinds']) < three.index(labels['recent'])
+    assert 'A deep pulse.' not in three and labels['recent'] not in three
     assert '- Episode 1: eerie' in prompt(5)
     assert '- Episode 3:' not in prompt(1) and '- Episode 5: small and homely; eerie' in prompt(1)
 
@@ -393,7 +407,7 @@ def test_no_kinds_section_when_the_window_holds_only_older_episodes(tmp_path, mo
     monkeypatch.setattr(vd.config, 'perspective_mode', lambda: 'multinatural')
     text = vd.assemble_diviner_system(story_dir=story, handle='the Human', perspective_mode='multinatural').verbatim
     assert labels['recent_kinds'] not in text and labels['recent_kinds_intro'] not in text
-    assert 'Digest 2.' in text
+    assert 'Digest 2.' not in text
 
 
 def test_recent_kinds_episodes_default_and_validation(monkeypatch):

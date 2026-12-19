@@ -607,7 +607,7 @@ def test_prior_diviner_framing_is_mode_selected_and_optional(tmp_path, mode):
     ledger_path = story / "state" / "ledger.json"
     ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
     div = {"happenings": [{"name": "A test shimmer", "where": "The Study", "what_begins": "A shimmer began."}]}
-    contexts = {"diviner.system": {}, "narrator.system": {"divination": div},
+    contexts = {"diviner.continuity_record": {}, "narrator.system": {"divination": div},
                 "chronicler.record.world": {"chronicler_data": {"divination": div}},
                 "chronicler.growth.world": {"chronicler_data": {"divination": div}}}
     common = {"worldbuilding": WB, "story_dir": story, "perspective_mode": mode}
@@ -627,6 +627,7 @@ def test_prior_diviner_framing_is_mode_selected_and_optional(tmp_path, mode):
         assert block.text == expected
         assert block.block_id == f"prior_diviner_{mode}"
 
+    assert expected not in vctx.assemble_context("diviner.system", **common).verbatim
     unrelated = set(vctx.load_context_map()["contexts"]) - contexts.keys()
     assert all(not any(ref["id"].startswith("prior_diviner_") for ref in spec["blocks"])
                for name, spec in vctx.load_context_map()["contexts"].items() if name in unrelated)

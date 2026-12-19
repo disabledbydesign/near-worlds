@@ -107,6 +107,12 @@ default_weight = 1
 [starting_places.weights]
 # Optional per-place weight overrides; omitted places use default_weight.
 
+[carry_over]
+second_night_chance = 0.5
+
+[returning_threads]
+chance = 0.5
+
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]
 calling_multiplier = 2    # a happening whose places-and-residents strand calls to it doubles its odds at that place

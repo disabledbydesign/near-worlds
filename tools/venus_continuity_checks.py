@@ -112,9 +112,9 @@ def _labels():
 
 
 def render_diviner_input(record, draft, *, places=None):
-    """The check's user message: the record exactly as the Diviner saw it, then the draft's happenings."""
+    """The check's user message: the full world record, then the draft's happenings."""
     t = _labels()
-    # The record already carries its own "Where the story stands" heading, as the Diviner saw it.
+    # The full record already carries its own "Where the story stands" heading.
     lines = [(record or "").strip() or t["none"], "", t["draft_heading"]]
     for h in draft or []:
         lines += ["", t["happening"].format(name=h.get("name", ""), where=h.get("where", ""))]

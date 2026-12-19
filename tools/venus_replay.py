@@ -13,6 +13,7 @@ from pathlib import Path
 
 import config
 import venus_chronicler as chronicler
+import venus_carry as carry
 import venus_context as vctx
 import venus_currents as currents
 import venus_diviner as diviner
@@ -287,6 +288,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
                         story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
                         embed_world_entries=embed_world_entries,
                         caller=None if dry_run else caller_factory(), confirm_mode_change=False, **reuse_options,
+                        diviner_run=run / 'diviner' / 'run.json',
                     )
                 if dry_run:
                     entry['status'] = 'dry_run'
@@ -521,8 +523,11 @@ def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', targ
             places_data = vctx.load_places(world / 'worldbuilding')
             places = [name for name in places_data if not name.startswith('_')]
             saved_div = json.loads((run / 'diviner/divination.json').read_text(encoding='utf-8'))
+            saved_setup = run / 'diviner/run.json'
+            setup = json.loads(saved_setup.read_text(encoding='utf-8')) if saved_setup.is_file() else {}
             schema = diviner.build_schema(places, reaches=places_data.get('_reaches', {}),
-                                          venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
+                                          venus_visible=vdice.episode_sky(saved_div).get('venus_visible'),
+                                          allowed_places=setup.get('allowed_places'), expected_count=setup.get('expected_count'))
     elif role == 'story':
         schema = chronicler.story_chronicler_schema()
     else:
@@ -647,7 +652,7 @@ def _dry_run_divination(label):
 
 
 def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *, label, caller, settings, dry_run,
-                dice_seed, overlay, rolled_place_count):
+                dice_seed, overlay, rolled_place_count, embedder=None):
     """One Diviner call on an isolated world rebuilt to just before `before_episode`."""
     ep_out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=ep_out.parent) as temporary:
@@ -660,30 +665,31 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         mode = chronicler.check_mode_change(story, confirm_mode_change=False)
         seed = diviner.seed_text(wb / 'seed.md')
         places_data = vctx.load_places(wb)
-        places = [name for name in places_data if not name.startswith('_')]
-        # Roll the sky first so maps and starting-place counts cannot change it.
-        dice, sky = diviner.roll_episode_sky(story, seed=dice_seed, late_night=bool((packet or {}).get('late_night')),
-                                             previous_sky=replayed.get(before_episode - 1))
-        rolled_places = diviner.roll_starting_places(dice, places, story, count=rolled_place_count)
+        night = carry.prepare_night(chronicler.load_ledger(story), places_data, seed=dice_seed,
+                                    late_night=bool((packet or {}).get('late_night')),
+                                    previous_sky=replayed.get(before_episode - 1),
+                                    rolled_place_count=rolled_place_count, episode=before_episode,
+                                    embedder=embedder)
+        dice, sky = night.dice, night.sky
         assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode,
-                                                    sky=sky, rolled_places=rolled_places)
+                                                    night=night)
+        diviner.save_diviner_records(assembled, worldbuilding=wb, story_dir=story, out_dir=ep_out, mode=mode)
         manifest = assembled.manifest
     messages = [{'role': 'system', 'content': assembled.verbatim.strip()},
                 {'role': 'user', 'content': 'The day on Venus:\n\n' + json.dumps(reading, ensure_ascii=False, indent=1)}]
     (ep_out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
     _write_json(ep_out / 'manifest.json', manifest)
-    dice.save(ep_out / 'dice-rolls.json', sky=sky)
-    episode_dice = {**sky, 'dice_seed': dice.seed, 'rolled_places': rolled_places}
+    dice.save(ep_out / 'dice-rolls.json', sky=night.audit())
+    episode_dice = {**sky, 'dice_seed': dice.seed, 'rolled_places': night.rolled_places}
     _write_json(ep_out / 'run.json', {**settings, 'perspective_mode': mode, 'world_before_episode': before_episode,
-                                      'injected_kinds': injected, 'dry_run': dry_run, **episode_dice,
+                                      'injected_kinds': injected, 'dry_run': dry_run, **night.audit(), 'dice_rolls': dice.log,
                                       **diviner.prompt_size(messages)})
     if dry_run:
         result, _ = diviner.add_episode_sky(_dry_run_divination(label), sky)
         result['dice_seed'] = dice.seed
         _write_json(ep_out / 'dry-run-stub-divination.json', result)
         return result, episode_dice
-    response = caller(messages, diviner.build_schema(places, reaches=places_data.get('_reaches', {}),
-                                                     venus_visible=sky['venus_visible']))
+    response = caller(messages, diviner.night_schema(places_data, night))
     _write_json(ep_out / 'raw-response.json', response)
     try:
         result = json.loads(response.get('message', {}).get('content', ''))
@@ -692,7 +698,7 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
     terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check(reading, result, response, settings['num_ctx'], terms, rolled_places=rolled_places)
+    checks = diviner.check_night(reading, result, response, settings['num_ctx'], terms, night)
     result['dice_seed'] = dice.seed
     _write_json(ep_out / 'checks.json', {**checks, **sensing_checks, **diviner.prompt_size(messages),
                                        'episode_sky_normalizations': normalizations})
@@ -707,7 +713,7 @@ def _ollama_diviner_caller(settings):
 
 
 def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, extra_days=(),
-           worldbuilding=None, rolled_places=None, seed=None):
+           worldbuilding=None, rolled_places=None, seed=None, embedder=None):
     """Replay the Diviner alone over saved day readings, with the current code and prompts.
 
     Chained set: each pilot episode runs from its saved day reading on an isolated copy of the
@@ -759,6 +765,7 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
             result, episode_dice = _divine_one(
                 pilot_dir, reading=json.loads(Path(kw.pop('reading')).read_text(encoding='utf-8')), ep_out=ep_out,
                 caller=caller, settings=settings, dry_run=dry_run, overlay=overlay, rolled_place_count=rolled_places,
+                embedder=embedder,
                 **kw)
             entry.update(episode_dice)
             entry['status'] = 'dry_run' if dry_run else 'completed'
@@ -921,6 +928,7 @@ def main(argv=None):
             settings = {'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature, 'think': False}
             result = divine(pilot, output, episodes, dry_run=args.dry_run, settings=settings, extra_days=extra,
                             worldbuilding=args.worldbuilding, rolled_places=args.rolled_places, seed=args.seed,
+                            embedder=None if args.dry_run else diviner.thread_embedder(),
                             caller_factory=lambda: _ollama_diviner_caller(settings))
             print(f"Diviner replay: {len(result['chained'])} chained, {len(result['unchained'])} unchained; output: {output}")
             failed = [r for r in result['chained'] + result['unchained'] if r['status'] == 'failed']

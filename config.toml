@@ -83,6 +83,9 @@ phenomenon_fade_after_unseen = 2
 # Provisional cosine thresholds. Log the lower band for close reading before tuning the retry threshold.
 near_duplicate_threshold = 0.88
 near_duplicate_note_threshold = 0.82
+# Minimum cosine similarity for tying a returning mystery to a standing entry. A question is
+# worded unlike its entry: Pilot 6's two true pairs scored 0.82 and 0.85, and the nearest wrong one 0.62.
+returning_thread_match_threshold = 0.75
 # First contact (narrator.first_contact) is shown each catcher's body lines and what they
 # sense well or poorly. With first_contact_sensing_only, lines the sheet labels as a
 # startle or alarm are left out, and so is the Inkblob's form vocabulary, whose entries are

@@ -61,6 +61,24 @@ heading = "## This episode's rolled starting place"
 visibility = ["diviner"]
 optional = true
 
+[blocks.diviner_carried]
+kind = "generator"
+source = "diviner_carried"
+visibility = ["diviner"]
+optional = true
+
+[blocks.diviner_returning_thread]
+kind = "generator"
+source = "diviner_returning_thread"
+visibility = ["diviner"]
+optional = true
+
+[blocks.diviner_deep_signal]
+kind = "generator"
+source = "diviner_deep_signal"
+visibility = ["diviner"]
+optional = true
+
 [blocks.diviner_job]
 kind = "file"
 source = "roles/diviner-job.md"
@@ -106,6 +124,15 @@ source = "diviner_story_so_far"
 heading = "## Where the story stands"
 visibility = ["diviner", "narrator", "chronicler"]
 description = "World-level standing state (including emerging themes) from the chronicler, or agreed starting state"
+optional = true
+
+[blocks.diviner_full_record]
+kind = "generator"
+source = "diviner_full_record"
+heading = "## Where the story stands"
+visibility = ["diviner"]
+description = "Full world record for the Diviner continuity check"
+optional = true
 
 [blocks.narrator_story_so_far]
 kind = "generator"
@@ -564,14 +591,24 @@ blocks = [
   { id = "seed_full_diviner" },
   { id = "places_reach_diviner" },
   { id = "diviner_story_so_far" },
-  { id = "prior_diviner_multinatural", mode = "multinatural" },
-  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
   { id = "ontology_multinatural", mode = "multinatural" },
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "diviner_episode_sky" },
+  { id = "diviner_carried" },
   { id = "diviner_starting_places" },
+  { id = "diviner_returning_thread" },
+  { id = "diviner_deep_signal" },
   { id = "diviner_job" },
   { id = "diviner_multinatural", mode = "multinatural" },
+]
+
+[contexts."diviner.continuity_record"]
+role = "diviner"
+description = "Full world record and mode framing for the private continuity check"
+blocks = [
+  { id = "diviner_full_record" },
+  { id = "prior_diviner_multinatural", mode = "multinatural" },
+  { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
 ]
 
 [contexts."resident.system"]

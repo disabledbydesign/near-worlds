@@ -770,7 +770,11 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
 
     div_ep2 = vd.assemble_diviner_system(worldbuilding=wb, story_dir=story, handle="Tester")
     assert "pale teal spores drifted through the damp twilight" not in div_ep2.verbatim
-    assert "Three slow cyan-teal lure pulses" in div_ep2.verbatim
+    # The waiting signal reaches the Diviner only on a night Venus is visible.
+    assert "Three slow cyan-teal lure pulses" not in div_ep2.verbatim
+    visible = vd.assemble_diviner_system(worldbuilding=wb, story_dir=story,
+                                         sky={"time_of_day": "dusk", "sky_weather": "clear_crisp", "venus_visible": True})
+    assert "Three slow cyan-teal lure pulses" in visible.verbatim
     assert "Listening through glass barriers." in div_ep2.verbatim
 
     narr_ep2 = vctx.assemble_context(

@@ -55,6 +55,7 @@ from typing import Any, Callable, Iterable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_dice as vdice
+import venus_carry as vcarry
 import venus_context as vctx  # noqa: E402
 from venus_continuity import recent_history, apply_history_edits, observe_soft_cap, recent_resident_journals, render_recent_journals  # noqa: E402
 from venus_cap_monitor import track_caps  # noqa: E402
@@ -117,7 +118,8 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
                                resident_places: dict[str, str] | None = None,
                                resident_names: dict[str, str] | None = None,
                                ctx: dict | None = None,
-                               world_episodes: list[dict] | None = None) -> str:
+                               world_episodes: list[dict] | None = None,
+                               compact: bool = False) -> str:
     """Render active world entries, selecting scene-relevant anchors for a narrator.
 
     With `world_episodes` (the ledger's ordered world episode list), each entry
@@ -157,8 +159,8 @@ def render_world_entries_prose(entries: list[dict], places: dict, *,
             line = f"{text} ({'; '.join(locations)})" if locations else text
             if world_episodes is not None:
                 line += world_entry_age_suffix(entry, world_episodes, ctx)
-            lines.append(line)
-    return "\n\n".join(lines)
+            lines.append("- " + " ".join(line.split()) if compact else line)
+    return ("\n" if compact else "\n\n").join(lines)
 
 
 def world_entry_age_suffix(entry: dict, world_episodes: list[dict], ctx: dict) -> str:
@@ -225,6 +227,8 @@ def default_ledger() -> dict[str, Any]:
         "last_episode": 0,
         "active_deep_signal": None,
         "pending_deep_reply": None,
+        "live_happenings": [],
+        "last_returning_thread": None,
         "world_state": default_world_state(),
         "residents": {},
     }
@@ -1067,25 +1071,14 @@ def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str], pl
                    for key in keys if key]
         return [sense["from"] for sense in vreach.expand_sensing(entries, places)]
 
-    footprints = {
-        name: [sense["from"] for sense in h.get("how_it_can_be_sensed") or []] or [h.get("where")]
-        for name, h in by_name.items()
-    }
-    lingered = {name for name, turn in (ep.get("unengaged_closing_turns") or {}).items()
-                if vdice.canonical_turn(turn) == vdice.LINGER_TURN}
-    for rlog in ep.get("rounds") or []:
-        lingered.update(name for name, turn in (rlog.get("happening_turns") or {}).items()
-                        if vdice.canonical_turn(turn) == vdice.LINGER_TURN)
-        for update in (rlog.get("resolved") or {}).get("happening_updates") or []:
-            if update.get("sensed_by_place"):
-                footprints[update["name"]] = [sense["from"] for sense in update["sensed_by_place"]]
-        footprints.update({name: effect["places"] for name, effect in (rlog.get("happening_turn_effects") or {}).items()})
-    footprints.update({name: effect["places"] for name, effect in (ep.get("closing_turn_effects") or {}).items()})
-    return [
-        {"name": name, "happening_id": by_name.get(name, {}).get("id"), "turn": vdice.LINGER_TURN,
-         "places": sorted(footprint(footprints.get(name, ())))}
-        for name in sorted(lingered)
-    ]
+    lingering = []
+    for name, ending in sorted(vcarry.happening_endings(ep).items()):
+        if ending["lingered"]:
+            h = by_name.get(name, {})
+            original = [sense["from"] for sense in h.get("how_it_can_be_sensed") or []] or [h.get("where")]
+            lingering.append({"name": name, "happening_id": h.get("id"), "turn": vdice.LINGER_TURN,
+                              "places": sorted(footprint(ending.get("places", original)))})
+    return lingering
 
 
 def build_world_chronicler_slice(
@@ -2204,21 +2197,39 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
     return call
 
 
-def _resolve_divination_for_episode(ep: dict[str, Any], ep_dir: Path) -> dict[str, Any]:
-    if (ep_dir / "divination.json").exists():
-        return json.loads((ep_dir / "divination.json").read_text(encoding="utf-8"))
-    src = ep.get("source", "")
-    if src == "sample" or src.endswith("sample-divination.json"):
-        return vn.sample_divination()
+def _episode_divination_path(ep: dict, ep_dir: Path) -> Path | None:
+    src = ep.get("source") or ""
     candidates = [
+        ep_dir / vd.HANDOFF_FILE,
         REPO / src / vd.HANDOFF_FILE,
         REPO / src,
         REPO.parent / src,
     ]
-    for c in candidates:
-        if c.is_file():
-            return json.loads(c.read_text(encoding="utf-8"))
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def _resolve_divination_for_episode(ep: dict[str, Any], ep_dir: Path) -> dict[str, Any]:
+    path = _episode_divination_path(ep, ep_dir)
+    if path:
+        return json.loads(path.read_text(encoding="utf-8"))
+    src = ep.get("source") or ""
+    if src == "sample" or src.endswith("sample-divination.json"):
+        return vn.sample_divination()
     raise FileNotFoundError(f"Could not locate divination JSON for episode source {src!r}")
+
+
+def _stage_carry_state(ep, divination, prior_ledger, prepared, places, chron_dir, returning_thread):
+    carried = prior_ledger.get("live_happenings") or []
+    live, rolls = vcarry.next_live_happenings(ep, divination, carried, places, rules=vdice.load_rules(),
+                                             returning_thread=returning_thread)
+    assigned = vcarry.returning_indices(divination.get("happenings") or [], returning_thread)
+    next_ledger = prepared["next_ledger"]
+    next_ledger["live_happenings"] = live
+    next_ledger["last_returning_thread"] = returning_thread if assigned else None
+    _write_json(chron_dir / "run.json", {"episode": ep["episode"], "dice_rolls": rolls,
+                                       "live_happenings": live, "last_returning_thread": next_ledger["last_returning_thread"]})
+    _write_json(chron_dir / "dice-rolls.json", {"seed": ep.get("dice_seed", divination.get("dice_seed", ep["episode"])),
+                                              "rules_file": "rules/dice.toml", "rolls": rolls})
 
 
 class CallFailure(RuntimeError):
@@ -2722,6 +2733,7 @@ def run_chronicler(
     verbose: bool = True,
     confirm_mode_change: bool = False,
     reuse: dict[str, dict[str, Any]] | None = None,
+    diviner_run: Path | None = None,
 ) -> dict[str, Any]:
     """Run the two-part Chronicler on a saved episode directory (rehearsal by default; `--apply` writes to `world/`)."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
@@ -3261,6 +3273,11 @@ def run_chronicler(
     # Keep all source records for lookup; render only the recent window plus arc.
     prepared["next_ledger"]["continuity"] = continuity
     prepared["next_ledger"]["schema_version"] = 3
+    if apply:
+        if diviner_run is None and (source := _episode_divination_path(ep, ep_dir)) is not None:
+            diviner_run = source.with_name("run.json")
+        setup = json.loads(diviner_run.read_text(encoding="utf-8")) if diviner_run and diviner_run.is_file() else {}
+        _stage_carry_state(ep, div_raw, prior_ledger, prepared, places_data, chron_dir, setup.get("returning_thread"))
     for res_id in list(prepared["resident_states_md"]):
         if reused_residents is not None and res_id != "anglerfish":
             continue
