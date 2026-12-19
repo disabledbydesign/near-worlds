@@ -84,7 +84,7 @@ Keep the currents private and lived-in: never name people, places, institutions,
    - When it stirs, pick **one** item from active `world_entries` and `open_mysteries`, weighted toward those unseen longest and never the thread that stirred last night, and hand it to the Diviner as the episode's returning thread at that thread's own place.
    - *(Watch note: P6-6 sends more offstage shifts to `a_few_nights`, so some will fade before the dice pick them; watch in Stage A2/D whether enough standing threads remain for the returning-thread roll.)*
 3. **Exact happening count per night (`tools/venus_diviner.py` — agreed 2026-12-19):**
-   - **2 new happenings** per night (one at the rolled starting place, one wherever the weave leads), **plus 1 returning thread** on nights the dice stir one (`minItems` / `maxItems` set to `2` or `3` in the Diviner schema accordingly).
+   - **2 new happenings** per night (one at the rolled starting place, one wherever the weave leads), **plus 1 returning thread** on nights the dice stir one (`minItems` / `maxItems` set to `2` or `3` in the Diviner schema accordingly). Happenings still live from earlier nights are added by code and do not count here (P6-8).
    - Update `happening_count` validation in `tools/venus_diviner.py` (currently flags fewer than 3) to expect the night's exact count (`2` or `3`).
 4. **Answer the Deep with no new field (Claude R2 — adopted):**
    - Do **not** add an `answers_deep_signal` boolean to the Diviner schema (code already knows when a signal is waiting and Venus is visible).
@@ -258,6 +258,33 @@ Keep the currents private and lived-in: never name people, places, institutions,
 
 ---
 
+### P6-8. Happenings Stay Live for a Second Night
+
+*(Added by Claude at the Human's request, 2026-12-19, after Gemini's finalized draft. The Human's decision: two new happenings a night, each lingering at least one more episode, maybe two. Points marked † are Claude's defaults for how to do that.)*
+
+**Why:** the map grew to 18 places, and residents need more reasons to go out. Today nothing a resident can meet carries over. The turn `lingers into the next night` only gives the matching world entry one extra night before it fades, and every happening a resident can catch is new that night. A happening someone met last night and can go back to is a stronger pull than a brand-new one, because residents choose where to go before they catch anything.
+
+**Code / Schema changes (Claude/Codex):**
+1. **Carry-over, in code, with no extra model call.** Before the narrator starts, code adds the carried happenings to the night's happenings beside the Diviner's. Each resumes from how it ended: its last `sensed_by_place` text and places from the saved `episode.json`, or the Diviner's original if nobody met it.
+2. **How long:**
+   - **Every new happening stays live for one more night**, whatever its last turn was. One that ended on `fades` comes back `edge_only`. †
+   - **A second extra night is rolled (1 in 2)** and is certain if it rolled `lingers into the next night`. It ends early if it rolls `fades` or `becomes ordinary` on its first extra night. †
+   - Two extra nights at most. Returning threads do not linger by this rule. †
+3. **New happenings start somewhere else.** †  The rolled starting place, and the Diviner's `where` choices for the two new happenings, leave out places that hold a live carried happening. This spreads the pulls across the map, and The Study cannot start a new happening while its last one is still going.
+4. **At most six live happenings a night** (`MAX_HAPPENINGS`): usually four or five, and six when both second nights are rolled. Roll for a returning thread (P6-2) only when four or fewer are already live, and never pick a thread that is still live. †
+5. **Keep one identity.** The narrator currently renumbers every happening by tonight's episode and refuses repeated names. A carried happening keeps its original ID and name; if the Diviner reuses that name, handle the clash without stopping the run. Residents' memories and continuing views should link to the same ID across nights.
+6. **Do not count it as new.** Leave carried happenings out of the recent-kinds list, the starting-place cooldown and the Diviner's happening count.
+7. **World record:** tell World Pass 1 which standing entry a carried happening belongs to, so it confirms or revises that entry and does not write a second one (the Episode 3 `we-003`/`we-006` problem). Its entry should not fade while it is live.
+
+**Wording needed from Gemini** (approach only):
+- **Narrator, beside *Happenings stirring*:** some of these were already here last night. Show how each one has settled into its place since, so that a resident who met it finds it recognisable and a little changed, and a resident who did not can walk into it fresh.
+- **Diviner:** which things are still going on tonight, and where, so the two new beginnings start elsewhere and feel different from them.
+- **World Pass 1:** this is the same thing met again on a later night.
+
+**Watch for:** nights that feel crowded, or run much longer than about 75 minutes; residents chasing every happening and losing quiet nights; a carried Study happening keeping housemates indoors.
+
+---
+
 ## 3. Staged Verification Sequence
 
 Test cheaply in stages before running a full multi-night Pilot 7 (per [gemma-tuning-guide.md](gemma-tuning-guide.md) §3):
@@ -266,20 +293,22 @@ Test cheaply in stages before running a full multi-night Pilot 7 (per [gemma-tun
    - **A1. Currents only (about 20 minutes):** rewrite the currents for the five saved days (Dec 4–8) and read them beside the originals. Check for wider register, no screens or machines, and endings that are allowed to settle (`unresolved: null` where fitting). If these are not right, stop here; nothing downstream needs the GPU yet.
    - **A2. Diviner and world record with no residents (about 25–30 minutes for five nights):** a small new replay (Claude/Codex). Reuse A1's currents. Each night runs the Diviner → code-rolled closing turns → presence check and both world passes, and the updated record goes to the next night's Diviner. Residents, narrator and Storyteller are skipped; every happening goes through the existing unattended route. This is the one cheap way to test the Diviner ↔ record loop: `venus_replay.py diviner` rebuilds Pilot 6's own saved, Study-heavy record before every night, so it would show the Diviner the old loop whatever we change.
    - Run A2 at the live Diviner temperature (the replay command defaults to `0.5`; the Diviner's own default is `0.8`), and with the same dice seeds as Pilot 6.
-   - Check that there are two new happenings a night plus the returning thread when rolled, that happenings spread across places, textures differ from night to night, returning threads are continued rather than restarted, and Venus answers the waiting signal. Start A2 with Episode 3's `active_deep_signal` in place for the two visible-Venus nights that follow, since no Anglerfish will be there to send one.
+   - Check that there are two new happenings a night plus the returning thread when rolled, that happenings spread across places, textures differ from night to night, returning threads are continued rather than restarted, each new happening stays live for one or two more nights without a duplicate world entry (P6-8), no new happening starts where one is still live, and Venus answers the waiting signal. Start A2 with Episode 3's `active_deep_signal` in place for the two visible-Venus nights that follow, since no Anglerfish will be there to send one.
    - **Limit:** no residents means no round scenes or resident-driven changes to the record. It can show the loop is still there, or looks broken without residents; only Stage D confirms it.
    - **Decision gate:** If Diviner happenings are still predominantly eerie/structural despite lighter currents, surface **Fallback F1 (D1b rolled happening grain)** to the owner before moving on. If The Study still draws a happening every night, surface **Fallback F2 (1-night place cooldown)**. If happenings contradict the world or feel disconnected from it, surface **Fallback F9**. If currents lose character without machine words, surface **Fallback F10**.
 2. **Stage B — Isolated World Chronicler replay (`--passes world` over Pilot 6 Episodes 1–5; about 15 minutes):**
    - Verify `we-003` (monitor flicker) routes to `a_few_nights`, no Ep 3 duplication occurs, offstage shifts stay appropriately impermanent, and `open_mysteries` stay single short lakeside questions.
    - **Decision gate:** If a light/hum/fixture behaviour still lands in `until_changed`, surface **Fallback F5 (`until_changed` verification check)**.
 3. **Stage B2 — Openings only (about 2 minutes a night):** replay just the three housemates' Opening turns from the saved pre-episode states of Pilot 6 (a small new replay), first with phantom departures (`dest == origin`) removed alone. Add the plain random 1–2 known-place glimpse and replay B2 again only if they still stay put (R3). Their saved journals are still Study-heavy, so treat staying put as weak evidence and leaving as good evidence.
-4. **Stage C — Isolated Resident Growth replay (`--passes resident` over Pilot 6 Episodes 1–5; about 90 minutes):**
+4. **Stage B3 — One night with carried happenings (about 30–35 minutes):** extend `venus_replay.py narrate` to carry Pilot 6 Episode 1's happenings into Episode 2, and play that one night. Read whether carried happenings feel continued and a little changed, whether anyone goes back to one, and whether the night feels full or crowded (P6-8).
+   - **Decision gate:** If the night feels crowded, surface **Fallback F11**.
+5. **Stage C — Isolated Resident Growth replay (`--passes resident` over Pilot 6 Episodes 1–5; about 90 minutes):**
    - Verify `developing_notes`-first schema routing reduces direct `world_knowledge` `"can"` laws, narrowed `regard`/`ways` prevent choreographed lock-in and near-duplicate `ways`, stray cross-resident note extensions are caught, and zero replies drop.
    - **Decision gate:** If `ways` still lock play into repeated tableaus or duplicate heavily, surface **Fallback F4**.
-5. **Stage D — Fresh 3–5 episode closed-loop pilot (Pilot 7), last because of its cost (about 75 minutes a night):**
+6. **Stage D — Fresh 3–5 episode closed-loop pilot (Pilot 7), last because of its cost (about 75 minutes a night):**
    - Start with three nights and read them before running more.
    - Only a fresh closed loop fully tests Opening mobility (whether residents leave The Study and explore the 18-place map), Inkblob's visual canon (dark ink with fleeting relational shimmer only), Jellyfish/Anglerfish voice separation, pronoun consistency (`they`/`them` from `resident-part.md`), and whether `world_developing_notes` promote naturally when a vivid 3+ episode motif forms.
-   - **Decision gates:** Check Fallbacks **F3**, **F6**, **F7**, and **F8** against close reading of the fresh transcripts.
+   - **Decision gates:** Check Fallbacks **F2**, **F3**, **F6**, **F7**, **F8**, and **F11** against close reading of the fresh transcripts.
 
 ---
 
@@ -290,7 +319,7 @@ Test cheaply in stages before running a full multi-night Pilot 7 (per [gemma-tun
 | ID | Failure Trigger (Observed in Close Reading) | Fallback Option(s) to Re-Surface to Owner |
 |---|---|---|
 | **F1** | **Tonal monoculture / narrow happening range persists** after P6-1 (`venus-currents.md`) + P6-2 record trim (Diviner still generates mostly eerie/heavy/structural happenings). | **Build D1b (light code-rolled happening grain):** Roll 1 texture/flavor cue for *one* happening per episode (leaving the rest free)—e.g., *ordinary homely quirk / passing wild creature or plant detail / small comic snag / pocket of warmth or comfort / found curio / quiet strangeness*. |
-| **F2** | **The Study (or any one place) still hosts a new Diviner happening 3+ nights in a row** after P6-1 + P6-2 record trim + P6-6 (`we-003` as `a_few_nights`). | **1-night place rest cooldown (Claude's fallback):** After a place starts a new happening two nights running, exclude it from starting a *new* happening for one night (existing entries remain and residents can still visit; trade-off: an active thread pauses for a night). |
+| **F2** | **The Study (or any one place) still hosts a new Diviner happening 3+ nights in a row, or has one live every night once carry-over is counted (P6-8),** after P6-1 + P6-2 record trim + P6-6 (`we-003` as `a_few_nights`). | **1-night place rest cooldown (Claude's fallback):** After a place starts a new happening two nights running, exclude it from starting a *new* happening for one night (existing entries remain and residents can still visit; trade-off: an active thread pauses for a night). |
 | **F3** | **Housemates still default to The Study on Openings** (rarely or never visiting the other 17 zones) even after suppressing phantom departures + random/mood-tinted place glimpse (P6-5). | Re-surface options to choose from or combine: **(a) Pre-Opening edge sensing:** let residents roll Catching (optionally with a small edge boost) for a faint sensory edge of tonight's happenings *before* choosing where to go—noting that `The Study` only directly borders `The Porch`, so inland zones still need reach cues or occasional outdoor starting origins; **(b) Follow-the-leader dice roll:** roll whether a later chooser follows a departing housemate vs. wandering independently; **(c) Enrich outdoor place pulls** in `world/worldbuilding/seed.md` §5 so each outdoor zone carries a stronger resident-specific hook. |
 | **F4** | **Relationship `ways` still lock characters into one repeated tableau** (e.g., Octopus/Inkblob re-enacting the same merge every night) or keep accumulating near-duplicates after P6-4 narrowing + retry hint. | Re-surface three options: **(a) Code-side semantic/overlap deduplication** on `ways_append` (using local CPU embeddings or overlap threshold); **(b) Dedicated `set_aside` sink bucket** (e.g., `already_covered_way`) in Resident Growth so repeated beats have an explicit home; **(c) Strip back `ways` from active round prompts** (or retire `ways` altogether) and rely on narrowed `regard` + `closeness` + RAG memory recall. |
 | **F5** | **Transient lights, hums, or odd fixture behaviour still get classified as `until_changed`** in World Pass 1 after P6-6 wording. | **Narrow `until_changed` verification check (code or low-temp call):** Before committing an `until_changed` append, run a narrow binary check (*"Would this still be visibly altered in ordinary noon daylight if all strange light and sound stopped?"*), auto-downgrading `"no"` to `a_few_nights`. |
@@ -299,6 +328,7 @@ Test cheaply in stages before running a full multi-night Pilot 7 (per [gemma-tun
 | **F8** | **Storyteller still flips stochastically to `it`/`its`** across a multi-creature episode even after adding `they`/`them` to `resident-part.md`. | **Lightweight code-side pronoun check & retry on `chronicler.story`:** If `it`/`its` clearly outnumbers `they`/`them`/`their` on a multi-creature episode, trigger one bounded retry reminding the Storyteller to use singular `they`/`them`/`their` for every creature. |
 | **F9** | **Happenings contradict standing world conditions, or feel cut off from the story,** after the Diviner is given less of the record (P6-2). | **Separate integration call:** a second, narrow call reads the drafted happenings beside the fuller record and adjusts details to fit. It may not change a happening's place or kind, so it cannot pull everything back to a favourite thread. |
 | **F10** | **Currents lose real character once screens and machines are unnamed** (P6-1), or those textures still have only the Study monitor to land on. | **Give the world more places for those textures to land** (the Human's idea): a few non-Study things that hum, tick, glow, tangle or mend. Creative content for `world/`, written by the Human and Gemini. |
+| **F11** | **Nights feel crowded, run much longer, or lose their quiet moments** once happenings carry over (P6-8). | **Thin the live set:** drop the rolled second extra night first, then lower the nightly limit from six to four. |
 
 ---
 

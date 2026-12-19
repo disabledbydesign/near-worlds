@@ -63,6 +63,7 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 | [docs/ideas.md](docs/ideas.md) | Ideas talked through so far |
 | [docs/story-machinery.md](docs/story-machinery.md) | How episodes are made, triggered, delivered and shared |
 | [docs/gemma-tuning-guide.md](docs/gemma-tuning-guide.md) | Observed `gemma4:26b` behavior, ruled-out approaches, and evaluation discipline (read before tuning prompts or schemas) |
+| [docs/pilot6-tuning-plan.md](docs/pilot6-tuning-plan.md) | Current build plan: what Pilot 6 showed, the agreed fixes, staged tests and fallbacks |
 | [Leak-triage protocol](docs/post-pilot-tuning-plan.md#leak-triage) | Review what the Chroniclers set aside and decide what belongs in continuity |
 | [docs/mechanics-plan.md](docs/mechanics-plan.md) | What is built of the mechanics, the numbers still to decide, and what is left (narrator, chronicler, runner) |
 | [docs/research-episodes.md](docs/research-episodes.md) | Research on animation steps, drawing models and story mechanics |
