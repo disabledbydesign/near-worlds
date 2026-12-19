@@ -2,11 +2,20 @@
 
 Empirical lessons from our live pilots, controlled replays, and close readings of `gemma4:26b` in this engine. **Read this before proposing prompt edits, schema changes, or pipeline tweaks for Gemma.**
 
-Related docs: [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md)
+Related docs: [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [pilot6-tuning-plan.md](pilot6-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md)
 
 ---
 
 ## 1. Core Principles (Observed on `gemma4:26b`)
+
+### Gemma is fairly deterministic and fills every open box
+`gemma4:26b` does not easily "leave a prominent box blank" or wander off its highest-probability groove on prose advice alone. Whenever a schema puts a required or salient field in front of it, Gemma treats filling that field as an obligation—and its output tends to lock tightly onto whatever concrete imagery sits highest in its prompt.
+- **Observed in Pilot 6:**
+  - Every `venus_currents` item required a 5-sentence `unresolved` paragraph asking what remained tense and what it would press against next; Gemma faithfully turned even smooth completions and breakthroughs into looming, heavy, tectonic weight—which cascaded through the Diviner, journals, sheets, and Storyteller into a single heavy register.
+  - Because `parting_gesture` appeared on every Opening turn, housemates who stayed in The Study still filled it with departure gestures (`"As they turned to leave..."`).
+  - Putting `world_knowledge` ahead of `developing_notes` caused first-night impressions to land in `world_knowledge` before reaching `world_hunch`; putting `append_experience` ahead of `start` deepened notes well, *but* also caused Gemma to hallucinate a note ID when active notes were `[]` and to graft an unrelated companion's scene onto an existing relationship note.
+  - Recording a specific Episode 1 tableau in `regard` and repeating it across `ways` turned those sheet fields into a deterministic script that Octopus and Inkblob re-enacted three nights running.
+- **Design rule:** Prefer **stripping back complexity** and **making boxes safe to fill** over layering more negative prose rules. Make tonal-pressure fields optional (`string | null`), put softer staging buckets (`set_aside`, `developing_notes`) ahead of permanent standing fields, have code silently ignore or strip harmless fills when inapplicable (e.g., same-place `parting_gesture`, stray `related_residents` tags in `3f28703`), and fix tonal or spatial gravity wells at their **earliest upstream source** (like `venus-currents.md`) rather than fighting symptoms downstream.
 
 ### Structure and mechanics beat prose rules
 Telling Gemma in prose to change a deep habit rarely moves behavior on its own; changing the *shape* of the operations, schema, or code defaults moves it immediately.
@@ -36,7 +45,10 @@ A general bullet saying *"write in the past tense"* loses every time to a field 
 ### Write all Gemma-facing language in the tone of the world
 Every prompt, field definition, section heading, block label, turn cue, and retry message that reaches `gemma4:26b` colors how it writes. Check `world/worldbuilding/seed.md` (*Vibe and Tone*) before drafting or editing any model-facing text: keep the voice aligned with the world's tactile, dusk-lit, damp, quietly strange—and occasionally dryly silly—register, cozy without being saccharine and eerie without being hostile.
 - **Avoid clinical or textbook phrasing** even in narrow mechanical checks or retry messages (prefer concrete lakeside language like *"a phenomenon of the lake, air, or light"* or *"what stirred in the world tonight"* over dry classifier phrasing like *"environmental phenomenon"*).
-- **Avoid flattening the strangeness into plain pastoral weather** when steering away from over-dramatic or teleological habits—leave room for quiet alienness, odd correspondences, and small curiosities alongside earthy, lived-in detail.
+- **Avoid flattening the strangeness into plain pastoral weather** when steering away from over-dramatic or teleological habits—leave room for quiet alienness, cosmic/gothy atmosphere, odd correspondences, and small curiosities alongside earthy, lived-in detail. Never overcorrect against an existing pattern in prose: the goal is wider range, not scrubbing the seed's soul (and heavy negative rules can reinforce the very pattern you name).
+
+### Data comments are invisible to models
+`tomllib` strips `#` comments when loading `.toml` character sheets and config files. Any visual or behavioral boundary models must respect (such as Inkblob emitting no light or glow) must live inside actual loaded data fields, never only in `# Note:` comments.
 
 ### Examples act as templates and menus
 - Worked examples get copied closely—use strictly fictional, non-canon details and placeholder IDs (`<supplied-note-id>`, never `note-001`, which caused a live hold when Gemma tried to revise a nonexistent `note-001`).
