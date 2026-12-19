@@ -27,6 +27,7 @@
 | **15. `emboldened` frame, merged G7(a), D1a `this episode`, G11 `[consolidation]`** | `prompts/conditions.toml`, `prompts/roles/chronicler-growth-resident.md`, `prompts/block-text.toml` | Brief 10 (merged G7(a) awaits replay read) |
 | **16. Diviner range: `kind`, `woven_into_the_cosmology`, `what_begins`, `what_it_leaves_open`** | `prompts/roles/diviner-job.md` | Agreed (Brief 11) |
 | **20. §4.12 — `where`-second Diviner schema, local sensing scope, & rolled starting-place dice** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml`, `prompts/context-map.toml`, `rules/dice.toml`, `tools/venus_dice.py`, `tools/venus_diviner.py`, `tools/venus_context.py`, `tools/venus_pilot.py`, `tools/venus_replay.py` | Prompt wording applied; Python plumbing ready for Codex (can pair with §19 D3) |
+| **21. Brief 13 — Section 18–20 wording gaps & Part A/B/C sign-off** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/diviner-job.md`, `prompts/roles/chronicler-record-world.md`, `prompts/block-text.toml` | Ready for Codex (clears `PENDING-GEMINI` placeholders) |
 
 ---
 
@@ -1889,3 +1890,126 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
    - `test_venus_diviner.py`: `kind` → `where` → `name` → `WOVEN` → `what_begins` schema order, `where` `enum: places`, `diviner_starting_places` block rendering & omission when empty, `recent_starting_places()`, and `checks["rolled_places"]`.
    - `test_venus_replay.py`: dry-run / fake-caller tests for `--worldbuilding`, `--rolled-places 0|1`, `--seed`, and chained `where` cooldowns.
    - **Acceptance checks.** A wide happening with more than seven direct vantage points can reuse a smaller set of sensory descriptions. Every directly reached place still gets a direct Catching roll, and a neighbouring place outside that footprint gets only its usual edge opportunity. Matched Diviner replay variants report the same phase and weather with starting-place dice on and off.
+
+---
+
+## 21. Brief 13 — Section 18–20 Wording Gaps (Handoff for Codex)
+
+All Gemma-facing wording below is drafted by Gemini to replace the interim Part A sentences and clear every `PENDING-GEMINI` placeholder uncovered during Codex's Section 18–20 build. Checked against [docs/gemma-tuning-guide.md](gemma-tuning-guide.md); all Diviner-facing wording is verified free of `"tonight"`, and all Anglerfish deep-facing lines are verified free of topside places and imagery.
+
+### 21.1 A1 — `append_experience` for an `emergent_traits` note (§18.1 item 4)
+
+**File & location:** `prompts/roles/chronicler-growth-resident.md` — `developing_notes` → `append_experience` bullet (supersedes the `append_experience` bullet in §18.1 item 4).
+
+```markdown
+  - `append_experience`: `{id, experiences_append, optional related_fields, optional related_residents}` to add tonight's concrete experience to an existing active note (or a quiet note you already read in full via `search_quiet_notes`). Code keeps the note's original text and full chronological trail of experiences intact—always extend a living note rather than starting a duplicate. On an `emergent_traits` note, add tonight's episode **only** when {name} again showed that acquired shift—something concrete in what they chose, paused for, lingered over, or did differently beyond their starting temperament. A familiar species reflex may appear in the same scene as context (record the shift in choice or response as the evidence), but if only the built-in reflex recurred, leave the note untouched and park the reflex in `set_aside` under `familiar_seed_reflex`.
+```
+
+---
+
+### 21.2 A2 — Sensory-description budget in the Diviner's `how_it_can_be_sensed` (§20.1)
+
+**File & location:** `prompts/roles/diviner-job.md` — `how_it_can_be_sensed` bullet, appended immediately after *"…rather than carrying across the whole lake."* (supersedes the appended sentence in §20.1 item 1).
+
+```markdown
+List every place the happening directly reaches in `from`, but keep the sensory writing compact: use roughly 1–4 distinct sensory descriptions for a local or sheltered happening, and about 5–7 distinct descriptions even for a wide lake or sky shift, reusing the same concise `what` and `edge` wording across places that share an equivalent vantage (residents in neighbouring places outside its direct reach still roll to catch at most the `edge` through the map's neighbour links).
+```
+
+---
+
+### 21.3 B1 — Verify rounds: leave `set_aside` empty unless something is new (§18.5 item 4)
+
+**File & label key:** `prompts/block-text.toml` — `[world_passes]` `verify_set_aside_hint` (one shared label appended by code inside ` ({set_aside_hint})` to both `RESIDENT_VERIFY_INSTRUCTION` in `tools/venus_chronicler_drafts.py` and `_VERIFY` in `tools/venus_world_passes.py`; outer parentheses omitted here because code supplies them).
+
+```toml
+[world_passes]
+verify_set_aside_hint = "Leave `set_aside` empty (`[]`) during this check unless you are setting aside a genuinely new item—items you already set aside earlier are already recorded, so do not repeat or reword them."
+```
+
+---
+
+### 21.4 B2 — Reconciling `attach_experience` with "revise rather than duplicate" & code fading (§18.5, §18.6)
+
+1. **File & location:** `prompts/roles/chronicler-record-world.md` — replace line 19 (`**Revise rather than duplicate.**`) so it aligns directly with lines 23–27 (`attach_experience` / `revise` / `fade` / code-managed fading of unseen phenomena):
+
+   ```markdown
+   - **Update or refresh rather than duplicate.** Never `append` a second entry for a phenomenon, trace, or thread already in the numbered list: use `world_entries.attach_experience` on that number when this episode showed it continuing in the same state, or `world_entries.revise` when its state genuinely shifted. Use `world_entries.fade` only when this episode explicitly showed an entry ending, mending, or going silent—if an entry simply did not appear this episode, leave it untouched (never fade or contradict it just for going unmentioned; code keeps lasting changes intact and fades unseen phenomena naturally on its own).
+   ```
+
+2. **File & label key:** `prompts/block-text.toml` — `[world_passes]` `near_duplicate_append` (same placeholders `{new}`, `{close}`; supersedes §18.5):
+
+   ```toml
+   [world_passes]
+   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). Do not append a duplicate: if this episode showed that same entry continuing unchanged, use `attach_experience` on its number; if its state genuinely shifted, use `revise` on its number. Keep a separate append only if it is genuinely a different condition or trace—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
+   ```
+
+---
+
+### 21.5 B3 — Earlier wording shown beside a revised entry (§18.2, §18.6 evidence budget)
+
+**File & label key:** `prompts/block-text.toml` — `[world_passes]` `revision_highlight` (one shared label reused for World Pass 1 entries and Resident Growth sheet lines/notes; placeholders `{episode}` and `{text}`). Keeping the highlight gives a later Chronicler visibility into how a line shifted so it can tell whether a new night returned to the earlier state, complicated the change, or confirmed the revision. *(Optional fallback key `revision_highlight_no_episode` included in case a legacy history item has no replacement episode recorded.)*
+
+```toml
+[world_passes]
+revision_highlight = "Earlier wording (revised in {episode}): {text}"
+revision_highlight_no_episode = "Earlier wording (before revision): {text}"
+```
+
+---
+
+### 21.6 B4 — `answers` across the lake–Deep route (§19.1)
+
+**File & label key:** `prompts/block-text.toml` — `[narrator_resolve]` `turn_effect_answers` (same placeholders `{added_place}`, `{places}`; supersedes §19.1 item 1 so one label covers every non-local lake–Deep crossing—whether Deep-rooted reaching out to the lake/shore, or lake-carried reaching into `The Deep` or `The Grotto`—while `turn_effect_answers_local` remains unchanged for local echoes).
+
+```toml
+[narrator_resolve]
+turn_effect_answers = "Answers across the water between the lake and The Deep, now also sensed at {added_place} alongside {places} (write sensing for all of them)."
+```
+
+---
+
+### 21.7 B5 — Effect lines that must list every required place (§19.1)
+
+**File & label keys:** `prompts/block-text.toml` — `[narrator_resolve]` `turn_effect_reveals` (`{origin}`, `{places}`) and `turn_effect_offers_itself` (`{target_place}`, `{places}`), superseding §19.1 item 1 so both name the complete `{places}` set that code requires `narrator.resolve` to cover.
+
+```toml
+[narrator_resolve]
+turn_effect_reveals = "Opens clearly with full sensing at its origin ({origin}), offering one concrete new sensory detail without explaining its meaning; write sensing for {places}."
+turn_effect_offers_itself = "Settles close and tangible at {target_place}, within easy reach to inspect, nudge, carry, or keep; write sensing for {places}."
+```
+
+---
+
+### 21.8 B6 — Time of day and Venus labels for residents of the deep (§19.2)
+
+- **Anglerfish (deep-only):** Give the Anglerfish six deep-facing phase lines (`phase_deep_*` in `[episode_sky]`, formatted into `[episode_sky] resident_phase`) grounded strictly in refracted light through the shimmering ceiling far above—never naming topside places, woods, house, shore, or horizon.
+- **Deep morning-star Venus label:** Yes—add `[evening] venus_deep_morning` (and pair it with a tightened `venus_deep` and ceiling-grounded `venus_deep_absent`) so the Anglerfish, as the primary deep participant in the Sky ↔ Deep conversation, distinguishes setting evening-star light from rising morning-star light symmetrically with topside residents.
+- **Jellyfish:** Confirmed unchanged—the Jellyfish floats at `The Water's Surface` under the open sky and keeps the topside sky and Venus labels.
+
+**File & label keys:** `prompts/block-text.toml` — `[episode_sky]` additions and `[evening]` deep-label updates:
+
+```toml
+[episode_sky]
+# Deep-facing phase descriptions for the Anglerfish (no topside places, woods, house, shore, or horizon).
+phase_deep_sunset = "Sunset — fading twilight colour breaks dimly across the shimmering ceiling far above; Venus's light refracts down bright and steady as the evening star."
+phase_deep_dusk = "Dusk — the shimmering ceiling above cools toward dark, leaving Venus's evening-star light clear and distinct where it enters the water."
+phase_deep_late_evening = "Late evening — the ceiling above lies nearly black, and Venus's evening-star refraction slants low and sinking through the upper water."
+phase_deep_deep_night = "Deep night — complete darkness settles across the water; Venus has gone from the ceiling above, leaving only faint, scattered starlight breaking down through the dark."
+phase_deep_predawn = "Predawn — the stillest dark of the water shifts as Venus returns low beyond the shimmering ceiling, sending its first rising morning-star thread downward."
+phase_deep_dawn = "Dawn — a pale, diffuse wash gathers across the shimmering ceiling far above, and Venus's morning-star refraction begins to pale into the brightening water."
+
+[evening]
+venus_deep = "**Starlight refracting down through the shimmering ceiling above (Venus, the evening star):** {venus_message}"
+venus_deep_morning = "**Starlight refracting down through the shimmering ceiling above (Venus, the morning star):** {venus_message}"
+venus_deep_absent = "**The shimmering ceiling above:** Venus is gone from the ceiling above right now; only faint, scattered starlight filters down through the dark water."
+```
+
+---
+
+### 21.9 Part C — Confirmation of code-handled items
+
+All Part C items in Brief 13 look solid—no objections:
+- Reusing §18.5's sentence verbatim for `passing_revise` and §18.1's wording for mixing `emergent_traits` and `world_hunch` on one note.
+- Reusing the existing `revise` / `fade` / `remove` code validation messages for `attach_experience` (`attach_bad_index`, `attach_collision`, empty/invalid experience, unauthorized episode ID).
+- Token-only structural prompt updates (`attach_experience` in operation lists, `"ways_attach_experience":[]` in `chronicler-growth-resident.md`'s relationship example).
+- Silent skip of empty unmet-resident `relationship_updates`, schema-enforced `venus_message` nullability by phase, re-rolling turns with no qualifying neighbour, and capping rolled starting places at the Diviner's six happenings.
