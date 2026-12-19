@@ -49,6 +49,139 @@ def tree(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}
 
 
+def current(name, unresolved):
+    return {'name': name, 'intensity': 'faint', 'description': 'Cool mist by the shore.',
+            'movement': 'Along the bank.', 'strength': 'Brief.', 'unresolved': unresolved,
+            'from_work': [], 'item_ids': ['i01']}
+
+
+@pytest.fixture
+def currents_pilot(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.config, 'REPO', tmp_path)
+    monkeypatch.setattr(replay, '_git_revision', lambda: {'commit': 'revision', 'dirty': True})
+    monkeypatch.setattr(replay.currents, 'call_ollama', lambda *a, **k: pytest.fail('Unexpected model call'))
+    root = tmp_path / 'private/pilot/synthetic'
+    write(root / 'pilot.json', json.dumps({'episodes': [1, 2, 3]}))
+    for n in (1, 2, 3):
+        day = root / 'runs' / f'episode-{n:03d}-day' / 'currents'
+        packet = {'day': f'2000-01-0{n}', 'background': {},
+                  'items': [{'id': 'i01', 'where': 'desk', 'text': 'a café visit', 'record_ref': 'hidden'}]}
+        day.mkdir(parents=True)
+        (day / 'input.json').write_bytes(json.dumps(packet, ensure_ascii=False, indent=1).encode('utf-8'))
+        write(day / 'day-on-venus.json', json.dumps(replay.currents.handoff({
+            'venus_currents': [current('Old mist', 'Still pooling.')],
+        })))
+    return root
+
+
+def currents_reply():
+    output = {'venus_currents': [current('New mist', None)], 'items_not_used': [{'id': 'i01', 'reason': 'quiet'}]}
+    return {'message': {'content': json.dumps(output)}, 'done_reason': 'stop'}
+
+
+def test_currents_dry_run_only_writes_inputs(currents_pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay, '_ollama_currents_caller', lambda *a: pytest.fail('Dry run constructed a caller'))
+    assert replay.main(['currents', '--pilot', 'synthetic', '--name', 'dry', '--episodes', '2', '--dry-run']) == 0
+    out = tmp_path / 'private/replays/dry'
+    day = Path('runs/episode-002-day/currents')
+    assert set(tree(out)) == {str(day / 'input.json'), str(day / 'model-input.txt'), 'replay.json'}
+    assert (out / day / 'input.json').read_bytes() == (currents_pilot / day / 'input.json').read_bytes()
+    model_input = (out / day / 'model-input.txt').read_text(encoding='utf-8')
+    assert 'a café visit' in model_input and 'record_ref' not in model_input
+    meta = replay._read_json(out / 'replay.json')
+    assert meta['dry_run'] and meta['episodes'] == [2]
+    assert [r['status'] for r in meta['results']] == ['dry_run']
+
+
+@pytest.mark.parametrize('flags, expected', [
+    ([], ('gemma4:26b', 65536, 0.7, False)),
+    (['--model', 'stub', '--num-ctx', '4096', '--temperature', '0.3'], ('stub', 4096, 0.3, False)),
+])
+def test_currents_cli_writes_reading_and_comparison(currents_pilot, tmp_path, monkeypatch, flags, expected):
+    original = tree(currents_pilot)
+    calls = []
+
+    def call(model, messages, num_ctx, temperature, think, *, schema):
+        assert schema is replay.currents.SCHEMA
+        calls.append((model, num_ctx, temperature, think))
+        assert '2000-01-01' in messages[1]['content']
+        return currents_reply()
+
+    monkeypatch.setattr(replay.currents, 'call_ollama', call)
+    assert replay.main(['currents', '--pilot', 'synthetic', '--name', 'read', '--episodes', '1', *flags]) == 0
+    assert calls == [expected]
+    out = tmp_path / 'private/replays/read'
+    day = Path('runs/episode-001-day/currents')
+    assert {p.name for p in (out / day).iterdir()} == {
+        'input.json', 'model-input.txt', 'raw-response.json', 'checks.json', 'day-on-venus.json',
+        'original-day-on-venus.json', 'comparison.md',
+    }
+    assert (out / day / 'input.json').read_bytes() == original[str(day / 'input.json')]
+    assert (out / day / 'original-day-on-venus.json').read_bytes() == original[str(day / 'day-on-venus.json')]
+    assert replay._read_json(out / day / 'raw-response.json') == currents_reply()
+    checks = replay._read_json(out / day / 'checks.json')
+    assert checks['problems'] == [] and checks['context_size'] == expected[1]
+    reading = replay._read_json(out / day / 'day-on-venus.json')
+    assert reading == replay.currents.handoff(json.loads(currents_reply()['message']['content']))
+    assert 'None' not in replay.diviner.reading_terms(reading, None, '', '')
+    comparison = (out / day / 'comparison.md').read_text(encoding='utf-8')
+    assert comparison.index('## Original') < comparison.index('Old mist') < comparison.index('## New')
+    assert all(text in comparison for text in ('New mist', 'Intensity: faint', 'Cool mist by the shore.',
+                                               'Along the bank.', 'Unresolved: Still pooling.', 'Unresolved: (null)'))
+    meta = replay._read_json(out / 'replay.json')
+    assert meta['source_pilot'] == str(currents_pilot) and meta['episodes'] == [1] and not meta['dry_run']
+    assert meta['git'] == {'commit': 'revision', 'dirty': True}
+    assert meta['settings'] == dict(zip(('model', 'num_ctx', 'temperature', 'think'), expected))
+    assert meta['results'] == [{'episode': 1, 'run': 'episode-001-day', 'status': 'completed',
+                                'seconds': meta['results'][0]['seconds'], 'error': None}]
+    assert meta['results'][0]['seconds'] >= 0
+    assert tree(currents_pilot) == original
+
+
+def test_currents_records_a_failure_and_continues(currents_pilot, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(replay, '_ollama_currents_caller', lambda settings: stub_caller([
+        json.loads(currents_reply()['message']['content']), 'invalid JSON',
+        json.loads(currents_reply()['message']['content']),
+    ], calls))
+    assert replay.main(['currents', '--pilot', 'synthetic', '--name', 'partial']) == 1
+    out = tmp_path / 'private/replays/partial'
+    results = replay._read_json(out / 'replay.json')['results']
+    assert [r['status'] for r in results] == ['completed', 'failed', 'completed']
+    assert 'JSONDecodeError' in results[1]['error']
+    assert len(calls) == 3
+    failed = out / 'runs/episode-002-day/currents'
+    assert (failed / 'raw-response.json').is_file()
+    assert not (failed / 'day-on-venus.json').exists()
+    assert 'No reading saved.' in (failed / 'comparison.md').read_text(encoding='utf-8')
+    assert (out / 'runs/episode-003-day/currents/day-on-venus.json').is_file()
+
+
+def test_currents_quiet_day_without_original_or_caller(currents_pilot, tmp_path):
+    day = Path('runs/episode-001-day/currents')
+    write(currents_pilot / day / 'input.json', '{"items": []}')
+    (currents_pilot / day / 'day-on-venus.json').unlink()
+    out = tmp_path / 'quiet'
+    result = replay.replay_currents(currents_pilot, out, [1], dry_run=False,
+                                   caller_factory=lambda: pytest.fail('Quiet day constructed a caller'))
+    assert result['results'][0]['status'] == 'completed'
+    assert replay._read_json(out / day / 'day-on-venus.json') == replay.diviner.QUIET_DAY
+    assert {p.name for p in (out / day).iterdir()} == {
+        'input.json', 'model-input.txt', 'day-on-venus.json', 'comparison.md',
+    }
+
+
+def test_currents_refuses_nonempty_or_overlapping_output(currents_pilot, tmp_path):
+    out = tmp_path / 'occupied'
+    write(out / 'existing.txt', 'keep')
+    for dest, error in ((out, 'not empty'), (currents_pilot / 'new', 'must not overlap'),
+                        (currents_pilot.parent, 'must not overlap')):
+        with pytest.raises(ValueError, match=error):
+            replay.replay_currents(currents_pilot, dest, [1], dry_run=True,
+                                   caller_factory=lambda: pytest.fail('Unexpected caller'))
+    assert tree(out) == {'existing.txt': b'keep'}
+
+
 def test_rebuild_undoes_two_episodes_without_touching_source(pilot, tmp_path):
     original = tree(pilot)
     dest = tmp_path / 'out'

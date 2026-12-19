@@ -43,6 +43,17 @@ WORK_FIELDS = ["label", "item_ids", "project", "goal", "why_it_matters",
                "who_was_involved", "what_happened", "turning_points", "how_it_went", "what_it_felt_like", "evidence"]
 NO_MATCH = "none that fits"
 
+EQUIPMENT_WORDS = (
+    r"monitors?", r"screens?", r"computers?", r"laptops?", r"keyboards?", r"cables?", r"servers?", r"dis[ck]s?",
+    # A drive only counts with a modifier that identifies the device.
+    r"(?:(?<=\bhard[ -])|(?<=\bflash[ -])|(?<=\bthumb[ -])|(?<=\bexternal[ -])|(?<=\bUSB[ -])|"
+    r"(?<=\bdisk[ -])|(?<=\bstorage[ -])|(?<=\bsolid-state[ -]))drives?",
+    r"hardware", r"software", r"machines?", r"machinery", r"engines?", r"gears?", r"motors?", r"circuits?",
+    r"circuitry", r"batter(?:y|ies)", r"cod(?:e[sd]?|ing)", r"digital(?:ly)?", r"files?", r"pixels?", r"pixelated",
+    r"motherboards?", r"processors?", r"modems?", r"routers?",
+)
+EQUIPMENT_RE = re.compile(r"\b(?:" + "|".join(EQUIPMENT_WORDS) + r")\b", re.I)
+
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -69,7 +80,7 @@ SCHEMA = {
             "strength": {"type": "string"},
             "intensity": {"type": "string", "enum": ["faint", "steady", "strong"]},
             "movement": {"type": "string"},
-            "unresolved": {"type": "string"},
+            "unresolved": {"type": ["string", "null"]},
             "from_work": {"type": "array", "items": {"type": "string"}},
             "item_ids": {"type": "array", "items": {"type": "string"}},
         }, "required": ["name", "description", "strength", "intensity", "movement", "unresolved", "from_work", "item_ids"]}},
@@ -218,16 +229,20 @@ def check(packet: dict, output: dict, response: dict, num_ctx: int) -> dict:
     terms = record_terms(packet)
     projects = {p["name"] for p in packet["background"].get("projects", [])} | {NO_MATCH}
     goals = {g["name"] for g in packet["background"].get("goals", [])} | {NO_MATCH}
-    leaks, numbers, lengths = [], [], []
+    leaks, numbers, lengths, equipment = [], [], [], []
     for c in output.get("venus_currents", []):
-        text = " ".join(str(c.get(k, "")) for k in ("name", "description", "strength", "movement", "unresolved"))
+        text = " ".join(c.get(k) or "" for k in ("name", "description", "strength", "movement", "unresolved"))
         found = sorted({t for t in terms if re.search(rf"\b{re.escape(t)}\b", text)})
         if found:
             leaks.append({"current": c.get("name"), "terms": found})
+        words = sorted({word.lower() for word in EQUIPMENT_RE.findall(text)})
+        if words:
+            equipment.append({"current": c.get("name"), "words": words})
         if re.search(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(am|pm)\b|\b20\d\d\b|\b\d+\s+hours?\b", text, re.I):
             numbers.append(c.get("name"))
-        lengths.append({"current": c.get("name"), "description_words": len(str(c.get("description", "")).split()),
-                        "sentences": len(re.findall(r"[.!?](\s|$)", str(c.get("description", ""))))})
+        description = c.get("description") or ""
+        lengths.append({"current": c.get("name"), "description_words": len(description.split()),
+                        "sentences": len(re.findall(r"[.!?](\s|$)", description))})
     prompt_tokens = response.get("prompt_eval_count") or 0
     results = {
         "unknown_ids_in_work": sorted(cited - ids),
@@ -241,6 +256,7 @@ def check(packet: dict, output: dict, response: dict, num_ctx: int) -> dict:
         "unmatched_but_related": unmatched_but_related(packet, output),
         "possible_leaks_in_currents": leaks,
         "times_or_numbers_in_currents": numbers,
+        "equipment_words_in_currents": equipment,
         "current_lengths": lengths,
         "prompt_tokens": prompt_tokens,
         "output_tokens": response.get("eval_count"),
@@ -296,6 +312,8 @@ def print_checks(checks: dict):
     for key in checks["problems"]:
         if checks.get(key):
             print(f"  {key}: {checks[key]}")
+    if checks.get("equipment_words_in_currents"):
+        print(f"  (note) equipment words in currents: {checks['equipment_words_in_currents']}")
 
 
 # ---------- run ----------

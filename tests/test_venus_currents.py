@@ -71,6 +71,40 @@ def test_checks_pass_on_a_clean_output():
     assert checks["current_lengths"] == [{"current": "A careful weight", "description_words": 6, "sentences": 2}]
 
 
+def test_null_unresolved_is_required_and_passes_through():
+    schema = vc.SCHEMA["properties"]["venus_currents"]["items"]
+    assert schema["properties"]["unresolved"] == {"type": ["string", "null"]}
+    assert "unresolved" in schema["required"]
+
+    packet = vc.build_packet(RECORD, DAY)
+    packet["items"][0]["text"] += " None"
+    assert "None" in vc.record_terms(packet)
+    out = good_output()
+    out["venus_currents"][0].update(unresolved=None, description=None)
+    checks = vc.check(packet, out, {"done_reason": "stop"}, 32768)
+    assert checks["possible_leaks_in_currents"] == []
+    assert checks["problems"] == []
+    assert checks["current_lengths"] == [{"current": "A careful weight", "description_words": 0, "sentences": 0}]
+    assert vc.handoff(out)["venus_currents"][0]["unresolved"] is None
+
+
+def test_equipment_matches_are_notes_only(capsys):
+    packet = vc.build_packet(RECORD, DAY)
+    out = good_output()
+    current = out["venus_currents"][0]
+    current.update(description="Batteries, SCREENS, and hard drives. One screen.", unresolved="A MOTOR.")
+    out["venus_currents"].append(dict(current, name="Shore wind",
+                                      description="Waves drive the current past the stream and windscreen.",
+                                      unresolved=None))
+    checks = vc.check(packet, out, {"done_reason": "stop"}, 32768)
+    assert checks["equipment_words_in_currents"] == [
+        {"current": "A careful weight", "words": ["batteries", "drives", "motor", "screen", "screens"]}
+    ]
+    assert checks["problems"] == []
+    vc.print_checks(checks)
+    assert "(note) equipment words in currents:" in capsys.readouterr().out
+
+
 def test_checks_catch_missing_items_bad_ids_leaks_and_times():
     packet = vc.build_packet(RECORD, DAY)
     out = good_output()

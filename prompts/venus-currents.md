@@ -44,19 +44,19 @@ Be accurate. Say what the items support and no more; where you are unsure, say s
 
 ## Layer 2: Venus's currents (`venus_currents`)
 
-Venus's currents are the patterns of the day as Venus would sense them from far away: forces, weathers and movements, not tasks. Examples of the kind of thing a current is: untangling a stubborn knot; sustained deep focus; scattered memory being gathered and sorted; restlessness; late-night depletion; messages sent out that never arrive; many small things finished in a rush; holding something carefully that matters a great deal.
+Venus's currents are the patterns of the day as Venus would sense them from far away: weathers, drifts, reliefs, curiosities, snags, and movements—not tasks, and not all cut from the same cloth. Feel how the day actually moved through a living body and through weather: what quickened, loosened, snagged, warmed, wandered, sparked with small amusement, or went quiet, and what the air felt like just after. When the day was spent in quiet desk work, translate the *doing* of it—reaching, sorting, waiting, picking burrs out of a sleeve, being interrupted, or setting something down cleanly—into living, sensory movement.
 
 Write 3 to 5 currents, the strongest first. For each:
 
-- `name`: a short phrase in that spirit.
-- `description`: a full paragraph of at least six sentences. Give its texture, rhythm, pressure and direction; what it pulled against; how it felt from inside; how it moved through the day. Use concrete sensory language: weight, temperature, light, speed, tangling, drift, pull. It should be rich enough that someone who never saw the items could feel what the day was like.
-- `strength`: two or three sentences saying how this current stood against the others: which it overrode or gave way to, and whether it ran on the surface or underneath. Say only what the description has not already said.
-- `intensity`: one word summing up that strength: faint, steady or strong.
-- `movement`: two or three sentences tracing the current through the day's actual events, told without names: what set it going, what made it rise, break or turn, and where it stood when the day ended.
-- `unresolved`: a full paragraph of at least five sentences on what the current left unfinished, open or still pulling at the day's end: what is still waiting and what it waits on, what could still go either way, what remains tense or tender, what it will press against next, and what it would take for it to settle. Use the same concrete sensory language as the description.
+- `name`: let this come from the lived feel of that stretch of the day—a short, unmistakable phrase a close friend would use that would not quite fit any other day (for example, *"picking burrs out of a sleeve"*, *"a clear sill after rain"*, or *"waiting on a stuck latch"*).
+- `description`: a paragraph of four to six sentences giving the current's real texture, tempo, temperature, and direction—how it felt from inside a body and how it moved across the hours. Draw freely from the whole living, sensory world: cool breeze, bright air, warm sunlight on boards, slack water, crispness, scatter, gentle humour, quiet ease, steady absorption, tangling, or slow pull—whatever truly belonged to this day.
+- `strength`: one or two sentences saying how this current stood against the others: which it overrode, sat beside, or gave way to. Say only what the description has not already said.
+- `intensity`: one word summing up that strength: `faint`, `steady`, or `strong`.
+- `movement`: two or three sentences tracing the current through the day's actual events, told without names: what set it going, how it turned or eased, and where it stood when the day ended.
+- `unresolved`: optional (`string` or `null`). If this current genuinely left something open, tender, curious, or still pulling at the day's end, write one to three concrete sentences on what is still hanging in the air. If the current simply landed, finished, or drifted off cleanly, return `null`.
 - `from_work`: the labels of the pieces of work it comes from.
 - `item_ids`: the items it draws on.
 
-In the currents, never name people, places, institutions, organisations, projects, products, tools, files or job titles, and never give times, dates or numbers of hours. Describe the shape of the work, not its subject. Do not tell a story and do not invent characters: the currents describe the day, nothing else.
+Keep the currents private and lived-in: never name people, places, institutions, organisations, projects, products, tools, files, or job titles, and never give times, dates, or numbers of hours. Do not tell a story and do not invent characters: the currents describe the felt shape of the day, nothing else.
 
 Write in English. Return only the JSON that matches the schema.

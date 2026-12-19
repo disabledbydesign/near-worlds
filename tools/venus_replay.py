@@ -1,4 +1,4 @@
-"""Replay saved episodes through the current chronicler, narrator or Diviner on an isolated world."""
+"""Replay saved Currents packets, saved model inputs, or episode stages on an isolated world."""
 from __future__ import annotations
 
 import argparse
@@ -387,6 +387,93 @@ def _write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
+def _currents_comparison(original, reading):
+    lines = ['# Currents comparison']
+    for heading, version in (('Original', original), ('New', reading)):
+        lines.extend(('', f'## {heading}', ''))
+        if version is None:
+            lines.append('(No reading saved.)')
+        elif not version.get('venus_currents'):
+            lines.append('(No currents.)')
+        else:
+            for current in version['venus_currents']:
+                unresolved = current.get('unresolved')
+                lines.extend((f"### {current['name']}", '',
+                              f"- Intensity: {current['intensity']}",
+                              f"- Description: {current['description']}",
+                              f"- Movement: {current['movement']}",
+                              f"- Unresolved: {'(null)' if unresolved is None else unresolved}", ''))
+    return '\n'.join(lines).rstrip() + '\n'
+
+
+def _ollama_currents_caller(settings):
+    def call(messages, schema):
+        return currents.call_ollama(settings['model'], messages, settings['num_ctx'], settings['temperature'],
+                                    settings['think'], schema=schema)
+    return call
+
+
+def replay_currents(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None):
+    """Read each saved day packet independently and save a handoff and comparison."""
+    pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
+    if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
+        raise ValueError('Source and destination must not overlap')
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        raise ValueError('Replay output directory is not empty')
+    episodes = list(episodes)
+    runs = _runs(pilot_dir, episodes)
+    settings = {'model': 'gemma4:26b', 'num_ctx': DIVINER_NUM_CTX, 'temperature': 0.7,
+                **(settings or {}), 'think': False}
+    metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
+                'settings': settings, 'results': []}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    metadata_path = out_dir / 'replay.json'
+    metadata_path.touch(exist_ok=False)
+    caller = None
+    for number, run in zip(episodes, runs):
+        entry = {'episode': number, 'run': run.name, 'status': 'failed', 'seconds': None, 'error': None}
+        metadata['results'].append(entry)
+        started = time.monotonic()
+        source = run / 'currents'
+        ep_out = out_dir / 'runs' / run.name / 'currents'
+        original = reading = None
+        try:
+            ep_out.mkdir(parents=True)
+            try:
+                if not dry_run and (source / currents.HANDOFF_FILE).is_file():
+                    saved = ep_out / 'original-day-on-venus.json'
+                    shutil.copyfile(source / currents.HANDOFF_FILE, saved)
+                    original = _read_json(saved)
+                shutil.copyfile(source / 'input.json', ep_out / 'input.json')
+                packet = _read_json(ep_out / 'input.json')
+                messages = currents.build_messages(packet)
+                (ep_out / currents.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
+                if not dry_run:
+                    if packet['items']:
+                        if caller is None:
+                            caller = caller_factory()
+                        response = caller(messages, currents.SCHEMA)
+                        _write_json(ep_out / 'raw-response.json', response)
+                        result = json.loads(response.get('message', {}).get('content', ''))
+                        checks = currents.check(packet, result, response, settings['num_ctx'])
+                        _write_json(ep_out / 'checks.json', checks)
+                        currents.print_checks(checks)
+                        reading = currents.handoff(result)
+                    else:
+                        reading = diviner.QUIET_DAY
+                    _write_json(ep_out / currents.HANDOFF_FILE, reading)
+            finally:
+                if not dry_run:
+                    (ep_out / 'comparison.md').write_text(_currents_comparison(original, reading), encoding='utf-8')
+            entry['status'] = 'dry_run' if dry_run else 'completed'
+        except Exception as exc:
+            entry['error'] = f'{type(exc).__name__}: {exc}'
+        finally:
+            entry['seconds'] = round(time.monotonic() - started, 3)
+            _write_json(metadata_path, metadata)
+    return metadata
+
+
 def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', target=None, dry_run=False, repeat=1):
     if not dry_run:
         vctx.require_ready_prompts()
@@ -770,6 +857,14 @@ def main(argv=None):
     n.add_argument('--episode', type=int, required=True)
     n.add_argument('--name', required=True)
     n.add_argument('--dry-run', action='store_true')
+    c = sub.add_parser('currents', help='replay Currents alone over saved pilot day packets')
+    c.add_argument('--pilot', required=True)
+    c.add_argument('--name', required=True)
+    c.add_argument('--episodes', type=_episode_range)
+    c.add_argument('--dry-run', action='store_true')
+    c.add_argument('--model', default='gemma4:26b')
+    c.add_argument('--num-ctx', type=int, default=DIVINER_NUM_CTX)
+    c.add_argument('--temperature', type=float, default=0.7)
     d = sub.add_parser('diviner', help='replay the Diviner alone over saved day readings, chaining its happening kinds')
     d.add_argument('--pilot', required=True)
     d.add_argument('--name', required=True)
@@ -804,6 +899,16 @@ def main(argv=None):
             if result['error']:
                 print(result['error'])
             return 1 if result['status'] == 'held' else 0
+        if args.command == 'currents':
+            episodes = args.episodes or _read_json(pilot / 'pilot.json')['episodes']
+            settings = {'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature, 'think': False}
+            result = replay_currents(pilot, output, episodes, dry_run=args.dry_run, settings=settings,
+                                     caller_factory=lambda: _ollama_currents_caller(settings))
+            print(f"Currents replay: {len(result['results'])} episode(s). Output {output}")
+            failed = [r for r in result['results'] if r['status'] == 'failed']
+            for r in failed:
+                print(f"  Episode {r['episode']} failed. {r['error']}")
+            return 1 if failed else 0
         if args.command == 'diviner':
             extra = []
             for label, path in args.extra_day:
