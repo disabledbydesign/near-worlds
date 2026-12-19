@@ -1390,3 +1390,253 @@ Uses `"bucket"` (not `"kind"`) inside `set_aside` so it never collides with `wor
 2. **Permanent pointer in `machinery/README.md`:** Once merged with `post-pilot-resumed`, add a short note under `tools/venus_chronicler.py` (and `## Documents` pointing to the Leak-Triage protocol in `docs/post-pilot-tuning-plan.md` / `docs/story-machinery.md`) explaining the 3-way triage rule: *(1) inert `set_aside` sink for things already over or owned elsewhere, (2) new wired bucket when an emerging pattern proves useful (like `hunch`), (3) code-side read framing when valid entries sound overly rule-like.*
 3. **Explicit caution against instrumentalizing `venus_measures.py` (add to `machinery/README.md` under `tools/venus_measures.py`, the `tools/venus_measures.py` module docstring, and `docs/post-pilot-tuning-plan.md`):**
    > **Diagnostic flags only—never pass/fail proof.** `venus_measures.py` uses narrow pattern counts (regexes, verb-tense heuristics, word frequencies, and `set_aside` tallies) to *point a reviewer toward passages worth reading*. Never treat a lower count as proof that an underlying creative or continuity problem is fixed, and never tune prompts just to push a metric down: models routinely satisfy a surface count while keeping the real failure intact (for example, Test 1 dropped `"can"` counts while preserving the same rigid one-night laws without the word `"can"`). Likewise, a high `set_aside` count can mean genuine discoveries are being discarded, while a low count can mean leaks moved elsewhere. Close reading of the actual generated texts and full inputs/outputs always governs.
+
+---
+
+## 18. Completing Brief 12 (`world_hunch` + Belief Framing, Multinatural Situated Diviner), G7(a) `attach_experience` + Evidence Budget, and Pass 2 Mysteries (Handoff for Codex)
+
+All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbatim. Before touching any prompt or schema, check [docs/gemma-tuning-guide.md](gemma-tuning-guide.md).
+
+### 18.1 Resident `world_hunch` note tag, belief framing for `world_knowledge`, and `ways` tense alignment (Brief 12 §2)
+
+**Code requirements for Codex:**
+- Add `"world_hunch"` to the allowed `related_fields` enum on resident `developing_notes` (`tools/venus_developing_notes.py`, `tools/venus_chronicler_drafts.py`, `tools/venus_growth_contract.py`), alongside `"emergent_traits"` and `"relationship_updates"`. Soft guide: 8 `world_hunch` notes (matching `emergent_traits`).
+- When an active `world_hunch` note cites **2 or more distinct episodes**, attach the new `[chronicler] note_ready_mark_world_hunch` label (parallel to `note_ready_mark` for `emergent_traits`).
+- Extend `developing_notes.promote` so promoting an eligible `world_hunch` note appends `text` onto `{name}`'s `world_knowledge` (carrying the note's full `experiences` trail into `growth_history` and quieting the note automatically), while promoting an `emergent_traits` note continues to target `emergent_traits`. *(If a note carries both `emergent_traits` and `world_hunch`, reject at validation or require `related_fields` not to mix the two promotable targets on one note—one promotable target per note keeps `promote` unambiguous.)*
+- `world_knowledge.append` remains open for immediate, clear lived impressions or beliefs after a significant episode (no 2-episode hard block); `world_hunch` gives tentative, unsettled wonderings a private place to mature without turning them into instant laws or trait threads.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[chronicler]`):**
+   ```toml
+   # Shown on active resident notes tagged `emergent_traits` with 2+ distinct episodes.
+   note_ready_mark = "[eligible to review for promotion to emergent_traits — {count} episodes]"
+   # Shown on active resident notes tagged `world_hunch` with 2+ distinct episodes.
+   note_ready_mark_world_hunch = "[eligible to review for promotion to world_knowledge as a belief — {count} episodes]"
+   ```
+   *(Keep Section 17.5's `[world_knowledge] intro` unchanged—it already renders standing entries back to the resident as personal impressions and beliefs.)*
+
+2. **`prompts/roles/chronicler-growth-resident.md` — replace `world_knowledge` bullet (line 25):**
+   ```markdown
+   - **`world_knowledge`** (`append`, `attach_experience`, `revise`, `remove`): What {name} has come to believe, suppose, or take away about how this world works—written in {name}'s voice (`you`/`your`) and **past tense** for anything met on a night (e.g., *"You noticed the porch boards fell quiet whenever the mist pooled thick"*, *"You came to suspect the humming beneath the dock answered the light above"*). Keep present tense only for baseline facts of home (such as who lives beside you or steady features of your own surroundings). Every belief here is {name}'s own impression and can shift or turn out wrong on a later night. Do **not** turn a single passing sound, shadow, or weather into a standing rule about what the world `"can"` do: park an unsettled first-night wondering in `developing_notes` (`related_fields: ["world_hunch"]`), or set a truly one-off moment aside in `set_aside` (`passing_one_off`). Use `remove` (`{index, experiences}`) when {name} has outgrown or disproved a belief (never remove foundational baseline entries from {name}'s starting home).
+   ```
+
+3. **`prompts/roles/chronicler-growth-resident.md` — replace `ways` sub-bullet (line 32) so field definition agrees with the past-tense rule:**
+   ```markdown
+     - `ways_append`, `ways_attach_experience`, `ways_revise`, `ways_remove`: concrete ways {name} has met, approached, played with, read, or steadied this particular resident—written in **second person (`you`/`your`)** and **past tense** as lived moments {name} can lean on or break from (e.g., *"You eased a length back and matched their slow pulse until they drifted closer"*), never as outside advice (*"can help..."*) or in first person (*"my skin..."*).
+   ```
+
+4. **`prompts/roles/chronicler-growth-resident.md` — update `developing_notes` section (lines 39–48):**
+   ```markdown
+   - **`developing_notes`** (`start`, `append_experience`, `promote`, `set_status`): Your private working notes for slow threads in {name}'s personality shifts, relationships, or unsettled hunches about the world that are still taking shape across episodes. Code preserves untouched active notes and supplies them next episode.
+     - `start`: `{text, related_fields, related_residents, experiences_append}` to begin a genuinely new thread, written in second person (`you`/`your`) and past tense from {name}'s perspective. `related_fields` chooses from `emergent_traits`, `world_hunch`, and `relationship_updates` (never combine `emergent_traits` and `world_hunch` on the same note). Include at least one eligible slug in `related_residents` if and only if `relationship_updates` is listed (otherwise `[]`).
+       - Use `world_hunch` for an open wondering, suspicion, or private guess about the lake, sky, house, or odd phenomena that is not yet a settled belief.
+       - Never start a duplicate note when an active note already holds the same thread—extend that existing note with `append_experience` instead.
+       - Never start a note for a built-in species startle reflex (park it in `set_aside` under `familiar_seed_reflex`).
+     - `append_experience`: `{id, experiences_append, optional related_fields, optional related_residents}` to add tonight's concrete experience to an existing active note (or a quiet note you already read in full via `search_quiet_notes`). Code keeps the note's original text and full chronological trail of experiences intact—always extend a living note rather than starting a duplicate.
+     - `promote`: `{"id": "<supplied-note-id>", "text": "..."}` to promote an eligible active note (2+ distinct episodes) onto its matching standing field—an `emergent_traits` note promotes onto `emergent_traits`, and a `world_hunch` note promotes onto `world_knowledge` as a lived belief—**only after reviewing its full experience trail (and calling `lookup_episodes` for any scrolled-out cited episodes you need to verify)**. Two episodes is a floor, not an automatic trigger: if the thread is still half-formed, drifted into a different feeling, or only reflects a built-in species startle reflex, leave it developing or quiet it instead. When a thread *does* hold across the cited nights, write `text` fresh in second person (`you`/`your`) and past tense from what actually recurred (for a `world_hunch`, write it as what {name} came to believe or suspect—never as a fixed law of the world). Code carries the note's `experiences` trail onto the new sheet entry and quiets the note automatically—do **not** also call `emergent_traits.append`, `world_knowledge.append`, or `set_status` for it. Relationship threads still update through `relationship_updates` and then quiet via `set_status`.
+     - `set_status`: `{id, status: "quiet" | "active"}` to quiet a note whose thread has run its course (or a `relationship_updates` note after updating `relationship_updates`), or to reactivate a quiet note you read in full via `search_quiet_notes`. Never send `set_status` for a note you are promoting with `promote`—`promote` quiets it automatically.
+     - **Only touch IDs actually listed under `## Your private active developing notes`** (or quiet notes you already read in full). If no notes are listed, leave `append_experience`, `promote`, and `set_status` empty.
+     - **Promoting a mature note:**
+       - For an eligible **`emergent_traits`** or **`world_hunch`** note, review the full experience trail before choosing whether to promote, keep, or quiet it.
+       - For a **`relationship_updates`** note ready to land on the sheet, call `lookup_episodes` on any scrolled-out cited episodes if needed, write the update under `relationship_updates`, and quiet the note with `set_status`.
+     - **Soft guides:** 8 `emergent_traits` notes, 8 `world_hunch` notes, and 3 per resident; if a soft-guide notice appears, review for notes ready to rest quietly.
+   ```
+
+5. **`prompts/roles/chronicler-growth-resident.md` — add two fictional examples under `Example fragments`:**
+   ```markdown
+   - Starting a world-hunch note (`start`): `{"text":"You wondered whether the wet brass hinge on the porch door only creaked when the mist lay heavy on the reeds.","related_fields":["world_hunch"],"related_residents":[],"experiences_append":[{"episode_id":"episode-001","experience":"The brass hinge gave a slow, damp creak right as cool mist rolled up from the reeds."}]}`
+   - Promoting an eligible world-hunch note into a belief (`promote`): `{"id":"<supplied-note-id>","text":"You came to suspect the porch hinge answered thick shoreline mist with a low, wet creak, though you still could not tell why."}`
+   ```
+
+---
+
+### 18.2 Text-free `attach_experience` for resident sheet lines + evidence prompt budget (G7(a), plan §4.10)
+
+**Code requirements for Codex:**
+- Add a text-free confirmation operation to resident growth schemas (`tools/venus_growth_contract.py`, `tools/venus_chronicler_drafts.py`, `tools/venus_chronicler.py`):
+  - `world_knowledge.attach_experience`: array of `{"index": <1-based original number>, "experiences": [{"episode_id": "...", "experience": "..."}]}`
+  - `emergent_traits.attach_experience`: same shape.
+  - `relationship_updates[].ways_attach_experience`: same shape (targeting that relationship's 1-based `ways` numbers).
+  - Rules: cannot target the same index with both `attach_experience` and `revise` or `remove` in the same draft; leaves the standing line's `text` untouched; appends the new `experiences` to that entry's ledger/growth history so count and recency advance without retyping the line.
+- **Evidence prompt budget (required before extending recency across long histories):**
+  - Keep full `experiences` trails on disk in the ledger / `growth_history` (reachable via `lookup_episodes`).
+  - When rendering numbered sheet lines, active developing notes, or numbered world entries into Chronicler inputs, automatically expand at most **3 recent experiences** per item (plus up to **1 earlier revision/contradiction highlight** if the entry was revised), configurable under `[continuity] max_inline_experiences = 3`, with a compact note when older entries are omitted (`[... {omitted} earlier episodes in history; use lookup_episodes if needed]`).
+  - Verify with a synthetic 50-episode history unit test that prompt size stays bounded and `lookup_episodes` still retrieves older episodes cleanly.
+- **Do NOT render recency/count labels onto residents' own character sheets yet.** Keep them in the Growth Chronicler's dossier only until a resident replay confirms `attach_experience` actually moves the counts.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/roles/chronicler-growth-resident.md` — add directly under `## How standing fields work` (right after line 21):**
+   ```markdown
+   - **Check each existing sheet line against tonight:** Before appending anything new, scan each numbered line already in `world_knowledge`, `emergent_traits`, and relationship `ways` and ask whether tonight bore on it:
+     - If tonight echoed or confirmed an existing line without changing its wording, use `attach_experience` (or `ways_attach_experience`) with its 1-based number and tonight's experience—do **not** retype the line with `revise` just to confirm it.
+     - If tonight went differently, complicated, or unsettled an earlier belief, stance, or way of meeting, use `revise` (or `ways_revise`) to update the line to what shifted—or `remove` (`ways_remove`) if {name} has clearly moved past it (never remove foundational baseline entries from {name}'s starting home).
+     - If tonight did not touch it, leave the line alone.
+   ```
+
+2. **`prompts/roles/chronicler-growth-resident.md` — update empty reply JSON (line 71) and add confirm/update/remove fictional examples under `Example fragments`:**
+   ```json
+   {"set_aside":[],"world_knowledge":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"known_places":{"append":[],"revise":[]},"relationship_updates":[],"emergent_traits":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"form_vocabulary":{"append":[],"revise":[]},"developing_notes":{"start":[],"append_experience":[],"promote":[],"set_status":[]},"search_quiet_notes":[],"lookup_episodes":[],"lookup_map_history":[],"withdraw_staged_changes":[]}
+   ```
+   ```markdown
+   - Confirming an existing sheet line without retyping it (`attach_experience`): `{"index":3,"experiences":[{"episode_id":"episode-003","experience":"The damp porch boards went flat and quiet again as mist settled along the rail."}]}`
+   - Updating a sheet line when tonight went differently (`revise`): `{"replace":[3],"text":"You had thought the porch boards always fell quiet under thick mist, until tonight's damp wind set them creaking right through the fog.","experiences":[{"episode_id":"episode-003","experience":"Even under heavy mist, the outer planks groaned twice in the breeze."}]}`
+   - Removing an outgrown belief (`remove`): `{"index":4,"experiences":[{"episode_id":"episode-004","experience":"The pale tap you had taken for a loose shingle turned out to be a dry pinecone rolling in the gutter."}]}`
+   ```
+
+3. **`prompts/roles/chronicler-growth-resident.md` — update `**Before you write:**` closing line (line 85):**
+   ```markdown
+   **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. First check whether tonight confirmed (`attach_experience`), unsettled (`revise`), or outgrew (`remove`) any existing sheet line. Never append a single-episode trait—start a `developing_notes` entry on a first occurrence (`emergent_traits`, `world_hunch`, or `relationship_updates`), extend existing notes with `append_experience` instead of duplicating them, and use `developing_notes.promote` only where an eligible note's full trail genuinely holds together. Park built-in species startles and passing one-offs in `set_aside`; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+   ```
+
+4. **`prompts/block-text.toml` (`[chronicler]`):**
+   ```toml
+   experiences_omitted_note = "[... {omitted} earlier episodes in history; request via lookup_episodes if needed]"
+   ```
+
+---
+
+### 18.3 Mode-switched situated framing for prior Diviner output (Brief 12 §1)
+
+**Code requirements for Codex:**
+- Add two small mode-switched shared prompt blocks (or `[diviner_story]` / `[chronicler]` mode-selected labels in `prompts/block-text.toml` + `prompts/context-map.toml`) so **every role that reads earlier Diviner output**—the next **Diviner** (`diviner.system`), the **Narrator** (`narrator.system`), and both **World Chronicler passes** (`chronicler.record.world`, `chronicler.growth.world`)—receives the mode-appropriate situated framing.
+- Recommended wiring (cleanest, matches existing `mode = "multinatural"` / `"situated_knowledge"` pattern in `prompts/context-map.toml`):
+  - Create `prompts/shared/prior-diviner-multinatural.md` and `prompts/shared/prior-diviner-situated-knowledge.md`.
+  - Register both blocks in `prompts/context-map.toml` with `visibility = ["diviner", "narrator", "chronicler"]` and include them right beside `diviner_story_so_far` / `narrator_story_so_far` / `chronicler_world_episode` in `diviner.system`, `narrator.system`, `chronicler.record.world`, and `chronicler.growth.world`.
+  - Keep Section 17.2's `prompts/block-text.toml` headings (`Earlier nights (finished moments — residents choose anew each episode)` and `Diviner opening before play`) intact; add the concise mode-specific intro note below in `prompts/shared/` so there is one source of truth across all four contexts. *(Verified free of `"tonight"` so Diviner tests stay clean.)*
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/shared/prior-diviner-multinatural.md` (new file):**
+   ```markdown
+   ## Reading earlier Diviner accounts
+
+   Any earlier Diviner account in the record reflects **that prior Diviner's own situated vantage**—what it set stirring from its own embodied reading before play began, not a single neutral reality sitting behind everyone's eyes. How each earlier happening actually materialized inside residents' own embodied worlds remains unknown to the world record, so its fundamental nature stays open-ended. Treat earlier happenings as finished starting sparks from one vantage, never as settled facts about what residents experienced or what a recurring phenomenon must truly be.
+   ```
+
+2. **`prompts/shared/prior-diviner-situated-knowledge.md` (new file):**
+   ```markdown
+   ## Reading earlier Diviner accounts
+
+   Any earlier Diviner account in the record is **that prior Diviner's situated opening account**—what was set stirring before play began, not proof of how residents met or read it. Treat earlier openings as finished starting conditions from one vantage, distinct from the outward outcomes actually recorded in play, and leave room for how different residents interpreted them.
+   ```
+
+---
+
+### 18.4 World Pass 2: recently faded world entries & anti-purpose `open_mysteries` wording
+
+**Code requirements for Codex:**
+- When assembling World Pass 2 (`chronicler.growth.world`) in `tools/venus_world_passes.py`, include **both** entries Pass 1 faded in its staged edits **and** any phenomena faded by code tonight (`apply_code_fades`) under a dedicated read-only sub-section (`[world_passes] faded_entries_heading`) right after the staged active `world_entries`, so Pass 2 directly sees what left the board tonight before tending `open_mysteries`.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[world_passes]`):**
+   ```toml
+   faded_entries_heading = "### World entries faded this episode (read-only)"
+   faded_entries_intro = "These standing entries faded this episode (either through the World Record pass or after going unseen). Review `open_mysteries` below and `fade` any mystery that hung solely on one of these spent entries unless a wider, still-active question remains:"
+   ```
+
+2. **`prompts/roles/chronicler-growth-world.md` — replace `open_mysteries` bullet (line 22):**
+   ```markdown
+   - **`open_mysteries`** (`append`, `revise`, `fade`): Unanswered questions newly glimpsed or deepened, anchored in concrete clues. Write each mystery in present tense as a single open curiosity pointing at what remains unexplained—never restate a physical trace already held in `world_entries`, never frame it as a pair of competing explanations to pick between, and **do not assume an unseen plan, purpose, or deliberate construction** behind an oddity (let the lake, shore, and sky simply happen and answer one another). Prefer mysteries that sit in the gap between two threads, an odd silence, or a recurring crossing rather than shadowing `world_entries` one-for-one. When an episode genuinely shifts an existing numbered mystery, use `revise` on that number rather than appending a near-duplicate. Use `fade` (`{"index": 2, "experiences": [...]}`) instead of `revise` whenever a mystery has spent itself—especially when the phenomenon vanished, was superseded, or its underlying `world_entry` appears under `### World entries faded this episode`.
+   ```
+
+---
+
+### 18.5 World Pass 1 & Pass 2 follow-ups from `section17-world` (anchor scope, Pass 1 `set_aside` handoff, `near_duplicate_threshold`, and `gone_in` duration routing)
+
+Grounded in close reading of `private/replays/section17-world` (Episodes 1–3) and `g5g6-fixed-fade1`/`fade2`. *(In `section17-world`, even with `set_aside` active, Pass 1 still placed Episode 3's momentary silvered window sheen and Episode 2's Octopus–Inkblob knot into `lasting_change`, and a duplicate silt-thrum append scored `0.897` against `we-001`.)*
+
+> **Scope boundary (important):** `gone_in` physical-duration routing applies **strictly to World Pass 1 (`world_entries`)**—which tracks whether a physical condition is still sitting in the lakeside world tomorrow. **Never** apply `gone_in` filtering to resident character sheets (`world_knowledge`, `regard`, `ways`, `known_places`, `form_vocabulary`) or `developing_notes`: a brief 3-second flash, startle, or kindness can legitimately leave a lasting subjective belief, relationship shift, or developing note even when the physical event vanished immediately.
+
+**Code requirements for Codex:**
+1. **`near_duplicate_threshold` (`config.toml` `[world_entries]`):** Lower provisional `[world_entries] near_duplicate_threshold` from `0.92` to `0.88` (keeping `near_duplicate_note_threshold = 0.82`). In `section17-world` Ep 2, a genuine duplicate silt-thrum append scored `0.897` against `we-001`.
+2. **Pass 1 `set_aside` -> Pass 2 read-only handoff (`tools/venus_world_passes.py`):** When Pass 1 recorded one or more `set_aside` items in the same episode (including any `seconds_or_minutes` / `by_dawn` appends auto-routed below), render them read-only into Pass 2's prompt right below `### World entries faded this episode (read-only)` (§18.4) using `[world_passes]` `pass1_set_aside_heading` / `pass1_set_aside_intro`. Keep `set_aside` strictly out of `ledger.json` and out of all later episodes' prompts (same-episode Pass 1 -> Pass 2 handoff only).
+3. **`gone_in` duration field + two-level schema field order (`tools/venus_world_passes.py`, `tools/venus_world_entries.py`, `tools/venus_chronicler.py`):**
+   - Per [docs/gemma-tuning-guide.md](gemma-tuning-guide.md) (*"Schema field order steers generation"*), enforce **two-level funnel ordering** in schema definitions (and verify emitted key order in raw replies):
+     - **Top-level order — `set_aside` FIRST** in all three Chronicler schemas so Gemma clears obvious non-board items *before* committing to any standing entry:
+       - Pass 1 (`record_schema`): **`set_aside`** → `world_entries` → `lookup_episodes` → `withdraw_staged_changes`
+       - Pass 2 (`growth_schema`): **`set_aside`** → `open_mysteries` → `world_developing_notes` → `emerging_themes` → `deep_signal_update` → `world_proposals` → `lookup_episodes` → `withdraw_staged_changes`
+       - Resident Growth (`_growth_schema`): **`set_aside`** → `world_knowledge` → `known_places` → `relationship_updates` → `emergent_traits` → `form_vocabulary` → `developing_notes` → lookups / withdrawals
+     - **Entry-level order inside `world_entries.append` / `world_entries.revise` — `gone_in` FIRST** (before `text`, `where`, `experiences`), replacing `kind` (`lasting_change` | `phenomenon`) and `fade_after_unseen`:
+       ```json
+       "gone_in": { "type": "string", "enum": ["seconds_or_minutes", "by_dawn", "a_few_nights", "until_changed"] }
+       ```
+   - Code maps `gone_in` into the existing internal ledger representation (so `world.md`, `world_entry_age`, `apply_code_fades`, and `entry_kind_*` suffixes keep working unchanged):
+     - `seconds_or_minutes` or `by_dawn` on `append` -> **automatically routed out of `world_entries` and into the episode's `set_aside` log** under `bucket = "passing_moment"` (never enters `ledger.json` or `world.md`, and does not trigger a retry). Surface auto-routed items clearly in Pass 1's staging preview as set aside (not staged as active entries), and include them in Pass 2's same-episode `pass1_set_aside` handoff. On `revise`, return a retry error directing the model to use `world_entries.fade` if an existing entry has already ended.
+     - `a_few_nights` -> stored as internal `kind = "phenomenon"` (code-faded after unseen nights; sky-only check still applies).
+     - `until_changed` -> stored as internal `kind = "lasting_change"` (stays until an event mends, moves, or closes it; sky-only anchor allowed).
+4. **Verify-step `set_aside` deduplication hint:** In the verify instruction sent on `.verify` rounds (`tools/venus_chronicler_drafts.py` / `tools/venus_world_passes.py`), add a short parenthetical reminding the model to leave `set_aside` empty (`[]`) on verify unless adding a genuinely new item (avoids reworded duplicates of Call 1's `set_aside` notes).
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[world_passes]`):**
+   ```toml
+   pass1_set_aside_heading = "### Items World Pass 1 set aside this episode (read-only)"
+   pass1_set_aside_intro = "The World Record pass already set these aside as passing moments, resident bodies, or opening weather. Usually leave them out of `open_mysteries` and `world_developing_notes` unless a genuinely wider world question remains open:"
+   # Updated sky-only retry label to match `gone_in`:
+   sky_only_phenomenon = "A sky-only weather or light effect ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `until_changed` shift may carry a sky-only anchor."
+   # Updated near-duplicate retry label to match `gone_in`:
+   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different condition or trace—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
+   ```
+
+2. **`prompts/roles/chronicler-record-world.md` — tighten `resident` anchor at the general/conceptual layer (replace line 17):**
+   ```markdown
+   - **Attach, don't map.** Attach each entry only to what it belongs to, using the exact IDs supplied: `place` for one place such as the Dock; `reach` for something sensed from many places, such as the sky; `resident` strictly for an external object a creature carries away or an explicit commitment/promise made between creatures—never a creature's own body, posture, movement, or momentary physical contact with another creature; `unknown` when it belongs somewhere the record doesn't say; `[]` when it is not tied to anywhere. Never list the places something can be sensed from: code works that out.
+   ```
+
+3. **`prompts/roles/chronicler-record-world.md` — replace `kind` / `fade_after_unseen` block (lines 32–37) for `gone_in`:**
+   ```markdown
+   - **Judge how long it physically lasts first (`gone_in`).** Every new or revised `world_entries` item starts with `gone_in`—answer from concrete physical sense before writing `text`:
+     - **`seconds_or_minutes`**: a flash, ripple, gust, or bioluminescent wake that dissipates almost immediately. (Code routes these out of `world_entries` into `set_aside` automatically; you can also put them directly in `set_aside` under `passing_moment`.)
+     - **`by_dawn`**: a brief light, mist, or mood of a single night that clears once the episode settles. (Also routed to `set_aside` automatically.)
+     - **`a_few_nights`**: a lingering atmospheric or lakeside phenomenon—a hum, shifting sheen on glass or water, hovering residue, drifting pattern, or persistent patch of mist—that lasts while something keeps meeting it and otherwise fades naturally after unseen nights.
+     - **`until_changed`**: a lasting physical alteration to a place or object (a cracked pane, a moved or newly settled object, a potted shoot), an object carried away by a resident, or an explicit promise between creatures—stays until a later event mends, moves, or closes it. Light, sheen, glow, or a passing trail resting on glass, water, or silt is never `until_changed` (if a settled object also glows briefly, record only the physical object as `until_changed`, and track any lingering glow separately as `a_few_nights`). A creature's body, posture, or momentary physical contact between creatures is never a `world_entries` item at all—park it in `set_aside` under `resident_body`.
+   - The labels beside numbered entries show which entries fade after unseen nights (`[phenomenon — fades after unseen nights]`) and which stay until changed (`[lasting change]`). To retire an existing entry that has genuinely ended or mended, use `world_entries.fade` (never `revise` with `seconds_or_minutes` or `by_dawn`).
+   - **`world_entries.append`:** `{"gone_in": "until_changed", "text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}`.
+   ```
+
+---
+
+### 18.6 Replacing fragile verbatim `entry_checks` with `world_entries.attach_experience` (G5 Path B)
+
+Grounded in `test3-g5.md`, `test4-g6-fixed.md`, and `section17-world` Ep 3 (where Pass 1 paraphrased a sentence, burned a retry copying the Diviner's opening verbatim, and then stored forward-looking Diviner prose inside `experiences`). Replacing `entry_checks` with text-free `attach_experience` mirrors Resident Growth (§18.2), keeps world history in the chronicler's own past-tense voice, and lets unseen phenomena fade cleanly without forcing Gemma to rationalize every numbered entry.
+
+**Code requirements for Codex:**
+- **Remove `entry_checks`** from World Pass 1's JSON schema (`tools/venus_world_passes.py`), validation, and fail-soft quote conversion (`tools/venus_world_entries.py`). *(Keep `near_duplicates` reporting in `chronicler-record-world-entry-checks.json` or rename cleanly without breaking `venus_measures.py` / existing archive readers.)*
+- **Add `world_entries.attach_experience`** alongside `append`, `revise`, and `fade`:
+  - Schema: `"attach_experience": [{"index": <1-based original active number>, "experiences": [{"episode_id": "...", "experience": "..."}]}]`
+  - Validation rules:
+    - `index` must target a 1-based active numbered entry and cannot collide with `revise` or `fade` on the same index in the same reply.
+    - `experiences` must be a nonempty list citing authorized episode IDs (validated identically to `append` / `revise`).
+  - Apply behavior: appends the new `experiences` onto the target active entry without changing its `text`, `where`, or `kind`—updating `last_seen_episode` so G6 code fading (`apply_code_fades`) resets its unseen-nights counter.
+  - Leaving an active entry untouched (neither `attach_experience`, `revise`, nor `fade`) means tonight did not show it; for `a_few_nights` phenomena (`kind == "phenomenon"`), code counts the unseen night and fades it once `phenomenon_fade_after_unseen` is reached.
+- **Evidence prompt budget:** Apply the same `[continuity] max_inline_experiences = 3` budget from §18.2 to Pass 1's numbered `world_entries` list so long-lived threads stay bounded in prompt size while full history remains in the ledger.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/roles/chronicler-record-world.md` — replace the `"Show the line for active phenomena and arrangements"` bullet (lines 23–26):**
+   ```markdown
+   - **Check existing numbered entries against tonight's actual events:** Before appending anything new, glance over the numbered active entries:
+     - If tonight's played rounds, outward exchanges, or a new happening's opening concretely showed an existing entry continuing in the **same** state, use `world_entries.attach_experience` with its 1-based number and a brief past-tense `experience` written in your own words (this refreshes when it was last seen without retyping the entry).
+     - If tonight's events shifted an existing entry into a **new** state, use `world_entries.revise` on that number so the entry's text reflects the newest state (code keeps earlier wording in history).
+     - If tonight explicitly showed an entry ending, mending, or going silent, retire it with `world_entries.fade`.
+     - If tonight did **not** concretely show an entry—do **not** count passing echoes in the opening sky, weave, or earlier recaps—simply leave it untouched. Code leaves its last-seen age where it is and fades unseen phenomena naturally after unseen nights.
+   ```
+
+2. **`prompts/roles/chronicler-record-world.md` — update Output rules (lines 30, 39–41) and fictional example (line 51):**
+   - Line 30:
+     ```markdown
+     The JSON schema is enforced automatically. Return `set_aside`, `world_entries` (`append`, `attach_experience`, `revise`, `fade`), `lookup_episodes`, and `withdraw_staged_changes`. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
+     ```
+   - Add right after `world_entries.append` / `differs_from` (replacing the `entry_checks` bullet):
+     ```markdown
+     - **`world_entries.attach_experience`:** `{"index": 1, "experiences": [{"episode_id": "...", "experience": "..."}]}` when tonight's rounds, outward exchanges, or a new happening's opening concretely showed an existing entry continuing unchanged—refreshes its last-seen night without retyping the entry.
+     ```
+   - Updated fictional example (line 51, combining §18.5 `set_aside`-first + `gone_in`-first and §18.6 `attach_experience`):
+     ```json
+     {"set_aside":[{"bucket":"passing_moment","note":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared."}],"world_entries":{"append":[{"gone_in":"until_changed","text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"attach_experience":[{"index":1,"experiences":[{"episode_id":"episode-002","experience":"A steady low tremor ran through the shallow silt again while the water stayed otherwise still."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+     ```
+
+

@@ -1,0 +1,77 @@
+# Gemma 4 (`gemma4:26b`) Tuning Guide
+
+Empirical lessons from our live pilots, controlled replays, and close readings of `gemma4:26b` in this engine. **Read this before proposing prompt edits, schema changes, or pipeline tweaks for Gemma.**
+
+Related docs: [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md)
+
+---
+
+## 1. Core Principles (Observed on `gemma4:26b`)
+
+### Structure and mechanics beat prose rules
+Telling Gemma in prose to change a deep habit rarely moves behavior on its own; changing the *shape* of the operations, schema, or code defaults moves it immediately.
+- **Worked:** Splitting bundled edits into separate explicit operations (`start` / `append_experience` / `set_status` in Track B & Track C), putting a classification field ahead of prose (`kind` before `text` in G6), and enforcing hard floors/lifecycle rules in code (2-episode trait floor in Test 5; code fading of unseen phenomena in Test 4).
+- **Did not move:** Asking the Diviner to leave emotion to residents or vary happening kinds via prose alone (Track A A2, D1a prompt line), removing quoted forbidden forms (Test 1 / G3), or adding an impermanence metaphor without code-side removal (Test 2 / G4).
+
+### Closing one outlet pushes material sideways ("conservation of material")
+When you block or narrow one field without giving valid material a dedicated home—or an inert discard sink—Gemma moves the same content into the nearest open field.
+- Removing `world_knowledge` from resident developing notes caused tentative hunches to flood onto standing sheets as one-night `"can"` laws and doubled `"When X, you Y"` traits while notes collapsed (`bc-baseline` vs `pilot5`).
+- Adding the 2-episode trait gate cleared scripts off sheets, but single-night startles and world impressions leaked into `world_knowledge`, `known_places`, and `emergent_traits`-tagged notes (Test 5).
+- **Rule of thumb:** Follow the [leak-triage protocol](post-pilot-tuning-plan.md#leak-triage): give discardable items an inert `set_aside` sink, give genuinely useful recurring patterns their own explicit bucket/tag (e.g., world hunches), and use code-side read framing where valid entries sound overly rule-like.
+
+### Operation friction decides whether a capability gets used
+- **High-friction edits get skipped.** In Test 5, confirming an existing sheet line required retyping the whole line via `revise` (which also conflicted with *"never retype untouched items"*). Across 5 episodes and 6 residents, confirmation happened **0 times** despite at least 7 clear opportunities—while text-free `append_experience` on notes was used readily.
+- **Low-friction defaults win over retirement ops.** When touching an aging item, Gemma defaults to `revise` rather than `fade`—even when its own experience text says *"superseded"* or *"remains quiet"* (`bc-baseline`). Prefer explicit, low-friction operations (like text-free `attach_experience`) and code-managed retirement where possible.
+
+### Schema field order steers generation
+Ollama's schema-constrained JSON fills properties in schema order. Whatever Gemma writes first locks in its commitment, and later fields rationalize it.
+- Putting `kind` before `text` in Pass 1 helped Gemma stop recording spent one-night phenomena before it even drafted them (Test 4).
+- Putting `status` before `evidence_quote` caused Gemma to choose `"shown"` first, fail to find a quote, and copy the entry's own text from the numbered list on retry (Test 3).
+- Putting `kind` after `name` in the Diviner turned `kind` into a post-hoc menu label pasted onto unchanged eerie events (D1a replay).
+- **Rule of thumb:** Place classification, evidence, or duration fields **before** titles, statuses, or prose fields, and verify the emitted key order in raw replies.
+
+### Field definitions overpower general style and tense rules
+A general bullet saying *"write in the past tense"* loses every time to a field definition that calls a field *"lasting discoveries, recurring patterns"* (`world_knowledge`) or *"what you actually do with them"* (`ways`), or to an example written in the opposite tense (Test 5). Make the field definition, the rule bullet, and every worked example agree on tense and voice.
+
+### Examples act as templates and menus
+- Worked examples get copied closely—use strictly fictional, non-canon details and placeholder IDs (`<supplied-note-id>`, never `note-001`, which caused a live hold when Gemma tried to revise a nonexistent `note-001`).
+- Lists of quoted adjective examples (such as 7 happening-kind labels) become a rotation menu that Gemma cycles through mechanically without changing the underlying event (D1a). Prefer concrete event shapes in prose over quoted label menus.
+- Naming a worn word or negative pattern to ban it can prime it, *but* removing quotes alone does not fix structural pressure (see §2, G3).
+
+### Physical duration vs. subjective salience (do not mix them)
+- **Physical duration (`gone_in`) works well for outward world state (`world_entries`)**: Gemma judges *"how long does this physically last?"* (`seconds_or_minutes` / `by_dawn` / `a_few_nights` / `until_changed`) much more reliably than abstract editorial boundaries, letting code route transient events to `set_aside` automatically.
+- **Never apply physical-duration gates to resident sheets or `developing_notes`.** A 3-second flash or sudden kindness vanishes physically in moments, yet can legitimately change a resident's `regard`, spark a `world_hunch` or `relationship_updates` note, form a belief in `world_knowledge`, or add a learned shape to `form_vocabulary`. Resident fields are governed by *subjective salience and recurrence*, kept fluid through belief framing, past tense, and code-side read framing.
+
+### Avoid brittle verbatim-quoting proxies for relevance
+Asking Gemma to prove an entry was seen by copying an exact substring from a noisy episode slice (`entry_checks`) checks *transcription* rather than *relevance*: harmless paraphrasing or case slips burn retries (Test 3, `test4-g6-fixed`, `section17-world` Ep 3), while unrelated verbatim lines pass—and saving raw quotes into `experiences` leaks forward-looking Diviner prose into history. Prefer low-friction, past-tense `attach_experience` operations where leaving an absent entry untouched is the default.
+
+### Verify-call resending is normal Gemma behavior
+When asked to preview and verify staged edits, Gemma routinely re-sends already-staged operations verbatim. Any verify loop must absorb identical resends as confirmations (logged, not fatal) while still catching changed edits to a staged target.
+
+### Retry messages must name items by text and show the way out
+- Never refer to reply items solely by array index (`append[7]`): Gemma confused an append position with a 1-based list number and overwrote an unrelated standing entry (Test 2, Episode 5). Name items by their own text.
+- Always show the full offending string (don't truncate before the error, e.g., a trailing `"..."`), name the exact prompt heading where valid material lives, and offer the safe fallback (`not_shown`, `set_aside`, or empty list) explicitly.
+
+---
+
+## 2. What We Tested and Ruled Out (Do Not Re-Try Alone)
+
+| Idea tested | Result on `gemma4:26b` | Decision |
+|---|---|---|
+| **G3: Removing quoted forbidden forms** (Test 1) | Surface-only shift. Dropped `"can"` in some places by turning one-night impressions into *firmer* present-state facts (*"The lake has been replaced by..."*) and drained remaining hunches out of notes onto sheets. | **Not adopted.** Structural outlets and belief/read framing matter more than deleting quotes. |
+| **G4: Tide-line metaphor alone** (Test 2) | Inert. Kept nearly the same entries as baseline because the metaphor made "the tide" responsible for removal while no code removed anything, and *"heavy enough to stay"* didn't filter in a world where the Diviner calls everything *"heavy"*. | **Not adopted alone.** Only fits as light flavor alongside G6, where code is the tide. |
+| **Single-pass World Chronicler** (Track B V1 & V3) | Inflated `open_mysteries`, kept either/or binaries, never produced themes, and tripped on `world_entries` indexing while juggling 5 boxes at once. | **Rejected.** Keep two sequential world passes (`record` → `growth`). |
+| **Raising Diviner temperature to `1.0`** (Ep 3, 6 samples) | No clear gain over `0.8`. Both settings produced occasional domestic/caring moments *and* both recruited them back into synchronizing/alignment imagery, portentous two-explanation questions, and scripted resident actions. | **Keep default `0.8`.** Address variety structurally (map/sky/turns/kind-first). |
+| **Blocking continuity checks** (`pilot5` + rehearsals) | Narrator continuity checks repeatedly compared rounds *within* an episode (`quote_found: false`) rather than against established records and flagged legitimate multinatural beats. | **Keep `log_only`** for both `diviner_conflict_policy` and `narrator_conflict_policy`. |
+| **Ollama repetition penalties** (`repeat_penalty`, etc.) | Act only within a single reply (not across episodes) and risk damaging schema-constrained JSON. | **Do not use** for cross-episode repetition; use D5 measures + prompt/framing levers instead. |
+
+---
+
+## 3. Evaluation and Testing Discipline
+
+- **Close reading always governs; metrics only point.** `tools/venus_measures.py` uses narrow pattern heuristics to surface passages worth reading. Never treat a lower count as proof a problem is solved, and never tune prompts to push a count down (Test 1 dropped `"can"` while making laws stricter; D1a varied kind labels while keeping identical eerie events).
+- **Single-sample variance is wide.** Identical Pass 1 prompts produced noticeably different folding, keeping, and dropping choices across `pilot5`, `bc-baseline`, and `test1-g3`. Treat small single-run diffs as noise; look for consistent directional shifts across several entries or multiple samples.
+- **Replays cannot test feedback loops.** Chronicler and Diviner replays reuse saved `pilot5` outputs, so they measure *what one role writes on fixed inputs*, never whether a cleaner record changes what a live Diviner writes next night or how residents respond in live rounds. Always follow selective replays with a short fresh multi-night run before judging loop-breaking fixes.
+- **Test one variable at a time** (staged). Use `venus_replay.py chronicle --passes world|resident --reuse bc-baseline` to isolate the changed group cheaply before running a full episode.
+- **Use a consistent `num_ctx` across all calls in a run.** Changing `num_ctx` between pipeline stages forces Ollama to reload the model and can exhaust system commit memory on long runs. Disable Ollama context truncation and shifting.
+- **Cap output tokens on constrained JSON calls.** Uncapped schema-constrained replies can occasionally loop until context fills; keep the output token cap and bounded retry in `call_ollama`.

@@ -1,6 +1,6 @@
 # Notes for the next session
 
-Read `README.md` first, then the file in `docs/` that matches the task.
+Read `README.md` first, then the file in `docs/` that matches the task. When tuning prompts, JSON schemas, or pipelines for `gemma4:26b`, read `docs/gemma-tuning-guide.md` first.
 
 ## Rules for this project
 
