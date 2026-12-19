@@ -1117,7 +1117,7 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     presence_24, mystery, revision, reveals = re.split(r"(?m)^### 24\.[234] ", section)
     job = presence_24.split("   ````markdown\n", 1)[1].split("   ````\n", 1)[0]
     expected_job = "\n".join(line[3:] for line in job.splitlines()) + "\n"
-    assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_bytes() == expected_job.encode()
+    assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_text(encoding="utf-8") == expected_job
     growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     [bullet] = blocks(mystery, "markdown", 0)
     [example] = blocks(revision, "markdown", 3)
