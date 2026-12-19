@@ -31,10 +31,11 @@ def set_aside_schema(*buckets: str) -> dict:
     }
 
 
-def numbered_schema(*, removable: bool = False, disabled: bool = False, single_revision: bool = False) -> dict:
+def numbered_schema(*, removable: bool = False, disabled: bool = False, single_revision: bool = False,
+                    text_key: str = "text") -> dict:
     source = experiences_schema()
-    append = {"type": "object", "properties": {"text": {"type": "string"}, "experiences": source}, "required": ["text", "experiences"], "additionalProperties": False}
-    revision = {"type": "object", "properties": {**append["properties"], "replace": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}}, "required": ["replace", "text", "experiences"], "additionalProperties": False}
+    append = {"type": "object", "properties": {text_key: {"type": "string"}, "experiences": source}, "required": [text_key, "experiences"], "additionalProperties": False}
+    revision = {"type": "object", "properties": {**append["properties"], "replace": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}}, "required": ["replace", text_key, "experiences"], "additionalProperties": False}
     if single_revision:
         revision["properties"]["replace"]["maxItems"] = 1
     removal = {"type": "object", "properties": {"index": {"type": "integer", "minimum": 1}, "experiences": source}, "required": ["index", "experiences"], "additionalProperties": False}

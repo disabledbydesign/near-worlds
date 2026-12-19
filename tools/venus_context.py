@@ -2019,6 +2019,51 @@ def _render_chronicler_divination_lines(div: dict, *, world_heading: str | None 
     return lines
 
 
+def _world_round_events(round_summary: dict) -> list[str]:
+    lines = []
+    for hn, ht in (round_summary.get("happening_turns") or {}).items():
+        lines.append(f"  - *Happening turn ({hn}):* `{vdice.canonical_turn(ht)}`")
+    for hu in round_summary.get("happening_updates") or []:
+        if isinstance(hu, dict) and hu.get("what_shifted"):
+            lines.append(f"  - *Happening shift ({hu.get('happening', '?')}):* {hu['what_shifted']}")
+    for ex_line in round_summary.get("public_exchanges") or []:
+        lines.append(f"  - *Outward exchange:* {ex_line}")
+    for ev in round_summary.get("room_events") or []:
+        lines.append(f"  - *Visible event at {ev['place']}:* {ev['event']}")
+    for act in round_summary.get("outward_outcomes") or []:
+        lines.append(f"  - *{act['name']} ({act['place']}):* {act['visible_activity']}")
+    return lines
+
+
+def _world_unattended_turns(ctx: dict, episode_slice: dict) -> list[str]:
+    turns = [item for item in episode_slice.get("unnoticed_happenings") or [] if item.get("closing_turn")]
+    if not turns:
+        return []
+    return [_t(ctx, "chronicler.world_episode_unattended_heading"), *[
+        f"- **{u['name']}** at {u.get('where', '?')} (closing turn: `{vdice.canonical_turn(u['closing_turn'])}`)"
+        for u in turns
+    ]]
+
+
+def render_world_presence_events(episode_slice: dict, block_text: dict) -> str:
+    """Render only the outward material the presence check is allowed to read."""
+    ctx = {"block_text": block_text, "block_text_used": set()}
+    sections = []
+    openings = []
+    for happening in (episode_slice.get("divination") or {}).get("happenings") or []:
+        if happening.get("what_begins"):
+            text = _t(ctx, "continuity_check.what_begins", text=happening["what_begins"])
+            openings.append("- " + _t(ctx, "continuity_check.room_event", place=happening["where"], event=text))
+    if openings:
+        sections.append("\n".join([_t(ctx, "chronicler.world_episode_opening_heading"), *openings]))
+    for round_summary in episode_slice.get("round_summaries") or []:
+        heading = _t(ctx, "continuity_check.round_heading", round=round_summary["round"])
+        sections.append("\n".join([heading, *_world_round_events(round_summary)]))
+    if turns := _world_unattended_turns(ctx, episode_slice):
+        sections.append("\n".join(turns))
+    return "\n\n".join(sections)
+
+
 def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     cd = ctx.get("chronicler_data") or {}
     ep_num = cd.get("episode", 1)
@@ -2054,23 +2099,9 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     for r_sum in cd.get("round_summaries") or []:
         rnum = r_sum["round"]
         lines.append(f"- **Round {rnum}:**")
-        for hn, ht in (r_sum.get("happening_turns") or {}).items():
-            lines.append(f"  - *Happening turn ({hn}):* `{vdice.canonical_turn(ht)}`")
-        for hu in r_sum.get("happening_updates") or []:
-            if isinstance(hu, dict) and hu.get("what_shifted"):
-                lines.append(f"  - *Happening shift ({hu.get('happening', '?')}):* {hu['what_shifted']}")
-        for ex_line in r_sum.get("public_exchanges") or []:
-            lines.append(f"  - *Outward exchange:* {ex_line}")
-        for ev in r_sum.get("room_events") or []:
-            lines.append(f"  - *Visible event at {ev['place']}:* {ev['event']}")
-        for act in r_sum.get("outward_outcomes") or []:
-            lines.append(f"  - *{act['name']} ({act['place']}):* {act['visible_activity']}")
-    unattended_turns = [item for item in cd.get("unnoticed_happenings") or [] if item.get("closing_turn")]
-    if unattended_turns:
-        lines.append("")
-        lines.append(_t(ctx, "chronicler.world_episode_unattended_heading"))
-        for u in unattended_turns:
-            lines.append(f"- **{u['name']}** at {u.get('where', '?')} (closing turn: `{vdice.canonical_turn(u['closing_turn'])}`)")
+        lines.extend(_world_round_events(r_sum))
+    if turns := _world_unattended_turns(ctx, cd):
+        lines.extend(["", *turns])
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"

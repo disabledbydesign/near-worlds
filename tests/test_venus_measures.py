@@ -145,6 +145,12 @@ def test_report_and_compare_load_legacy_entry_check_files_and_new_archive_summar
         {"confirmed": [{"status": "shown"}], "counts": {"shown": 1}, "near_duplicates": old_report})
     put(old, "runs/episode-002-test/episode/chronicler/chronicler-record-world-entry-checks.json",
         {"confirmed": [], "counts": {"shown": 0}})
+    legacy_record = {"world_entries": {"append": [], "revise": [], "fade": [],
+                                       "attach_experience": [{"index": 1, "experiences": [
+                                           {"episode_id": "episode-001", "experience": "The glow persisted."}
+                                       ]}]}}
+    put(old, "runs/episode-001-test/episode/chronicler-summary.json", {"world_record_reply": legacy_record})
+    put(old, "runs/episode-001-test/episode/chronicler/chronicler-record-world-reply.json", legacy_record)
     put(new, "world/story/archive/episode-001/before/manifest.json", {"files": []})
     put(new, "world/story/archive/episode-001/chronicler-summary.json",
         {"world_entry_checks": {"near_duplicates": new_report}})

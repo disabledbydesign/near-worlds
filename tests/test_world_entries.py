@@ -16,8 +16,8 @@ def item(text="A mark.", where=None, episode="episode-001"):
             "experiences": [{"episode_id": episode, "experience": "A mark appeared."}]}
 
 
-def ops(append=None, revise=None, fade=None, attach_experience=None):
-    return {"append": append or [], "attach_experience": attach_experience or [], "revise": revise or [], "fade": fade or []}
+def ops(append=None, revise=None, fade=None):
+    return {"append": append or [], "revise": revise or [], "fade": fade or []}
 
 
 def validate(operations, entries=()):

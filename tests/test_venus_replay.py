@@ -117,12 +117,14 @@ def test_dry_run_never_constructs_caller(pilot, tmp_path, monkeypatch):
     monkeypatch.setattr(replay.chronicler, 'check_mode_change', lambda *a, **k: None)
     def fake(**kw):
         assert kw['caller'] is None and kw['dry_run'] and not kw['apply'] and kw['no_embed']
-        return {'dry_run': True}
+        episode = replay.chronicler.next_episode_number(kw['story_dir'])
+        return {'dry_run': True, 'world_prompt_chars': {replay.PRESENCE_LABEL: 250} if episode == 2 else {}}
     monkeypatch.setattr(replay.chronicler, 'run_chronicler', fake)
     def forbidden():
         raise AssertionError('caller constructed during dry run')
     result = replay.chronicle(pilot, tmp_path / 'out', [1, 2], dry_run=True, caller_factory=forbidden)
-    assert [r['status'] for r in result['results']] == ['dry_run']
+    assert [r['status'] for r in result['results']] == ['dry_run', 'dry_run']
+    assert [r['presence_check'] for r in result['results']] == ['skipped', 'prepared']
 
 
 @pytest.mark.parametrize('args', [ ['--pilot', '../../outside', '--name', 'safe'], ['--pilot', 'safe', '--name', '../../outside'] ])

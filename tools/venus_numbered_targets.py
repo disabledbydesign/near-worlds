@@ -16,7 +16,7 @@ APPENDED_NOTE = " Appended items, including staged appends shown in a preview, h
 
 QUOTE_LENGTH = 60
 # The item key quoted to identify a reply item, in order of preference.
-_QUOTE_KEYS = ("id", "who", "text", "place", "description", "name", "proposal")
+_QUOTE_KEYS = ("id", "who", "text", "question", "place", "description", "name", "proposal")
 _EXPERIENCE_KEYS = ("experiences", "experiences_append")
 
 
@@ -101,7 +101,7 @@ def duplicate_errors(where: str, text: Any, targets: Any, current_texts: list[st
 
 
 def append_duplicate_errors(field: str, ops: Any, current_texts: list[str], *, list_name: str,
-                            op_names: dict[str, str] | None = None) -> list[str]:
+                            op_names: dict[str, str] | None = None, text_key: str = "text") -> list[str]:
     """Appends in one draft that repeat text already there (G6 test 4: the Deep hum written twice).
 
     An append may not repeat an active numbered item, an earlier append in the same draft,
@@ -117,8 +117,8 @@ def append_duplicate_errors(field: str, ops: Any, current_texts: list[str], *, l
         items = ops.get(operation)
         out = []
         for pos, item in enumerate(items if isinstance(items, list) else [], 1):
-            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
-                out.append((reply_item(f"{field}.{names.get(operation, operation)}", pos, item), item["text"]))
+            if isinstance(item, dict) and isinstance(item.get(text_key), str) and item[text_key].strip():
+                out.append((reply_item(f"{field}.{names.get(operation, operation)}", pos, item), item[text_key]))
         return out
 
     revises = [(label, normalize_text(text)) for label, text in texts("revise")]

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 import config
@@ -18,6 +19,7 @@ import venus_diviner as diviner
 import venus_dice as vdice
 import venus_narrator as narrator
 import venus_pilot as pilot
+from venus_world_passes import PRESENCE_LABEL
 
 # The Diviner's context size in a live pilot run (venus_pilot.run_diviner).
 DIVINER_NUM_CTX = pilot.NUM_CTX
@@ -223,10 +225,11 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped):
 
 def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings=None,
               passes=CHRONICLE_PASSES, reuse=None, embed_world_entries=False):
-    """Replay consecutive episodes, stopping at the first hold or preview.
+    """Replay consecutive episodes, stopping at the first hold.
 
     An episode that applied with contained failures (a call's own changes dropped, its
-    failure dossier written) does not stop the chain.
+    failure dossier written) does not stop the chain. Dry runs preview each
+    episode against its original starting state.
     """
     if not dry_run:
         vctx.require_ready_prompts()
@@ -266,21 +269,30 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
             entry = {'episode': number, 'status': 'held', 'seconds': None, 'error': None}
             metadata['results'].append(entry)
             try:
-                story = out_dir / 'world' / 'story'
-                chronicler.check_mode_change(story, confirm_mode_change=False)
-                ep_dir = out_dir / 'runs' / run.name / 'episode'
-                ep_dir.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(run / 'episode', ep_dir, ignore=shutil.ignore_patterns('chronicler', 'chronicler-summary.json'))
-                div = json.loads((run / 'diviner' / 'divination.json').read_text(encoding='utf-8'))
-                reuse_options = {'reuse': reused[number]} if reused else {}
-                result = chronicler.run_chronicler(
-                    ep_dir=ep_dir, divination=div, worldbuilding=out_dir / 'world' / 'worldbuilding',
-                    story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
-                    embed_world_entries=embed_world_entries,
-                    caller=None if dry_run else caller_factory(), confirm_mode_change=False, **reuse_options,
-                )
+                with ExitStack() as preview:
+                    world = out_dir / 'world'
+                    if dry_run and number != episodes[0]:
+                        # A model-free preview cannot advance the replay's ledger.
+                        world = Path(preview.enter_context(tempfile.TemporaryDirectory(dir=out_dir))) / 'world'
+                        rebuild_world(pilot_dir, world, number)
+                    story = world / 'story'
+                    chronicler.check_mode_change(story, confirm_mode_change=False)
+                    ep_dir = out_dir / 'runs' / run.name / 'episode'
+                    ep_dir.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(run / 'episode', ep_dir, ignore=shutil.ignore_patterns('chronicler', 'chronicler-summary.json'))
+                    div = json.loads((run / 'diviner' / 'divination.json').read_text(encoding='utf-8'))
+                    reuse_options = {'reuse': reused[number]} if reused else {}
+                    result = chronicler.run_chronicler(
+                        ep_dir=ep_dir, divination=div, worldbuilding=world / 'worldbuilding',
+                        story_dir=story, apply=not dry_run, dry_run=dry_run, no_embed=True,
+                        embed_world_entries=embed_world_entries,
+                        caller=None if dry_run else caller_factory(), confirm_mode_change=False, **reuse_options,
+                    )
                 if dry_run:
                     entry['status'] = 'dry_run'
+                    if 'world' in passes:
+                        entry['presence_check'] = ('prepared' if PRESENCE_LABEL in result.get('world_prompt_chars', {})
+                                                   else 'skipped')
                 elif isinstance(result, dict) and result.get('mode') == 'applied' and result.get('validation', {}).get('passed'):
                     contained = result.get('contained_failures') or []
                     entry['status'] = 'applied_with_contained_failures' if contained else 'applied'
@@ -294,7 +306,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
             finally:
                 entry['seconds'] = round(time.monotonic() - started, 3)
                 save()
-            if entry['status'] not in APPLIED:
+            if entry['status'] not in (*APPLIED, 'dry_run'):
                 break
     finally:
         save()
@@ -813,6 +825,8 @@ def main(argv=None):
                            settings={'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature}, caller_factory=lambda: chronicler._default_ollama_caller(args.model, args.num_ctx, args.temperature, False))
         print(f"Replay: {len(result['results'])} episode(s); output: {output}")
         for r in result['results']:
+            if 'presence_check' in r:
+                print(f"  Episode {r['episode']}: {PRESENCE_LABEL} {r['presence_check']}")
             for item in r.get('contained_failures') or []:
                 print(f"  Episode {r['episode']}: contained failure in {item['label']} (dropped {item['dropped']}; dossier {item['dossier']})")
             if r['status'] == 'held':

@@ -149,4 +149,5 @@ def test_legacy_entry_checks_reply_is_rejected_without_quote_salvage(tmp_path):
         p.run(caller=scripted(record=reply), chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry,
               max_verifications=3)
     saved = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
-    assert set(saved) == {"episode_id", "near_duplicates"}
+    assert set(saved) == {"episode_id", "near_duplicates", "presence"}
+    assert saved["presence"]["status"] == "skipped"

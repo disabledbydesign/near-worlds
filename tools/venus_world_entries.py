@@ -141,7 +141,8 @@ def entry_age_nights(entry: dict, world_episodes: list[dict]) -> int | None:
 
 
 def validate_world_entries_reply(reply: dict, world_entries: list[dict], places, reaches, residents,
-                                 authorized_episode_ids, check_story_dates, *, labels: dict | None = None) -> list[str]:
+                                 authorized_episode_ids, check_story_dates, *, labels: dict | None = None,
+                                 reserved_targets: dict[int, str] | None = None) -> list[str]:
     """Validate operations against the original active list and caller-supplied vocabularies."""
     errors = []
     ops = reply.get("world_entries") if isinstance(reply, dict) else None
@@ -149,11 +150,11 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
         return ["world_entries: expected an operations object"]
     vocab = {"place": set(places), "reach": set(reaches), "resident": set(residents), "unknown": {"unknown"}}
     authorized = set(authorized_episode_ids)
-    used: dict[int, str] = {}
+    used = dict(reserved_targets or {})
     active_texts = [str(entry.get("text") or "") for entry in active_world_entries(world_entries)]
     count = len(active_texts)
     labels = labels if labels is not None else vctx.load_block_text()["world_passes"]
-    for operation in ("append", "revise", "fade", "attach_experience"):
+    for operation in ("append", "revise", "fade"):
         items = ops.get(operation)
         if not isinstance(items, list):
             errors.append(f"world_entries.{operation}: expected a list")
@@ -171,7 +172,7 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                     errors.extend(vtargets.duplicate_errors(label, item.get("text"), item.get("replace"),
                                                             active_texts,
                                                             list_name="The numbered `world_entries` list"))
-            elif operation in ("fade", "attach_experience"):
+            elif operation == "fade":
                 errors.extend(vtargets.check_targets(label, "index", item.get("index"), count, used,
                                                      list_name="The numbered `world_entries` list", single=True))
             texts = []
@@ -240,11 +241,14 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
 
 
 def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id: str | None = None,
-                            linger_places: set[str] | None = None, places: dict | None = None) -> list[dict]:
+                            linger_places: set[str] | None = None, places: dict | None = None,
+                            presence_checks: tuple[dict, ...] | list[dict] = ()) -> list[dict]:
     """Apply confirmed standing edits without mutating inputs or reusing IDs."""
     result = copy.deepcopy(world_entries)
     active = active_world_entries(result)
+    revised = set()
     for item in ops["revise"]:
+        revised.update(item["replace"])
         targets = [active[i - 1] for i in item["replace"]]
         target = min(targets, key=lambda entry: int(entry["id"].split("-")[1]))
         for old in targets:
@@ -268,13 +272,20 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id:
         target.setdefault("history", []).append({"fade": copy.deepcopy(item["experiences"])})
         target["active"] = False
     confirmed = []
-    for item in ops["attach_experience"]:
-        target = active[item["index"] - 1]
-        confirmed.append(target)
-        experiences = target.setdefault("experiences", [])
-        for experience in item["experiences"]:
+    for check in presence_checks:
+        index, outcome = check["index"], check["outcome"]
+        if outcome == "not_present" or index in revised:
+            continue
+        target = active[index - 1]
+        experience = {"episode_id": episode_id, "experience": check["tonight_evidence"]}
+        if outcome == "explicitly_ended":
+            target.setdefault("history", []).append({"fade": [experience]})
+            target["active"] = False
+        else:
+            confirmed.append(target)
+            experiences = target.setdefault("experiences", [])
             if experience not in experiences:
-                experiences.append(copy.deepcopy(experience))
+                experiences.append(experience)
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1
@@ -352,6 +363,11 @@ def apply_code_fades(world_entries: list[dict], fades: list[dict] | None, episod
     return result
 
 
+def world_entry_anchor_line(entry: dict, ctx: dict) -> str:
+    anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or vctx._t(ctx, "world_entry_labels.none")
+    return vctx._t(ctx, "world_entry_labels.where", anchors=anchors)
+
+
 def render_numbered_world_entries(world_entries: list[dict], block_text: dict | None = None,
                                   *, max_inline_experiences: int = 3) -> str:
     ctx = {"block_text": block_text if block_text is not None else vctx.load_block_text(),
@@ -364,14 +380,13 @@ def render_numbered_world_entries(world_entries: list[dict], block_text: dict | 
         header = f"{number}. {entry['text']}"
         if kind_label:
             header += f" {kind_label}"
-        anchors = ", ".join(f"{a['type']}: {a['id']}" for a in entry.get("where", [])) or vctx._t(ctx, "world_entry_labels.none")
         revisions = [old for old in entry.get("history") or [] if old.get("text")]
         revision = revisions[-1] if revisions else {}
         recent, earlier, omitted = vctx.chronicler_evidence(
             ctx, entry.get("experiences") or [], earlier=revision.get("experiences") or [],
             history=[exp for old in revisions[:-1] for exp in old.get("experiences") or []])
         citations = vctx.chronicler_citations(recent) or vctx._t(ctx, "world_entry_labels.none")
-        lines.extend([header, vctx._t(ctx, "world_entry_labels.where", anchors=anchors),
+        lines.extend([header, world_entry_anchor_line(entry, ctx),
                       vctx._t(ctx, "world_entry_labels.episodes", citations=citations)])
         if revision:
             lines.append(vctx.chronicler_revision_highlight(ctx, revision))

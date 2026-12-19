@@ -18,7 +18,7 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"set_aside": [], "world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": []},
+    return {"set_aside": [], "world_entries": {"append": [], "revise": [], "fade": []},
             "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
@@ -89,7 +89,7 @@ def run(sandbox, caller, **kw):
 
 DOCK_ENTRY = {"gone_in": "until_changed", "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
-MYSTERY = {"text": "Why the lantern glass answers the mist is not yet known.", "experiences": source()}
+MYSTERY = {"question": "Why does the lantern glass answer the mist?", "experiences": source()}
 
 
 def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
@@ -118,6 +118,10 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     assert growth_verify[-1] == {"role": "user", "content": vworld.GROWTH_VERIFY + f" ({hint})"}
     assert vworld.GROWTH_VERIFY.endswith("withdrawals with the complete signal values shown in the preview to confirm.")
     assert "Three slow pulses rose toward the ceiling." in growth_verify[0]["content"]
+    preview = json.loads(growth_verify[0]["content"].split("## Staged changes and resulting preview\n", 1)[1])
+    assert preview["staged_changes"][0]["value"] == MYSTERY
+    mystery_text = {"text": MYSTERY["question"], "experiences": MYSTERY["experiences"]}
+    assert preview["preview"]["open_mysteries_after_this_episode"] == [mystery_text]
 
     # Pass 2 reads Pass 1's staged entries as read-only context.
     growth_input = seen["chronicler.growth.world"][0]["content"]
@@ -127,7 +131,7 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     ws = ledger["world_state"]
     assert [(e["id"], e["text"], e["active"]) for e in ws["world_entries"]] == [("we-001", DOCK_ENTRY["text"], True)]
-    assert ws["open_mysteries"] == [{**MYSTERY, "history": []}]
+    assert ws["open_mysteries"] == [{**mystery_text, "history": []}]
     assert ws["emerging_themes"] == []
     assert ledger["active_deep_signal"] == "Three slow pulses rose toward the ceiling."
     record_ = ledger["continuity"]["world"]["episodes"][-1]
@@ -135,7 +139,9 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     assert "The Lantern Hum" in record_["text"] and record_["details"]["episode"] == 1
     assert "arc" not in ledger["continuity"]["world"]
     world_md = (story / "state" / "world.md").read_text(encoding="utf-8")
-    assert DOCK_ENTRY["text"] in world_md and MYSTERY["text"] in world_md
+    assert DOCK_ENTRY["text"] in world_md and MYSTERY["question"] in world_md
+    archive = json.loads((story / "archive" / "episode-001" / "chronicler-summary.json").read_text(encoding="utf-8"))
+    assert archive["world_reply"]["open_mysteries"]["append"] == [mystery_text]
 
     chron = ep_dir / "chronicler"
     for stem in ("chronicler-record-world", "chronicler-growth-world"):
@@ -147,7 +153,8 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
         (chron / "chronicler-record-world-call-01-input.txt").read_text(encoding="utf-8")
     assert "===== system =====" in (chron / "chronicler-record-world-call-02-input.txt").read_text(encoding="utf-8")
     assert json.loads((chron / "chronicler-record-world-call-01-reply.json").read_text(encoding="utf-8")) == record
-    assert json.loads((chron / "chronicler-growth-world-reply.json").read_text(encoding="utf-8"))["open_mysteries"]["append"] == [MYSTERY]
+    assert json.loads((chron / "chronicler-growth-world-call-01-reply.json").read_text(encoding="utf-8")) == growth
+    assert json.loads((chron / "chronicler-growth-world-reply.json").read_text(encoding="utf-8"))["open_mysteries"]["append"] == [mystery_text]
     calls_index = json.loads((chron / "chronicler-growth-world-calls.json").read_text(encoding="utf-8"))
     assert [c["label"] for c in calls_index] == ["chronicler.growth.world", "chronicler.growth.world.verify"]
     assert not (chron / "chronicler-world-prompt-verbatim.txt").exists()
@@ -437,10 +444,10 @@ def test_mystery_fade_keeps_the_item_inactive():
         'open_mysteries.fade, the 1st item you sent (experience "Silt clouded the water under the dock post."): index is 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number.']
     both = empty_growth()
     both["open_mysteries"]["fade"] = [{"index": 1, "experiences": source()}]
-    both["open_mysteries"]["revise"] = [{"replace": [1], "text": "Deeper.", "experiences": source()}]
+    both["open_mysteries"]["revise"] = [{"replace": [1], "question": "Why did it deepen?", "experiences": source()}]
     assert vworld.validate_growth_reply(both, mysteries, [], {"episode-001"}, check) == [
         'open_mysteries.fade, the 1st item you sent (experience "Silt clouded the water under the dock post."): index is 1, '
-        'which is already targeted by open_mysteries.revise, the 1st item you sent (text "Deeper."). '
+        'which is already targeted by open_mysteries.revise, the 1st item you sent (question "Why did it deepen?"). '
         "Each numbered item can be the target of one edit per draft."]
     revised = vworld.apply_growth_ops(after, {"append": [], "revise": [{"replace": [1], "text": "Deeper tapping.", "experiences": source()}], "fade": []})
     assert revised[0]["active"] is False and revised[1]["text"] == "Deeper tapping."
@@ -449,8 +456,41 @@ def test_mystery_fade_keeps_the_item_inactive():
     assert "1. What taps the boathouse." in system and "Why the dock hums." not in system
     schema = vworld.growth_schema(has_mysteries=True, has_themes=False)["properties"]["open_mysteries"]
     assert schema["required"] == ["append", "revise", "fade"]
+    for operation, required in (("append", ["question", "experiences"]),
+                                ("revise", ["replace", "question", "experiences"])):
+        item = schema["properties"][operation]["items"]
+        assert item["required"] == required
+        assert set(item["properties"]) == set(required)
+        assert next(iter(item["properties"])) == "question"
+        assert item["properties"]["question"] == {"type": "string"}
     assert schema["properties"]["fade"]["items"]["required"] == ["index", "experiences"]
     assert vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["open_mysteries"]["properties"]["fade"]["maxItems"] == 0
+
+
+@pytest.mark.parametrize("operation", ["append", "revise"])
+def test_mystery_retry_asks_what_remains_unknown(tmp_path, operation):
+    old = {"text": "Why does the dock hum?", "experiences": source()}
+    passes = make_passes(episode=2, world_state={"open_mysteries": [old]})
+    bad = empty_growth()
+    statement = "The dock hummed after dusk."
+    item = {"question": statement, "experiences": source()}
+    if operation == "revise":
+        item["replace"] = [1]
+    bad["open_mysteries"][operation] = [item]
+    good = copy.deepcopy(bad)
+    question = "Why does the dock hum only after dusk?"
+    good["open_mysteries"][operation][0]["question"] = question
+    retry, verify = vworld.GROWTH_LABEL + ".retry", vworld.GROWTH_LABEL + ".verify"
+    seen = {}
+    result = passes.run(caller=scripted(growth=bad, seen=seen, override={retry: good, verify: good}.get),
+                        chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    expected = passes.labels["mystery_needs_question"].replace("{text}", statement)
+    assert expected in seen[retry][-1]["content"]
+    confirmed = result["growth_reply"]["open_mysteries"]
+    assert confirmed[operation] == [{"text": question, **{k: v for k, v in item.items() if k != "question"}}]
+    if operation == "revise":
+        assert vworld.apply_growth_ops([old], confirmed) == [
+            {"text": question, "experiences": source(), "history": [old]}]
 
 
 def test_notes_fade_and_theme_apply_through_a_full_run(sandbox):
@@ -546,15 +586,15 @@ def test_experiences_are_required_and_must_be_authorized():
         for field, value in changes.items():
             reply[field] = value
         return reply
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": []}], "revise": [], "fade": []}),
-                                        [], [], {"episode-001"}, check) == ['open_mysteries.append, the 1st item you sent (text "A question."): experiences must be a nonempty list']
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"text": "A question.", "experiences": source("episode-009")}], "revise": [], "fade": []}),
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"question": "What stirred?", "experiences": []}], "revise": [], "fade": []}),
+                                        [], [], {"episode-001"}, check) == ['open_mysteries.append, the 1st item you sent (question "What stirred?"): experiences must be a nonempty list']
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [{"question": "What stirred?", "experiences": source("episode-009")}], "revise": [], "fade": []}),
                                         [], [], {"episode-001"}, check) == [
-        'open_mysteries.append, the 1st item you sent (text "A question."): experiences cite episode \'episode-009\', '
+        'open_mysteries.append, the 1st item you sent (question "What stirred?"): experiences cite episode \'episode-009\', '
         "which is not an episode ID this call can cite; citable episode IDs: ['episode-001']. "
         "An earlier episode becomes citable once it is requested in lookup_episodes and supplied."]
-    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "text": "Deeper.", "experiences": source()}], "fade": []}),
-                                        mysteries, [], {"episode-001"}, check) == ['open_mysteries.revise, the 1st item you sent (text "Deeper."): replace contains 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number.']
+    assert vworld.validate_growth_reply(reply_with(open_mysteries={"append": [], "revise": [{"replace": [2], "question": "Why did it deepen?", "experiences": source()}], "fade": []}),
+                                        mysteries, [], {"episode-001"}, check) == ['open_mysteries.revise, the 1st item you sent (question "Why did it deepen?"): replace contains 2, which is not a numbered item. The numbered `open_mysteries` list has 1 numbered item; the only valid number is 1. Appended items, including staged appends shown in a preview, have no number.']
     assert vworld.validate_growth_reply(reply_with(world_proposals=[{"kind": "new_place", "name": "A", "proposal": "B", "why": "C", "experiences": []}]),
                                         [], [], {"episode-001"}, check) == ["world_proposals, the 1st item you sent (name \"A\"): experiences must be a nonempty list"]
     assert vworld.validate_growth_reply(reply_with(deep_signal_update={"active_signal_for_diviner": None}),
@@ -1005,3 +1045,46 @@ def test_evidence_budget_apply_and_lookup_with_fifty_episodes(sandbox, monkeypat
     assert [e["episode_id"] for e in line["experiences"]] == [item["id"] for item in episodes] + ["episode-051"]
     own_sheet = vctx.assemble_context("resident.system", worldbuilding=wb, story_dir=story, resident_id="cat").verbatim
     assert all(marker not in own_sheet for marker in ("TRAIL_050", "earlier episodes in history", "eligible to review for promotion"))
+
+
+def test_world_record_rejects_removed_attachment_operation(tmp_path):
+    passes = make_passes(world_state={"world_entries": [{"id": "we-001", "text": "A board cracked."}]})
+    legacy = empty_record()
+    legacy["world_entries"]["attach_experience"] = [{"index": 1, "experiences": source()}]
+    seen = {}
+    retry = vworld.RECORD_LABEL + ".retry"
+    result = passes.run(caller=scripted(record=legacy, seen=seen, override={retry: empty_record()}.get),
+                        chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
+    assert "has unknown field attach_experience" in seen[retry][-1]["content"]
+    assert set(result["record_reply"]["world_entries"]) == {"append", "revise", "fade"}
+
+
+def test_world_prompts_use_section_22_1_verbatim(sandbox):
+    import re
+    import tomllib
+
+    _, _, ep_dir, _ = sandbox
+    run(sandbox, scripted())
+    section = (vworld.config.REPO / "docs" / "post-pilot-prompt-drafts.md").read_text(encoding="utf-8").split("\n## 22.", 1)[1]
+    presence_and_record = section.split("### 22.2", 1)[0]
+    presence, record = presence_and_record.split("3. **`prompts/roles/chronicler-record-world.md`", 1)
+    prompts_dir = vctx.PROMPTS
+    record_prompt = (ep_dir / "chronicler" / "chronicler-record-world-prompt.txt").read_text(encoding="utf-8")
+
+    def blocks(source, language, indent):
+        margin = " " * indent
+        return [
+            "\n".join(line[indent:] for line in block.splitlines())
+            for block in re.findall(rf"(?ms)^{margin}```{language}\n(.*?)^{margin}```$", source)
+        ]
+
+    job_section = presence.split("2. **`prompts/block-text.toml`", 1)[0]
+    job = job_section.split("   ```markdown\n", 1)[1].rsplit("   ```", 1)[0]
+    expected_job = "\n".join(line[3:] for line in job.splitlines()) + "\n"
+    assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_bytes() == expected_job.encode()
+    for block in blocks(record, "markdown", 5) + blocks(record, "json", 5):
+        assert block in record_prompt
+    assert "attach_experience" not in record_prompt
+    labels = vctx.load_block_text()["world_passes"]
+    [block] = blocks(presence, "toml", 3)
+    assert all(labels[key] == value for key, value in tomllib.loads(block).items())

@@ -63,7 +63,7 @@ def test_relationship_ways_world_entries_arc_map_and_notes_messages():
         "The numbered `ways` list for octopus has 2 numbered items; valid numbers are 1-2." + APPENDED]
 
     entries = [{"id": "w1", "text": "A swirl.", "where": [], "experiences": SRC, "active": True}]
-    ops = {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": [{"index": 4, "experiences": SRC}]}}
+    ops = {"world_entries": {"append": [], "revise": [], "fade": [{"index": 4, "experiences": SRC}]}}
     errors = ventries.validate_world_entries_reply(ops, entries, ["The Dock"], [], {}, {"episode-001"}, lambda *a: None)
     assert errors == ['world_entries.fade, the 1st item you sent (experience "You matched the Octopus\'s slow pulse."): index is 4, which is not a numbered item. '
                       "The numbered `world_entries` list has 1 numbered item; the only valid number is 1." + APPENDED]
@@ -102,7 +102,7 @@ def _world_entries() -> list[dict]:
 
 
 def _check_entries(ops: dict) -> list[str]:
-    reply = {"world_entries": {"append": [], "attach_experience": [], "revise": [], "fade": [], **ops}}
+    reply = {"world_entries": {"append": [], "revise": [], "fade": [], **ops}}
     return ventries.validate_world_entries_reply(reply, _world_entries(), ["The Deep"], [], {},
                                                  {"episode-004", "episode-005"}, lambda *a: None)
 
@@ -154,7 +154,7 @@ def test_revise_repeating_an_active_entry_it_does_not_replace_is_rejected():
     # A faded entry is no longer active, so it is not compared.
     entries = _world_entries()
     entries[0]["active"] = False
-    reply = {"world_entries": {"append": [], "attach_experience": [], "revise": [dict(revise, replace=[6])], "fade": []}}
+    reply = {"world_entries": {"append": [], "revise": [dict(revise, replace=[6])], "fade": []}}
     assert ventries.validate_world_entries_reply(reply, entries, ["The Deep"], [], {}, {"episode-005"}, lambda *a: None) == []
 
 
@@ -171,9 +171,9 @@ def test_revise_repeat_check_covers_resident_lists_and_world_items():
     mysteries = [{"text": "What taps the post?", "experiences": source(), "history": []},
                  {"text": "Why does silt rise?", "experiences": source(), "history": []}]
     growth = empty_growth()
-    growth["open_mysteries"]["revise"] = [{"replace": [2], "text": "What taps the post?", "experiences": source()}]
+    growth["open_mysteries"]["revise"] = [{"replace": [2], "question": "What taps the post?", "experiences": source()}]
     errors = vworld.validate_growth_reply(growth, mysteries, [], {"episode-001"}, vchron._check_story_dates)
-    assert errors == ['open_mysteries.revise, the 1st item you sent (text "What taps the post?"): text is the same as '
+    assert errors == ['open_mysteries.revise, the 1st item you sent (question "What taps the post?"): text is the same as '
                       'item 1 of the numbered `open_mysteries` list ("What taps the post?"), which replace [2] does not '
                       "include. A revise's text may not repeat an active item it does not replace; to revise item 1, put 1 in replace."]
 
@@ -220,9 +220,9 @@ def test_duplicate_append_check_covers_world_growth_and_resident_lists():
     from test_world_passes import empty_growth
     mysteries = [{"text": "What taps the post?", "experiences": source(), "history": []}]
     growth = empty_growth()
-    growth["open_mysteries"]["append"] = [{"text": "what taps the  post?", "experiences": source()}]
+    growth["open_mysteries"]["append"] = [{"question": "what taps the  post?", "experiences": source()}]
     assert vworld.validate_growth_reply(growth, mysteries, [], {"episode-001"}, vchron._check_story_dates) == [
-        'open_mysteries.append, the 1st item you sent (text "what taps the post?"): text is the same as item 1 of the '
+        'open_mysteries.append, the 1st item you sent (question "what taps the post?"): text is the same as item 1 of the '
         'numbered `open_mysteries` list ("What taps the post?"). An append may not repeat an active item; to change '
         "item 1, revise it with 1 in replace instead."]
     character = {"world": {"knowledge": ["The dock creaks at night."]},

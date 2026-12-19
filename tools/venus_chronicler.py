@@ -1895,7 +1895,8 @@ def validate_and_prepare_updates(
             try:
                 episode_id = f"episode-{episode_num:03d}"
                 entries = apply_world_entries_ops(entries, world_reply["world_entries"], episode_id=episode_id,
-                                                  linger_places=linger_places, places=place_map)
+                                                  linger_places=linger_places, places=place_map,
+                                                  presence_checks=world_reply.get("presence_checks", ()))
                 # G6: phenomena unseen for their span, as the world passes computed them.
                 entries = apply_code_fades(entries, world_reply.get("code_fades"), episode_id)
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
@@ -2187,7 +2188,9 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         try:
             parsed = json.loads(content)
         except ValueError as exc:
-            raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
+            if label not in (vworld.PRESENCE_LABEL, vworld.PRESENCE_LABEL + ".retry"):
+                raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
+            parsed = None  # Keep the full malformed reply for the presence check's own retry log.
         return {"parsed": parsed, "raw": resp, "seconds": sec}
     return call
 
@@ -2808,7 +2811,7 @@ def run_chronicler(
                     "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
             places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
             recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
-            entry_embedder=entry_embedder,
+            entry_embedder=entry_embedder, episode_slice=world_slice,
             linger_places={place for h in world_slice.get("lingering_happenings") or [] for place in h["places"]})
     else:
         continuity["world"] = copy.deepcopy(reused_world["ledger"]["continuity"]["world"])
@@ -2823,14 +2826,12 @@ def run_chronicler(
                                   + "\n\n" + _resident_episode_context(resident_slices[res_id]))
         _atomic_write_text(chron_dir / f"chronicler-record-resident-{res_id}-prompt.txt", record_prompts[res_id] + _history_prompt(continuity["residents"].get(res_id) or {}, episode_num, journals_only=True))
     if dry_run:
-        if reused_world is None:
-            world_passes.write_inputs(chron_dir)
+        world_prompt_chars = world_passes.write_inputs(chron_dir) if reused_world is None else {}
         if verbose:
             print(f"Chronicler dry-run ready for Episode {episode_num} -> {chron_dir}")
             for res_id, p in resident_prompts.items():
                 print(f"  chronicler.resident.{res_id:11}: {len(p.verbatim):,} chars (~{round(len(p.verbatim)/4):,} tok)")
-            for label in world_prompts if reused_world is None else ():
-                size = len((chron_dir / f"{label.replace('.', '-')}-prompt.txt").read_text(encoding="utf-8"))
+            for label, size in world_prompt_chars.items():
                 print(f"  {label:29}: {size:,} chars (~{round(size/4):,} tok)")
             if reused_story is None:
                 print(f"  chronicler.story              : {len(story_prompt.verbatim):,} chars (~{round(len(story_prompt.verbatim)/4):,} tok)")
@@ -2838,9 +2839,7 @@ def run_chronicler(
             "dry_run": True,
             "episode": episode_num,
             "resident_prompt_chars": {r: len(p.verbatim) for r, p in resident_prompts.items()},
-            "world_prompt_chars": {} if reused_world is not None else {
-                label: len(prompt.verbatim) for label, prompt in world_prompts.items()
-            },
+            "world_prompt_chars": world_prompt_chars,
             "story_prompt_chars": 0 if reused_story is not None else len(story_prompt.verbatim),
         }
 
@@ -3092,6 +3091,8 @@ def run_chronicler(
             if verbose:
                 print(f"  [World] {failure['label']:24} CONTAINED FAILURE: Pass 2 changes dropped")
         if verbose:
+            if warning := world_run["entry_diagnostics"]["presence"].get("warning"):
+                print(f"  [World] {warning}")
             for label, sec in world_run["timings"].items():
                 print(f"  [World] {label:24} ({sec}s)")
     else:
@@ -3143,6 +3144,7 @@ def run_chronicler(
     prepared_world_reply = None if reused_world is not None else {
         **copy.deepcopy(world_reply),
         "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
+        "presence_checks": copy.deepcopy(world_run["entry_diagnostics"]["presence"]["checks"]),
         "code_fades": copy.deepcopy(world_run["code_fades"]),
     }
     prepared = validate_and_prepare_updates(
@@ -3198,6 +3200,8 @@ def run_chronicler(
         })
         cap_warnings = [warning for warning in cap_warnings if not warning.startswith(f"Soft cap: {prefix}")]
     prepared["next_ledger"]["cap_monitor"] = cap_monitor
+    if reused_world is None and (warning := world_run["entry_diagnostics"]["presence"].get("warning")):
+        prepared["validation"]["soft_adjustments"].append(warning)
     prepared["validation"]["soft_adjustments"].extend(cap_warnings)
 
     # ---- Step D2: G11 escalation consolidation (resident sheet lists) ----

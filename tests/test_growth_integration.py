@@ -545,10 +545,28 @@ def test_section_10_examples_remain_after_promotion_review_update():
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)
     assert any("(`start`, `append_experience`, `promote`, `set_status`)" in line for line in world)
-    first = next(line for line in world if '"open_mysteries":{"append":[{"text":"Pale light' in line)
+    first = next(line for line in world if '"open_mysteries":{"append":[{"question":' in line)
     assert '"world_developing_notes":{"start":[],"append_experience":[' in first and '"promote":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
+
+
+def test_section_22_2_mystery_instructions_are_verbatim():
+    import re
+    import tomllib
+
+    root = Path(__file__).resolve().parent.parent
+    drafts = (root / "docs" / "post-pilot-prompt-drafts.md").read_bytes().replace(b"\r\n", b"\n")
+    section = drafts.split(b"\n### 22.2 ", 1)[1]
+    label, bullet, example = (block for _, block in re.findall(
+        rb"^( +)```(?:toml|markdown|json)\n\1([^\n]+)\n\1```$", section, re.M))
+    block_text = (root / "prompts" / "block-text.toml").read_bytes().splitlines()
+    assert label in block_text
+    assert context.load_block_text()["world_passes"]["mystery_needs_question"] == tomllib.loads(
+        label.decode("utf-8"))["mystery_needs_question"]
+    prompt = (root / "prompts" / "roles" / "chronicler-growth-world.md").read_bytes().replace(b"\r\n", b"\n")
+    assert bullet in prompt.splitlines()
+    assert prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0] == example
 
 
 def test_section_17_promotion_review_is_in_place_verbatim():
