@@ -1417,10 +1417,20 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
    ```
    *(Keep Section 17.5's `[world_knowledge] intro` unchanged—it already renders standing entries back to the resident as personal impressions and beliefs.)*
 
-2. **`prompts/roles/chronicler-growth-resident.md` — replace `world_knowledge` bullet (line 25):**
-   ```markdown
-   - **`world_knowledge`** (`append`, `attach_experience`, `revise`, `remove`): What {name} has come to believe, suppose, or take away about how this world works—written in {name}'s voice (`you`/`your`) and **past tense** for anything met on a night (e.g., *"You noticed the porch boards fell quiet whenever the mist pooled thick"*, *"You came to suspect the humming beneath the dock answered the light above"*). Keep present tense only for baseline facts of home (such as who lives beside you or steady features of your own surroundings). Every belief here is {name}'s own impression and can shift or turn out wrong on a later night. Do **not** turn a single passing sound, shadow, or weather into a standing rule about what the world `"can"` do: park an unsettled first-night wondering in `developing_notes` (`related_fields: ["world_hunch"]`), or set a truly one-off moment aside in `set_aside` (`passing_one_off`). Use `remove` (`{index, experiences}`) when {name} has outgrown or disproved a belief (never remove foundational baseline entries from {name}'s starting home).
-   ```
+2. **`prompts/roles/chronicler-growth-resident.md` — tighten person/pronoun rule in line 9, `world_knowledge` (line 25), and `regard` (line 31):**
+   *(Grounded in `section17-resident`, where first-person `I`/`me`/`my` leaked from journals into Axolotl, Inkblob, and Octopus sheets and Jellyfish called other residents `it`/`its`—per `gemma-tuning-guide.md`, putting person and pronoun rules directly inside the field definitions prevents slips.)*
+   - Line 9 (`## Your knowledge is partial`):
+     ```markdown
+     - **Write consistently in second person (`you`/`your`, never `I`/`me`/`my`) and refer to other residents as `they`/`them`/`their` (never `it`/`its`)** across all standing sheet fields and `developing_notes` so they read seamlessly alongside {name}'s existing sheet—never slip into first person from {name}'s journal, impersonal third person (`"the body instinctively seeks..."`), or outside clinical labels.
+     ```
+   - `world_knowledge` (line 25):
+     ```markdown
+     - **`world_knowledge`** (`append`, `attach_experience`, `revise`, `remove`): What {name} has come to believe, suppose, or take away about how this world works—written in {name}'s voice in **second person (`you`/`your`, never `I`/`me`/`my`; refer to other residents as `they`/`them`/`their`, never `it`/`its`)** and **past tense** for anything met on a night (e.g., *"You noticed the porch boards fell quiet whenever the mist pooled thick"*, *"You came to suspect the humming beneath the dock answered the light above"*). Keep present tense only for baseline facts of home (such as who lives beside you or steady features of your own surroundings). Every belief here is {name}'s own impression and can shift or turn out wrong on a later night. Do **not** turn a single passing sound, shadow, or weather into a standing rule about what the world `"can"` do: park an unsettled first-night wondering in `developing_notes` (`related_fields: ["world_hunch"]`), or set a truly one-off moment aside in `set_aside` (`passing_one_off`). Use `remove` (`{index, experiences}`) when {name} has outgrown or disproved a belief (never remove foundational baseline entries from {name}'s starting home).
+     ```
+   - `regard` (line 31):
+     ```markdown
+       - `regard`: Leave `regard: null` by default unless {name}'s overall view of this resident genuinely shifted—a single warm or tense evening does not require rewriting `regard`. When their view truly changes (or on a meaningful first meeting), write `regard` as a coherent whole (`{"text": "...", "experiences": [...]}`) in **second person (`you`/`your`, never `I`/`me`/`my`)** and referring to the other resident as **`they`/`them`/`their` (never `it`/`its`)**: preserve what still matters from the existing regard (such as their shared home and prior history), fold in what changed, and leave room for mixed feelings. Never let one episode's impression erase the rest of the relationship, and never submit an empty `relationship_updates` entry with `regard: null` and no `ways` for someone {name} has not yet added to their sheet.
+     ```
 
 3. **`prompts/roles/chronicler-growth-resident.md` — replace `ways` sub-bullet (line 32) so field definition agrees with the past-tense rule:**
    ```markdown
@@ -1464,6 +1474,7 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
   - Keep full `experiences` trails on disk in the ledger / `growth_history` (reachable via `lookup_episodes`).
   - When rendering numbered sheet lines, active developing notes, or numbered world entries into Chronicler inputs, automatically expand at most **3 recent experiences** per item (plus up to **1 earlier revision/contradiction highlight** if the entry was revised), configurable under `[continuity] max_inline_experiences = 3`, with a compact note when older entries are omitted (`[... {omitted} earlier episodes in history; use lookup_episodes if needed]`).
   - Verify with a synthetic 50-episode history unit test that prompt size stays bounded and `lookup_episodes` still retrieves older episodes cleanly.
+- **No blank relationship shells (`section17-resident` fix):** Do not create a brand-new relationship table on a resident's sheet (leaving `regard = ""`) when `relationship_updates` names an unmet resident with `regard: null`, empty `ways_append`, and `closeness_delta: null` (skip no-op entries for unmet residents or require a nonempty `regard` / `ways_append` before creating a new bond—`section17-resident` left `axolotl -> jellyfish` with `regard = ""`).
 - **Do NOT render recency/count labels onto residents' own character sheets yet.** Keep them in the Growth Chronicler's dossier only until a resident replay confirms `attach_experience` actually moves the counts.
 
 **Verbatim Gemma-facing text:**
@@ -1664,7 +1675,10 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
      - `fades`: sets `still_active = false` in code after this round's closing sensory beat.
      - `deepens`: clears `edge_only` if set, restoring full sensing where it reaches.
      - `reveals`: restores full sensing at its origin, inviting one concrete new sensory detail.
-     - `answers`: adds one opposite-side place across Sky ↔ Deep (adds `The Deep` if topside/sky-rooted; adds a surface/dock/porch place if deep-rooted).
+     - `answers`: map-aware call-and-response across the 18-place map:
+       - if rooted in `The Deep`, add one `lake_surface` or lakeside `sky` place (`The Water's Surface`, `The Dock`, `The Grotto`, `The Porch`);
+       - if rooted in a lakeside place carrying `lake_surface` or `deep_water` reach (`The Study`, `The Porch`, `The Dock`, `The Water's Surface`, `The Headland Bluff`, `The Grotto`), add `The Deep` (or `The Grotto` via its submerged crevice);
+       - if rooted in an **inland or sheltered place** with neither `lake_surface` nor `deep_water` reach (e.g. `The Toolshed`, `The Root Hollow`, `The Old Orchard`, `The Overgrown Glasshouse`, `The Clover Meadow`, `The Warm Spring`, `The Fern Fen`, `The Woodland Creek`, `The Lichen Stones`, `The Garden Terrace`), add **one code-chosen neighbouring place** using `turn_effect_answers_local` so homely/inland happenings answer locally rather than jumping into `The Deep`.
      - `misleads`, `"plays along"`, `"warms"`, `"becomes ordinary"`, `"gets in the way"`, `"lingers into the next night"`: keep current place set; change only sensory texture / behavior as described below.
 3. **Enforce turn mechanics in code (`tools/venus_narrator.py`):**
    - Pass each happening's rolled turn + its **code-decided mechanical effect** (exact places it must cover, `edge_only`, `still_active`) inside `narrator.resolve`'s input (`[narrator_resolve] happening_turn_effect`).
@@ -1687,6 +1701,7 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
    turn_effect_deepens = "Grows fuller and more distinct across {places} (full sensing available where it was faint)."
    turn_effect_misleads = "Stays at {places}, but its sensory cues now read as something else entirely."
    turn_effect_answers = "Answers across the Sky ↔ Deep threshold, now also sensed at {added_place} alongside {places}."
+   turn_effect_answers_local = "Calls out a local physical echo or answer from neighbouring {added_place} alongside {places}."
    turn_effect_lingers = "Holds steady at {places} with enough staying presence to linger past this episode."
    turn_effect_offers_itself = "Settles close and tangible at {target_place}, within easy reach to inspect, nudge, carry, or keep."
    turn_effect_plays_along = "Answers a nearby resident's movement, sound, or touch at {places} with a light, playful, or mischievous physical echo."
@@ -1747,7 +1762,7 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
    weather_mild_breeze = "Mild shore breeze — a soft, shifting breeze stirring the boughs, reeds, and surface ripples."
 
    # Role-facing headers/lines:
-   diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to match this phase and starting weather—let the day's currents colour its texture without overwriting it into heavy pressure. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
+   diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to match this phase and starting weather—let the day's currents colour its texture without overwriting it into heavy pressure. Sheltered or enclosed zones (`reaches = []` or sky-shielded places like The Grotto) feel the weather only muffled on roofs, through drafts, or through canopy gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
    narrator_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
    resident_phase = "**Time of day:** {phase_text}"
    storyteller_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
@@ -1791,9 +1806,13 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
      ```markdown
        - `how_it_can_be_sensed`: what reaches each of the map's places, place by place, guided by what each place is open to. Each entry names one place in `from` (a place counts if the happening can be sensed from there at all: through the Study window or the telescope, across the water from the dock, from below the surface, or across a garden wall or wooded path). Name every place it reaches, and only those—a small or local happening inside a sheltered or inland place (such as The Toolshed, The Grotto, The Overgrown Glasshouse, or The Root Hollow) may reach only that place and one or two neighbours rather than carrying across the whole lake. ...
      ```
-   - **Apply atomically with `HAPPENING_FIELDS` in Codex's Section 20 build** *(kept aligned with `test_venus_diviner.py::test_section_6_wording_is_in_place_verbatim` and `test_kind_is_a_required_string_before_name` until `HAPPENING_FIELDS` moves `where`)*: move the `where` bullet immediately after `kind`, change `what_begins` to `"matching the `kind` and `where` you chose first"`, and update those two `test_venus_diviner.py` order assertions to check `kind` → `where` → `name`:
+   - **Apply atomically with `HAPPENING_FIELDS` in Codex's Section 20 build** *(kept aligned with `test_venus_diviner.py::test_section_6_wording_is_in_place_verbatim` and `test_kind_is_a_required_string_before_name` until `HAPPENING_FIELDS` moves `where`)*: move the `where` bullet immediately after `kind`, change `what_begins` to `"matching the `kind` and `where` you chose first"`, add the 18-place salience/size guard to `how_it_can_be_sensed` (preventing 45–60 near-identical place entries in one Diviner call), and update those two `test_venus_diviner.py` order assertions to check `kind` → `where` → `name`:
      ```markdown
        - `where`: choose this **second** (before naming or drafting the event)—the exact place name from the map where this happening begins or centers, built out of what physically belongs there (its materials, temperature, sounds, smells, and local processes).
+     ```
+     Append to `how_it_can_be_sensed` right after *"rather than carrying across the whole lake."*:
+     ```markdown
+     Keep each happening focused on the places where it is genuinely distinct and salient—typically 1–4 places for a local or sheltered happening, and up to roughly 5–7 key vantage points even for a wide lake or sky shift—rather than repeating nearly identical lines across all 18 places (residents in neighbouring spots still catch edges through the map's neighbour links).
      ```
 
 2. **`prompts/block-text.toml` (`[diviner_starting_places]`) — already applied now:**
@@ -1858,8 +1877,9 @@ All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbati
      - Add `--rolled-places <int>` (default `None` → uses `rules/dice.toml`; `0` disables for map-only A/B comparison) and `--seed <int>` for reproducible A/B rolls.
      - Ensure chained replays read `recent_starting_places()` from the replay's own injected divinations (`_divination_for_record` already preserves each happening's `where`).
 
-6. **Automated tests (`machinery/tests/`):**
-   - `test_venus_context.py`: live map integrity assertions (`seed.md` §5 == `places.toml` keys 1:1, 100% symmetric `neighbours`, full BFS connectivity from `The Study`, `venus_reach.validate_reaches()`, and extended Anglerfish/Jellyfish/Axolotl/Cat visibility leak checks covering all new inland/forest zones).
+6. **Automated tests & 18-place migration check (`machinery/tests/`):**
+   - `test_venus_context.py`: live map integrity assertions (`seed.md` §5 == `places.toml` keys 1:1, 100% symmetric `neighbours`, full BFS connectivity from `The Study`, `venus_reach.validate_reaches()`, and extended Anglerfish/Jellyfish/Axolotl/Cat visibility leak checks covering all 12 new inland/forest zones, including confirming `The Grotto` is withheld from Anglerfish despite neighbouring `The Deep`).
+   - `test_resident_map.py` / `tools/migrate_resident_maps.py`: verify map migration runs cleanly against the live 18-place `world/worldbuilding/characters/*.toml` string lists (`df00c36`) with valid `spatial_relationships` and zero unknown-place errors so Pilot 2's isolated world copy migrates without friction.
    - `test_venus_dice.py`: `Dice.starting_places()` (`count = 0/1/2`, cooldown exclusion, fallback when all places are on cooldown, `exclude`, `weights`, logged `Roll` entries).
    - `test_venus_diviner.py`: `kind` → `where` → `name` → `WOVEN` → `what_begins` schema order, `where` `enum: places`, `diviner_starting_places` block rendering & omission when empty, `recent_starting_places()`, and `checks["rolled_places"]`.
    - `test_venus_replay.py`: dry-run / fake-caller tests for `--worldbuilding`, `--rolled-places 0|1`, `--seed`, and chained `where` cooldowns.
