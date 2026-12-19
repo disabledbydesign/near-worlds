@@ -245,6 +245,11 @@ Keep the currents private and lived-in: never name people, places, institutions,
    - **`open_mysteries`** (`append`, `revise`, `fade`): Small or strange wonders still hanging in the dusk after tonight—an uncanny stillness, an odd kinship between starlight, water, and shore, a washed-up curio that does not quite fit, or a quiet correspondence nobody has untangled yet. Imagine someone walking home along the shore after tonight: what one question are they still turning over about the thing they actually saw, heard, or touched? Put that single, plain present-tense wondering in `question`—grounded in damp, tactile lakeside detail (for example, *"Why do the snails only climb the north side of the pilings?"* or *"Where does the pale light go once the porch lantern dims?"*). Leave `open_mysteries` empty when nothing genuinely remains unexplained. When tonight shifts an existing numbered mystery, imagine passing that same spot again knowing a little more: what do you wonder **now**? Rewrite **that single mystery** with `revise` (`"replace": [n]`, targeting one number alone) so the new wondering takes the old one's place as a single fresh question. Use `fade` (`{"index": 2, "experiences": [...]}`) whenever a mystery has spent itself—especially when the phenomenon vanished, was superseded, or its underlying `world_entry` appears under `### World entries faded this episode`.
    ```
 
+3. **`prompts/block-text.toml` (`[world_passes].mystery_revise_single_target`) — fix wording when `replace` is empty (`[]`) as well as multi-target:**
+   ```toml
+   mystery_revise_single_target = "Your `open_mysteries.revise` entry ({text}) needs exactly one number in `replace` (you sent {replace}). Each `open_mysteries.revise` tends one mystery at a time from `## Current numbered open_mysteries`: put a single number in `replace` (such as `[1]`) for the mystery tonight deepened, let the other questions stay open as they are, and use `open_mysteries.fade` on its own only if another mystery has genuinely spent itself."
+   ```
+
 ---
 
 ### P6-7. Light Storyteller Polish (`prompts/roles/chronicler-story-job.md`)
@@ -276,10 +281,45 @@ Keep the currents private and lived-in: never name people, places, institutions,
 6. **Do not count it as new.** Leave carried happenings out of the recent-kinds list, the starting-place cooldown and the Diviner's happening count.
 7. **World record:** tell World Pass 1 which standing entry a carried happening belongs to, so it confirms or revises that entry and does not write a second one (the Episode 3 `we-003`/`we-006` problem). Its entry should not fade while it is live.
 
-**Wording needed from Gemini** (approach only):
-- **Narrator, beside *Happenings stirring*:** some of these were already here last night. Show how each one has settled into its place since, so that a resident who met it finds it recognisable and a little changed, and a resident who did not can walk into it fresh.
-- **Diviner:** which things are still going on tonight, and where, so the two new beginnings start elsewhere and feel different from them.
-- **World Pass 1:** this is the same thing met again on a later night.
+**Gemma-facing prompt drafts (P6-8):**
+
+1. **Narrator — beside *Happenings stirring* (`prompts/block-text.toml` + `prompts/roles/narrator-job.md`):**
+   ```toml
+   [narrator_carried]
+   heading = "### Still lingering from an earlier night"
+   intro = "These happenings were already stirring around the lakeside last night and remain live where they settled. Play each one as something that has lived in its place through the hours between—recognisable to any creature who met it before, slightly weathered or shifted by time passing, and clear enough that a newcomer can walk right into it fresh:"
+   item = "- **{name}** ({place}, carried from Episode {from_episode}{note}): {what}"
+   edge_only_note = "; faded to its faint edge"
+   ```
+   Line for `prompts/roles/narrator-job.md` (beside *Happenings stirring*):
+   ```markdown
+   - **Carried happenings:** Some happenings listed tonight were already lingering from an earlier episode. Let each one feel like a presence that has sat in its place through the hours between—familiar enough that a returning creature recognises it, subtly settled or shifted since last night, and concrete enough that someone meeting it for the first time steps cleanly into the moment.
+   ```
+
+2. **Diviner — carried happenings already live tonight (`prompts/block-text.toml` + `prompts/roles/diviner-job.md`):**
+   ```toml
+   [diviner_carried]
+   heading = "### Still live around the lakeside tonight (carried from earlier nights)"
+   intro = "These happenings are already stirring in their places tonight—code carries them straight into play, so they do not count toward your new beginnings. Set your fresh happenings in other places and give them their own distinct feel, scale, and sensory texture:"
+   item = "- **{name}** ({where}): {summary}"
+   ```
+   Line for `prompts/roles/diviner-job.md` (under `happenings`):
+   ```markdown
+   When **Still live around the lakeside tonight** lists carried happenings above, leave those places to the threads already living there—begin your two fresh happenings in other corners of the map, with textures and moods that stand apart from what is already lingering.
+   ```
+
+3. **World Pass 1 — carried happening linked to its standing entry (`prompts/block-text.toml` + `prompts/roles/chronicler-record-world.md`):**
+   ```toml
+   # Under [world_passes]
+   carried_happenings_heading = "### Carried happenings still live tonight (linked to existing numbered entries)"
+   carried_happenings_intro = "Each happening below is the same event continuing from an earlier night, already tracked under its linked number in `## What the world holds now`. If tonight shifted how it sits or behaves, update that existing number with `world_entries.revise`—or leave it untouched if it held steady—so the same event stays on one line:"
+   carried_happenings_item = "- **{name}** ({place}, carried from Episode {from_episode}) -> standing entry #{index}"
+   carried_happenings_unlinked = "- **{name}** ({place}, carried from Episode {from_episode}) -> no standing entry yet"
+   ```
+   Line for `prompts/roles/chronicler-record-world.md` (under *Revise shifted entries rather than duplicating them*):
+   ```markdown
+   When `### Carried happenings still live tonight` links a continuing happening to an existing numbered entry, treat it as that same thing met again on a later night—revise that number if its state shifted, or leave it be if it held steady, rather than starting a fresh line for it.
+   ```
 
 **Watch for:** nights that feel crowded, or run much longer than about 75 minutes; residents chasing every happening and losing quiet nights; a carried Study happening keeping housemates indoors.
 
