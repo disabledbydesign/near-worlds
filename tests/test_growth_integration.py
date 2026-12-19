@@ -25,7 +25,7 @@ def empty_reply():
         "emergent_traits": {"append": [], "revise": [], "remove": []},
         "form_vocabulary": {"append": [], "revise": []},
         "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
-        "lookup_episodes": [], "lookup_map_history": [], "search_quiet_notes": [],
+        "set_aside": [], "lookup_episodes": [], "lookup_map_history": [], "search_quiet_notes": [],
     }
 
 
@@ -532,9 +532,13 @@ def test_section_10_examples_remain_after_promotion_review_update():
     resident = (root / "roles" / "chronicler-growth-resident.md").read_text(encoding="utf-8").splitlines()
     world = (root / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     diviner = (root / "roles" / "diviner-job.md").read_text(encoding="utf-8")
-    # Section 17 supersedes the promotion instructions and eligibility labels.
+    # Section 17 supersedes the promotion instructions, eligibility labels, and adds required `set_aside`.
     assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
-    assert blocks[7] in world
+    expected_promote_example = blocks[7].replace(
+        '"world_proposals":[],"lookup_episodes":[]',
+        '"world_proposals":[],"set_aside":[],"lookup_episodes":[]',
+    )
+    assert expected_promote_example in world
     for index, lines in ((5, world), (9, resident)):
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)

@@ -261,7 +261,7 @@ world_entries_heading = "## What the world holds now (numbered `world_entries`)"
 entry_kind_lasting_change = " [lasting change]"
 entry_kind_phenomenon = " [phenomenon — fades after unseen nights]"
 # Gemini brief 12 §4: retry label with {new} (append text) and {close} (entry number and text).
-near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change."
+near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
 # Gemini brief 12 §5: retry label for a sky-only phenomenon, optionally with {text}.
 sky_only_phenomenon = "A sky-only phenomenon ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `lasting_change` may carry a sky-only anchor."
 none_yet = "None yet."

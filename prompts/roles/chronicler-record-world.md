@@ -27,15 +27,15 @@ Ask: what, if anything, happened that would cause an accidental inconsistency in
 
 ## Output rules (JSON)
 
-The JSON schema is enforced automatically. Return `world_entries` (`append`, `revise`, `fade`), `entry_checks`, `lookup_episodes`, and `withdraw_staged_changes`. Use `set_aside` for the items described below. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
+The JSON schema is enforced automatically. Return `world_entries` (`append`, `revise`, `fade`), `entry_checks`, `set_aside`, `lookup_episodes`, and `withdraw_staged_changes`. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
 
 - **Choose the kind before writing the text.** Every new or revised `world_entries` item starts with `kind`:
   - **`lasting_change`**: a physical mark or change to a place or object, something moved or carried by a resident, or an active promise between creatures. Lasting changes stay until an event mends, moves, or closes them.
   - **`phenomenon`**: weather of the lake and sky—a light, hum, mist, void, current, or shifting pattern across water, air, or glass. Phenomena stay while something keeps meeting them (shown in a later episode) or while the dice hold them past the turn of the night; otherwise code fades them naturally after unseen nights.
   - For a `phenomenon` that was clearly brief and passing, you may set `"fade_after_unseen": 1` so code fades it after a single unseen night. Leave `"fade_after_unseen": null` to use the standard span (you may shorten a phenomenon's span, never lengthen it; always `null` for `lasting_change`).
-- The labels beside numbered entries identify their kind. Unseen nights can fade a phenomenon. To retire a lasting change, use `world_entries.fade` when it genuinely spent itself.
+- The labels beside numbered entries identify their kind. Code fades a phenomenon naturally after unseen nights; use `world_entries.fade` when a lasting change or trace has genuinely ended or mended.
 - **`world_entries.append`:** `{"kind": "lasting_change", "fade_after_unseen": null, "text": "...", "where": [{"type": "place|reach|resident|unknown", "id": "..."}], "experiences": [{"episode_id": "...", "experience": "..."}]}`.
-- If an append truly describes a separate thing and a retry flags a near-duplicate, add `"differs_from": {"index": <existing entry number>, "difference": "<one short distinction>"}` to the append.
+- If an append truly describes a separate thing and a retry flags a near-duplicate, add `"differs_from": {"index": <existing entry number>, "difference": "<one brief physical distinction>"}` to the append.
 - **`world_entries.revise`:** Same fields plus `"replace": [1]` (or `[1, 3]` to weave overlapping entries together, especially when a soft consolidation cue appears).
 - **`world_entries.fade`:** `{"index": 2, "experiences": [...]}` **only** when a trace or condition has genuinely spent itself (fading never erases its source episode).
 - **`entry_checks`**: One object per numbered active phenomenon or arrangement entry: `{"index": 1, "status": "shown" | "not_shown", "evidence_quote": "<exact verbatim line from tonight's episode slice, or null>"}`. Code verifies every `evidence_quote` word for word against tonight's slice.

@@ -18,7 +18,7 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}, "lookup_episodes": [], "withdraw_staged_changes": []}
+    return {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []}, "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def empty_growth(signal: dict | None = None) -> dict:
@@ -26,7 +26,7 @@ def empty_growth(signal: dict | None = None) -> dict:
             "world_developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
             "emerging_themes": {"append": [], "revise": []},
             "deep_signal_update": copy.deepcopy(signal or NO_SIGNAL), "world_proposals": [],
-            "lookup_episodes": [], "withdraw_staged_changes": []}
+            "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
 def world_pass_reply(label: str, record: dict | None = None, growth: dict | None = None) -> dict | None:
@@ -46,7 +46,7 @@ def resident_and_story_reply(label: str) -> dict:
         return {"emergent_traits": {"append": [], "revise": [], "remove": []},
                 "world_knowledge": {"append": [], "revise": [], "remove": []}, "relationship_updates": [],
                 "known_places": {"append": [], "revise": []}, "form_vocabulary": {"append": [], "revise": []},
-                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "search_quiet_notes": [],
+                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "set_aside": [], "search_quiet_notes": [],
                 "lookup_episodes": [], "lookup_map_history": []}
     if label.startswith("chronicler.story"):
         return {"episode_story": "Mist lay over the dock."}

@@ -434,7 +434,7 @@ def record_schema(places, reaches, residents, *, has_entries: bool, active_count
         "set_aside": vgrowth.set_aside_schema("passing_moment", "resident_body", "sky_or_weather", "other"),
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-        "required": ["entry_checks", "world_entries", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+        "required": ["entry_checks", "world_entries", "set_aside", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
 
 
 def notes_schema(note_ids: list[str]) -> dict:
@@ -483,7 +483,7 @@ def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] 
         "lookup_episodes": {"type": "array", "items": {"type": "string"}},
         "withdraw_staged_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
         "required": ["open_mysteries", "world_developing_notes", "emerging_themes", "deep_signal_update",
-                     "world_proposals", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
+                     "world_proposals", "set_aside", "lookup_episodes", "withdraw_staged_changes"], "additionalProperties": False}
 
 
 # ---------------------------------------------------------------------------

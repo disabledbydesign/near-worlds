@@ -25,7 +25,7 @@ def _with_continuity(caller):
     def wrapped(label, messages, schema):
         if label.startswith("chronicler.record.world"):
             return {"parsed": {"entry_checks": [], "world_entries": {"append": [], "revise": [], "fade": []},
-                               "lookup_episodes": [], "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
+                               "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.growth.world"):
             # Scenarios still describe the world in the old single-call shape;
             # carry their mysteries, themes, signal and proposals into Pass 2.
@@ -39,7 +39,7 @@ def _with_continuity(caller):
             growth["world_developing_notes"] = {"start": [], "append_experience": [], "promote": [], "set_status": []}
             growth.update({"deep_signal_update": copy.deepcopy(legacy["deep_signal_update"]),
                            "world_proposals": [] if verify else [{**p, "experiences": copy.deepcopy(src)} for p in legacy.get("world_proposals") or []],
-                           "lookup_episodes": [], "withdraw_staged_changes": []})
+                           "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []})
             return {"parsed": growth, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.record."):
             return {"parsed": {"arc": {"append": [], "revise": []}, "lookup_episodes": []},
@@ -50,7 +50,7 @@ def _with_continuity(caller):
                                "form_vocabulary": {"append": [], "revise": []},
                                "relationship_updates": [], "known_places": {"append": [], "revise": []},
                                "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
-                               "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
+                               "set_aside": [], "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
                                "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}
         # Scenario responders are keyed by their base role. Retry labels are
         # kept for retry assertions.
@@ -78,7 +78,7 @@ def _with_continuity(caller):
             result["parsed"] = {**nested, "relationship_updates": rels,
                                 "known_places": {"append": [], "revise": []},
                                 "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
-                                "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
+                                "set_aside": [], "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
             return result
         return result
     return wrapped

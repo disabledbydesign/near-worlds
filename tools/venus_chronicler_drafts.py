@@ -264,7 +264,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         has_requests = any(parsed[field] for field in lookup_fields)
         if not has_requests and (not verify or (reviewing and not changed)):
             combined.pop("withdraw_staged_changes", None)
-            if set_aside:
+            if set_aside or "set_aside" in parsed:
                 combined["set_aside"] = list(set_aside.values())
             return combined, round(elapsed, 1), current
         if has_requests:
@@ -277,6 +277,7 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         try:
             draft = _draft_without_requests(combined, lookup_fields)
             draft.pop("withdraw_staged_changes", None)
+            draft.pop("set_aside", None)
             payload = json.dumps({"staged_changes": staged, "preview": preview(draft)}, ensure_ascii=False, indent=2)
             material = json.dumps(results, ensure_ascii=False, indent=2)
         except Exception as exc:

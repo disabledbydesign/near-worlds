@@ -777,7 +777,7 @@ def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[st
         schema["properties"]["search_quiet_notes"] = vnotes.search_schema()
         schema["properties"]["lookup_episodes"] = {"type": "array", "items": {"type": "string"}}
         schema["properties"]["withdraw_staged_changes"] = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
-        schema["required"].extend(["developing_notes", "search_quiet_notes", "lookup_episodes"])
+        schema["required"].extend(["developing_notes", "set_aside", "search_quiet_notes", "lookup_episodes"])
         schema["additionalProperties"] = False
         return schema
     raise ValueError("growth schemas are resident-only; the world passes use tools/venus_world_passes.py")
@@ -2418,8 +2418,10 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         seen_maps: set[tuple[str, int]] = set()
         seen_searches: set[str] = set()
 
+        combined_schema = {**schema, "required": [k for k in schema.get("required", []) if k != "set_aside"]}
+
         def check_resident(obj: dict[str, Any]) -> list[str]:
-            errors = vgrowth.validate_schema(obj, schema)
+            errors = vgrowth.validate_schema(obj, combined_schema)
             if errors:
                 # Conditional schemas guide generation; also give the model
                 # actionable domain errors instead of only an anyOf mismatch.

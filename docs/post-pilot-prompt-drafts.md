@@ -1222,7 +1222,7 @@ Model-facing prompt wording and labels for Codex's `post-pilot-resumed` branch (
    entry_kind_phenomenon = " [phenomenon — fades after unseen nights]"
 
    # Retry message when a proposed append closely matches an active entry ({new}, {close}):
-   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change."
+   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). If this episode continued or shifted that same entry, use `revise` on its number instead of appending a duplicate; only keep a separate append if it is genuinely a different phenomenon or lasting change—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
 
    # Retry message when a phenomenon is anchored only to sky ({text}):
    sky_only_phenomenon = "A sky-only phenomenon ({text}) belongs to tonight's opening weather rather than a standing world entry—drop it (or place it in `set_aside` under `sky_or_weather`). Only a genuine `lasting_change` may carry a sky-only anchor."
@@ -1276,7 +1276,7 @@ Model-facing prompt wording and labels for Codex's `post-pilot-resumed` branch (
 Add under `## Your knowledge is partial` (matching Pass 1's rule so resident choreography cannot detour into `world_developing_notes` or `emerging_themes`):
 
 ```markdown
-- **Tend the world, not residents' bodies or private habits:** A resident's posture, huddle, startle, glow, or way of clinging to a companion or object belongs to the resident Chroniclers, never to `open_mysteries`, `world_developing_notes`, or `emerging_themes`. Even if two residents huddle together or one keeps returning to a corner, track only genuine world-level patterns—shifts in the lake, shore, house, seedling, weather, light, or recurring atmospheric crossings. (Park vivid resident choreography in `set_aside` under `resident_behavior` instead.)
+- **Tend the world, not residents' bodies or private habits:** A resident's posture, huddle, startle, glow, or way of clinging to a companion or object belongs to the resident Chroniclers, never to `open_mysteries`, `world_developing_notes`, or `emerging_themes`. Even if two residents huddle together or one keeps returning to a corner, track only genuine world-level patterns—shifts in the lake, shore, house, seedling, weather, light, or recurring atmospheric crossings. (Park resident moments like those in `set_aside` under `resident_behavior` instead.)
 ```
 
 ---
@@ -1355,7 +1355,7 @@ Uses `"bucket"` (not `"kind"`) inside `set_aside` so it never collides with `wor
 - `set_aside` is **strictly for items from tonight's episode that should NOT be added to standing state.**
 - Retiring an **already-active** item from an earlier episode still uses the real state operations (`fade` on `world_entries` / `open_mysteries`, `remove` on resident sheet lines, `set_status: "quiet"` on developing notes)—never `set_aside`.
 - **Pass 1 keeps its existing `kind` (`lasting_change` | `phenomenon`) on `world_entries`** rather than adding a redundant `gone_in` duration field right now. *(Fallback for later: if replays show Gemma still puts seconds-long wakes into `lasting_change` even with `passing_moment` + `resident_body` available, replace `kind` with a physical duration field `gone_in`: `seconds` | `hours` | `days` | `lasting` where `seconds`/`hours` auto-route into `set_aside`.)*
-- **Code behavior:** optional or default `[]`; validated against each role's allowed `bucket` enum; logged into `chronicler-summary.json` and aggregated automatically in `tools/venus_measures.py report`; **never** written to `ledger.json` or rendered into any future model prompt.
+- **Code behavior:** required root field (default `[]` in examples and when unused); validated against each role's allowed `bucket` enum; logged into `chronicler-summary.json` and aggregated automatically in `tools/venus_measures.py report`; **never** written to `ledger.json` or rendered into any future model prompt.
 
 #### A. Model-facing prompt blocks
 
