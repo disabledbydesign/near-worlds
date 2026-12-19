@@ -757,6 +757,171 @@ def seen_departures(
     return leavers, record
 
 
+def _sensed_places(happening: dict) -> dict:
+    return {sense["from"]: sense for sense in happening.get("how_it_can_be_sensed") or []}
+
+
+def _answer_destinations(origin: str, current: set[str], places: dict) -> set[str] | None:
+    # A happening carries through the lake only when it is already sensed on the
+    # water route. A reach tag alone (such as the Forest's distant lake view)
+    # describes what a place can sense, not what this particular happening does.
+    surface = {"The Water's Surface", "The Dock"}
+    deep = {"The Deep"}
+    if ("The Grotto" in places.get("The Deep", {}).get("neighbours", [])
+            or "The Deep" in places.get("The Grotto", {}).get("neighbours", [])):
+        deep.add("The Grotto")
+    if origin == "The Deep" and current & (surface | (deep - {"The Deep"})):
+        return ((surface | deep | {"The Porch"}) & places.keys()) - current
+    if origin != "The Deep" and current & (surface | deep):
+        return (deep & places.keys()) - current
+    return None
+
+
+def roll_happening_turn(dice: vdice.Dice, happening: dict, places: dict, engaged_places=(), *,
+                       previous: str | None = None, round_num: int | None = None) -> dict:
+    """Roll and fix a happening's footprint before the narrator writes its sensory text."""
+    origin = happening["where"]
+    current = set(_sensed_places(happening))
+    engaged = set(engaged_places)
+    neighbours = {nb for place in current for nb in places.get(place, {}).get("neighbours", [])}
+    neighbours = (neighbours & places.keys()) - current
+    crossing = _answer_destinations(origin, current, places)
+    local_answers = {
+        place for place in neighbours
+        if any(place in places.get(source, {}).get("neighbours", [])
+               and {source, place} != {"The Deep", "The Water's Surface"} for source in current)
+    }
+    excluded = {vdice.canonical_turn(previous)} if previous else set()
+    rerolls = []
+    while True:
+        turn = dice.turn(happening["name"], exclude=excluded, round_num=round_num)
+        destinations = ()
+        if turn in ("echoes", "is shared", "shifts", "answers"):
+            if turn == "answers":
+                destinations = local_answers if crossing is None else crossing
+            else:
+                destinations = neighbours
+            reason = None if destinations else "no_eligible_destination"
+        elif turn in ("turns toward whoever approached", "plays along"):
+            reason = None if engaged else "no_engaged_resident"
+        else:
+            reason = None
+        if reason is None:
+            break
+        dice.log[-1]["inputs"]["rejected"] = reason
+        rerolls.append({"turn": turn, "reason": reason})
+        excluded.add(turn)
+
+    targets = set()
+    if destinations:
+        targets.add(dice.rng.choice(sorted(destinations)))
+    elif turn in ("turns toward whoever approached", "plays along"):
+        targets = engaged
+    elif turn == "offers itself":
+        targets.add(dice.rng.choice(sorted(engaged)) if engaged else origin)
+    elif turn == "reveals":
+        targets.add(origin)
+
+    required = targets if turn == "shifts" else current | targets
+    if turn == "plays along":
+        required = current
+    effect = {
+        "turn": turn, "origin": origin,
+        "previous_places": sorted(current), "target_places": sorted(targets), "places": sorted(required),
+        "edge_only": turn == "hides" or (bool(happening.get("edge_only")) and
+                                         turn not in ("deepens", "reveals", "offers itself")),
+        "still_active": turn != "fades",
+        "rerolls": rerolls,
+    }
+    if turn == "answers":
+        effect["crosses_lake"] = crossing is not None
+    dice.log[-1]["inputs"].update(effect)
+    return effect
+
+
+def enforce_happening_updates(happenings: list[dict], updates: list[dict], effects: dict,
+                              origins: dict, sensing_history: dict | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """Keep the narrator's sensing text within the footprint and activity fixed by the dice."""
+    rejected, duplicates, accepted = [], [], []
+    by_name = {}
+    for update in updates:
+        if not isinstance(update, dict):
+            rejected.append({"reason": "invalid_update", "update": update})
+            continue
+        name = update.get("name")
+        if name not in effects:
+            rejected.append(update)
+        elif name in by_name:
+            duplicates.append(update)
+            rejected.append({"name": name, "reason": "duplicate_update", "update": update})
+        else:
+            by_name[name] = update
+
+    for happening in happenings:
+        name = happening["name"]
+        effect = effects[name]
+        origin = origins[name]
+        initial = _sensed_places(origin)
+        prior = {**initial, **((sensing_history or {}).get(name) or {}), **_sensed_places(happening)}
+        origin_edge = prior.get(origin["where"], next(iter(initial.values()), {})).get("edge", "")
+        update = by_name.get(name, {})
+        if not update:
+            rejected.append({"name": name, "reason": "missing_update"})
+        if update.get("still_active") is not effect["still_active"]:
+            rejected.append({"name": name, "reason": "still_active", "received": update.get("still_active"),
+                             "used": effect["still_active"]})
+        if "edge_only" in update and update["edge_only"] is not effect["edge_only"]:
+            rejected.append({"name": name, "reason": "edge_only", "received": update["edge_only"],
+                             "used": effect["edge_only"]})
+        model_senses = {}
+        for sense in update.get("sensed_by_place") or []:
+            if not isinstance(sense, dict):
+                rejected.append({"name": name, "reason": "invalid_sensing", "sense": sense})
+                continue
+            place = sense.get("from")
+            if place not in effect["places"]:
+                rejected.append({"name": name, "reason": "unexpected_place", "sense": sense})
+            elif place in model_senses:
+                rejected.append({"name": name, "reason": "duplicate_place", "sense": sense})
+            elif not all(isinstance(sense.get(key), str) and sense[key].strip() for key in ("what", "edge")):
+                rejected.append({"name": name, "reason": "missing_sensing_text", "sense": sense})
+            else:
+                model_senses[place] = sense
+        senses = []
+        for place in effect["places"]:
+            if place in model_senses:
+                senses.append(model_senses[place])
+                continue
+            fallback = prior.get(place, {"from": place, "what": origin_edge, "edge": origin_edge})
+            senses.append(fallback)
+            rejected.append({"name": name, "reason": "restored_place", "place": place,
+                             "source": "previous_sensing" if place in prior else "origin_edge"})
+        accepted.append({**update, "name": name, "happening_id": happening["id"],
+                         "sensed_by_place": senses, "edge_only": effect["edge_only"],
+                         "still_active": effect["still_active"]})
+    return accepted, rejected, duplicates
+
+
+def _judge_exchange_group(request: dict, resident_state: dict) -> tuple[list[str], dict | None]:
+    raw = request.get("participants") or [request.get("initiator"), request.get("responder")]
+    groups: dict[str, list[str]] = {}
+    for resident in dict.fromkeys(raw):
+        if resident in resident_state:
+            groups.setdefault(resident_state[resident]["place"], []).append(resident)
+    largest = max(groups.values(), key=len, default=[])
+    kept = largest if len(largest) >= 2 else []
+    rejection = None
+    if len(groups) > 1:
+        rejection = {
+            "request": request,
+            "reason": "participants_in_different_places",
+            "places": {r: place for place, residents in groups.items() for r in residents},
+            "kept_participants": kept,
+            "dropped_participants": [r for r in dict.fromkeys(raw) if r in resident_state and r not in kept],
+        }
+    return kept, rejection
+
+
 def run_episode(
     *,
     divination: dict,
@@ -832,7 +997,12 @@ def run_episode(
             raise ValueError(f"Happening names must be nonempty and unique: {name!r}")
         happening["id"] = f"episode-{episode_num:03d}/happening-{index}"
         happening_ids[name] = happening["id"]
-    dice = vdice.Dice(seed=seed, characters=characters)
+    sky = vdice.episode_sky(div)
+    if sky:
+        div, sky_normalizations = vd.add_episode_sky(div, sky)
+    else:
+        sky_normalizations = []
+    dice = vdice.Dice(seed=seed if seed is not None else div.get("dice_seed"), characters=characters)
 
     # Determine core + supporting cast
     if residents_override:
@@ -844,7 +1014,7 @@ def run_episode(
 
     # Memory store + optional embedder
     stored_memories = vm.load_memory_store(story_dir)
-    embedder, embed_status = vn._try_embedder(no_embed or not stored_memories)
+    embedder, embed_status = vn._try_embedder(no_embed or dry_run or not stored_memories)
     ecfg, mcfg = config.embedding_settings(), config.memory_settings()
     recalled_by_resident: dict[str, dict[str, dict[str, Any]]] = {}
     # A resident's turn prompts are already visibility-filtered. Preserve them in
@@ -934,7 +1104,12 @@ def run_episode(
             (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
             (out_dir / "narrator-system-verbatim.txt").write_text(narr_sys.verbatim, encoding="utf-8")
             (out_dir / "narrator-first-contact-r1-input.txt").write_text(vc.model_input_text([{"role": "system", "content": vctx.assemble_context("narrator.first_contact_system", **ctx_paths).verbatim.strip()}, {"role": "user", "content": first_contact.verbatim.strip()}]), encoding="utf-8")
-            dice.save(out_dir / "dice-rolls.json")
+            for rid in active_ids:
+                st = resident_state[rid]
+                opening = vctx.assemble_context("resident.opening", **ctx_paths, resident_id=rid, mood=st["mood"],
+                                                conditions=st["conditions"], divination=div)
+                (out_dir / f"{rid}-opening-input.txt").write_text(opening.verbatim, encoding="utf-8")
+            dice.save(out_dir / "dice-rolls.json", sky=sky)
         if verbose:
             print(f"Dry-run ready ({source_label}); seed={dice.seed}")
             print(f"  Active cast: {', '.join(active_ids)}" + (f" | Away: {', '.join(away_ids)}" if away_ids else ""))
@@ -942,7 +1117,7 @@ def run_episode(
             if out_dir:
                 print(f"  Output: {out_dir}")
         check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=None, rounds=[], residents=active_ids, dry_run=True, diagnostics_root=diagnostics_root)
-        return {"dry_run": True, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim), "continuity_checks": {"diviner": diviner_check, "narrator": check}}
+        return {"dry_run": True, **sky, "episode_sky_normalizations": sky_normalizations, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim), "continuity_checks": {"diviner": diviner_check, "narrator": check}}
 
     assert caller is not None, "caller is required when dry_run=False"
     if out_dir:
@@ -971,7 +1146,8 @@ def run_episode(
         common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
         sys_p = vctx.assemble_context("resident.system", **common)
         mem_open = recall_for(res_id, None, [], vm.opening_query_texts(
-            mood=st["mood"], venus_message=div.get("venus_message"), sky_and_weather=div.get("sky_and_weather")))
+            mood=st["mood"], venus_message=div.get("venus_message"), sky_and_weather=div.get("sky_and_weather"),
+            phase_text=vctx.episode_phase_text(div, res_id)))
         open_p = vctx.assemble_context(
             "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
             eligible_places=eligible, memory_result=mem_open,
@@ -1084,6 +1260,9 @@ def run_episode(
 
     # Track live happenings, visible room events, and generated memory records
     active_happenings = copy.deepcopy(div.get("happenings") or [])
+    happening_origins = {h["name"]: h for h in div.get("happenings") or []}
+    sensing_history = {name: _sensed_places(h) for name, h in happening_origins.items()}
+    last_rolled_turns: dict[str, str] = {}
     continuing_views: dict[tuple[str, str], dict] = {}
     encountered: set[tuple[str, str]] = set()
     keen_map: dict[tuple[str, str], str] = {}
@@ -1111,14 +1290,19 @@ def run_episode(
             for h in active_happenings:
                 h_name = h.get("name", "happening")
                 keen = keen_map.get((res_id, h_name), "no")
-                sensed_by_place = {s["from"]: s for s in h.get("how_it_can_be_sensed") or []}
+                sensed_by_place = {place: sense for place, sense in _sensed_places(h).items()
+                                   if sense.get("what") or sense.get("edge")}
                 if place in sensed_by_place:
                     r = dice.catch(res_id, keen_on=keen, from_neighbour=False, conditions=st["conditions"], what=h_name)
                     entry = sensed_by_place[place]
-                    details.append({"happening": h_name, "happening_id": h["id"], "from": place, "from_neighbour": False, "outcome": r.outcome, "total": r.total, "natural": r.natural})
-                    if r.outcome in ("full", "edge"):
-                        txt = entry["what"] if r.outcome == "full" else entry["edge"]
-                        notices.append({"number": len(notices) + 1, "happening": h_name, "happening_id": h["id"], "caught": r.outcome, "text": txt, "place": place})
+                    outcome = "edge" if h.get("edge_only") and r.outcome == "full" else r.outcome
+                    if outcome != r.outcome:
+                        dice.log[-1]["inputs"]["edge_only"] = True
+                        dice.log[-1]["outcome"] = outcome
+                    details.append({"happening": h_name, "happening_id": h["id"], "from": place, "from_neighbour": False, "outcome": outcome, "total": r.total, "natural": r.natural})
+                    if outcome in ("full", "edge"):
+                        txt = entry["what"] if outcome == "full" else entry["edge"]
+                        notices.append({"number": len(notices) + 1, "happening": h_name, "happening_id": h["id"], "caught": outcome, "text": txt, "place": place})
                 else:
                     adj = next((nb for nb in sorted(neighbours) if nb in sensed_by_place), None)
                     if adj:
@@ -1295,36 +1479,45 @@ def run_episode(
             )
             roll_lines.append(f"contest ({a_id} vs {b_id}): {ct.get('what', '')} -> **{cres['outcome']}** (gap {cres['gap']})")
 
-        happening_turns: dict[str, str] = {}
-        for h in active_happenings:
-            happening_turns[h["name"]] = dice.turn(h["name"])
-
         # 2e. Piece 4 — Exchanges sub-loop (2+ participants, or group inquiry around a shared focus)
         exchange_summaries: list[str] = []
         round_exchanges_log: list[dict] = []
+        rejected_judge_exchanges: list[dict] = []
         exchange_retreats: dict[str, list[str]] = {}
         seen_groups: set[tuple[str, ...]] = set()
+        exchanges = []
+        # Judge's focus ratings and accepted exchanges identify engagement this round.
+        engaged = {}
+        for interest in judgments.get("keen_on") or []:
+            if interest.get("level") in ("yes", "somewhat") and interest.get("resident") in resident_state:
+                engaged.setdefault(interest["happening"], set()).add(interest["resident"])
         for ex_req in judgments.get("exchanges") or []:
-            raw_parts = ex_req.get("participants")
-            if not raw_parts:
-                # Backwards-compatible fallback for pair-shaped requests
-                raw_parts = [p for p in (ex_req.get("initiator"), ex_req.get("responder")) if p]
-            dedup_parts: list[str] = []
-            for p in raw_parts:
-                if p in resident_state and p not in dedup_parts:
-                    dedup_parts.append(p)
-            if len(dedup_parts) < 2:
+            participants, rejection = _judge_exchange_group(ex_req, resident_state)
+            if rejection:
+                rejected_judge_exchanges.append(rejection)
+            if not participants:
                 continue
-            ex_place = resident_state[dedup_parts[0]]["place"]
-            participants = [p for p in dedup_parts if resident_state[p]["place"] == ex_place]
-            if len(participants) < 2:
-                continue
+            ex_place = resident_state[participants[0]]["place"]
             group_key = tuple(sorted(participants))
             if group_key in seen_groups:
                 continue
             seen_groups.add(group_key)
 
             focus = (ex_req.get("focus") or "each other").strip()
+            engaged.setdefault(focus, set()).update(participants)
+            exchanges.append((ex_req, participants, ex_place, focus))
+
+        happening_effects = {
+            h["name"]: roll_happening_turn(
+                dice, h, places_toml, {resident_state[r]["place"] for r in engaged.get(h["name"], ())},
+                previous=last_rolled_turns.get(h["name"]), round_num=round_num,
+            )
+            for h in active_happenings
+        }
+        happening_turns = {name: effect["turn"] for name, effect in happening_effects.items()}
+        last_rolled_turns.update(happening_turns)
+
+        for ex_req, participants, ex_place, focus in exchanges:
             exchange_counter += 1
             ex_id = f"ex{exchange_counter}"
 
@@ -1513,6 +1706,7 @@ def run_episode(
             "roll_lines": roll_lines,
             "exchange_summaries": exchange_summaries,
             "happening_turns": happening_turns,
+            "happening_turn_effects": happening_effects,
             "scene_world_entries": scene_world_entries,
         }
         res_p = vctx.assemble_context("narrator.resolve", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=resolve_data)
@@ -1525,7 +1719,7 @@ def run_episode(
             resolve_schema(active_ids, all_places, [h["name"] for h in active_happenings], perspective_mode,
                            [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)]),
         )
-        resolved = res_call["parsed"]
+        resolved = copy.deepcopy(res_call["parsed"])
         public_texts = [[h.get("what_begins"), h.get("how_it_can_be_sensed")] for h in active_happenings]
         public_texts += [n.get("source_text") for ns in round_notices.values() for n in ns if isinstance(n, dict)]
         withheld_shared_cues = _withhold_private_shared_cues(resolved, established_by_resident, round_notices, round_replies, public=public_texts)
@@ -1626,37 +1820,16 @@ def run_episode(
                         for o in resolved.get("outcomes") or [])
         ]
 
-        # Apply happening updates
-        # A local model may name an ended or unknown happening; keep it on record, never apply it.
-        rejected_updates: list[dict] = []
-        kept_updates: list[dict] = []
-        for update in resolved.get("happening_updates") or []:
-            if update.get("name") not in happening_ids or not any(h["name"] == update["name"] for h in active_happenings):
-                rejected_updates.append(update)
-                continue
-            update["happening_id"] = happening_ids[update["name"]]
-            kept_updates.append(update)
-        resolved["happening_updates"] = kept_updates
-        updates_by_name: dict[str, dict] = {}
-        duplicate_updates: list[dict] = []
-        for update in resolved.get("happening_updates") or []:
-            # Keep the first update for a happening; later ones are kept on record, not applied.
-            if update["name"] in updates_by_name:
-                duplicate_updates.append(update)
-            else:
-                updates_by_name[update["name"]] = update
-        next_happenings = []
-        for h in active_happenings:
-            upd = updates_by_name.get(h["name"])
-            if upd is None:
-                next_happenings.append(h)
-                continue
-            if upd.get("still_active", True):
-                h2 = dict(h)
-                if upd.get("sensed_by_place"):
-                    h2["how_it_can_be_sensed"] = upd["sensed_by_place"]
-                next_happenings.append(h2)
-        active_happenings = next_happenings
+        updates, rejected_updates, duplicate_updates = enforce_happening_updates(
+            active_happenings, resolved.get("happening_updates") or [], happening_effects, happening_origins, sensing_history,
+        )
+        for update in updates:
+            sensing_history[update["name"]].update({sense["from"]: sense for sense in update["sensed_by_place"]})
+        resolved["happening_updates"] = updates
+        active_happenings = [
+            {**h, "how_it_can_be_sensed": update["sensed_by_place"], "edge_only": update["edge_only"]}
+            for h, update in zip(active_happenings, updates) if update["still_active"]
+        ]
 
         rounds_log.append({
             "round": round_num,
@@ -1670,7 +1843,9 @@ def run_episode(
             "judgments": judgments,
             "roll_lines": roll_lines,
             "exchanges": round_exchanges_log,
+            "rejected_judge_exchanges": rejected_judge_exchanges,
             "happening_turns": happening_turns,
+            "happening_turn_effects": happening_effects,
             "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
             "withheld_shared_cues": withheld_shared_cues,
             "duplicate_happening_updates": duplicate_updates,
@@ -1679,6 +1854,7 @@ def run_episode(
             "rejected_happening_updates": rejected_updates,
             **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
+            "resolve_reply": res_call["parsed"],
         })
 
         if round_num >= min_rounds and resolved.get("episode_settled"):
@@ -1692,14 +1868,14 @@ def run_episode(
         for n in (nlist or [])
         if n.get("happening")
     }
-    last_rolled_turns: dict[str, str] = {}
-    for rlog in rounds_log:
-        last_rolled_turns.update(rlog.get("happening_turns") or {})
     unengaged_closing_turns: dict[str, str] = {}
+    closing_turn_effects = {}
     for h in div.get("happenings") or []:
         h_name = h.get("name", "")
         if h_name and h_name not in caught_happening_names:
-            unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or dice.turn(h_name)
+            if h_name not in last_rolled_turns:
+                closing_turn_effects[h_name] = roll_happening_turn(dice, h, places_toml)
+            unengaged_closing_turns[h_name] = last_rolled_turns.get(h_name) or closing_turn_effects[h_name]["turn"]
 
     narrator_check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=continuity_caller or caller, rounds=continuity_checks.narrator_rounds(rounds_log, perspective_mode), residents=active_ids, diagnostics_root=diagnostics_root, record_modes=[{"episode": episode_num, "mode": perspective_mode}])
 
@@ -1761,6 +1937,8 @@ def run_episode(
         "happenings": copy.deepcopy(div.get("happenings") or []),
         "source": source_label,
         "dice_seed": dice.seed,
+        **sky,
+        **({"episode_sky_normalizations": sky_normalizations} if sky_normalizations else {}),
         "active_residents": active_ids,
         "away_residents": away_ids,
         "opening_order": opening_order,
@@ -1787,17 +1965,22 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
+        "rejected_judge_exchanges": [
+            {"round": rlog["round"], **rejection}
+            for rlog in rounds_log for rejection in rlog["rejected_judge_exchanges"]
+        ],
         **({"resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
         "first_contact_fallbacks": first_contact_fallbacks,
         "parting_gestures": parting_gestures,
         "unengaged_closing_turns": unengaged_closing_turns,
+        "closing_turn_effects": closing_turn_effects,
         "memory_record_count": len(candidate_memories),
         "continuity_checks": {"diviner": diviner_check, "narrator": narrator_check},
     }
 
     if out_dir:
         (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
-        dice.save(out_dir / "dice-rolls.json")
+        dice.save(out_dir / "dice-rolls.json", sky=sky)
         (out_dir / "memory-records.jsonl").write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in candidate_memories) + "\n",
             encoding="utf-8",
@@ -1886,10 +2069,9 @@ _OUTCOME_MEANING = {
     "hides": "slips out of plain sight",
     "reveals": "opens a new detail",
     "misleads": "reads like something else",
-    "answers": "the other side of Sky↔Deep replies",
     "echoes": "repeats across another threshold",
     "turns toward whoever approached": "responds to the approaching creature",
-    "lingers past dawn": "leaves a trace that endures",
+    vdice.LINGER_TURN: "leaves a trace that endures",
     "a wins": "first resident carries the moment",
     "b wins": "second resident carries the moment",
     "deadlock": "neither prevails cleanly",
@@ -1905,13 +2087,19 @@ def _td(text: Any, max_len: int = 160) -> str:
 
 
 def _outcome_cell(outcome: str, note: str = "") -> str:
-    meaning = _OUTCOME_MEANING.get(outcome, "")
+    meaning = _OUTCOME_MEANING.get(vdice.canonical_turn(outcome), "")
     base = f"`{outcome}`"
     if meaning:
         base += f" — {meaning}"
     if note and note not in base and note != "tired":
         base += f" ({note})"
     return _td(base, 110)
+
+
+def _opening_place(info: dict) -> str:
+    return (info.get("opening_resolved_place")
+            or (info.get("opening_navigation") or {}).get("resolved_place")
+            or (info.get("opening") or {}).get("where_i_go", "?"))
 
 
 def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
@@ -1929,7 +2117,7 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
 
     # Build lookup helpers for narrative impact
     opening_places = {
-        r: ep["residents"][r].get("opening_resolved_place") or (ep["residents"][r].get("opening") or {}).get("where_i_go", "?")
+        r: _opening_place(ep["residents"][r])
         for r in ep.get("active_residents") or []
     }
 
@@ -2054,6 +2242,9 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             continue
 
         if kind == "turn":
+            if inp.get("rejected"):
+                continue
+            cur_round = inp.get("round") or cur_round
             turns_seen_in_round += 1
             impact = _turn_impact(cur_round, who)
             turn_rows.append(
@@ -2430,7 +2621,7 @@ def render_transcript(
     for idx, r in enumerate(ep["active_residents"]):
         info = ep["residents"][r]
         op = info["opening"] or {}
-        place = info.get("opening_resolved_place") or op.get("where_i_go", "?")
+        place = _opening_place(info)
         if r in ep["opening_order"]:
             pos = ep["opening_order"].index(r)
             earlier = ep["opening_order"][:pos]
@@ -2589,7 +2780,7 @@ def render_transcript(
             f"> [!info] Author: Narrator model (`narrator.resolve.r{rnum}`)",
             "> Given the exact dice outcomes, exchange summaries, and rolled happening turns, the Narrator wrote each resident's sensory outcome, outward `visible_activity`, happening updates, and whether the episode has settled. Literal verbatim JSON returned by the Narrator:",
             "",
-            *_json_block(res),
+            *_json_block(rlog.get("resolve_reply", res)),
             "",
         ]
 

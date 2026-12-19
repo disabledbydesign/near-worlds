@@ -30,8 +30,8 @@ For example, if `condition-cat-01` was added earlier in **this** episode (not ma
 - `room_events`: array (empty `[]` if nothing notable happened in the open) of `{ "place": exact_place, "event": 1 concise outward sentence }` capturing any striking visible moment that anyone awake in that place would witness in real time (for example, someone curling into a warm patch of light, a playful paw-tap sending a pebble skittering across the planks, an ink ribbon stretching to mirror a drifting moth, or a resident suddenly blanching pale and jetting back). Never include private thoughts.
 - `happening_updates`: one object per active happening:
   - `name`: exact happening name.
-  - `still_active`: `false` if its rolled turn settled/faded it out for this episode, otherwise `true`.
-  - `sensed_by_place`: array of `{ "from": place, "what": full_text, "edge": edge_text }` reflecting how the happening evolved this round (may stay unchanged if it waited).
+  - `still_active`: match code's turn effect (`false` when the rolled turn is `fades`, otherwise `true`).
+  - `sensed_by_place`: array of `{ "from": place, "what": full_text, "edge": edge_text }` covering the exact places listed in that happening's rolled turn effect above. Code enforces which places a happening reaches, whether `fades` ends it, and whether `hides` restricts it to `edge`-only—your job is to write fresh, concrete sensory text (`what` and `edge`) matching how the rolled turn reshaped it (whether eerie, warm, playful, ordinary, stubborn, or inviting).
 {resident_happening_views_clause}- `scene_summary`: 2–3 sentences of quiet, atmospheric narrative summarizing this round for the episode transcript.
 - `episode_settled`: `true` if the episode's rhythms have naturally settled into a quiet resting point (and at least 2 rounds have played), otherwise `false`.
 - `settled_reason`: brief 1-sentence note on why the episode continues or settles.

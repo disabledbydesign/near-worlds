@@ -47,6 +47,13 @@ heading = "## Your part: the diviner"
 visibility = ["diviner"]
 description = "Diviner role intro and Venus-as-PC correspondence (diviner only)"
 
+[blocks.diviner_episode_sky]
+kind = "generator"
+source = "diviner_episode_sky"
+visibility = ["diviner"]
+description = "Rolled time of day and sky weather"
+optional = true
+
 [blocks.diviner_job]
 kind = "file"
 source = "roles/diviner-job.md"
@@ -554,6 +561,7 @@ blocks = [
   { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
   { id = "ontology_multinatural", mode = "multinatural" },
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "diviner_episode_sky" },
   { id = "diviner_job" },
   { id = "diviner_multinatural", mode = "multinatural" },
 ]

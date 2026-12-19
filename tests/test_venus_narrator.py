@@ -123,7 +123,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             return {"parsed": {"resolved_place": place, "reason": "The intention leads here."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             assert "enum" not in schema["properties"]["where_i_go"]
-            chosen = "The Study"
+            chosen = "The Study windowsill"
             return {"parsed": {"where_i_go": chosen, "my_opening": f"I settle quietly in {chosen}."}, "raw": {}, "seconds": 0.1}
         if ".round" in label:
             min_n = schema["properties"]["notices"].get("minItems", 0)
@@ -142,8 +142,10 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             res_list = schema["properties"]["action_judgments"]["items"]["properties"]["resident"]["enum"]
             exchanges = []
             if {"cat", "octopus", "inkblob"} <= set(res_list) and label.endswith(".r1"):
+                remote = next((r for r in ("anglerfish", "jellyfish") if r in res_list), None)
+                participants = ["cat", "octopus", "inkblob"]
                 exchanges = [{
-                    "participants": ["cat", "octopus", "inkblob"],
+                    "participants": [remote, *participants] if remote else participants,
                     "place": "The Study",
                     "focus": "the strange ripple on the glass",
                     "why": "All three housemates turned toward the ripple and one another",
@@ -443,6 +445,24 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert ep["rounds"][0]["exchanges"]  # 3-resident Study exchange ran on round 1
     ex0 = ep["rounds"][0]["exchanges"][0]
     assert ex0["participants"] == ["cat", "octopus", "inkblob"]
+    rejected = first_round["rejected_judge_exchanges"]
+    if first_round["judgments"]["exchanges"][0]["participants"][0] != "cat":
+        [drop] = rejected
+        assert drop["kept_participants"] == ex0["participants"]
+        assert drop["dropped_participants"] == first_round["judgments"]["exchanges"][0]["participants"][:1]
+        assert ep["rejected_judge_exchanges"] == [{"round": 1, **drop}]
+    assert saved["rejected_judge_exchanges"] == ep["rejected_judge_exchanges"]
+    assert any(item.get("reason") == "restored_place" for item in first_round["rejected_happening_updates"])
+    for round_log in ep["rounds"]:
+        effects = round_log["happening_turn_effects"]
+        for item in round_log["resolved"]["happening_updates"]:
+            effect = effects[item["name"]]
+            assert [sense["from"] for sense in item["sensed_by_place"]] == effect["places"]
+            assert item["still_active"] == effect["still_active"]
+    for roll in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]:
+        if roll["kind"] == "turn" and not roll["inputs"].get("rejected"):
+            effect = ep["rounds"][roll["inputs"]["round"] - 1]["happening_turn_effects"][roll["who"]]
+            assert (roll["outcome"], roll["inputs"]["target_places"]) == (effect["turn"], effect["target_places"])
     assert ex0["focus"] == "the strange ripple on the glass"
     assert len(ex0["beats"]) == 3  # b1: cat->octopus, b2: octopus->inkblob (pulls away), b3: octopus->cat (pulls away)
 
@@ -464,6 +484,10 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert "### Catching Rolls (Perception)" in transcript
     assert "### Attempting, Holding & Communication Rolls" in transcript
     assert "### Happening Turns" in transcript
+    cat = ep["residents"]["cat"]
+    assert f"(`cat.opening`) — `{cat['starting_mood']}` → **The Study**" in transcript
+    assert f"Opened `{cat['starting_mood']}` at **The Study**" in transcript
+    assert '"where_i_go": "The Study windowsill"' in transcript
     supporting = next(r for r in ep["active_residents"] if r not in ep["opening_order"])
     info = ep["residents"][supporting]
     original = info["opening"]["where_i_go"]

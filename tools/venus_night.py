@@ -709,7 +709,8 @@ def cmd_try(args) -> int:
         )
 
     mem_eve = run_recall(None, [], vm.opening_query_texts(
-        mood=rolled["mood"], venus_message=divination.get("venus_message"), sky_and_weather=divination.get("sky_and_weather")))
+        mood=rolled["mood"], venus_message=divination.get("venus_message"), sky_and_weather=divination.get("sky_and_weather"),
+        phase_text=vctx.episode_phase_text(divination, resident_id)))
     common = dict(resident_id=resident_id, mood=rolled["mood"], conditions=conditions, divination=divination)
     sys_prompt = vctx.assemble_context("resident.system", **common)
     eve_prompt = vctx.assemble_context(

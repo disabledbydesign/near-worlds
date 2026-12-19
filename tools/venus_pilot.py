@@ -150,24 +150,30 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
 
 def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None, diagnostics_root: Path | None = None) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
-    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode)
+    dice, sky = diviner.roll_episode_sky(story, late_night=bool(packet.get("late_night")))
+    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode, sky=sky)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     out.mkdir(parents=True, exist_ok=True)
     (out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding="utf-8")
     (out / diviner.ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
+    dice.save(out / "dice-rolls.json", sky=sky)
     _write(out / "manifest.json", assembled.manifest)
     _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode})
     if dry_run:
-        result = {"episode_weave": "", "venus_message": "", "sky_and_weather": "Dry-run placeholder; no divination was generated.", "happenings": []}
+        result = {"episode_weave": "", "venus_message": None, "sky_and_weather": "Dry-run placeholder; no divination was generated.",
+                  "happenings": [], "dice_seed": dice.seed, **sky}
         diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
     response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False,
-                                    schema=diviner.build_schema(diviner.seed_places(seed)))
+                                    schema=diviner.build_schema(diviner.seed_places(seed), venus_visible=sky["venus_visible"]))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
-    _write(out / "checks.json", {**diviner.check(reading, result, response, NUM_CTX, terms), **diviner.prompt_size(messages)})
+    result, normalizations = diviner.add_episode_sky(result, sky)
+    checks = diviner.check(reading, result, response, NUM_CTX, terms)
+    result["dice_seed"] = dice.seed
+    _write(out / "checks.json", {**checks, **diviner.prompt_size(messages), "episode_sky_normalizations": normalizations})
     _write(out / diviner.HANDOFF_FILE, result)
     diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, diagnostics_root=diagnostics_root)
     return result
@@ -218,7 +224,8 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         if dry_run:
             # A preview cannot fabricate the model's episode. Use an explicitly empty skeleton.
             _write(ep_dir / "episode.json", {"episode": episode, "perspective_mode": perspective_mode, "active_residents": result["active"],
-                                             "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"]})
+                                             "residents": {resident: {} for resident in result["active"]}, "rounds": [], "continuity_checks": result["continuity_checks"],
+                                             **{k: result[k] for k in ("time_of_day", "venus_visible", "sky_weather") if k in result}})
         elif not isinstance(result, dict) or result.get("episode") != episode:
             raise RuntimeError("Narrator did not complete the episode")
         narrated = not dry_run

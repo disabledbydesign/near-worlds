@@ -402,7 +402,7 @@ def test_growth_input_shows_active_notes_rule_turns_and_new_labels():
     assert "wnote-002" not in system and QUIET_NOTE["text"] not in system
     assert labels["themes_rule"] in system
     turns = list(vchron.vworld.current_happening_turns())
-    assert turns and "lingers past dawn" in turns
+    assert turns and "lingers into the next night" in turns and "lingers past dawn" not in turns
     assert labels["turns_heading"] + "\n\n" + labels["turns_intro"] + "\n\n" + "\n".join(f"- {turn}" for turn in turns) in system
     order = [system.index(labels[k]) for k in ("mysteries_heading", "world_developing_notes_heading", "themes_heading",
                                                  "signal_heading", "turns_heading", "episodes_heading")]

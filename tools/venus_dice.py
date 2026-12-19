@@ -34,6 +34,11 @@ import config  # noqa: E402
 
 RULES_FILE = config.REPO / "rules" / "dice.toml"
 EXCEPTION_KINDS = ("good_at", "very_good_at", "poor_at", "very_poor_at")
+LINGER_TURN = "lingers into the next night"
+
+
+def canonical_turn(turn: str | None) -> str | None:
+    return LINGER_TURN if turn == "lingers past dawn" else turn
 
 
 class DiceRuleMissing(LookupError):
@@ -163,6 +168,14 @@ class Roll:
         return {k: v for k, v in self.__dict__.items() if v not in (None, [], {}, "", False) or k in ("natural_20", "natural_1")}
 
 
+def episode_sky(record: dict) -> dict:
+    """Extract a complete sky roll, or nothing for legacy records."""
+    phase, weather = record.get("time_of_day"), record.get("sky_weather")
+    if not phase or not weather:
+        return {}
+    return {"time_of_day": phase, "venus_visible": phase != "deep_night", "sky_weather": weather}
+
+
 class Dice:
     """One night's dice: a seeded generator and a log of every roll, in order."""
 
@@ -180,9 +193,9 @@ class Dice:
         self.log.append(entry)
         return roll
 
-    def save(self, path: Path) -> None:
+    def save(self, path: Path, *, sky: dict | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"seed": self.seed, "rules_file": "rules/dice.toml", "rolls": self.log},
+        path.write_text(json.dumps({"seed": self.seed, "rules_file": "rules/dice.toml", **(sky or {}), "rolls": self.log},
                                    ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     def d20(self) -> int:
@@ -324,10 +337,21 @@ class Dice:
                           note="tired" if rolled["tired"] else "", inputs={"weights": rolled["weights"]}))
         return rolled
 
-    def turn(self, happening: str) -> str:
+    def turn(self, happening: str, *, exclude=(), round_num: int | None = None) -> str:
         """How a happening turns this round (or at the end, for one nobody engaged with)."""
-        weights = {k: float(v) for k, v in rule(self.rules, "turns").items()}
-        return self._pick("turn", happening, weights)
+        excluded = {canonical_turn(turn) for turn in exclude}
+        weights = {canonical_turn(k): float(v) for k, v in rule(self.rules, "turns").items()
+                   if canonical_turn(k) not in excluded}
+        return self._pick("turn", happening, weights,
+                          inputs={"excluded": sorted(excluded), "round": round_num})
+
+    def roll_episode_sky(self, *, late_night: bool = False, previous_weather: str | None = None) -> dict:
+        tilt = "late_night" if late_night else "normal"
+        phase = self._pick("time_of_day", "episode", rule(self.rules, f"time_of_day.{tilt}"),
+                           inputs={"late_night": late_night})
+        weights = {k: v for k, v in rule(self.rules, "sky_weather").items() if k != previous_weather}
+        weather = self._pick("sky_weather", "episode", weights, inputs={"previous_weather": previous_weather})
+        return episode_sky({"time_of_day": phase, "sky_weather": weather})
 
     def evening_order(self, residents: list[str]) -> list[str]:
         order = list(residents)

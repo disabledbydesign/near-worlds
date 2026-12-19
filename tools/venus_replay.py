@@ -15,6 +15,7 @@ import venus_chronicler as chronicler
 import venus_context as vctx
 import venus_currents as currents
 import venus_diviner as diviner
+import venus_dice as vdice
 import venus_narrator as narrator
 import venus_pilot as pilot
 
@@ -419,7 +420,8 @@ def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', targ
             world = Path(temporary) / 'world'
             rebuild_world(pilot_dir, world, episode)
             seed = diviner.seed_text(world / 'worldbuilding/seed.md')
-            schema = diviner.build_schema(diviner.seed_places(seed))
+            saved_div = json.loads((run / 'diviner/divination.json').read_text(encoding='utf-8'))
+            schema = diviner.build_schema(diviner.seed_places(seed), venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
     elif role == 'story':
         schema = chronicler.story_chronicler_schema()
     else:
@@ -471,12 +473,23 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
     try:
         rebuild_world(pilot_dir, out_dir / 'world', episode)
         ep_dir = out_dir / 'runs' / run.name / 'episode'
+        sky = vdice.episode_sky(div)
+        meta['divination_sky_text_predates_roll'] = not bool(sky)
+        if not sky:
+            sky = vdice.episode_sky(saved)
+            if not sky:
+                sky_dice, sky = diviner.roll_episode_sky(out_dir / 'world/story', seed=meta['seed'], late_night=meta['tired'])
+                sky_dice.save(out_dir / 'sky-dice-rolls.json', sky=sky)
+        div, normalizations = diviner.add_episode_sky(div, sky)
+        meta.update(sky, episode_sky_normalizations=normalizations)
         narrator.run_episode(divination=div, source_label=str(run / 'diviner'), episode_num=episode, seed=meta['seed'], tired=meta['tired'],
             worldbuilding=out_dir / 'world/worldbuilding', story_dir=out_dir / 'world/story', out_dir=ep_dir, dry_run=dry_run, no_embed=True,
             caller=None if dry_run else narrator._default_ollama_caller('gemma4:26b', pilot.NUM_CTX, 0.8, False),
             continuity_caller=None if dry_run else narrator._default_ollama_caller('gemma4:26b', pilot.NUM_CTX, 0.2, False),
             diviner_check=json.loads(check.read_text(encoding='utf-8')) if check.exists() else None,
             diagnostics_root=out_dir / 'diagnostics', confirm_mode_change=False)
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        _write_json(ep_dir / 'divination.json', div)
         meta['status'] = 'dry_run' if dry_run else 'completed'
     except Exception as exc:
         meta['error'] = f'{type(exc).__name__}: {exc}'
@@ -531,7 +544,8 @@ def _dry_run_divination(label):
                            for i in (1, 2)]}
 
 
-def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *, label, caller, settings, dry_run):
+def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *, label, caller, settings, dry_run,
+                dice_seed=None):
     """One Diviner call on an isolated world rebuilt to just before `before_episode`."""
     ep_out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=ep_out.parent) as temporary:
@@ -541,26 +555,33 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         injected = inject_kinds(story, wb, replayed)
         mode = chronicler.check_mode_change(story, confirm_mode_change=False)
         seed = diviner.seed_text(wb / 'seed.md')
-        assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode)
+        dice, sky = diviner.roll_episode_sky(story, seed=dice_seed, late_night=bool((packet or {}).get('late_night')),
+                                             previous_sky=replayed.get(before_episode - 1))
+        assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode, sky=sky)
         manifest = assembled.manifest
     messages = [{'role': 'system', 'content': assembled.verbatim.strip()},
                 {'role': 'user', 'content': 'The day on Venus:\n\n' + json.dumps(reading, ensure_ascii=False, indent=1)}]
     (ep_out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
     _write_json(ep_out / 'manifest.json', manifest)
+    dice.save(ep_out / 'dice-rolls.json', sky=sky)
     _write_json(ep_out / 'run.json', {**settings, 'perspective_mode': mode, 'world_before_episode': before_episode,
                                       'injected_kinds': injected, 'dry_run': dry_run, **diviner.prompt_size(messages)})
     if dry_run:
-        result = _dry_run_divination(label)
+        result, _ = diviner.add_episode_sky(_dry_run_divination(label), sky)
+        result['dice_seed'] = dice.seed
         _write_json(ep_out / 'dry-run-stub-divination.json', result)
         return result
-    response = caller(messages, diviner.build_schema(diviner.seed_places(seed)))
+    response = caller(messages, diviner.build_schema(diviner.seed_places(seed), venus_visible=sky['venus_visible']))
     _write_json(ep_out / 'raw-response.json', response)
     try:
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
     terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
-    _write_json(ep_out / 'checks.json', {**diviner.check(reading, result, response, settings['num_ctx'], terms), **diviner.prompt_size(messages)})
+    result, normalizations = diviner.add_episode_sky(result, sky)
+    checks = diviner.check(reading, result, response, settings['num_ctx'], terms)
+    result['dice_seed'] = dice.seed
+    _write_json(ep_out / 'checks.json', {**checks, **diviner.prompt_size(messages), 'episode_sky_normalizations': normalizations})
     _write_json(ep_out / diviner.HANDOFF_FILE, result)
     return result
 
@@ -628,9 +649,12 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
             metadata['chained'].append(entry)
             ep_out = out_dir / f'ep{number:03d}-diviner'
             packet = run / 'currents' / 'input.json'
+            episode_file = run / 'episode/episode.json'
+            dice_seed = json.loads(episode_file.read_text(encoding='utf-8')).get('dice_seed') if episode_file.is_file() else None
             result = attempt(entry, ep_out, before_episode=number, reading=run / 'currents' / currents.HANDOFF_FILE,
                              packet=json.loads(packet.read_text(encoding='utf-8')) if packet.is_file() else None,
-                             replayed=dict(replayed), label=f'EPISODE {number}')
+                             replayed=dict(replayed), label=f'EPISODE {number}',
+                             dice_seed=dice_seed)
             if ep_out.is_dir():
                 for name, original in (('original-input.txt', run / 'diviner' / diviner.INPUT_FILE),
                                        ('original-divination.json', run / 'diviner' / diviner.HANDOFF_FILE)):

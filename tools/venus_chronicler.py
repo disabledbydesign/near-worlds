@@ -54,6 +54,7 @@ from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
+import venus_dice as vdice
 import venus_context as vctx  # noqa: E402
 from venus_continuity import recent_history, apply_history_edits, observe_soft_cap, recent_resident_journals, render_recent_journals  # noqa: E402
 from venus_cap_monitor import track_caps  # noqa: E402
@@ -831,6 +832,9 @@ def _sanitize_divination_for_world_chronicler(divination: dict, valid_places: se
     for k in ("episode_weave", "tonights_weave", "venus_message", "sky_and_weather"):
         if divination.get(k):
             out[k] = divination[k]
+    sky = vdice.episode_sky(divination)
+    if sky:
+        out.update(sky, venus_message=divination.get("venus_message") if sky["venus_visible"] else None)
     clean_haps = []
     for h in divination.get("happenings") or []:
         h2 = {
@@ -1052,6 +1056,31 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
             "a reconstruction of those inputs.\n" + json.dumps(legacy, ensure_ascii=False, indent=1))
 
 
+def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str]) -> list[dict]:
+    """Find linger rolls, including older archives, and their final sensing footprints."""
+    by_name = {h["name"]: h for h in divination.get("happenings") or []}
+    by_name.update({h["name"]: h for h in ep.get("happenings") or []})
+    footprints = {
+        name: [sense["from"] for sense in h.get("how_it_can_be_sensed") or []] or [h.get("where")]
+        for name, h in by_name.items()
+    }
+    lingered = {name for name, turn in (ep.get("unengaged_closing_turns") or {}).items()
+                if vdice.canonical_turn(turn) == vdice.LINGER_TURN}
+    for rlog in ep.get("rounds") or []:
+        lingered.update(name for name, turn in (rlog.get("happening_turns") or {}).items()
+                        if vdice.canonical_turn(turn) == vdice.LINGER_TURN)
+        for update in (rlog.get("resolved") or {}).get("happening_updates") or []:
+            if update.get("sensed_by_place"):
+                footprints[update["name"]] = [sense["from"] for sense in update["sensed_by_place"]]
+        footprints.update({name: effect["places"] for name, effect in (rlog.get("happening_turn_effects") or {}).items()})
+    footprints.update({name: effect["places"] for name, effect in (ep.get("closing_turn_effects") or {}).items()})
+    return [
+        {"name": name, "happening_id": by_name.get(name, {}).get("id"), "turn": vdice.LINGER_TURN,
+         "places": sorted({vn._normalize_place(place, valid_places) for place in footprints.get(name, ()) if place})}
+        for name in sorted(lingered)
+    ]
+
+
 def build_world_chronicler_slice(
     ep: dict[str, Any],
     divination: dict[str, Any],
@@ -1060,7 +1089,8 @@ def build_world_chronicler_slice(
     ledger: dict[str, Any],
 ) -> dict[str, Any]:
     """Build strictly observable world continuity input (withholding private resident journals except outward deep_signal)."""
-    clean_div = _sanitize_divination_for_world_chronicler(divination, valid_places)
+    clean_div = _sanitize_divination_for_world_chronicler({**divination, **vdice.episode_sky(ep)}, valid_places)
+    lingering = _lingering_happenings(ep, divination, valid_places)
     ids = {h.get("name"): h.get("id") for h in ep.get("happenings") or []}
     for happening in clean_div.get("happenings") or []:
         happening.pop("woven_into_places_and_residents", None)
@@ -1100,7 +1130,7 @@ def build_world_chronicler_slice(
         ]
         round_summaries.append({
             "round": rlog["round"],
-            "happening_turns": dict(rlog.get("happening_turns") or {}),
+            "happening_turns": {name: vdice.canonical_turn(turn) for name, turn in (rlog.get("happening_turns") or {}).items()},
             "happening_turn_ids": dict(rlog.get("happening_turn_ids") or {}),
             "happening_updates": list(resolved.get("happening_updates") or []),
             "public_exchanges": public_exchanges,
@@ -1115,7 +1145,7 @@ def build_world_chronicler_slice(
             "happening_id": h.get("happening_id"),
             "where": h.get("where", "?"),
             "what_begins": h.get("what_begins", ""),
-            "closing_turn": closing_turns.get(h["name"]),
+            "closing_turn": vdice.canonical_turn(closing_turns.get(h["name"])),
         }
         for h in clean_div.get("happenings") or []
         if h["name"] not in caught_happenings
@@ -1129,7 +1159,7 @@ def build_world_chronicler_slice(
         traj: dict[str, Any] = {
             "id": r,
             "name": info.get("name") or (cast[r]["name"] if r in cast else r),
-            "opening_place": op.get("where_i_go", "?"),
+            "opening_place": info.get("opening_resolved_place") or op.get("where_i_go", "?"),
             "ending_place": info.get("ending_place", "?"),
         }
         if r == "anglerfish" and (j.get("deep_signal") or "").strip():
@@ -1144,6 +1174,7 @@ def build_world_chronicler_slice(
         "round_summaries": round_summaries,
         "unnoticed_happenings": unnoticed,
         "caught_happenings": sorted(caught_happenings),
+        **({"lingering_happenings": lingering} if lingering else {}),
         "resident_trajectories": resident_trajectories,
         "prior_deep_signal": ledger.get("active_deep_signal"),
     }
@@ -1162,9 +1193,9 @@ def world_history_digest(source: dict[str, Any], block_text: dict | None = None)
         lines.append(vctx._t(ctx, "world_digest.caught" if name in caught else "world_digest.not_caught"))
         turns = [(r.get("round"), (r.get("happening_turns") or {}).get(name)) for r in rounds]
         if name in caught:
-            lines.extend(vctx._t(ctx, "world_digest.round_turn", number=number, turn=turn) for number, turn in turns if turn)
+            lines.extend(vctx._t(ctx, "world_digest.round_turn", number=number, turn=vdice.canonical_turn(turn)) for number, turn in turns if turn)
         elif closing.get(name):
-            lines.append(vctx._t(ctx, "world_digest.closing_turn", turn=closing[name]))
+            lines.append(vctx._t(ctx, "world_digest.closing_turn", turn=vdice.canonical_turn(closing[name])))
     for r in rounds:
         for event in r.get("room_events") or []:
             if isinstance(event, dict):
@@ -1189,7 +1220,7 @@ def build_story_chronicler_slice(
     valid_places: set[str],
 ) -> dict[str, Any]:
     """Build complete dramatic material for `chronicler.story` (openings, perceptions, actions, exchanges, outcomes, journals)."""
-    clean_div = _sanitize_divination_for_world_chronicler(divination, valid_places)
+    clean_div = _sanitize_divination_for_world_chronicler({**divination, **vdice.episode_sky(ep)}, valid_places)
     active_ids = list(ep.get("active_residents") or [])
     caught_happenings: set[str] = set()
 
@@ -1199,7 +1230,7 @@ def build_story_chronicler_slice(
         info = ep["residents"][r]
         op = info.get("opening") or {}
         nm = info.get("name") or (cast[r]["name"] if r in cast else r)
-        pl = op.get("where_i_go", "?")
+        pl = info.get("opening_resolved_place") or op.get("where_i_go", "?")
         places_at_round_start[r] = pl
         openings.append({
             "id": r,
@@ -1286,7 +1317,7 @@ def build_story_chronicler_slice(
         rounds_story.append({
             "round": rlog["round"],
             "scene_summary": str(resolved.get("scene_summary") or "").strip(),
-            "happening_turns": dict(rlog.get("happening_turns") or {}),
+            "happening_turns": {name: vdice.canonical_turn(turn) for name, turn in (rlog.get("happening_turns") or {}).items()},
             "happening_updates": list(resolved.get("happening_updates") or []),
             "resident_turns": resident_turns,
             "exchanges": exchanges_story,
@@ -1301,7 +1332,7 @@ def build_story_chronicler_slice(
             "happening_id": h.get("happening_id"),
             "where": h.get("where", "?"),
             "what_begins": h.get("what_begins", ""),
-            "closing_turn": closing_turns.get(h["name"]),
+            "closing_turn": vdice.canonical_turn(closing_turns.get(h["name"])),
         }
         for h in clean_div.get("happenings") or []
         if h["name"] not in caught_happenings
@@ -1525,6 +1556,8 @@ def validate_and_prepare_updates(
     block_text: dict[str, Any],
     reused_world: dict[str, Any] | None = None,
     reused_residents: dict[str, Any] | None = None,
+    linger_places: set[str] | None = None,
+    place_map: dict | None = None,
 ) -> dict[str, Any]:
     """Run deterministic two-tier rule checks and produce validated state, TOMLs, ledger, and diffs."""
     episode_num = int(ep["episode"])
@@ -1861,7 +1894,8 @@ def validate_and_prepare_updates(
             # standing themes from earlier episodes are carried as they are.
             try:
                 episode_id = f"episode-{episode_num:03d}"
-                entries = apply_world_entries_ops(entries, world_reply["world_entries"], episode_id=episode_id)
+                entries = apply_world_entries_ops(entries, world_reply["world_entries"], episode_id=episode_id,
+                                                  linger_places=linger_places, places=place_map)
                 # G6: phenomena unseen for their span, as the world passes computed them.
                 entries = apply_code_fades(entries, world_reply.get("code_fades"), episode_id)
                 mysteries = vworld.apply_growth_ops(mysteries, world_reply["open_mysteries"])
@@ -2774,7 +2808,8 @@ def run_chronicler(
                     "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
             places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
             recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
-            entry_embedder=entry_embedder)
+            entry_embedder=entry_embedder,
+            linger_places={place for h in world_slice.get("lingering_happenings") or [] for place in h["places"]})
     else:
         continuity["world"] = copy.deepcopy(reused_world["ledger"]["continuity"]["world"])
     role_dir = REPO / "prompts" / "roles"
@@ -3115,6 +3150,8 @@ def run_chronicler(
         resident_replies={**resident_replies, **dropped_growth},
         resident_slices=resident_slices,
         world_reply=prepared_world_reply,
+        linger_places=world_passes.linger_places if reused_world is None else None,
+        place_map=world_passes.places if reused_world is None else None,
         story_reply=story_reply,
         characters=characters,
         original_char_texts=original_char_texts,

@@ -531,10 +531,11 @@ def turn_query(*, place: str | None, others_here: Iterable[str] = (), texts: Ite
     return query_text, tags
 
 
-def opening_query_texts(*, mood: str | None, venus_message: str | None, sky_and_weather: str | None) -> list[str]:
+def opening_query_texts(*, mood: str | None, venus_message: str | None, sky_and_weather: str | None, phase_text: str | None = None) -> list[str]:
     """The opening turn's search texts (S6): the resident's rolled mood alongside Venus's message and the sky,
     so a playful night is not searched with the sky's register alone."""
-    return [t for t in (mood, venus_message, sky_and_weather) if isinstance(t, str) and t.strip()]
+    texts = (sky_and_weather, phase_text, mood) if venus_message is None else (mood, venus_message, sky_and_weather, phase_text)
+    return [t for t in texts if isinstance(t, str) and t.strip()]
 
 
 def nights_lived(records: Sequence[dict], resident_id: str) -> int:

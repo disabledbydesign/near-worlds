@@ -113,9 +113,45 @@ condition_poor_at = "Poor at: {what}"
 # Left empty, code shows no tell here (tells still reach a failed holding roll as {mood_tells}).
 mood_tell = "  - *How it sits in your body:* {tell}"
 
+[episode_sky]
+# Phase descriptions (Venus is evening star sunset..late_evening, below the horizon in deep_night, morning star predawn..dawn).
+phase_sunset = "Sunset — low twilight colour fading across the water; Venus shines bright as the evening star."
+phase_dusk = "Dusk — soft evening twilight settling over the woods and lake; Venus hangs bright as the evening star."
+phase_late_evening = "Late evening — full dark deepening around the house; Venus sits low and setting as the evening star."
+phase_deep_night = "Deep night — full darkness across the lake and woods; Venus is below the horizon and absent from the sky, while the Milky Way and dark starfield hold the overhead dark on their own."
+phase_predawn = "Predawn — the quietest dark before morning; Venus has just risen low over the horizon as the morning star."
+phase_dawn = "Dawn — pale first light lifting across the shore and reeds; Venus shines as the morning star, beginning to pale."
+
+# Rolled sky-weather cues (given to the Diviner as open sensory weather, not mood).
+weather_clear_crisp = "Clear, crisp air — open sky, sharp reflections on the water, and cool unhurried stillness."
+weather_soft_mist = "Soft lakeside mist — low, drifting wisps resting along the reeds, dock planks, and eaves."
+weather_gentle_rain = "Gentle rain — light, steady drops pattering on the roof, leaves, and dark water."
+weather_venusian_bands = "Slow Venusian cloud bands — layered, drifting bands of cloud veiling and uncovering the sky by turns."
+weather_clearing_after_rain = "Clearing after rain — damp wood, dripping eaves, fresh wet scents, and breaking clouds opening clear patches overhead."
+weather_mild_breeze = "Mild shore breeze — a soft, shifting breeze stirring the boughs, reeds, and surface ripples."
+
+# Role-facing headers/lines:
+diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to match this phase and starting weather—let the day's currents colour its texture without overwriting it into heavy pressure. Sheltered or enclosed zones (`reaches = []` or sky-shielded places like The Grotto) feel the weather only muffled on roofs, through drafts, or through canopy gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
+narrator_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
+resident_phase = "**Time of day:** {phase_text}"
+storyteller_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
+
+phase_deep_sunset = "Sunset — fading twilight colour breaks dimly across the shimmering ceiling far above; Venus's light refracts down bright and steady as the evening star."
+phase_deep_dusk = "Dusk — the shimmering ceiling above cools toward dark, leaving Venus's evening-star light clear and distinct where it enters the water."
+phase_deep_late_evening = "Late evening — the ceiling above lies nearly black, and Venus's evening-star refraction slants low and sinking through the upper water."
+phase_deep_deep_night = "Deep night — complete darkness settles across the water; Venus has gone from the ceiling above, leaving only faint, scattered starlight breaking down through the dark."
+phase_deep_predawn = "Predawn — the stillest dark of the water shifts as Venus returns low beyond the shimmering ceiling, sending its first rising morning-star thread downward."
+phase_deep_dawn = "Dawn — a pale, diffuse wash gathers across the shimmering ceiling far above, and Venus's morning-star refraction begins to pale into the brightening water."
+
 [evening]
-venus = "**Venus (the morning/evening star):** {venus_message}"
-venus_deep = "**Starlight refracting down through the shimmering ceiling above (Venus):** {venus_message}"
+venus = "**Venus (the evening star):** {venus_message}"
+venus_morning = "**Venus (the morning star):** {venus_message}"
+venus_absent = "**The sky overhead:** Venus is below the horizon right now; the dark starfield and Milky Way hold the night on their own."
+venus_deep = "**Starlight refracting down through the shimmering ceiling above (Venus, the evening star):** {venus_message}"
+venus_deep_morning = "**Starlight refracting down through the shimmering ceiling above (Venus, the morning star):** {venus_message}"
+venus_deep_absent = "**The shimmering ceiling above:** Venus is gone from the ceiling above right now; only faint, scattered starlight filters down through the dark water."
+venus_legacy = "**Venus (the morning/evening star):** {venus_message}"
+venus_deep_legacy = "**Starlight refracting down through the shimmering ceiling above (Venus):** {venus_message}"
 sky = "**The sky and the weather:** {sky_and_weather}"
 leavers_heading = "**Before you chose, you noticed:**"
 leaver = "- {who} headed toward {where}."
@@ -308,6 +344,24 @@ open_mysteries = "### Open mysteries"
 deep_signal = "### Unanswered signal from The Deep"
 
 [narrator_resolve]
+happening_turn_effect = "- **{name}** rolled `{turn}` — {effect}"
+turn_effect_hides = "Recedes to `edge`-only sensing at {places} (write faint, veiled `edge` fragments; code holds it to edge-only next round)."
+turn_effect_echoes = "Spreads to include neighbouring {added_place} alongside {places} (write sensing for all of them)."
+turn_effect_shifts = "Moves from its earlier spot to {new_place} (write sensing at {new_place} only)."
+turn_effect_turns_toward = "Turns toward whoever approached, reaching {places} (include {added_places})."
+turn_effect_reveals = "Opens clearly with full sensing at its origin ({origin}), offering one concrete new sensory detail without explaining its meaning; write sensing for {places}."
+turn_effect_fades = "Settles out and ends this episode (`still_active: false`; write its quiet closing sensory beat at {places})."
+turn_effect_deepens = "Grows fuller and more distinct across {places} (full sensing available where it was faint)."
+turn_effect_misleads = "Stays at {places}, but its sensory cues now read as something else entirely."
+turn_effect_answers = "Answers across the water between the lake and The Deep, now also sensed at {added_place} alongside {places} (write sensing for all of them)."
+turn_effect_answers_local = "Calls out a local physical echo or answer from neighbouring {added_place} alongside {places}."
+turn_effect_lingers = "Holds steady at {places} with enough staying presence to linger past this episode."
+turn_effect_offers_itself = "Settles close and tangible at {target_place}, within easy reach to inspect, nudge, carry, or keep; write sensing for {places}."
+turn_effect_plays_along = "Answers a nearby resident's movement, sound, or touch at {places} with a light, playful, or mischievous physical echo."
+turn_effect_warms = "Softens at {places} into gentle warmth, ease, or welcoming stillness."
+turn_effect_becomes_ordinary = "Loses its uncanny edge at {places} and settles into something plain, domestic, or everyday—still there to poke at or ignore, with no mystery pressure."
+turn_effect_gets_in_the_way = "Drifts right across a path, doorway, sill, or activity at {places}—mildly awkward, stubborn, or comic without doing harm."
+turn_effect_is_shared = "Reaches across both {places} and neighbouring {added_place} in a way that invites quiet company or parallel noticing."
 # What the narrator holds for each resident at contact, and the round's scene (narrator.resolve input).
 memories = "Recalled memories"
 knowledge = "Established knowledge"

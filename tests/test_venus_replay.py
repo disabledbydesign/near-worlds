@@ -200,6 +200,9 @@ def test_narrate_wiring(pilot, tmp_path, monkeypatch):
     result = replay.narrate(pilot, out, 1, dry_run=True)
     assert result['status'] == 'dry_run'
     assert calls[0]['seed'] == 123 and calls[0]['tired'] is True
+    sky = replay.vdice.Dice(seed=123).roll_episode_sky(late_night=True)
+    assert replay.vdice.episode_sky(result) == replay.vdice.episode_sky(calls[0]['divination']) == sky
+    assert result['divination_sky_text_predates_roll'] is True
     assert calls[0]['worldbuilding'] == out / 'world/worldbuilding'
     assert calls[0]['story_dir'] == out / 'world/story'
     assert calls[0]['out_dir'] == out / 'runs/episode-001-day/episode'
@@ -303,7 +306,11 @@ def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, rea
     assert 'Pilot digest 1.' in systems[1] and 'Pilot digest 2.' in systems[2]
     assert [json.loads(m[1]['content'].split('\n\n', 1)[1])['note'] for m in calls] == ['READING_1', 'READING_2', 'READING_3']
     ep2 = out / 'ep002-diviner'
-    assert json.loads((ep2 / 'divination.json').read_text(encoding='utf-8')) == replies[1]
+    handoff = json.loads((ep2 / 'divination.json').read_text(encoding='utf-8'))
+    assert {key: handoff[key] for key in replies[1] if key != 'venus_message'} == {
+        key: value for key, value in replies[1].items() if key != 'venus_message'}
+    assert handoff['venus_message'] == (replies[1]['venus_message'] if handoff['venus_visible'] else None)
+    assert handoff['sky_weather'] != json.loads((out / 'ep001-diviner/divination.json').read_text(encoding='utf-8'))['sky_weather']
     assert json.loads((ep2 / 'raw-response.json').read_text(encoding='utf-8'))['message']['content'] == json.dumps(replies[1])
     assert (ep2 / 'model-input.txt').read_text(encoding='utf-8') == replay.currents.model_input_text(calls[1])
     assert (ep2 / 'original-input.txt').read_text(encoding='utf-8') == 'original input 2\n'

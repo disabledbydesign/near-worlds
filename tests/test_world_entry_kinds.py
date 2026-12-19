@@ -245,10 +245,13 @@ def test_attach_experience_updates_last_seen_and_resets_the_unseen_count(sandbox
     summary = run(sandbox, scripted(record=reply))
     assert [fade["id"] for fade in summary["world_code_fades"]["fades"]] == ["we-002"]
     kept, faded = json.loads(path.read_text(encoding="utf-8"))["world_state"]["world_entries"]
-    assert kept == {**original, "experiences": [*original["experiences"], fresh]}
+    assert kept == {**original, "experiences": [*original["experiences"], fresh], "linger_grace_nights": 1}
     assert vwe.last_seen_episode(kept) == 1 and not faded["active"]
     assert fades([kept], tonight=1, default=1) == []
-    assert fades([kept], tonight=2, default=1) == ["we-001"]
+    assert fades([kept], tonight=2, default=1) == []
+    [after] = vwe.apply_code_fades([kept], [], "episode-002")
+    assert "linger_grace_nights" not in after and after["linger_grace_used_since"] == 1
+    assert fades([after], tonight=3, default=1) == ["we-001"]
 
 
 @pytest.mark.parametrize("replacement_episode", [None, "episode-011"])

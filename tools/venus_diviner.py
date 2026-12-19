@@ -12,7 +12,7 @@ happenings that begin. It resolves nothing. One local model call.
 The seed's sections 1 to 7 go into the prompt verbatim (section 8 is the visual spec).
 Writes to private/diviner/<run>/ (git-ignored):
   model-input.txt     exactly what the model received
-  divination.json     the model's reply, verbatim: what step 4 receives
+  divination.json     the model reply with code-rolled sky metadata: what step 4 receives
 Checks and raw data go to private/diagnostics/diviner/<run>/.
 """
 from __future__ import annotations
@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_activity as va  # noqa: E402
+import venus_dice as vdice  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_chronicler as chronicler  # noqa: E402
@@ -52,7 +53,7 @@ WOVEN = ("woven_into_the_currents", "woven_into_the_soul", "woven_into_the_cosmo
 HAPPENING_FIELDS = ("kind", "name", "carries") + WOVEN + ("what_begins", "where", "how_it_can_be_sensed", "what_it_leaves_open")
 
 
-def build_schema(places: list) -> dict:
+def build_schema(places: list, *, venus_visible: bool | None = None) -> dict:
     """The reply's shape. Each happening says what can be sensed of it from which of the seed's
     places, so code can tell each resident only what reaches it where it is."""
     field = lambda f: ({"type": "array", "items": {"type": "string"}} if f == "carries" else
@@ -60,11 +61,16 @@ def build_schema(places: list) -> dict:
                            "from": {"type": "string", "enum": places}, "what": {"type": "string"},
                            "edge": {"type": "string"}},
                            "required": ["from", "what", "edge"]}} if f == "how_it_can_be_sensed" else {"type": "string"})
+    venus_message = {"type": ["string", "null"]}
+    if venus_visible is True:
+        venus_message = {"type": "string", "minLength": 1, "pattern": r"\S"}
+    elif venus_visible is False:
+        venus_message = {"type": "null"}
     return {
         "type": "object",
         "properties": {
             "episode_weave": {"type": "string"},
-            "venus_message": {"type": "string"},
+            "venus_message": venus_message,
             "sky_and_weather": {"type": "string"},
             "happenings": {"type": "array", "items": {"type": "object", "properties": {
                 f: field(f) for f in HAPPENING_FIELDS}, "required": list(HAPPENING_FIELDS)}},
@@ -74,6 +80,29 @@ def build_schema(places: list) -> dict:
 
 
 TEXT_FIELDS = tuple(f for f in HAPPENING_FIELDS if f != "carries")
+
+
+def roll_episode_sky(story_dir: Path, *, seed: int | None = None, late_night: bool = False,
+                     previous_sky: dict | None = None) -> tuple[vdice.Dice, dict]:
+    if previous_sky is None:
+        ledger = chronicler.load_ledger(story_dir)
+        episodes = ((ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
+        previous_sky = ((episodes[-1].get("details") or {}).get("divination") or {}) if episodes else {}
+    dice = vdice.Dice(seed=seed)
+    return dice, dice.roll_episode_sky(late_night=late_night, previous_weather=previous_sky.get("sky_weather"))
+
+
+def add_episode_sky(reply: dict, sky: dict) -> tuple[dict, list[dict]]:
+    """Keep the raw reply separately and normalize stray values in the handoff."""
+    output = {**reply, **sky}
+    message = reply.get("venus_message")
+    if sky["venus_visible"] and isinstance(message, str) and message.strip():
+        return output, []
+    output["venus_message"] = None
+    if not sky["venus_visible"] and "venus_message" in reply and message is None:
+        return output, []
+    return output, [{"field": "venus_message", "received": message, "used": None,
+                     "reason": "visible_message_missing" if sky["venus_visible"] else "venus_below_horizon"}]
 
 
 # ---------- input ----------
@@ -101,6 +130,7 @@ def assemble_diviner_system(
     story_dir: Path | None = None,
     worldbuilding: Path | None = None,
     perspective_mode: str | None = None,
+    sky: dict | None = None,
 ) -> vctx.AssembledPrompt:
     """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
 
@@ -115,6 +145,7 @@ def assemble_diviner_system(
         story_so_far=story_so_far,
         seed_override=seed_override,
         perspective_mode=perspective_mode,
+        divination=sky,
     )
 
 
@@ -169,7 +200,7 @@ def reading_terms(reading: dict, step2_packet: dict | None, seed: str, handle: s
 def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set) -> dict:
     currents = {c.get("name") for c in reading.get("venus_currents", [])}
     happenings = output.get("happenings", [])
-    texts = {k: output.get(k, "") for k in ("episode_weave", "venus_message", "sky_and_weather")}
+    texts = {k: output.get(k) or "" for k in ("episode_weave", "venus_message", "sky_and_weather")}
     for h in happenings:
         sensed = [s.get(k, "") for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) for k in ("what", "edge")]
         texts[f"happening: {h.get('name')}"] = " ".join([str(h.get(k, "")) for k in TEXT_FIELDS
@@ -238,6 +269,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--think", action="store_true")
+    parser.add_argument("--seed", type=int, help="episode dice seed")
     parser.add_argument("--dry-run", action="store_true", help="build and save the input, call no model")
     parser.add_argument("--snapshot", action="store_true", help="keep a timestamped copy instead of refreshing this day's folder in place")
     parser.add_argument("--confirm-mode-change", action="store_true")
@@ -257,7 +289,8 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         source_name, label = str(run.relative_to(REPO)), run.name.split("_")[0]
 
     seed = seed_text(Path(worldbuilding) / "seed.md" if worldbuilding is not None else None)
-    assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir, perspective_mode=perspective_mode)
+    dice, sky = roll_episode_sky(story_dir, seed=args.seed, late_night=bool((step2_packet or {}).get("late_night")))
+    assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir, perspective_mode=perspective_mode, sky=sky)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
@@ -273,6 +306,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     data.mkdir(parents=True, exist_ok=True)
     (run_dir / INPUT_FILE).write_text(vc.model_input_text(messages), encoding="utf-8")
     (run_dir / ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=run_dir), encoding="utf-8")
+    dice.save(run_dir / "dice-rolls.json", sky=sky)
     (data / "manifest.json").write_text(json.dumps(assembled.manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (data / "run.json").write_text(json.dumps({"currents": source_name, "model": args.model, "num_ctx": args.num_ctx,
                                                "temperature": args.temperature, "think": args.think, "messages": messages,
@@ -284,7 +318,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         return 0
 
     response = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think,
-                              schema=build_schema(seed_places(seed)))
+                              schema=build_schema(seed_places(seed), venus_visible=sky["venus_visible"]))
     (data / "raw-response.json").write_text(json.dumps(response, ensure_ascii=False, indent=1), encoding="utf-8")
     content = response.get("message", {}).get("content", "")
     try:
@@ -293,11 +327,11 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
         return 1
     terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
+    output, normalizations = add_episode_sky(output, sky)
     checks = check(reading, output, response, args.num_ctx, terms)
-    checks.update(prompt_size(messages))
+    checks.update(prompt_size(messages), episode_sky_normalizations=normalizations)
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
-    # the reply as it came, laid out with line breaks for reading (same data, as in step 2)
-    (run_dir / HANDOFF_FILE).write_text(json.dumps(output, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (run_dir / HANDOFF_FILE).write_text(json.dumps({**output, "dice_seed": dice.seed}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     check_divination(assembled, output, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode)
     print_checks(checks)
     return 0

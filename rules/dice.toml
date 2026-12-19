@@ -51,7 +51,7 @@ target = 10
 close_within = 2
 
 # ---- How a happening turns (agreed list, 2026-12-05; equal weights to start) ----
-# Rolled each round for a happening someone is engaged with, and once at the end for the rest.
+# Rolled each round for each active happening.
 [turns]
 deepens = 1
 shifts = 1
@@ -62,7 +62,37 @@ misleads = 1
 answers = 1
 echoes = 1
 "turns toward whoever approached" = 1
-"lingers past dawn" = 1
+"lingers into the next night" = 1
+"offers itself" = 1
+"plays along" = 1
+"warms" = 1
+"becomes ordinary" = 1
+"gets in the way" = 1
+"is shared" = 1
+
+[time_of_day.normal]
+sunset = 2
+dusk = 3
+late_evening = 3
+deep_night = 1
+predawn = 1
+dawn = 1
+
+[time_of_day.late_night]
+sunset = 1
+dusk = 1
+late_evening = 2
+deep_night = 3
+predawn = 3
+dawn = 1
+
+[sky_weather]
+clear_crisp = 2
+soft_mist = 2
+gentle_rain = 2
+venusian_bands = 2
+clearing_after_rain = 2
+mild_breeze = 2
 
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]

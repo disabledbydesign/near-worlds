@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
+import venus_dice as vdice
 import venus_memory as vm  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
@@ -1109,24 +1110,54 @@ def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
     return _t(ctx, key), "default Episode-1 baseline (no chronicler state file yet)", {}
 
 
+def episode_phase_text(record: dict, resident_id: str | None = None, block_text: dict | None = None) -> str:
+    sky = vdice.episode_sky(record)
+    if not sky:
+        return ""
+    prefix = "phase_deep_" if resident_id == "anglerfish" else "phase_"
+    labels = (block_text if block_text is not None else load_block_text())["episode_sky"]
+    return labels[prefix + sky["time_of_day"]]
+
+
+def _episode_sky_line(ctx: dict, record: dict, key: str) -> str:
+    sky = vdice.episode_sky(record)
+    if not sky:
+        return ""
+    return _t(ctx, "episode_sky." + key,
+              phase_text=episode_phase_text(record, block_text=ctx["block_text"]),
+              weather_text=ctx["block_text"]["episode_sky"]["weather_" + sky["sky_weather"]])
+
+
+def _gen_diviner_episode_sky(ctx: dict) -> tuple[str, str, dict]:
+    return _episode_sky_line(ctx, ctx["divination"], "diviner_given"), "episode dice", {}
+
+
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
     prior_leavers = ctx.get("prior_leavers") or []
     eligible = resident_map.names(ctx["characters"][ctx["resident_id"]])
     conditions = ctx.get("conditions") or []
 
-    if ctx["resident_id"] == "anglerfish":
-        lines = [
-            _t(ctx, "evening.venus_deep", venus_message=divination.get("venus_message", "").strip()),
-        ]
+    deep = ctx["resident_id"] == "anglerfish"
+    phase_text = episode_phase_text(divination, ctx["resident_id"], ctx["block_text"])
+    lines = []
+    venus_key = "evening.venus_deep" if deep else "evening.venus"
+    if phase_text:
+        lines.append(_t(ctx, "episode_sky.resident_phase", phase_text=phase_text))
+        phase = divination["time_of_day"]
+        if phase == "deep_night":
+            venus_key += "_absent"
+        elif phase in ("predawn", "dawn"):
+            venus_key += "_morning"
+    else:
+        venus_key += "_legacy"
+    message = (divination.get("venus_message") or "").strip()
+    if message or not phase_text or divination["time_of_day"] == "deep_night":
+        lines.append(_t(ctx, venus_key, venus_message=message))
+    if deep:
         ctx["withheld"].append("Topside sky_and_weather withheld from deep-only Anglerfish")
     else:
-        lines = [
-            _t(ctx, "evening.venus", venus_message=divination.get("venus_message", "").strip()),
-            "",
-            _t(ctx, "evening.sky", sky_and_weather=divination.get("sky_and_weather", "").strip()),
-            "",
-        ]
+        lines.extend(["", _t(ctx, "evening.sky", sky_and_weather=(divination.get("sky_and_weather") or "").strip()), ""])
     # Each leaver is (who, place), (who, place, "place" | "direction") or (who, place, shown, gesture),
     # with a canonical place (the destination, or the first place on the leaver's route) shown in this
     # resident's own words. A gesture is the narrator's translation of what this resident saw as the
@@ -1566,6 +1597,9 @@ def _gen_narrator_divination(ctx: dict) -> tuple[str, str, dict]:
         lines.append(f"**Episode weave:** {weave}")
     if div.get("venus_message"):
         lines.append(f"**Venus:** {div['venus_message'].strip()}")
+    sky_line = _episode_sky_line(ctx, div, "narrator_line")
+    if sky_line:
+        lines.append(sky_line)
     if div.get("sky_and_weather"):
         lines.append(f"**Sky and weather:** {div['sky_and_weather'].strip()}")
     happenings = div.get("happenings") or []
@@ -1667,6 +1701,27 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
 
 
+def _happening_turn_line(ctx: dict, name: str, effect: dict) -> str:
+    turn = vdice.canonical_turn(effect["turn"])
+    key = {
+        "turns toward whoever approached": "turns_toward",
+        "answers": "answers" if effect.get("crosses_lake") else "answers_local",
+        vdice.LINGER_TURN: "lingers",
+    }.get(turn, turn.replace(" ", "_"))
+    prefix = "narrator_resolve.turn_effect_"
+    places = ", ".join(effect["places"])
+    targets = effect["target_places"]
+    target = targets[0] if targets else ""
+    spreading = turn in ("echoes", "is shared", "answers")
+    text = _t(ctx, prefix + key, origin=effect["origin"],
+              places=", ".join(effect["previous_places"]) if spreading else places,
+              added_place=target, new_place=target, target_place=target,
+              added_places=", ".join(targets))
+    if effect["edge_only"] and turn != "hides":
+        text += " " + _t(ctx, prefix + "hides", places=places)
+    return _t(ctx, "narrator_resolve.happening_turn_effect", name=name, turn=turn, effect=text)
+
+
 def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     nd = ctx.get("narrator_data") or {}
     lines = [f"**Resolving Round {nd.get('round_num', 1)} of {nd.get('max_rounds', 4)}**", ""]
@@ -1710,8 +1765,12 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
             lines.append(f"- {line}")
     lines.append("")
     lines.append("### Rolled happening turns")
-    for h_name, turn_outcome in (nd.get("happening_turns") or {}).items():
-        lines.append(f"- **{h_name}:** `{turn_outcome}`")
+    if nd.get("happening_turn_effects"):
+        for name, effect in nd["happening_turn_effects"].items():
+            lines.append(_happening_turn_line(ctx, name, effect))
+    else:
+        for h_name, turn_outcome in (nd.get("happening_turns") or {}).items():
+            lines.append(f"- **{h_name}:** `{vdice.canonical_turn(turn_outcome)}`")
     return "\n".join(lines), f"narrator resolve inputs (round {nd.get('round_num', 1)})", {}
 
 
@@ -1985,7 +2044,7 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         rnum = r_sum["round"]
         lines.append(f"- **Round {rnum}:**")
         for hn, ht in (r_sum.get("happening_turns") or {}).items():
-            lines.append(f"  - *Happening turn ({hn}):* `{ht}`")
+            lines.append(f"  - *Happening turn ({hn}):* `{vdice.canonical_turn(ht)}`")
         for hu in r_sum.get("happening_updates") or []:
             if isinstance(hu, dict) and hu.get("what_shifted"):
                 lines.append(f"  - *Happening shift ({hu.get('happening', '?')}):* {hu['what_shifted']}")
@@ -2000,7 +2059,7 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "chronicler.world_episode_unattended_heading"))
         for u in unattended_turns:
-            lines.append(f"- **{u['name']}** at {u.get('where', '?')} (closing turn: `{u['closing_turn']}`)")
+            lines.append(f"- **{u['name']}** at {u.get('where', '?')} (closing turn: `{vdice.canonical_turn(u['closing_turn'])}`)")
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"
@@ -2020,6 +2079,9 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
     div = cd.get("divination") or {}
 
     lines = [_t(ctx, "chronicler.story_episode_intro", episode=ep_num), ""]
+    sky_line = _episode_sky_line(ctx, div, "storyteller_line")
+    if sky_line:
+        lines.append(sky_line)
     lines.extend(_render_chronicler_divination_lines(div))
     lines.append("")
 
@@ -2088,14 +2150,14 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
     lines.append("### Wider-world happening turns and changes")
     for rnd in cd.get("rounds") or []:
         for name, turn in (rnd.get("happening_turns") or {}).items():
-            lines.append(f"- Round {rnd['round']}: {name} — {turn}")
+            lines.append(f"- Round {rnd['round']}: {name} — {vdice.canonical_turn(turn)}")
         for change in rnd.get("happening_updates") or []:
             if isinstance(change, dict) and change.get("what_shifted"):
                 lines.append(f"- Round {rnd['round']}: {change.get('happening', '?')} — {change['what_shifted']}")
     if cd.get("unnoticed_happenings"):
         lines.append("\n### Happenings no creature directly caught")
         for u in cd["unnoticed_happenings"]:
-            lines.append(f"- {u['name']} at {u.get('where', '?')}: {u.get('what_begins', '')} (closing turn: {u.get('closing_turn')})")
+            lines.append(f"- {u['name']} at {u.get('where', '?')}: {u.get('what_begins', '')} (closing turn: {vdice.canonical_turn(u.get('closing_turn'))})")
     lines.append("")
 
     ctx["withheld"].append(
@@ -2108,6 +2170,7 @@ GENERATORS = {
     "seed_full_diviner": _gen_seed_full_diviner,
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
+    "diviner_episode_sky": _gen_diviner_episode_sky,
     "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
     "places_for_anglerfish": _gen_places_for_anglerfish,

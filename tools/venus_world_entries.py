@@ -239,7 +239,8 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
     return errors
 
 
-def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id: str | None = None) -> list[dict]:
+def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id: str | None = None,
+                            linger_places: set[str] | None = None, places: dict | None = None) -> list[dict]:
     """Apply confirmed standing edits without mutating inputs or reusing IDs."""
     result = copy.deepcopy(world_entries)
     active = active_world_entries(result)
@@ -259,12 +260,17 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id:
             target[key] = copy.deepcopy(item[key])
         target["kind"] = DURATION_KINDS[item["gone_in"]]
         target.pop("fade_after_unseen", None)
+        if target["kind"] != "phenomenon":
+            target.pop("linger_grace_nights", None)
+            target.pop("linger_grace_used_since", None)
     for item in ops["fade"]:
         target = active[item["index"] - 1]
         target.setdefault("history", []).append({"fade": copy.deepcopy(item["experiences"])})
         target["active"] = False
+    confirmed = []
     for item in ops["attach_experience"]:
         target = active[item["index"] - 1]
+        confirmed.append(target)
         experiences = target.setdefault("experiences", [])
         for experience in item["experiences"]:
             if experience not in experiences:
@@ -272,8 +278,20 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id:
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1
-        result.append({"id": f"we-{max_id:03d}", "kind": DURATION_KINDS[item["gone_in"]],
-                       **{key: copy.deepcopy(item[key]) for key in ENTRY_FIELDS}, "history": [], "active": True})
+        entry = {"id": f"we-{max_id:03d}", "kind": DURATION_KINDS[item["gone_in"]],
+                 **{key: copy.deepcopy(item[key]) for key in ENTRY_FIELDS}, "history": [], "active": True}
+        result.append(entry)
+        confirmed.append(entry)
+    if linger_places:
+        reachable = {reach["id"] for place in linger_places for reach in (places or {}).get(place, {}).get("reaches", [])}
+        for entry in confirmed:
+            if entry.get("kind") == "phenomenon" and any(
+                (anchor["type"] == "place" and anchor["id"] in linger_places) or
+                (anchor["type"] == "reach" and anchor["id"] in reachable)
+                for anchor in entry.get("where") or []
+            ):
+                entry["linger_grace_nights"] = 1
+                entry.pop("linger_grace_used_since", None)
     return result
 
 
@@ -303,7 +321,9 @@ def unseen_phenomena(world_entries: list[dict], *, episode_numbers, tonight: int
         unseen = sum(1 for n in sequence if last < n <= tonight)
         own = entry.get("fade_after_unseen")
         span = own if type(own) is int and own >= 1 else int(default_span)
-        if unseen >= span:
+        # A consumed grace night counts once for the current run of unseen nights.
+        grace = bool(entry.get("linger_grace_nights") or entry.get("linger_grace_used_since") == last)
+        if unseen >= span + int(grace):
             fades.append({"id": entry["id"], "text": entry.get("text"), "last_seen_episode": f"episode-{last:03d}",
                           "unseen_nights": unseen, "fade_after_unseen": span,
                           "span_from": "entry" if span == own else "default"})
@@ -314,6 +334,13 @@ def apply_code_fades(world_entries: list[dict], fades: list[dict] | None, episod
     """Fade the listed entries the usual way (inactive, history kept) with a code-authored marker."""
     result = copy.deepcopy(world_entries)
     by_id = {entry.get("id"): entry for entry in result}
+    tonight = _episode_number(episode_id)
+    for entry in active_world_entries(result):
+        if entry.get("kind") == "phenomenon" and entry.get("linger_grace_nights"):
+            last = last_seen_episode(entry)
+            if last is not None and tonight is not None and last < tonight:
+                entry.pop("linger_grace_nights")
+                entry["linger_grace_used_since"] = last
     for fade in fades or []:
         target = by_id.get(fade["id"])
         if target is None or not target.get("active", True):

@@ -24,6 +24,7 @@ import config
 import venus_context as vctx
 import venus_chronicler_drafts as vdrafts
 import venus_currents as vc
+import venus_dice as vdice
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
@@ -62,8 +63,8 @@ GROWTH_VERIFY = _VERIFY.format(signal=" with the complete signal values shown in
 
 def current_happening_turns(rules: dict | None = None) -> list[str]:
     """The turns dice can currently roll for happenings: the keys of ``rules/dice.toml`` ``[turns]``."""
-    import venus_dice as vdice
-    return list(vdice.rule(rules if rules is not None else vdice.load_rules(), "turns"))
+    return list(dict.fromkeys(vdice.canonical_turn(turn)
+                              for turn in vdice.rule(rules if rules is not None else vdice.load_rules(), "turns")))
 
 
 class WorldPassHeld(RuntimeError):
@@ -547,7 +548,7 @@ class WorldPasses:
     def __init__(self, *, record_prompt: str, growth_prompt: str, episode: int, world_episodes: list[dict],
                  world_state: dict, signal: dict, places: dict, residents: dict[str, str], recent_window: int,
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
-                 happening_turns: list[str] | None = None,
+                 happening_turns: list[str] | None = None, linger_places: set[str] | None = None,
                  phenomenon_fade_after_unseen: int | None = None, entry_embedder: OllamaEmbedder | None = None) -> None:
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
         # G6: code fades a phenomenon unseen for this many episodes (config default,
@@ -572,7 +573,9 @@ class WorldPasses:
         self.themes = normalize_items(world_state.get("emerging_themes"))
         # Pass 2's own working threads; an older ledger without them starts with none.
         self.dev_notes = normalize_notes(world_state.get("world_developing_notes"))
-        self.turns = list(happening_turns) if happening_turns is not None else current_happening_turns()
+        self.turns = ([vdice.canonical_turn(turn) for turn in happening_turns]
+                      if happening_turns is not None else current_happening_turns())
+        self.linger_places = set(linger_places or ())
         self.signal = {"active_signal_for_diviner": signal.get("active_signal_for_diviner"),
                        "pending_reply_for_away_anglerfish": signal.get("pending_reply_for_away_anglerfish")}
         prior = sorted((r for r in world_episodes if r.get("id") != self.episode_id), key=lambda r: int(r["episode"]))
@@ -699,7 +702,8 @@ class WorldPasses:
     # -- previews --------------------------------------------------------------
     def entries_after(self, draft: dict) -> list[dict]:
         """Pass 1's changes applied, before code fading."""
-        return apply_world_entries_ops(self.entries, draft["world_entries"], episode_id=self.episode_id)
+        return apply_world_entries_ops(self.entries, draft["world_entries"], episode_id=self.episode_id,
+                                       linger_places=self.linger_places, places=self.places)
 
     def code_fades(self, draft: dict) -> list[dict]:
         """Phenomena that code fades once this draft applies (G6)."""

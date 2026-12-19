@@ -573,6 +573,17 @@ Live runs refuse to start while any `PENDING-GEMINI` placeholder remains in `pro
 - **§19.2 — D3 (time of day + rolled sky weather):** Rolls one episode phase (`sunset` → `dawn`, weighted toward evening and tilted toward `deep_night`/`predawn` by the existing late-night flag—never PC clock times) plus one anti-repeat starting sky weather before the Diviner runs, passes the same rolled sky/phase to the Diviner, Narrator, Residents, and Storyteller, and lets `venus_message` be `null` on `deep_night` episodes when Venus is below the horizon. *(Can be bundled cleanly with Section 20's pre-Diviner starting-place dice.)*
 - **§19.3 — C6 (small narrator & transcript cleanups):** Logs dropped cross-place Judge exchange proposals (`rejected_judge_exchanges`) and displays canonical `resolved_place` for core housemates as well as supporting cast in transcript headers.
 
+**Build status (2026-12-18):** Section 19 is built with Gemini's §21.6–21.8 wording and passes 594 tests with fake callers. Interpretations made in code:
+- A turn that needs a destination is re-rolled when none qualifies.
+- A resident-directed turn is re-rolled when nobody engaged with the happening (engaged means a positive Judge focus rating or an accepted exchange on it).
+- `reveals` keeps the current places and restores full sensing at the origin.
+- When the narrator leaves out a required place, code reuses that place's earlier sensing text, or the origin's `edge` text for a newly added place, and logs it in `rejected_happening_updates`.
+- Linger grace goes to an `a_few_nights` entry whose place overlaps the lingering happening's final places.
+- A mixed-place Judge exchange keeps its largest same-place group of two or more and logs the rest.
+
+Replays of saved pilot5 episodes roll the phase and weather from the episode seed; the saved sky prose predates the roll, and the diagnostics say so.
+
+
 #### Queued verification & post-pilot assessment checklist
 1. **Section 18 selective replays (`venus_replay.py chronicle`):**
    - World passes (`--passes world --reuse bc-baseline --embed-world-entries`, Ep 1–5): verify `gone_in` sorts wakes/sparks/sheen into `seconds_or_minutes`/`by_dawn`, keeps pebbles/seedling in `until_changed`, keeps the knot out via tightened `resident` anchors, uses `attach_experience` cleanly without false confirmations of absent entries, checks `0.88` near-duplicate threshold, and confirms Pass 2 fades spent mysteries when shown Pass 1's fades and `set_aside`.
