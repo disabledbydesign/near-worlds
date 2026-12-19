@@ -32,6 +32,7 @@ import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_chronicler as chronicler  # noqa: E402
 import venus_continuity_checks as continuity_checks  # noqa: E402
+import venus_reach
 
 REPO = va.REPO
 PROMPT = REPO / "prompts" / "diviner.md"  # legacy flat prompt kept for before/after diffing
@@ -55,14 +56,14 @@ HAPPENING_FIELDS = (
 )
 
 
-def build_schema(places: list, *, venus_visible: bool | None = None) -> dict:
+def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None) -> dict:
     """The reply's shape. Each happening says what can be sensed of it from which of the seed's
     places, so code can tell each resident only what reaches it where it is."""
     place = {"type": "string", "enum": places}
     field = lambda f: (place if f == "where" else
                        {"type": "array", "items": {"type": "string"}} if f == "carries" else
                        {"type": "array", "items": {"type": "object", "properties": {
-                           "from": place, "what": {"type": "string"},
+                           "from": {"type": "string", "enum": [*places, *reaches]}, "what": {"type": "string"},
                            "edge": {"type": "string"}},
                            "required": ["from", "what", "edge"]}} if f == "how_it_can_be_sensed" else {"type": "string"})
     venus_message = {"type": ["string", "null"]}
@@ -140,8 +141,11 @@ def add_episode_sky(reply: dict, sky: dict) -> tuple[dict, list[dict]]:
                      "reason": "visible_message_missing" if sky["venus_visible"] else "venus_below_horizon"}]
 
 
-def resolve_sensing(reply: dict) -> None:
-    """Keep one cue per place in the handoff, using the last cue as Catching does."""
+def resolve_sensing(reply: dict, places_data: dict | None = None) -> dict:
+    """Strip placeholders, keep compact cues, and return sensing diagnostics."""
+    places_data = places_data or {}
+    reaches = places_data.get("_reaches", {})
+    stripped, expanded = [], {}
     for happening in reply.get("happenings") or []:
         cues = happening.get("how_it_can_be_sensed")
         if not isinstance(cues, list):
@@ -149,8 +153,21 @@ def resolve_sensing(reply: dict) -> None:
         by_place = {}
         for index, cue in enumerate(cues):
             place = cue.get("from") if isinstance(cue, dict) else None
+            if isinstance(cue, dict):
+                edge = str(cue.get("edge") or "").strip().casefold()
+                what = str(cue.get("what") or "").strip().casefold()
+                if edge in {"", "null", "none", "n/a", "nothing", "-"} or what in {"", "null", "none"} or re.search(
+                    r"\b(?:nothing is perceptible|nothing can be sensed|nothing reaches|not perceptible|cannot be sensed|imperceptible)\b",
+                    what,
+                ):
+                    stripped.append({"happening": happening.get("name"), **cue})
+                    continue
+            if isinstance(place, str) and place in reaches:
+                by_place.pop(place, None)
+                expanded[place] = [entry["from"] for entry in venus_reach.expand_sensing([cue], places_data)]
             by_place[place if isinstance(place, str) else index] = cue
         happening["how_it_can_be_sensed"] = list(by_place.values())
+    return {"stripped_unsensed_places": stripped, "expanded_reaches": expanded}
 
 
 # ---------- input ----------
@@ -380,8 +397,9 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         check_divination(assembled, {}, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode, dry_run=True)
         return 0
 
+    places_data = vctx.load_places(worldbuilding)
     response = vc.call_ollama(args.model, messages, args.num_ctx, args.temperature, args.think,
-                              schema=build_schema(places, venus_visible=sky["venus_visible"]))
+                              schema=build_schema(places, reaches=places_data.get("_reaches", {}), venus_visible=sky["venus_visible"]))
     (data / "raw-response.json").write_text(json.dumps(response, ensure_ascii=False, indent=1), encoding="utf-8")
     content = response.get("message", {}).get("content", "")
     try:
@@ -390,10 +408,10 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
         return 1
     terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
-    resolve_sensing(output)
+    sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)
     checks = check(reading, output, response, args.num_ctx, terms, rolled_places=rolled_places)
-    checks.update(prompt_size(messages), episode_sky_normalizations=normalizations)
+    checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations)
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
     (run_dir / HANDOFF_FILE).write_text(json.dumps({**output, "dice_seed": dice.seed}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     check_divination(assembled, output, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode)

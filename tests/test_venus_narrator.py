@@ -1069,3 +1069,75 @@ def test_happening_kind_never_reaches_residents_or_narrator(tmp_path, monkeypatc
         assert marker not in text, name
     # The Human's transcript shows the whole divination, kind included: it is review material, not model input.
     assert marker in vnarr.render_transcript(ep, div)
+
+
+@pytest.mark.parametrize(("medium", "frame"), [
+    ("sky", "Refracted down through the water from above:"),
+    ("lake_surface", "Felt from the water's surface far above:"),
+])
+def test_topside_full_sensing_never_reaches_rendered_anglerfish_turns(tmp_path, monkeypatch, medium, frame):
+    full = "TOPSIDE_ONLY_COPPER_SAILS"
+    changed = "TOPSIDE_ONLY_SCARLET_CLOUDS"
+    edge = "A tremor in the water."
+    next_edge = "A tick against the silt."
+    deep = "The Deep"
+    div = {"happenings": [{"name": "A tremor", "where": "The Dock", "what_begins": full,
+                           "woven_into_the_cosmology": full,
+                           "how_it_can_be_sensed": [{"from": medium, "what": full, "edge": edge}]}]}
+    monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
+    monkeypatch.setattr(vnarr.vdice.Dice, "d20", lambda self: 20)
+    story = tmp_path / "story"
+    (story / "memories").mkdir(parents=True)
+    remembered = vm.journal_record(1, "anglerfish", {"entry": f"Previously: {full}."}, place=deep)
+    (story / "memories" / "episode-001.jsonl").write_text(json.dumps(remembered) + "\n", encoding="utf-8")
+    calls = {}
+    rules = vnarr.vdice.load_rules()
+    monkeypatch.setattr(vnarr.vdice, "load_rules", lambda: {**rules, "turns": {"deepens": 1, "warms": 1}})
+
+    def caller(label, messages, schema):
+        calls[label] = "\n".join(message["content"] for message in messages)
+        if label.startswith("narrator.first_contact"):
+            reply = first_contact_stub(messages)["parsed"]
+            marker = full if label.endswith(".r1") else changed
+            for translation in reply["translations"]:
+                translation["text"] = f"{translation['resident']} felt it: {marker}"
+        elif label == "anglerfish.opening":
+            reply = {"where_i_go": deep, "my_opening": "I settle."}
+        elif label.startswith("narrator.navigation.opening"):
+            reply = {"resolved_place": deep, "reason": "Here."}
+        elif label.startswith("anglerfish.round"):
+            reply = {"notices": [], "what_i_do": "I wait.", "move_to": None, "meanwhile": "Waiting."}
+        elif label.startswith("narrator.judge"):
+            reply = {"action_judgments": [], "holding_checks": [], "exchanges": [], "contests": [], "keen_on": []}
+        elif label.startswith("narrator.resolve"):
+            senses = schema["properties"]["happening_updates"]["items"]["properties"]["sensed_by_place"]
+            assert medium in senses["items"]["properties"]["from"]["enum"]
+            reply = {
+                "resident_happening_views": [{"resident": "anglerfish", "happening": "A tremor",
+                                             "status": "continue", "experience": changed, "what_remains_open": ""}],
+                "outcomes": [{"resident": "anglerfish", "new_place": deep, "outcome": changed,
+                              "visible_activity": changed, "conditions_add": [], "conditions_clear": []}],
+                "happening_updates": [{"name": "A tremor", "still_active": True,
+                                       "sensed_by_place": [{"from": medium, "what": changed, "edge": next_edge}]}],
+                "room_events": [{"place": deep, "event": changed}],
+                "scene_summary": "", "episode_settled": label.endswith(".r2"), "settled_reason": "Quiet.",
+            }
+        elif label == "anglerfish.journal":
+            reply = {"entry": "I waited.", "thoughts_on_others": [], "what_lingers": "", "deep_signal": None}
+        else:
+            raise AssertionError(label)
+        return {"parsed": reply, "raw": {}, "seconds": 0}
+
+    ep = vnarr.run_episode(divination=div, source_label="test", episode_num=2, seed=7, residents_override=["anglerfish"],
+                           min_rounds=2, max_rounds=2, story_dir=story, out_dir=tmp_path / "ep", no_embed=True,
+                           caller=caller, verbose=False)
+    for label in ("anglerfish.opening", "anglerfish.round1", "anglerfish.round2", "anglerfish.journal"):
+        assert full not in calls[label] and changed not in calls[label], label
+    assert f"{frame} {edge}" in calls["anglerfish.opening"]
+    assert edge in calls["anglerfish.round1"] and next_edge in calls["anglerfish.round2"]
+    for round_ in ep["rounds"]:
+        [notice] = round_["notices"]["anglerfish"]
+        assert notice["caught"] == "edge"
+        assert full not in notice["source_text"] and changed not in notice["source_text"]
+    saved = (tmp_path / "ep" / "memory-records.jsonl").read_text(encoding="utf-8")
+    assert full not in saved and changed not in saved

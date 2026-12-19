@@ -48,7 +48,7 @@ SOFT_EMERGING_THEMES = 8
 THEME_MIN_EPISODES = 3
 PROPOSAL_KINDS = ("new_place", "newcomer_sheet", "rare_happening", "happening_turn")
 GROWTH_FIELDS = ("open_mysteries", "world_developing_notes", "emerging_themes", "world_proposals")
-NOTE_OPERATIONS = ("start", "append_experience", "promote", "set_status")
+NOTE_OPERATIONS = ("append_experience", "start", "promote", "set_status")
 NOTE_STATUSES = ("active", "quiet")
 # Added to an unknown-ID append_experience error when the same reply starts a note.
 STARTED_NOTE_FACT = (" A note started in this reply has no ID until code assigns one after the reply, so no item in the "
@@ -494,7 +494,7 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
 
 
 def notes_schema(note_ids: list[str]) -> dict:
-    """``world_developing_notes``: start, append_experience, promote and set_status (IDs from the supplied notes)."""
+    """``world_developing_notes``: append_experience, start, promote and set_status (IDs from the supplied notes)."""
     experiences = vgrowth.experiences_schema()
     start = {"type": "object", "properties": {"text": {"type": "string"}, "experiences_append": experiences},
              "required": ["text", "experiences_append"], "additionalProperties": False}
@@ -506,8 +506,8 @@ def notes_schema(note_ids: list[str]) -> dict:
     promote = {"type": "object", "properties": {"id": ident, "text": {"type": "string"}},
                "required": ["id", "text"], "additionalProperties": False}
     closed = {"type": "array", "maxItems": 0}
-    props = {"start": {"type": "array", "items": start},
-             "append_experience": {"type": "array", "items": append} if note_ids else closed,
+    props = {"append_experience": {"type": "array", "items": append} if note_ids else closed,
+             "start": {"type": "array", "items": start},
              "promote": {"type": "array", "items": promote} if note_ids else closed,
              "set_status": {"type": "array", "items": status} if note_ids else closed}
     return {"type": "object", "properties": props, "required": list(NOTE_OPERATIONS), "additionalProperties": False}

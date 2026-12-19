@@ -391,6 +391,43 @@ def test_divine_dry_run_chains_stub_kinds_without_a_caller(kinds_pilot, tmp_path
         assert 'dry-run-stub-divination.json' in names
 
 
+def test_chained_and_unchained_diviner_replay_strip_placeholders(kinds_pilot, tmp_path, real_assembly):
+    medium = 'lake_air'
+    wb = kinds_pilot / 'world/worldbuilding'
+    write(wb / 'places.toml', f'''[_reaches]
+{medium} = "open air"
+["The Dock"]
+reaches = [{{id = "{medium}", quality = "direct"}}]
+["The Shore"]
+reaches = []
+''')
+    old = tmp_path / 'old.json'
+    write(old, json.dumps({'venus_currents': []}))
+    sample = replay_divination(1, ['tender'])
+    real = {'from': medium, 'what': 'a breeze', 'edge': 'a breath'}
+    placeholder = {'from': 'The Shore', 'what': 'Nothing is perceptible here.', 'edge': ' null '}
+    sample['happenings'][0]['how_it_can_be_sensed'] = [real, placeholder]
+
+    def caller(messages, schema):
+        fields = schema['properties']['happenings']['items']['properties']
+        assert fields['where']['enum'] == ['The Dock', 'The Shore']
+        assert fields['how_it_can_be_sensed']['items']['properties']['from']['enum'] == [
+            'The Dock', 'The Shore', medium]
+        assert f'**`{medium}`**' in messages[0]['content']
+        return {'message': {'content': json.dumps(sample)}, 'done_reason': 'stop'}
+
+    out = tmp_path / 'replay'
+    meta = replay.divine(kinds_pilot, out, [1], dry_run=False, settings={}, caller_factory=lambda: caller,
+                         extra_days=[{'label': 'older', 'reading': old}])
+    assert meta['chained'][0]['status'] == meta['unchained'][0]['status'] == 'completed'
+    for directory in (out / 'ep001-diviner', out / 'unchained/older-diviner'):
+        handoff = json.loads((directory / 'divination.json').read_text(encoding='utf-8'))
+        assert handoff['happenings'][0]['how_it_can_be_sensed'] == [real]
+        checks = json.loads((directory / 'checks.json').read_text(encoding='utf-8'))
+        assert checks['stripped_unsensed_places'] == [{'happening': 'Replay H10', **placeholder}]
+        assert checks['expanded_reaches'] == {medium: ['The Dock']}
+
+
 def test_cli_diviner_keeps_sky_fixed_across_maps_and_place_counts(kinds_pilot, tmp_path, real_assembly, monkeypatch):
     def forbidden(*args):
         pytest.fail('Dry run constructed a caller')

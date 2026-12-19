@@ -31,7 +31,7 @@ For example, if `condition-cat-01` was added earlier in **this** episode (not ma
 - `happening_updates`: one object per active happening:
   - `name`: exact happening name.
   - `still_active`: match code's turn effect (`false` when the rolled turn is `fades`, otherwise `true`).
-  - `sensed_by_place`: array of `{ "from": place, "what": full_text, "edge": edge_text }` covering the exact places listed in that happening's rolled turn effect above. Code enforces which places a happening reaches, whether `fades` ends it, and whether `hides` restricts it to `edge`-only—your job is to write fresh, concrete sensory text (`what` and `edge`) matching how the rolled turn reshaped it (whether eerie, warm, playful, ordinary, stubborn, or inviting).
+  - `sensed_by_place`: array of `{ "from": place_or_reach, "what": full_text, "edge": edge_text }` covering the exact places or shared reaches (`sky`, `lake_surface`, `deep_water`, `woodland_air`, `freshwater`) listed in that happening's rolled turn effect above. Code extends shared reaches across open places, enforces which places a happening reaches, whether `fades` ends it, and whether `hides` restricts it to `edge`-only—your job is to write fresh, concrete sensory text (`what` and `edge`) matching how the rolled turn reshaped it (whether eerie, warm, playful, ordinary, stubborn, or inviting).
 {resident_happening_views_clause}- `scene_summary`: 2–3 sentences of quiet, atmospheric narrative summarizing this round for the episode transcript.
 - `episode_settled`: `true` if the episode's rhythms have naturally settled into a quiet resting point (and at least 2 rounds have played), otherwise `false`.
 - `settled_reason`: brief 1-sentence note on why the episode continues or settles.

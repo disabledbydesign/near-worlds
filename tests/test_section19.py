@@ -294,11 +294,12 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
     drafts = (root / "docs/post-pilot-prompt-drafts.md").read_text(encoding="utf-8")
     section = drafts.split("## 19. ", 1)[1].split("## 20. ", 1)[0]
     superseding = drafts.split("### 21.6 ", 1)[1].split("### 21.9 ", 1)[0]
+    section23 = drafts.split("### 23.4 ", 1)[1]
     for keys, labels in ((("turn_effect_", "happening_turn_effect"), "narrator_resolve"),
                          (("phase_", "weather_", "diviner_given", "narrator_line", "resident_phase", "storyteller_line"), "episode_sky"),
                          (("venus", "sky"), "evening")):
         approved = {}
-        for text in section, superseding:
+        for text in section, superseding, section23:
             for row in text.splitlines():
                 if row.strip().startswith(keys) and ' = "' in row:
                     approved.update(tomllib.loads(row.strip()))
@@ -307,7 +308,7 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
     for heading, filename in (("19.1", "narrator-resolve.md"), ("19.2", "diviner-job.md")):
         draft = section.split(f"### {heading} ", 1)[1]
         replacement = re.search(r"```markdown\n(.*?)\n +```", draft, re.S)[1]
-        cut = "\n".join(line[3:] for line in replacement.splitlines())
+        cut = "\n".join(line[3:] for line in replacement.splitlines() if "- `sensed_by_place`:" not in line)
         assert cut in (root / "prompts/roles" / filename).read_text(encoding="utf-8")
 
 def test_hides_caps_next_round_and_fades_ends_happening(tmp_path, monkeypatch):

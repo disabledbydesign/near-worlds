@@ -2157,3 +2157,168 @@ Per [docs/gemma-tuning-guide.md](gemma-tuning-guide.md) (*"Structure and mechani
      {"set_aside":[{"bucket":"resident_behavior","note":"The Cat and Inkblob curled together beside the warm monitor before drifting off."}],"open_mysteries":{"append":[{"question":"What draws the pale light to pulse beneath the dock planks only after the lantern above has dimmed?","experiences":[{"episode_id":"episode-002","experience":"The lantern dimmed over empty planks before a slow glow rose under the boards."}]}],"revise":[],"fade":[]},"world_developing_notes":{"start":[],"append_experience":[{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"Wet reeds bent shoreward at dusk even while the air stayed flat and still."}]}],"promote":[],"set_status":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
      ```
 
+---
+
+## 23. Targeted `s18-resident` & `s20` Diviner Fixes (Handoff for Codex)
+
+Grounded in close reading of `private/replays/s18-resident` (Episodes 1–3, all 6 residents), `private/replays/s20-m1-base6-r0` (chained Ep 1 + unchained `stage6ep1`), and `private/replays/s20-m4-map18-r0` (Ep 1). All Gemma-facing wording below is drafted by Gemini in the lakeside world's register for Codex to slot in verbatim. *(All Diviner-facing strings verified free of `"tonight"`.)*
+
+---
+
+### 23.1 Diviner & Narrator sensing: code-driven shared reach expansion + omitting unsensed places
+
+**Why:** On `s20-m1-base6-r0/unchained/stage6ep1`, Gemma listed all 6 places for every happening, filling unsensed places with `"what": "nothing is perceptible..."` and the literal string `"edge": "null"`. On the 18-place map, listing every place open to the sky, lake, woodland breeze, or creek by hand wastes tokens in both the Diviner and `narrator.resolve`, risks inconsistent coverage across the 18 places, and invites placeholder `"null"` rows. Meanwhile, `world/worldbuilding/places.toml` now defines five physical `[_reaches]`—`sky`, `lake_surface`, `deep_water`, `woodland_air`, and `freshwater`—with exact per-place `quality` tags (`direct`, `through_window`, `in_gaps`, `distant`, `looking_down`, `from_below`, `refracted`) and empty `reaches = []` for enclosed refuges (`The Toolshed`, `The Root Hollow`).
+
+**Division of labor:**
+- **LLM decides:** whether a happening is **local** (naming only the 1–4 concrete places it reaches) or **carried along a shared medium** (naming `"sky"`, `"lake_surface"`, `"deep_water"`, `"woodland_air"`, or `"freshwater"`, plus optional 1–2 explicit place overrides where one spot catches it in a distinct way, such as through the Study telescope or down in The Deep).
+- **Code handles:** (1) fanning out any shared reach in `places.toml` `[_reaches]` across every matching place via one shared helper (`venus_reach.expand_sensing`), applying light vantage framing by reach quality, keeping `reaches = []` places automatically sheltered, and protecting `The Deep` (`refracted` / `from_below`) with **edge-only** delivery so topside scenery never leaks to the Anglerfish; (2) keeping faint neighbour-edge catches automatic via `places.toml` neighbours (which also lets `The Toolshed` and `The Root Hollow` catch muffled edges from adjacent woods/yard); (3) stripping any accidental placeholder rows (`"nothing is perceptible"` / `"edge": "null"`).
+
+**Code requirements for Codex (`tools/venus_reach.py`, `tools/venus_diviner.py`, `tools/venus_narrator.py`, `tools/venus_context.py`, `tools/venus_chronicler.py`, `tools/venus_continuity_checks.py`):**
+1. **Shared reach expansion (`tools/venus_reach.py`):**
+   - Add `expand_sensing(entries: list[dict], places: dict, *, vantage: dict[str, str] | None = None) -> list[dict]` returning concrete per-place `{"from": place, "what": ..., "edge": ...}` dicts (one per reached place):
+     - Separate `entries` into reach entries (`from` in `places["_reaches"]`) and explicit place entries (`from` in concrete places).
+     - Expand each reach entry across every place declaring that reach `id` in `places.toml`:
+       - `quality == "direct"`: keep `what` and `edge` as written.
+       - `quality in {"through_window", "in_gaps", "distant", "looking_down"}`: frame `what` using `[reach_vantage]` template (`vantage[quality].format(what=what)`), keeping `edge` as written.
+       - `quality in {"refracted", "from_below"}` (topside `sky` or `lake_surface` entering `The Deep`): deliver **edge-only** (`what = vantage[quality].format(edge=edge)` and `edge = edge`) unless an explicit `"from": "The Deep"` entry overrides it—guaranteeing topside air/cloud/land imagery never leaks into deep-only play.
+     - **Precedence:** if multiple reach entries cover the same place, prefer `direct` over non-direct (then later entry); **any explicit place entry (`"from": "The Study"`, `"from": "The Deep"`, etc.) always overrides reach expansion for that place.**
+2. **Allow reach IDs in Diviner & Narrator schemas (keep saved `divination.json` / `sensed_by_place` compact):**
+   - In `tools/venus_diviner.py` (`build_schema`): widen `how_it_can_be_sensed[].from` enum to `[*places, *reaches]` (where `reaches = list(places_data["_reaches"])` — dynamically reading `places.toml`, currently `["sky", "lake_surface", "deep_water", "woodland_air", "freshwater"]`). Keep `where` strictly concrete `places` (a happening still begins at a concrete place or water zone).
+   - In `tools/venus_diviner.py` (`resolve_sensing` + `checks`):
+     - Strip placeholder/unsensed rows where `edge` (trimmed, case-insensitive) is empty or in `{"null", "none", "n/a", "nothing", "-"}` **or** `what` (trimmed, case-insensitive) is empty/`"null"`/`"none"` or explicitly reports absence (`"nothing is perceptible"`, `"nothing can be sensed"`, `"nothing reaches"`, `"not perceptible"`, `"cannot be sensed"`, `"imperceptible"`). Log stripped rows in `checks["stripped_unsensed_places"]` (only flag a problem if stripping leaves a happening with `how_it_can_be_sensed == []`, which `sensed_from_nowhere` catches).
+     - Keep compact reach entries intact inside `divination.json` (and log `checks["expanded_reaches"]` showing which places each reach expanded to) so `narrator.resolve` stays compact too.
+   - In `tools/venus_narrator.py`:
+     - Widen `sensed_by_place[].from` enum to `[*places, *reaches]`.
+     - Use `venus_reach.expand_sensing(h["how_it_can_be_sensed"], places, vantage=...)` in Catching (`_sensed_places`), `_answer_destinations`, and resident/context checks (and anywhere else that checks which concrete places a happening reaches: `venus_context.py` deep-only Anglerfish check and happening reach lists, `venus_chronicler.py`, `venus_continuity_checks.py`, `venus_night.py`).
+     - In turn-effect calculation & `enforce_turn_effects`:
+       - Turns that keep the current footprint (`hides`, `deepens`, `reveals`, `fades`, `misleads`, `warms`, `plays along`, `becomes ordinary`, `gets in the way`, `lingers into the next night`) keep the happening's existing compact `from` keys (so a `"sky"` or `"woodland_air"` happening stays 1 entry to update, not 10–15).
+       - Turns that add a place (`echoes`, `is shared`, `turns toward whoever approached`, `answers`) keep existing `from` keys and pick a destination concrete place **not already covered by `expand_sensing`** (re-rolling if none qualifies, per §19).
+       - `shifts` replaces with 1 concrete neighbouring place; `offers itself` centers at the engaged concrete place.
+       - Preserve backwards compatibility with all existing saved episodes whose `how_it_can_be_sensed` / `sensed_by_place` contain only concrete place names.
+3. **Render the shared reaches in the Diviner's map block (`tools/venus_context.py`):** Include `[places_reach] reaches_intro` and one `[places_reach] reach` line per entry in `places.toml` `[_reaches]` right above the place list so Gemma sees every shared reach ID (`sky`, `lake_surface`, `deep_water`, `woodland_air`, `freshwater`) alongside the places.
+4. **Unit tests:**
+   - `expand_sensing`: expands `sky`, `woodland_air`, and `freshwater` to their exact matching places (keeping `The Toolshed` and `The Root Hollow` insulated, and keeping `The Deep` / `The Water's Surface` out of `woodland_air` and `freshwater`), applies `[reach_vantage]` framing for `through_window`/`in_gaps`/`distant`/`looking_down`, enforces edge-only on `refracted`/`from_below` (`The Deep`), and lets explicit place entries override reach expansion.
+   - Placeholder stripping: `"nothing is perceptible"` + `"edge": "null"` rows are stripped and logged while valid rows remain; an all-placeholder happening trips `sensed_from_nowhere`.
+   - `narrator.resolve` turn effects with a `"sky"` or `"woodland_air"` happening: `hides`/`deepens` keep compact reach keys, `echoes` picks an uncovered concrete place, and Catching delivers the expanded sensing to open places while insulating `The Toolshed` / `The Root Hollow`.
+
+**Verbatim Gemma-facing text (all Diviner-facing strings verified free of `"tonight"`):**
+
+1. **`prompts/block-text.toml` (`[places_reach]` additions & new `[reach_vantage]` table):**
+   ```toml
+   [places_reach]
+   # The diviner's map of what each place is open to (from the world's places.toml).
+   intro = "Use this map when deciding which places or shared reaches a happening touches:"
+   reaches_intro = "Shared reaches (use these in `how_it_can_be_sensed` for happenings carried across open sky, water, or woodland air—code extends them automatically to every open place, leaving sheltered spots insulated):"
+   reach = "- **`{id}`** — {description}"
+   place = "- **{place}** — Open to: {open_to}. Neighbours: {neighbours}."
+
+   [reach_vantage]
+   # Natural vantage cues code places on non-direct reach expansions (venus_reach.expand_sensing).
+   through_window = "Through the glass: {what}"
+   in_gaps = "Through gaps in the canopy: {what}"
+   distant = "Carrying from farther off: {what}"
+   looking_down = "Down through the dark water: {what}"
+   from_below = "Felt from the water's surface far above: {edge}"
+   refracted = "Refracted down through the water from above: {edge}"
+   ```
+
+2. **`prompts/roles/diviner-job.md` — replace `how_it_can_be_sensed` bullet (line 53):**
+   ```markdown
+     - `how_it_can_be_sensed`: where this happening actually reaches, guided by what each place is open to.
+       - For a **local or sheltered happening** (inside The Study, The Toolshed, The Grotto, The Overgrown Glasshouse, The Root Hollow, or a single woodland or shoreline nook), name **only** the 1–4 concrete places it directly reaches—simply leave out every place it does not reach (never list a place just to say nothing is perceptible there, and never write `"null"` as an `edge`; code handles faint neighbour-edge catches outside its direct reach automatically).
+       - For a **wide happening carried across open sky, water, or woodland air**, use the matching shared reach name in `from`—**`sky`**, **`lake_surface`**, **`deep_water`**, **`woodland_air`**, or **`freshwater`**—and let code extend it across every place open to that medium while keeping sheltered spots insulated. Add a separate concrete place entry alongside a reach only when one specific spot catches it in a distinct way (such as through the Study telescope, against the dock pilings, or down in The Deep).
+       - For each entry, write `what` (what meets someone paying attention there, in sight, sound, touch, smell, or taste) and `edge` (a pure, ambiguous sensory fragment through one sense—plain sensation like `"a rhythmic tapping, like rain"`, never meta-phrasing like `"might be mistaken for rain"`). Describe what reaches the place or reach, not who is there: residents choose where they go in this episode, and each is told only what reaches them.
+   ```
+
+3. **`prompts/roles/narrator-resolve.md` — update `sensed_by_place` bullet (line 34):**
+   ```markdown
+     - `sensed_by_place`: array of `{ "from": place_or_reach, "what": full_text, "edge": edge_text }` covering the exact places or shared reaches (`sky`, `lake_surface`, `deep_water`, `woodland_air`, `freshwater`) listed in that happening's rolled turn effect above. Code extends shared reaches across open places, enforces which places a happening reaches, whether `fades` ends it, and whether `hides` restricts it to `edge`-only—your job is to write fresh, concrete sensory text (`what` and `edge`) matching how the rolled turn reshaped it (whether eerie, warm, playful, ordinary, stubborn, or inviting).
+   ```
+
+---
+
+### 23.2 Resident `world_knowledge`: protect starting home facts from `attach_experience` (structural + prompt)
+
+**Why:** Across `s18-resident` Ep 1–3, `world_knowledge.attach_experience` fired 16 times—every single time attaching new episode happenings (or paraphrases of the baseline itself) onto starting seed lines (`#1` housemates, `#2` potted seedling, `#3` Venus/deep glow), because those were the only numbered lines in `world_knowledge`. Also, Inkblob Ep 3 attached a contradicting beat onto a comforting Cat `way` where `revise` belonged.
+
+**Code requirements for Codex (`tools/venus_growth_contract.py`, `prompts/block-text.toml`):**
+1. **Identify untouched baseline starting-home lines:** On `world.knowledge`, any line whose `sheet_line_evidence(history, "world_knowledge", lines)` entry is empty (no prior `append`, `promote`, or `revise` record in `growth_history`) is an untouched starting home fact from the character's seed sheet. *(If a starting home fact is ever genuinely `revise`d—e.g. the potted seedling buds or moves—it gains a `revise` history record and behaves as a living line from then on.)*
+2. **Mark baseline lines read-only for attachment in Growth input (`sheet_with_evidence`):** Render untouched baseline `world.knowledge` entries with the concise `[chronicler] baseline_home_fact_label` cue (e.g., `{"text": line, "note": baseline_home_fact_label}` or matching the existing Growth-only view shape) while preserving unbroken 1-based numbering so `revise` still works if home itself genuinely changes.
+3. **Reject `world_knowledge.attach_experience` on untouched baseline lines (`validate_growth_reply`):** When `world_knowledge.attach_experience` targets an index whose `world.knowledge` line is an untouched starting home fact, return a retry error using `[chronicler] attach_baseline_home_fact` (`{index}`, `{text}`, `{name}`). Keep `revise` allowed (and keep existing seedling-removal protection intact).
+4. Add unit tests confirming: (a) `world_knowledge.attach_experience` on an untouched seed line is rejected with the retry message; (b) `world_knowledge.revise` on a seed line still succeeds; (c) `world_knowledge.attach_experience` on an episode-acquired (`append`/`promote`/`revise`) line succeeds.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[chronicler]`):**
+   ```toml
+   baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
+   attach_baseline_home_fact = "Line {index} ({text}) is a steady starting fact of {name}'s home, not an impression picked up on a night, so it does not need tonight's moments pinned to it. Drop this `attach_experience`: if tonight stirred a fresh wondering about the lake, house, or sky, start a `world_hunch` note in `developing_notes`; if it was a passing moment, park it in `set_aside` (`passing_one_off`)."
+   ```
+
+2. **`prompts/roles/chronicler-growth-resident.md` — replace `Check each existing sheet line against tonight` (lines 19–22):**
+   ```markdown
+   - **Tend existing lived lines before adding new ones:** Scan the numbered lines already in `world_knowledge`, `emergent_traits`, and relationship `ways`—skipping steady starting facts of home (marked as starting home facts, such as who you live beside, the potted seedling, or the star and lake glow) unless that part of home itself genuinely changed:
+     - If tonight echoed an earlier lived belief, habit, or way of meeting without changing its shape, use `attach_experience` (or `ways_attach_experience`) on its 1-based number to add tonight's concrete beat—no need to retype the line with `revise`.
+     - If tonight went differently, tangled, or unsettled an earlier impression, stance, or way of meeting—even a warm bond turning prickly for a night—use `revise` (or `ways_revise`) to show how it shifted, rather than `attach_experience`. Use `remove` (`ways_remove`) only when {name} has plainly outgrown or disproved a lived line (never remove starting facts of home).
+     - If tonight did not really touch a line, leave it quietly as it is.
+   ```
+
+3. **`prompts/roles/chronicler-growth-resident.md` — replace `world_knowledge` bullet (line 30):**
+   ```markdown
+   - **`world_knowledge`** (`append`, `attach_experience`, `revise`, `remove`): What {name} has come to believe, suppose, or take away about how this world works—written in {name}'s voice in **second person (`you`/`your`, never `I`/`me`/`my`; refer to other residents as `they`/`them`/`their`, never `it`/`its`)** and **past tense** for anything met on a night (e.g., *"You noticed the porch boards fell quiet whenever the mist pooled thick"*, *"You came to suspect the humming beneath the dock answered the light above"*). Keep present tense only for steady starting facts of home (such as who lives beside you, the seedling on the sill, or the steady features of your own surroundings), and leave those starting home facts untouched unless that part of home itself genuinely changed—never pin ordinary night events onto them with `attach_experience`. Every belief here is {name}'s own impression and can shift or turn out wrong on a later night. Do **not** turn a single passing sound, shadow, or weather into a standing rule about what the world `"can"` do: park an unsettled first-night wondering in `developing_notes` (`related_fields: ["world_hunch"]`), or set a truly one-off moment aside in `set_aside` (`passing_one_off`). Use `remove` (`{index, experiences}`) when {name} has outgrown or disproved a belief (never remove starting facts of home).
+   ```
+
+---
+
+### 23.3 Reorder `developing_notes` (`append_experience` before `start`) in Resident & World Growth
+
+**Why:** Across `s18-resident` Ep 1–3, residents started `16` fresh `developing_notes` and extended `0` (`append_experience = 0`), splitting related threads (e.g., Axolotl opening separate Ep 2 and Ep 3 notes for thumping/buzzing in the water). Per `docs/gemma-tuning-guide.md`, putting `start` first in both the JSON schema and prompt bullets biases Gemma to open new notes before scanning active ones.
+
+**Code requirements for Codex:**
+- **`tools/venus_developing_notes.py`:** Reorder `OPERATIONS = ("append_experience", "start", "promote", "set_status")` and `edit_schema()` properties so **`append_experience` precedes `start`** (keeping `LEGACY_OPERATIONS` compatible with saved archives in any key order).
+- **`tools/venus_world_passes.py`:** Reorder `NOTE_OPERATIONS = ("append_experience", "start", "promote", "set_status")` and `notes_schema()` properties so **`append_experience` precedes `start`**.
+- Update empty draft helpers in `tools/venus_chronicler.py` and `tools/venus_world_passes.py` to match the new key order, and verify raw schema property order in tests.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/roles/chronicler-growth-resident.md` — replace `developing_notes` header and first two sub-bullets (lines 44–50):**
+   ```markdown
+   - **`developing_notes`** (`append_experience`, `start`, `promote`, `set_status`): Your private working notes for slow threads in {name}'s personality shifts, relationships, or unsettled hunches about the world that are still taking shape across episodes. Code preserves untouched active notes and supplies them next episode.
+     - `append_experience`: `{id, experiences_append, optional related_fields, optional related_residents}` — **check your active notes first**. Whenever tonight touches the same place, sensation, bond, or private wondering as a living note (or a quiet note you already read in full via `search_quiet_notes`), add tonight's concrete beat here so the thread deepens in one place rather than splitting into duplicate notes. Code keeps the note's original text and full chronological trail intact. On an `emergent_traits` note, add tonight's episode **only** when {name} again showed that acquired shift—something concrete in what they chose, paused for, lingered over, or did differently beyond their starting temperament. A familiar species reflex may appear in the same scene as context (record the shift in choice or response as the evidence), but if only the built-in reflex recurred, leave the note untouched and park the reflex in `set_aside` under `familiar_seed_reflex`.
+     - `start`: `{text, related_fields, related_residents, experiences_append}` to begin a genuinely distinct new thread when no active note already carries it, written in second person (`you`/`your`) and past tense from {name}'s perspective. `related_fields` chooses from `emergent_traits`, `world_hunch`, and `relationship_updates` (never combine `emergent_traits` and `world_hunch` on the same note). Include at least one eligible slug in `related_residents` if and only if `relationship_updates` is listed (otherwise `[]`).
+       - Use `world_hunch` for an open wondering, suspicion, or private guess about the lake, sky, house, or odd phenomena that is not yet a settled belief.
+       - Never start a note for a built-in species startle reflex (park it in `set_aside` under `familiar_seed_reflex`).
+   ```
+   - Update empty JSON example (line 79) so `"developing_notes":{"append_experience":[],"start":[],"promote":[],"set_status":[]}` matches schema order.
+   - Replace `**Before you write:**` closing line (line 98):
+     ```markdown
+     **Before you write:** Step inside {name}'s body, cadence, and private logic, writing consistently in **second person (`you`/`your`)**. Glance first at any lived (non-baseline) sheet lines tonight echoed (`attach_experience`), unsettled (`revise`), or outgrew (`remove`), leaving starting home facts alone unless home itself changed. Then scan `## Your private active developing notes` first—if tonight touches an existing wondering, bond, or budding habit, deepen it with `append_experience` before starting a new note, and use `promote` only when an eligible note's full trail genuinely holds together. Park built-in species startles and passing one-offs in `set_aside`; leave `regard: null`, `closeness_delta: null`, and `form_vocabulary` empty unless something genuinely shifted.
+     ```
+
+2. **`prompts/roles/chronicler-growth-world.md` — replace `world_developing_notes` header and first two sub-bullets (lines 23–25):**
+   ```markdown
+   - **`world_developing_notes`** (`append_experience`, `start`, `promote`, `set_status`): Your working threads for recurring images, rhythms, or crossings that still need more experience or review before they can become `emerging_themes`.
+     - `append_experience`: `{"id": "<supplied-note-id>", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` — **check active notes first**. Whenever this episode adds a new beat to an existing recurring image, crossing, or rhythm, deepen that living note here rather than splitting the thread across fresh notes.
+     - `start`: `{"text": "...", "experiences_append": [{"episode_id": "...", "experience": "..."}]}` for a genuinely distinct new recurring thread when no active note already carries it, written in past tense and concrete lakeside prose.
+   ```
+   - Update both JSON examples in `prompts/roles/chronicler-growth-world.md` (lines 46 and 51) so `"world_developing_notes"` lists `"append_experience"` before `"start"`.
+
+---
+
+### 23.4 Diviner polish: clear `clear_crisp` sky & non-binary `what_it_leaves_open`
+
+**Why:** On both `s20-m1-base6-r0` Ep 1 and `s20-m4-map18-r0` Ep 1, rolled `clear_crisp` weather still pulled in *"a low, creeping mist"* or *"thick with slow-moving Venusian cloud bands"* under heavy Ep 1 currents. And across `m1` + `m4` Ep 1, 8 of 9 happenings wrote `what_it_leaves_open` as a `"Whether X or Y"` either/or fork (triggered by the old negative rule *"rather than a pair of competing explanations"*).
+
+**Verbatim Gemma-facing text (no code changes needed; both verified free of `"tonight"`):**
+
+1. **`prompts/block-text.toml` (`[episode_sky]` `weather_clear_crisp`):**
+   ```toml
+   weather_clear_crisp = "Clear, crisp air — a wide, unclouded sky with no mist, haze, or cloud bands; sharp reflections on the dark water, clean scents off the pine needles and wet boards, and cool unhurried stillness."
+   ```
+
+2. **`prompts/roles/diviner-job.md` — replace `what_it_leaves_open` bullet (line 54):**
+   ```markdown
+     - `what_it_leaves_open`: one small, concrete curiosity left hanging in the air—something a resident might poke at, test, share, keep, or quietly wonder about (for instance, where a stray scent is drifting from, what happens if a paw or tentacle nudges the bead, or what might turn up by morning). Let it stay genuinely open and match the happening's own scale—light and everyday for a homely or playful event, quiet and unhurried for a strange one—never an either/or fork like *"Whether it is X or Y"*.
+   ```
+
+

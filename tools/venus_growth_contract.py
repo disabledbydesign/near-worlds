@@ -120,7 +120,9 @@ def blank_new_relationship(relationship: dict, existing: dict) -> bool:
             and relationship.get("closeness_delta") is None and not any(ways_edits(relationship).values()))
 
 
-def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str]) -> list[str]:
+def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str, targets: set[str], *,
+                    history: list[dict] | None = None, name: str | None = None,
+                    block_text: dict | None = None) -> list[str]:
     errors: list[str] = []
     def numbered(value: Any, current: list, label: str, removable: bool, list_name: str,
                  op_names: dict[str, str] | None = None) -> None:
@@ -151,11 +153,22 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                                                          len(current), touched, list_name=list_name, single=True))
         errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
                                                        list_name=list_name, op_names=names))
-    numbered(obj.get("world_knowledge"), (character.get("world") or {}).get("knowledge") or [], "world_knowledge", True,
+    knowledge = (character.get("world") or {}).get("knowledge") or []
+    numbered(obj.get("world_knowledge"), knowledge, "world_knowledge", True,
              "The numbered `world.knowledge` list")
     wk = obj.get("world_knowledge") if isinstance(obj.get("world_knowledge"), dict) else {}
-    errors.extend(seedling_errors(resident, (character.get("world") or {}).get("knowledge") or [],
-                                  revise=wk.get("revise"), remove=wk.get("remove")))
+    attachments = wk.get("attach_experience")
+    if isinstance(attachments, list) and attachments:
+        import venus_context as vctx
+
+        evidence = sheet_line_evidence(history, "world_knowledge", knowledge)
+        for item in attachments:
+            index = item.get("index") if isinstance(item, dict) else None
+            if type(index) is int and 1 <= index <= len(knowledge) and not evidence[index - 1]:
+                labels = (block_text or vctx.load_block_text())["chronicler"]
+                errors.append(labels["attach_baseline_home_fact"].format(
+                    index=index, text=knowledge[index - 1], name=name or character.get("name") or resident))
+    errors.extend(seedling_errors(resident, knowledge, revise=wk.get("revise"), remove=wk.get("remove")))
     numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True,
              "The numbered `emergent_traits` list")
     traits = obj.get("emergent_traits")
@@ -256,11 +269,13 @@ def validate_schema(value: Any, schema: dict, path: str = "response") -> list[st
 
 
 def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, episode: int,
-            allowed: set[str], targets: set[str], visible_quiet_ids: set[str]) -> dict:
+            allowed: set[str], targets: set[str], visible_quiet_ids: set[str],
+            history: list[dict] | None = None, name: str | None = None, block_text: dict | None = None) -> dict:
     """Build a private, repeatable preview from original state and one complete draft."""
     import venus_developing_notes as note_store
     import venus_resident_map as resident_map
-    errors = validate_growth(draft, allowed, character, resident, targets)
+    errors = validate_growth(draft, allowed, character, resident, targets,
+                             history=history, name=name, block_text=block_text)
     if errors:
         raise ValueError("; ".join(errors))
 
@@ -357,7 +372,7 @@ def resident_visible_sheet(character: dict) -> dict:
     return visible
 
 
-def sheet_line_evidence(history: list[dict], field: str, lines: list[str]) -> list[dict]:
+def sheet_line_evidence(history: list[dict] | None, field: str, lines: list[str]) -> list[dict]:
     """Rebuild the evidence for current lines from private history."""
     def merge(*lists: list) -> list[dict]:
         merged = []
@@ -368,7 +383,7 @@ def sheet_line_evidence(history: list[dict], field: str, lines: list[str]) -> li
         return merged
 
     by_text: dict[str, dict] = {}
-    for record in history:
+    for record in history or []:
         if not isinstance(record, dict) or record.get("field") != field:
             continue
         change = record.get("change")
@@ -382,7 +397,10 @@ def sheet_line_evidence(history: list[dict], field: str, lines: list[str]) -> li
             prior = by_text.get(text, {})
             by_text[text] = {**prior, "experiences": merge(prior.get("experiences", []), own)}
         elif op == "attach_experience" and before:
-            prior = by_text.setdefault(vtargets.normalize_text(before[0]), {})
+            original = vtargets.normalize_text(before[0])
+            if field == "world_knowledge" and original not in by_text:
+                continue  # Old attachments alone do not establish a lived line.
+            prior = by_text.setdefault(original, {})
             prior["experiences"] = merge(prior.get("experiences", []), own)
         elif op in ("revise", "consolidate") and before:
             prior = [by_text.pop(vtargets.normalize_text(line), {}) for line in before]
@@ -404,7 +422,9 @@ def sheet_with_evidence(character: dict, history: list[dict], ctx: dict) -> dict
 
     def shown(field: str, lines: list[str]) -> list:
         return [vctx.chronicler_evidence_item(ctx, {"text": line, "experiences": evidence["experiences"]},
-                                             revision=evidence.get("revision")) if evidence else line
+                                             revision=evidence.get("revision")) if evidence else
+                {"text": line, "note": vctx._t(ctx, "chronicler.baseline_home_fact_label")}
+                if field == "world_knowledge" else line
                 for line, evidence in zip(lines, sheet_line_evidence(history, field, lines))]
 
     sheet = resident_visible_sheet(character)

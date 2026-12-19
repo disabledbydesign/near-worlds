@@ -608,6 +608,11 @@ def _gen_seed_full_diviner(ctx: dict) -> tuple[str, str, dict]:
 def _gen_places_reach_diviner(ctx: dict) -> tuple[str, str, dict]:
     places_toml = {k: v for k, v in ctx["places_toml"].items() if not k.startswith("_")}
     lines = [_t(ctx, "places_reach.intro")]
+    reaches = ctx["places_toml"].get("_reaches", {})
+    if reaches:
+        lines.append(_t(ctx, "places_reach.reaches_intro"))
+        lines.extend(_t(ctx, "places_reach.reach", id=ident, description=description)
+                     for ident, description in reaches.items())
     for place, info in places_toml.items():
         lines.append(_t(
             ctx, "places_reach.place",
@@ -1220,12 +1225,18 @@ def _gen_anglerfish_deep_sight(ctx: dict) -> tuple[str, str, dict]:
         raise KeyError("context-map.toml [blocks.anglerfish_deep_sight] needs `place`")
     deep_items = []
     for h in divination.get("happenings", []):
-        deep_senses = [s for s in h.get("how_it_can_be_sensed", []) if s.get("from") == deep_place]
+        entries = h.get("how_it_can_be_sensed") or []
+        deep_senses = [s for s in venus_reach.expand_sensing(entries, ctx["places_toml"],
+                       vantage=ctx["block_text"]["reach_vantage"]) if s["from"] == deep_place]
         if deep_senses:
+            what = deep_senses[0]["what"].strip()
+            if deep_place in venus_reach.edge_only_places(entries, ctx["places_toml"]):
+                deep_items.append(what)
+                continue
             deep_items.append(_t(
                 ctx, "deep_sight.item",
                 cosmology=h.get("woven_into_the_cosmology", "").strip(),
-                what=deep_senses[0].get("what", "").strip(),
+                what=what,
             ))
     if not deep_items:
         return "", f"divination.json (no happenings reach {deep_place})", {"count": 0}
@@ -1699,7 +1710,8 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
     lines.append("")
     lines.append("### Active happenings")
     for h in nd.get("active_happenings") or []:
-        places = ", ".join(s["from"] for s in h.get("how_it_can_be_sensed") or [])
+        places = ", ".join(s["from"] for s in venus_reach.expand_sensing(
+            h.get("how_it_can_be_sensed") or [], ctx["places_toml"]))
         lines.append(f"- **{h['name']}** (reaches: {places})")
     lines.append("")
     lines.append("### Residents' intentions this round")
@@ -1844,6 +1856,8 @@ def _numbered_chronicler_items(ctx: dict, items: list[str], soft_threshold: int,
     out = []
     for idx, (item, source) in enumerate(zip(items, sources), 1):
         out.append(f"{indent}{idx}. {item}")
+        if field == "world_knowledge" and not source:
+            out.append(indent + _t(ctx, "chronicler.baseline_home_fact_label"))
         if source:
             revision = source.get("revision") or {}
             recent, earlier, omitted = chronicler_evidence(ctx, source["experiences"], earlier=revision.get("experiences") or [])
@@ -2302,6 +2316,7 @@ def assemble_context(
     narrator_data: dict | None = None,
     chronicler_data: dict | None = None,
     perspective_mode: str | None = None,
+    topside_cues: dict[str, str] | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -2353,6 +2368,13 @@ def assemble_context(
         fills["{name's}"] = display_name(full_name) + "'s"
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
+    protected = {}
+    if resident_id == "anglerfish" and role in ("resident", "resident_chronicler"):
+        deep_place = cmap["blocks"].get("anglerfish_deep_sight", {}).get("place")
+        for happening in (divination or {}).get("happenings") or []:
+            protected.update(venus_reach.topside_sensing(
+                happening.get("how_it_can_be_sensed") or [], places_toml, deep_place))
+        protected.update(topside_cues or {})
     withheld: list[str] = []
 
     gen_ctx: dict[str, Any] = {
@@ -2477,6 +2499,8 @@ def assemble_context(
                 continue
             raise ValueError(f"Required block {block_id!r} rendered empty in {context_name!r}")
 
+        if kind == "generator":
+            body = venus_reach.withhold_topside(body, protected)
         full_block_text = f"{heading}\n\n{body.strip()}" if heading else body.strip()
         rendered_blocks.append(RenderedBlock(
             block_id=block_id,

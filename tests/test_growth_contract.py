@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import venus_growth_contract as growth
@@ -14,6 +15,54 @@ def _response():
     return {"world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
             "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
             "form_vocabulary": {"append": [], "revise": []}, "relationship_updates": []}
+
+
+def test_starting_home_line_cannot_take_attachments_but_can_be_revised():
+    import venus_context as context
+
+    line = "You share the sill with a seedling."
+    character = {"world": {"knowledge": [line]}}
+    labels = context.load_block_text()
+    ctx = {"block_text": labels, "block_text_used": set()}
+    evidence = [{"episode_id": "episode-002", "experience": "You saw a leaf unfurl."}]
+    attachment = {"index": 1, "experiences": evidence}
+    draft = _response()
+    draft["world_knowledge"]["attach_experience"] = [attachment]
+    retry = labels["chronicler"]["attach_baseline_home_fact"].format(index=1, text=line, name="the Cat")
+    legacy = {"field": "world_knowledge", "operation": "attach_experience",
+              "before": [line], "change": attachment}
+    for history in (None, [], [legacy]):
+        assert growth.validate_growth(draft, {"episode-002"}, character, "cat", set(),
+                                      history=history, name="the Cat") == [retry]
+        assert growth.sheet_with_evidence(character, history, ctx)["world"]["knowledge"] == [
+            {"text": line, "note": labels["chronicler"]["baseline_home_fact_label"]}]
+        with pytest.raises(ValueError, match="steady starting fact"):
+            growth.preview(character, [], draft, resident="cat", episode=2, allowed={"episode-002"},
+                           targets=set(), visible_quiet_ids=set(), history=history, name="the Cat")
+    draft["world_knowledge"]["attach_experience"] = []
+    draft["world_knowledge"]["revise"] = [{"replace": [1], "text": "The seedling unfurled a leaf.", "experiences": evidence}]
+    assert growth.validate_growth(draft, {"episode-002"}, character, "cat", set()) == []
+    draft["world_knowledge"]["revise"] = []
+    draft["world_knowledge"]["remove"] = [attachment]
+    assert growth.validate_growth(draft, {"episode-002"}, character, "cat", set()) == [
+        "cannot remove foundational seedling knowledge"]
+
+
+@pytest.mark.parametrize("operation", ["append", "promote", "revise"])
+def test_episode_acquired_world_knowledge_can_take_attachments(operation):
+    line = "You thought the rail held the warmth."
+    character = {"world": {"knowledge": ["You share the sill with a seedling.", line]}}
+    evidence = [{"episode_id": "episode-002", "experience": "You touched the warm rail."}]
+    history = [{"field": "world_knowledge", "operation": operation,
+                "before": ["You thought the rail always cooled."] if operation == "revise" else [],
+                "change": {"text": line, "experiences": evidence}}]
+    draft = _response()
+    draft["known_places"] = {"append": [], "revise": []}
+    draft["developing_notes"] = {op: [] for op in ("append_experience", "start", "promote", "set_status")}
+    draft["world_knowledge"]["attach_experience"] = [{"index": 2, "experiences": evidence}]
+    assert growth.validate_growth(draft, {"episode-002"}, character, "cat", set(), history=history) == []
+    assert growth.preview(character, [], draft, resident="cat", episode=2, allowed={"episode-002"},
+                          targets=set(), visible_quiet_ids=set(), history=history)["character"]["world"]["knowledge"][1] == line
 
 
 def test_remove_is_supported_by_original_number_and_requires_visible_source():

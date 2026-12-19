@@ -52,7 +52,8 @@ def run(caller, scope, schema, opts):
     return chronicler._growth_with_history(
         caller, "growth.cat", [{"role": "system", "content": "CAT_CONTEXT"},
                                {"role": "user", "content": "Return JSON."}], schema, scope,
-        lambda obj, allowed: growth.validate_growth(obj, allowed, opts["character"], "cat", opts["targets"]),
+        lambda obj, allowed: growth.validate_growth(obj, allowed, opts["character"], "cat", opts["targets"],
+                                                    history=scope.get("growth_history"), name=opts.get("name")),
         resident_options=opts)
 
 
@@ -86,6 +87,23 @@ def test_mixed_lookup_and_incremental_review(monkeypatch):
     assert opts["result"]["character"]["personality"]["emergent_traits"] == ["You approach slowly."]
     assert opts["result"]["developing_notes"][0]["status"] == "active"
     assert (character, notes) == original
+
+
+def test_verify_rejects_attachment_to_starting_fact_and_preserves_the_draft(monkeypatch):
+    character, _, scope, schema, opts = setup_resident(monkeypatch)
+    line = "You share the sill with a seedling."
+    character["world"]["knowledge"] = [line]
+    opts["name"] = "the Cat"
+    first = empty_reply()
+    first["world_knowledge"]["append"] = [{"text": "You noticed the rail went quiet.", "experiences": TWO_EPISODES[1:]}]
+    invalid = empty_reply()
+    invalid["world_knowledge"]["attach_experience"] = [{"index": 1, "experiences": TWO_EPISODES[1:]}]
+    caller, calls = scripted(first, invalid, empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    retry = context.load_block_text()["chronicler"]["attach_baseline_home_fact"].format(
+        index=1, text=line, name=opts["name"])
+    assert retry in calls[-1][1][-1]["content"]
+    assert result["world_knowledge"] == first["world_knowledge"]
 
 
 def test_legacy_world_knowledge_note_can_be_quieted_after_promotion_in_review(monkeypatch):
@@ -138,10 +156,10 @@ def test_growth_prompt_carries_the_three_note_operations():
     fragments = [line.replace("Quieting a promoted or spent note", "Quieting a spent or relationship note") for line in fragments]
     for line in fragments:
         assert line in prompt.splitlines()
-    assert "**`developing_notes`** (`start`, `append_experience`, `promote`, `set_status`)" in prompt
+    assert "**`developing_notes`** (`append_experience`, `start`, `promote`, `set_status`)" in prompt
     assert "(`append`, `revise`): Your private working notes" not in prompt
     assert "developing_notes.revise" not in prompt and "Quieting a note (`revise`" not in prompt
-    assert '"developing_notes":{"start":[],"append_experience":[],"promote":[],"set_status":[]}' in prompt
+    assert '"developing_notes":{"append_experience":[],"start":[],"promote":[],"set_status":[]}' in prompt
     assert '"developing_notes":{"append":[],"revise":[]}' not in prompt
     assert "8 `world_knowledge`" not in prompt
 
@@ -540,13 +558,16 @@ def test_section_10_examples_remain_after_promotion_review_update():
     # Section 17 supersedes the promotion instructions, eligibility labels, and adds required `set_aside`.
     assert not any(line.startswith("- **Route tentative first-episode trait") for line in resident)
     expected_promote_example = '{"set_aside":[],' + blocks[7][1:]
+    expected_promote_example = expected_promote_example.replace(
+        '"world_developing_notes":{"start":[],"append_experience":[]',
+        '"world_developing_notes":{"append_experience":[],"start":[]')
     assert expected_promote_example in world
     for index, lines in ((5, world), (9, resident)):
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)
-    assert any("(`start`, `append_experience`, `promote`, `set_status`)" in line for line in world)
+    assert any("(`append_experience`, `start`, `promote`, `set_status`)" in line for line in world)
     first = next(line for line in world if '"open_mysteries":{"append":[{"question":' in line)
-    assert '"world_developing_notes":{"start":[],"append_experience":[' in first and '"promote":[],"set_status":[]}' in first
+    assert '"world_developing_notes":{"append_experience":[' in first and '"start":[],"promote":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
 
@@ -557,7 +578,7 @@ def test_section_22_2_mystery_instructions_are_verbatim():
 
     root = Path(__file__).resolve().parent.parent
     drafts = (root / "docs" / "post-pilot-prompt-drafts.md").read_bytes().replace(b"\r\n", b"\n")
-    section = drafts.split(b"\n### 22.2 ", 1)[1]
+    section = drafts.split(b"\n### 22.2 ", 1)[1].split(b"\n## 23.", 1)[0]
     label, bullet, example = (block for _, block in re.findall(
         rb"^( +)```(?:toml|markdown|json)\n\1([^\n]+)\n\1```$", section, re.M))
     block_text = (root / "prompts" / "block-text.toml").read_bytes().splitlines()
@@ -566,6 +587,8 @@ def test_section_22_2_mystery_instructions_are_verbatim():
         label.decode("utf-8"))["mystery_needs_question"]
     prompt = (root / "prompts" / "roles" / "chronicler-growth-world.md").read_bytes().replace(b"\r\n", b"\n")
     assert bullet in prompt.splitlines()
+    example = re.sub(rb'"world_developing_notes":\{"start":\[\],("append_experience":\[.*?\])(?=,"promote")',
+                     rb'"world_developing_notes":{\1,"start":[]', example)
     assert prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0] == example
 
 
@@ -611,6 +634,9 @@ def test_resident_growth_schema_and_fake_reply_emit_set_aside_first(monkeypatch)
 def test_attachment_uses_original_index_across_rounds(monkeypatch, field):
     character, _, scope, _, opts = setup_resident(monkeypatch)
     character["world"]["knowledge"] = ["You noticed a quiet sill."]
+    origin = {"field": "world_knowledge", "operation": "append",
+              "change": {"text": character["world"]["knowledge"][0], "experiences": TWO_EPISODES[:1]}}
+    scope["growth_history"] = [origin]
     character["personality"]["emergent_traits"] = ["You waited by a quiet sill."]
     character["relationships"] = {"moth": {"regard": "You liked them.", "ways": ["You waited with them."]}}
     opts["targets"] = {"moth"}
@@ -644,8 +670,8 @@ def test_attachment_uses_original_index_across_rounds(monkeypatch, field):
     assert growth.resident_visible_sheet(opts["result"]["character"]) == growth.resident_visible_sheet(character)
     [record] = growth.change_history(character, parsed, episode=6)
     assert record["operation"] == "attach_experience" and record["change"] == attach
-    [sources] = growth.sheet_line_evidence([record], record["field"], record["before"])
-    assert sources["experiences"] == TWO_EPISODES[1:]
+    [sources] = growth.sheet_line_evidence([origin, record], record["field"], record["before"])
+    assert sources["experiences"] == (TWO_EPISODES if field == "world_knowledge" else TWO_EPISODES[1:])
     assert opts["result"]["character"]["relationships"]["moth"]["ways"] == ["You waited with them."]
 
 
@@ -685,12 +711,14 @@ def test_section_18_resident_prompt_matches_approved_blocks():
         return [textwrap.dedent(block) for block in re.findall(
             rf"^[ \t]*\x60\x60\x60{kind}\n(.*?)^[ \t]*\x60\x60\x60", section, re.M | re.S)]
 
-    section_21_1 = draft.split("### 21.1 ", 1)[1].split("### 21.2 ", 1)[0]
-    [append_experience] = blocks(section_21_1, "markdown")
     for block in blocks(section_1, "markdown") + blocks(section_2, "markdown") + blocks(section_2, "json"):
-        approved = re.sub(r"^  - \x60append_experience\x60:.*",
-                          lambda _: "  " + append_experience.rstrip(), block, flags=re.M)
-        assert approved.strip() in prompt
+        if block.startswith(("- **`world_knowledge`**", "- **Check each existing sheet line", "**Before you write:**")):
+            continue  # §23 replaces these blocks.
+        if block.startswith("- **`developing_notes`**"):
+            block = block[block.index("  - `promote`:"):]
+        block = block.replace('"developing_notes":{"start":[],"append_experience":[]',
+                              '"developing_notes":{"append_experience":[],"start":[]')
+        assert block.strip() in prompt
     for key, value in tomllib.loads(blocks(section_1, "toml")[0] + blocks(section_2, "toml")[0]).items():
         assert context.load_block_text()["chronicler"][key] == value
     for mode, block in zip(("multinatural", "situated-knowledge"), blocks(section_3, "markdown"), strict=True):

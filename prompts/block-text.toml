@@ -52,8 +52,19 @@ resident_deep = "This is the first episode recorded in your story. You move thro
 
 [places_reach]
 # The diviner's map of what each place is open to (from the world's places.toml).
-intro = "Use this map when deciding which places a happening reaches:"
+intro = "Use this map when deciding which places or shared reaches a happening touches:"
+reaches_intro = "Shared reaches (use these in `how_it_can_be_sensed` for happenings carried across open sky, water, or woodland air—code extends them automatically to every open place, leaving sheltered spots insulated):"
+reach = "- **`{id}`** — {description}"
 place = "- **{place}** — Open to: {open_to}. Neighbours: {neighbours}."
+
+[reach_vantage]
+# Natural vantage cues code places on non-direct reach expansions (venus_reach.expand_sensing).
+through_window = "Through the glass: {what}"
+in_gaps = "Through gaps in the canopy: {what}"
+distant = "Carrying from farther off: {what}"
+looking_down = "Down through the dark water: {what}"
+from_below = "Felt from the water's surface far above: {edge}"
+refracted = "Refracted down through the water from above: {edge}"
 
 [places_for_resident]
 # Natural-language layout + descriptions from seed section 5 (graph connections stay in places.toml for code).
@@ -123,7 +134,7 @@ phase_predawn = "Predawn — the quietest dark before morning; Venus has just ri
 phase_dawn = "Dawn — pale first light lifting across the shore and reeds; Venus shines as the morning star, beginning to pale."
 
 # Rolled sky-weather cues (given to the Diviner as open sensory weather, not mood).
-weather_clear_crisp = "Clear, crisp air — open sky, sharp reflections on the water, and cool unhurried stillness."
+weather_clear_crisp = "Clear, crisp air — a wide, unclouded sky with no mist, haze, or cloud bands; sharp reflections on the dark water, clean scents off the pine needles and wet boards, and cool unhurried stillness."
 weather_soft_mist = "Soft lakeside mist — low, drifting wisps resting along the reeds, dock planks, and eaves."
 weather_gentle_rain = "Gentle rain — light, steady drops pattering on the roof, leaves, and dark water."
 weather_venusian_bands = "Slow Venusian cloud bands — layered, drifting bands of cloud veiling and uncovering the sky by turns."
@@ -232,6 +243,8 @@ checklist = "- Write in {name}'s own sentence rhythm and imagery above rather th
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]
+baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
+attach_baseline_home_fact = "Line {index} ({text}) is a steady starting fact of {name}'s home, not an impression picked up on a night, so it does not need tonight's moments pinned to it. Drop this `attach_experience`: if tonight stirred a fresh wondering about the lake, house, or sky, start a `world_hunch` note in `developing_notes`; if it was a passing moment, park it in `set_aside` (`passing_one_off`)."
 experiences_omitted_note = "[... {omitted} earlier episodes in history; request via lookup_episodes if needed]"
 # Labels used when assembling chronicler.resident and the world Chronicler pass inputs.
 resident_dossier_intro = "Current character sheet and numbered continuity lists for **{name}** (`{resident_id}.toml`):"

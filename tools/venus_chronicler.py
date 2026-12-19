@@ -1056,10 +1056,17 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
             "a reconstruction of those inputs.\n" + json.dumps(legacy, ensure_ascii=False, indent=1))
 
 
-def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str]) -> list[dict]:
+def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str], places: dict) -> list[dict]:
     """Find linger rolls, including older archives, and their final sensing footprints."""
     by_name = {h["name"]: h for h in divination.get("happenings") or []}
     by_name.update({h["name"]: h for h in ep.get("happenings") or []})
+    reaches = places.get("_reaches", {})
+
+    def footprint(keys) -> list[str]:
+        entries = [{"from": key if key in reaches else vn._normalize_place(key, valid_places)}
+                   for key in keys if key]
+        return [sense["from"] for sense in vreach.expand_sensing(entries, places)]
+
     footprints = {
         name: [sense["from"] for sense in h.get("how_it_can_be_sensed") or []] or [h.get("where")]
         for name, h in by_name.items()
@@ -1076,7 +1083,7 @@ def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str]) ->
     footprints.update({name: effect["places"] for name, effect in (ep.get("closing_turn_effects") or {}).items()})
     return [
         {"name": name, "happening_id": by_name.get(name, {}).get("id"), "turn": vdice.LINGER_TURN,
-         "places": sorted({vn._normalize_place(place, valid_places) for place in footprints.get(name, ()) if place})}
+         "places": sorted(footprint(footprints.get(name, ())))}
         for name in sorted(lingered)
     ]
 
@@ -1087,10 +1094,12 @@ def build_world_chronicler_slice(
     cast: dict[str, dict],
     valid_places: set[str],
     ledger: dict[str, Any],
+    *,
+    places: dict | None = None,
 ) -> dict[str, Any]:
     """Build strictly observable world continuity input (withholding private resident journals except outward deep_signal)."""
     clean_div = _sanitize_divination_for_world_chronicler({**divination, **vdice.episode_sky(ep)}, valid_places)
-    lingering = _lingering_happenings(ep, divination, valid_places)
+    lingering = _lingering_happenings(ep, divination, valid_places, places if places is not None else dict.fromkeys(valid_places, {}))
     ids = {h.get("name"): h.get("id") for h in ep.get("happenings") or []}
     for happening in clean_div.get("happenings") or []:
         happening.pop("woven_into_places_and_residents", None)
@@ -2233,7 +2242,7 @@ def _empty_resident_growth() -> dict[str, Any]:
             "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
             "relationship_updates": [], "known_places": {"append": [], "revise": []},
             "form_vocabulary": {"append": [], "revise": []},
-            "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []}, "_map_allowed": []}
+            "developing_notes": {op: [] for op in vnotes.OPERATIONS}, "_map_allowed": []}
 
 
 def _call_failure(label: str, exc: vdrafts.DraftLoopError, attempts: list[dict[str, Any]]) -> CallFailure:
@@ -2464,6 +2473,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
 
         combined_schema = {**schema, "required": [k for k in schema.get("required", []) if k != "set_aside"]}
         block_text = opts.get("block_text") or vctx.load_block_text()
+        sheet_evidence = {"history": scope.get("growth_history"), "name": opts.get("name"), "block_text": block_text}
         evidence_ctx = {"block_text": block_text, "block_text_used": set(),
                         "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
         existing_relationships = opts["character"].get("relationships") or {}
@@ -2483,7 +2493,8 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             if errors:
                 # Include the same target and evidence errors on shape failures and combined drafts.
                 try:
-                    errors.extend(vgrowth.validate_growth(obj, visible, opts["character"], opts["resident"], opts["targets"]))
+                    errors.extend(vgrowth.validate_growth(obj, visible, opts["character"], opts["resident"],
+                                                          opts["targets"], **sheet_evidence))
                 except (TypeError, ValueError, KeyError, AttributeError):
                     pass
                 try:
@@ -2513,7 +2524,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                     vgrowth.preview(opts["character"], opts["notes"], obj,
                                     resident=opts["resident"], episode=opts["episode"],
                                     allowed=visible, targets=opts["targets"],
-                                    visible_quiet_ids=opts["full_note_ids"])
+                                    visible_quiet_ids=opts["full_note_ids"], **sheet_evidence)
                 except (TypeError, ValueError, KeyError) as exc:
                     errors.append(str(exc))
             return errors
@@ -2551,7 +2562,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             return vgrowth.preview(opts["character"], opts["notes"], obj,
                                    resident=opts["resident"], episode=opts["episode"],
                                    allowed=visible, targets=opts["targets"],
-                                   visible_quiet_ids=opts["full_note_ids"])
+                                   visible_quiet_ids=opts["full_note_ids"], **sheet_evidence)
 
         def preview_resident(obj: dict[str, Any]) -> dict[str, Any]:
             result = full_preview(obj)
@@ -2701,6 +2712,8 @@ def run_chronicler(
     cast = vctx.extract_cast_entries(seed_text)
     all_places = vctx.seed_places_list(seed_text)
     valid_places = set(all_places)
+    places_data = vctx.load_places(wb)
+    reaches = places_data.get("_reaches", {})
     block_text = vctx.load_block_text()
     continuity_settings = config.continuity_settings()
     place_knowledge_cap = continuity_settings["place_knowledge_soft_cap"]
@@ -2713,8 +2726,16 @@ def run_chronicler(
         if h.get("where"):
             h["where"] = vn._normalize_place(h["where"], valid_places)
         for s in h.get("how_it_can_be_sensed") or []:
-            if s.get("from"):
+            if s.get("from") and s["from"] not in reaches:
                 s["from"] = vn._normalize_place(s["from"], valid_places)
+
+    deep_place = vctx.load_context_map()["blocks"]["anglerfish_deep_sight"]["place"]
+    topside_cues = {}
+    for happening in div.get("happenings") or []:
+        topside_cues.update(vreach.topside_sensing(happening.get("how_it_can_be_sensed") or [], places_data, deep_place))
+    for round_log in ep.get("rounds") or []:
+        for update in (round_log.get("resolved") or {}).get("happening_updates") or []:
+            topside_cues.update(vreach.topside_sensing(update.get("sensed_by_place") or [], places_data, deep_place))
 
     chron_dir = ep_dir / "chronicler"
     if chron_dir.exists():
@@ -2738,6 +2759,8 @@ def run_chronicler(
     resident_prompts: dict[str, vctx.AssembledPrompt] = {}
     for res_id in resident_ids:
         r_slice = build_resident_chronicler_slice(ep, res_id, characters, cast, prior_ledger, valid_places=valid_places)
+        if res_id == "anglerfish":
+            r_slice = vreach.withhold_topside(r_slice, topside_cues)
         old_scope = ((prior_ledger.get("continuity") or {}).get("residents") or {}).get(res_id) or {}
         remembered = {other for note in old_scope.get("developing_notes", []) if isinstance(note, dict)
                       for other in note.get("related_residents", [])
@@ -2752,13 +2775,14 @@ def run_chronicler(
             characters_override=characters,
             chronicler_data={**r_slice, "growth_history": old_scope.get("growth_history") or []},
             perspective_mode=perspective_mode,
+            topside_cues=topside_cues,
         )
         resident_prompts[res_id] = p
         _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt.md", p.render_annotated(base_dir=chron_dir))
         _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt-verbatim.txt", p.verbatim)
 
     if reused_world is None:
-        world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger)
+        world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger, places=places_data)
         prior_episodes = ((prior_ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
         prior_episodes = sorted((record for record in prior_episodes if int(record["episode"]) < episode_num),
                                 key=lambda record: int(record["episode"]))
@@ -2809,7 +2833,7 @@ def run_chronicler(
             world_state=prior_ledger.get("world_state") or default_world_state(),
             signal={"active_signal_for_diviner": prior_ledger.get("active_deep_signal"),
                     "pending_reply_for_away_anglerfish": prior_ledger.get("pending_deep_reply")},
-            places=vctx.load_places(wb), residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
+            places=places_data, residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
             recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
             entry_embedder=entry_embedder, episode_slice=world_slice,
             linger_places={place for h in world_slice.get("lingering_happenings") or [] for place in h["places"]})
@@ -3002,7 +3026,9 @@ def run_chronicler(
             for ru in obj.get("relationship_updates") or []:
                 if isinstance(ru, dict) and ru.get("who") not in _targets:
                     errs.append(f"relationship target {ru.get('who')!r} is not in eligible targets {sorted(_targets)}")
-            errs.extend(vgrowth.validate_growth(obj, allowed, characters[_rid], _rid, _targets))
+            errs.extend(vgrowth.validate_growth(obj, allowed, characters[_rid], _rid, _targets,
+                                                history=continuity["residents"][_rid].get("growth_history"),
+                                                name=vctx.display_name(cast[_rid]["name"]), block_text=block_text))
             return errs
 
         map_allowed: set[str] = set()
@@ -3011,7 +3037,8 @@ def run_chronicler(
             embedding_cfg = config.embedding_settings()
             note_embedder = vm.OllamaEmbedder(model=embedding_cfg["model"], url=embedding_cfg["url"],
                                              num_gpu=embedding_cfg["num_gpu"], cache_dir=embedding_cfg["cache_dir"])
-        opts = {"resident": res_id, "episode": episode_num, "character": characters[res_id],
+        opts = {"resident": res_id, "name": vctx.display_name(cast[res_id]["name"]),
+                "episode": episode_num, "character": characters[res_id],
                 "notes": private_notes, "targets": set(r_slice["eligible_relationship_targets"]),
                 "recalled_ids": recalled_ids, "embedder": note_embedder, "block_text": block_text,
                 "set_aside_hint": block_text["world_passes"]["verify_set_aside_hint"],

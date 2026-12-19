@@ -431,9 +431,11 @@ def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', targ
         with tempfile.TemporaryDirectory(dir=out_dir) as temporary:
             world = Path(temporary) / 'world'
             rebuild_world(pilot_dir, world, episode)
-            places = diviner.map_places(world / 'worldbuilding')
+            places_data = vctx.load_places(world / 'worldbuilding')
+            places = [name for name in places_data if not name.startswith('_')]
             saved_div = json.loads((run / 'diviner/divination.json').read_text(encoding='utf-8'))
-            schema = diviner.build_schema(places, venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
+            schema = diviner.build_schema(places, reaches=places_data.get('_reaches', {}),
+                                          venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
     elif role == 'story':
         schema = chronicler.story_chronicler_schema()
     else:
@@ -570,7 +572,8 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         injected = inject_kinds(story, wb, replayed)
         mode = chronicler.check_mode_change(story, confirm_mode_change=False)
         seed = diviner.seed_text(wb / 'seed.md')
-        places = diviner.map_places(wb)
+        places_data = vctx.load_places(wb)
+        places = [name for name in places_data if not name.startswith('_')]
         # Roll the sky first so maps and starting-place counts cannot change it.
         dice, sky = diviner.roll_episode_sky(story, seed=dice_seed, late_night=bool((packet or {}).get('late_night')),
                                              previous_sky=replayed.get(before_episode - 1))
@@ -592,18 +595,20 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         result['dice_seed'] = dice.seed
         _write_json(ep_out / 'dry-run-stub-divination.json', result)
         return result, episode_dice
-    response = caller(messages, diviner.build_schema(places, venus_visible=sky['venus_visible']))
+    response = caller(messages, diviner.build_schema(places, reaches=places_data.get('_reaches', {}),
+                                                     venus_visible=sky['venus_visible']))
     _write_json(ep_out / 'raw-response.json', response)
     try:
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
     terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
-    diviner.resolve_sensing(result)
+    sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
     checks = diviner.check(reading, result, response, settings['num_ctx'], terms, rolled_places=rolled_places)
     result['dice_seed'] = dice.seed
-    _write_json(ep_out / 'checks.json', {**checks, **diviner.prompt_size(messages), 'episode_sky_normalizations': normalizations})
+    _write_json(ep_out / 'checks.json', {**checks, **sensing_checks, **diviner.prompt_size(messages),
+                                       'episode_sky_normalizations': normalizations})
     _write_json(ep_out / diviner.HANDOFF_FILE, result)
     return result, episode_dice
 

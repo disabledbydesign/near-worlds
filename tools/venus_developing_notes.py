@@ -21,7 +21,7 @@ from venus_growth_contract import TRAIT_MIN_EPISODES
 PROMOTION_FIELDS = {"emergent_traits": "emergent_traits", "world_hunch": "world_knowledge"}
 FIELDS = frozenset((*PROMOTION_FIELDS, "relationship_updates"))
 MIXED_PROMOTION_TAGS = "never combine `emergent_traits` and `world_hunch` on the same note"
-OPERATIONS = ("start", "append_experience", "promote", "set_status")
+OPERATIONS = ("append_experience", "start", "promote", "set_status")
 # A reply saved before `promote` existed has only these three.
 LEGACY_OPERATIONS = ("start", "append_experience", "set_status")
 STATUSES = ("active", "quiet")
@@ -40,7 +40,7 @@ def _experience_schema() -> dict:
 
 
 def edit_schema() -> dict:
-    """Schema for the note operations: start, append_experience, promote and set_status."""
+    """Schema for the note operations: append_experience, start, promote and set_status."""
     fields = {"type": "array", "items": {"type": "string", "enum": sorted(FIELDS)}, "minItems": 1, "uniqueItems": True}
     residents = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     experiences = {"type": "array", "items": _experience_schema(), "minItems": 1}
@@ -55,8 +55,8 @@ def edit_schema() -> dict:
               "required": ["id", "status"], "additionalProperties": False}
     promote = {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}},
                "required": ["id", "text"], "additionalProperties": False}
-    return {"type": "object", "properties": {"start": {"type": "array", "items": start},
-                                                "append_experience": {"type": "array", "items": append},
+    return {"type": "object", "properties": {"append_experience": {"type": "array", "items": append},
+                                                "start": {"type": "array", "items": start},
                                                 "promote": {"type": "array", "items": promote},
                                                 "set_status": {"type": "array", "items": status}},
             "required": list(OPERATIONS), "additionalProperties": False}

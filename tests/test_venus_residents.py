@@ -96,14 +96,15 @@ def test_perception_catches_fully_at_the_edge_or_misses():
 
 
 def test_places_reached_carry_full_and_edge_text():
-    reaching = vr.reaching_places([HUM, SILT])
+    reaching = vr.reaching_places([HUM, SILT], {p: {} for p in PLACES})
     assert [i["happening"] for i in reaching["Porch"]] == ["Hum", "Silt"]
     assert reaching["Indoors (The Study)"] == [{"happening": "Hum", "what": "the glass buzzes", "edge": "a tickle in the floor"}]
 
 
 def test_at_most_one_visitor_and_never_a_rare_happening():
     residents = vr.cast(SEED)
-    rolls = vr.chance_visitors(residents, ["The Cat", "The Octopus"], PLACES, vr.reaching_places([HUM]), Dice([20, 20]))
+    reaching = vr.reaching_places([HUM], {p: {} for p in PLACES})
+    rolls = vr.chance_visitors(residents, ["The Cat", "The Octopus"], PLACES, reaching, Dice([20, 20]))
     assert [r["resident"] for r in rolls] == ["The Axolotl", "The Jellyfish"]
     assert [r["visits"] for r in rolls] == [True, False]
 

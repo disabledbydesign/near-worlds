@@ -1,10 +1,90 @@
 """Validate structured place reaches and expand world-entry anchors."""
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
 QUALITIES = frozenset({"direct", "through_window", "in_gaps", "distant", "looking_down", "from_below", "refracted"})
+EDGE_ONLY_QUALITIES = frozenset({"from_below", "refracted"})
+
+
+def _sensing_sources(entries: list[dict], places: dict) -> dict:
+    """Choose the compact source and vantage for each place, in stable order."""
+    reaches = places.get("_reaches", {})
+    sources = {}
+    explicit = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        origin = entry.get("from", "")
+        if not isinstance(origin, str):
+            continue
+        if origin in reaches:
+            for place, info in places.items():
+                if place.startswith("_"):
+                    continue
+                for reach in info.get("reaches", []):
+                    if reach["id"] != origin:
+                        continue
+                    quality = reach["quality"]
+                    if quality == "direct" or sources.get(place, (None, None))[1] != "direct":
+                        sources[place] = (entry, quality)
+        elif origin in places and not origin.startswith("_"):
+            explicit[origin] = (entry, "direct")
+    return {**sources, **explicit}
+
+
+def expand_sensing(entries: list[dict], places: dict, *,
+                   vantage: dict[str, str] | None = None) -> list[dict]:
+    """Resolve compact sensing to one concrete cue per place."""
+    expanded = []
+    for place, (entry, quality) in _sensing_sources(entries, places).items():
+        edge = entry.get("edge", "")
+        what = edge if quality in EDGE_ONLY_QUALITIES else entry.get("what", "")
+        if quality != "direct" and vantage and quality in vantage:
+            what = vantage[quality].format(what=what, edge=edge)
+        expanded.append({"from": place, "what": what, "edge": edge})
+    return expanded
+
+
+def edge_only_places(entries: list[dict], places: dict) -> set[str]:
+    return {place for place, (_, quality) in _sensing_sources(entries, places).items()
+            if quality in EDGE_ONLY_QUALITIES}
+
+
+def topside_sensing(entries: list[dict], places: dict, deep_place: str) -> dict[str, str]:
+    """Full reach cues to replace with their edges on the deep side."""
+    edge_reaches = {reach["id"] for reach in places.get(deep_place, {}).get("reaches", [])
+                    if reach["quality"] in EDGE_ONLY_QUALITIES}
+    explicit = {entry.get("what") for entry in entries if isinstance(entry, dict) and entry.get("from") == deep_place}
+    return {entry["what"].strip(): entry.get("edge", "") for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("from"), str) and entry["from"] in edge_reaches
+            and (entry.get("what") or "").strip() and entry["what"] not in explicit
+            and entry["what"] != entry.get("edge")}
+
+
+def withhold_topside(value, cues: dict[str, str]):
+    """Replace copied full cues with the supplied edges in a deep-only view."""
+    if not cues:
+        return value
+    patterns = [
+        (re.compile(r"(?<!\w)" + r"\s+".join(re.escape(word) for word in what.split()) + r"(?!\w)",
+                    re.IGNORECASE), cues[what])
+        for what in sorted(cues, key=len, reverse=True)
+    ]
+
+    def replace(item):
+        if isinstance(item, str):
+            for pattern, edge in patterns:
+                item = pattern.sub(lambda _: edge, item)
+        elif isinstance(item, dict):
+            item = {key: replace(part) for key, part in item.items()}
+        elif isinstance(item, list):
+            item = [replace(part) for part in item]
+        return item
+
+    return replace(value)
 
 
 def load_reaches(worldbuilding: Path) -> dict:

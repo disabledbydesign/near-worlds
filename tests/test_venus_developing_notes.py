@@ -11,6 +11,12 @@ import venus_developing_notes as dn  # noqa: E402
 import venus_memory as vm  # noqa: E402
 
 
+def test_resident_note_schema_emits_append_experience_before_start():
+    schema = json.loads(json.dumps(dn.edit_schema()))
+    assert list(schema["properties"]) == schema["required"] == [
+        "append_experience", "start", "promote", "set_status"]
+
+
 def note(number, text="hesitation by water", *, status="quiet", episode="episode-001"):
     return {"id": f"note-{number:03d}", "status": status, "text": text,
             "related_fields": ["emergent_traits"], "related_residents": [],

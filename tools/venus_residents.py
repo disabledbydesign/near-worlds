@@ -43,6 +43,7 @@ import config  # noqa: E402
 import venus_activity as va  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_diviner as vd  # noqa: E402
+import venus_reach as vreach
 
 REPO = va.REPO
 PROMPTS = REPO / "prompts"
@@ -194,11 +195,11 @@ def chance_visitors(residents: dict, present: list, places: list, reaching: dict
     return rolls
 
 
-def reaching_places(arrived: list) -> dict:
+def reaching_places(arrived: list, places: dict, *, vantage=None) -> dict:
     """For each place, the arrived happenings that reach it, with what reaches it fully and at the edge."""
     reaching = {}
     for h in arrived:
-        for s in h.get("how_it_can_be_sensed", []):
+        for s in vreach.expand_sensing(h.get("how_it_can_be_sensed") or [], places, vantage=vantage):
             reaching.setdefault(s.get("from"), []).append({"happening": h.get("name"), "what": s.get("what", ""),
                                                            "edge": s.get("edge", "")})
     return reaching
@@ -372,7 +373,8 @@ def main(argv=None) -> int:
               f"{'arrives tonight' if a['arrives'] else 'not yet'}")
 
     # ---- step 5a: who is in the world tonight ----
-    reaching = reaching_places(arrived)
+    reaching = reaching_places(arrived, vd.vctx.load_places(config.story_paths()["worldbuilding"]),
+                              vantage=vd.vctx.load_block_text()["reach_vantage"])
     visit_rolls = chance_visitors(residents, STARTING_CAST, places, reaching, rng)
     for v in visit_rolls:
         print(f"  wander-in: {v['resident']} to {v['place']}: {v['roll']} (needs {v['needs']}) -> {'visits' if v['visits'] else 'no'}")

@@ -6,6 +6,7 @@ from pathlib import Path
 import config
 import venus_context as context
 import venus_currents as currents
+import venus_reach
 
 
 def _text(value):
@@ -45,7 +46,8 @@ def run_check(kind, *, worldbuilding, story_dir, episode, mode, out_dir, caller,
     policy = config.continuity_settings()[kind + "_conflict_policy"]
     system = context.assemble_context("continuity_check." + kind, worldbuilding=worldbuilding,
                                       story_dir=story_dir, perspective_mode=mode)
-    payload = render_diviner_input(record, draft) if kind == "diviner" else render_narrator_input(rounds)
+    payload = (render_diviner_input(record, draft, places=context.load_places(worldbuilding))
+               if kind == "diviner" else render_narrator_input(rounds))
     messages = [{"role": "system", "content": system.verbatim.strip()}, {"role": "user", "content": payload}]
     summary = {"mode": mode, "policy": policy, "status": "dry_run" if dry_run else "skipped" if skip_reason else "ok", "candidates": [], "count": 0}
     summary["record_modes"] = record_modes if record_modes is not None else []
@@ -109,7 +111,7 @@ def _labels():
     return context.load_block_text()["continuity_check"]
 
 
-def render_diviner_input(record, draft):
+def render_diviner_input(record, draft, *, places=None):
     """The check's user message: the record exactly as the Diviner saw it, then the draft's happenings."""
     t = _labels()
     # The record already carries its own "Where the story stands" heading, as the Diviner saw it.
@@ -120,7 +122,10 @@ def render_diviner_input(record, draft):
             lines.append(t["what_begins"].format(text=_text(h["what_begins"])))
         if h.get("what_it_leaves_open"):
             lines.append(t["leaves_open"].format(text=_text(h["what_it_leaves_open"])))
-        for sense in h.get("how_it_can_be_sensed") or []:
+        senses = h.get("how_it_can_be_sensed") or []
+        if places is not None:
+            senses = venus_reach.expand_sensing(senses, places, vantage=context.load_block_text()["reach_vantage"])
+        for sense in senses:
             if not isinstance(sense, dict):
                 continue
             lines.append(t["sensed"].format(place=sense.get("from", ""), text=_text(sense.get("what", ""))))

@@ -238,7 +238,7 @@ def test_section_6_wording_is_in_place_verbatim():
     assert old_tie not in job
     section21_2 = drafts.split('### 21.2 ', 1)[1].split('### 21.3 ', 1)[0]
     budget = re.search(r'^```markdown\n([^\n]+)\n```', section21_2, re.M)[1]
-    assert 'rather than carrying across the whole lake. ' + budget in job
+    assert budget not in job  # Superseded by the shared-reach instructions in §23.1.
     labels = vd.vctx.load_block_text()['diviner_story']
     for key, value in tomllib.loads(blocks[1]).items():
         assert labels[key] == value
@@ -266,6 +266,39 @@ def test_starting_places_prompt_is_optional_and_precedes_the_job(tmp_path):
     assert one.blocks[job - 1].text == heading + labels['one'].format(place='First')
     message, _ = vd.build_messages({}, story_dir=tmp_path, rolled_places=['First', 'Second'])
     assert heading + labels['many'].format(places='**First**, **Second**') in message['content']
+
+
+def test_sensing_schema_and_placeholder_stripping_leave_compact_reaches():
+    places = {"_reaches": {"sky": "open sky"},
+              "The Shore": {"reaches": [{"id": "sky", "quality": "direct"}]},
+              "The Toolshed": {"reaches": []}}
+    properties = vd.build_schema(list(places)[1:], reaches=places["_reaches"])["properties"]["happenings"]["items"]["properties"]
+    assert properties["where"]["enum"] == ["The Shore", "The Toolshed"]
+    assert properties["how_it_can_be_sensed"]["items"]["properties"]["from"]["enum"] == [
+        "The Shore", "The Toolshed", "sky"]
+    real = {"from": "sky", "what": "A flash crosses the air.", "edge": "A flicker."}
+    empty_what = [{"from": "The Toolshed", "what": f" {absence} ", "edge": "a tick"}
+                  for absence in ("", "None", "Null", "Nothing is perceptible here", "Nothing can be sensed",
+                                  "Nothing reaches this room", "not perceptible", "cannot be sensed", "imperceptible")]
+    empty_edge = [{"from": "The Toolshed", "what": "A flash.", "edge": f" {absence} "}
+                  for absence in ("", "Null", "NONE", "N/A", "Nothing", "-")]
+    both = {"from": "The Toolshed", "what": "nothing is perceptible", "edge": "null"}
+    output = {"happenings": [
+        {"name": "Flash", "how_it_can_be_sensed": [*empty_what, *empty_edge, real]},
+        {"name": "Empty", "how_it_can_be_sensed": [both]},
+        {"name": "Other", "how_it_can_be_sensed": [real]},
+    ]}
+    sensing = vd.resolve_sensing(output, places)
+    assert output["happenings"][0]["how_it_can_be_sensed"] == [real]
+    assert output["happenings"][1]["how_it_can_be_sensed"] == []
+    assert sensing["expanded_reaches"] == {"sky": ["The Shore"]}
+    assert sensing["stripped_unsensed_places"] == [
+        *({"happening": "Flash", **row} for row in [*empty_what, *empty_edge]),
+        {"happening": "Empty", **both},
+    ]
+    checks = vd.check({}, output, {"done_reason": "stop"}, 1000, set())
+    assert checks["sensed_from_nowhere"] == ["Empty"]
+    assert checks["problems"] == ["sensed_from_nowhere"]
 
 
 def test_recent_starting_places_reads_only_recent_world_episodes(tmp_path):

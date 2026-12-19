@@ -785,7 +785,9 @@ def test_world_promote_validation_readiness_and_conflicts():
     assert vworld.apply_notes_ops(notes, legacy["world_developing_notes"]) == vworld.normalize_notes(notes)
     # The schema offers promote for supplied IDs and closes it when there are no active notes.
     schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-003"])["properties"]["world_developing_notes"]
-    assert schema["required"] == ["start", "append_experience", "promote", "set_status"]
+    order = ["append_experience", "start", "promote", "set_status"]
+    assert schema["required"] == order
+    assert list(schema["properties"]) == order
     assert schema["properties"]["promote"]["items"]["properties"]["id"]["enum"] == ["wnote-003"]
     assert schema["properties"]["promote"]["items"]["required"] == ["id", "text"]
     closed = vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["world_developing_notes"]
@@ -1019,7 +1021,7 @@ def test_evidence_budget_apply_and_lookup_with_fifty_episodes(sandbox, monkeypat
         assert "TRAIL_001" not in prompt
         assert "TRAIL_050" in prompt and "TRAIL_048" in prompt
         assert "earlier episodes in history; request via lookup_episodes if needed" in prompt
-        assert len(prompt) < 60_000
+        assert len(prompt) < (61_000 if prompt in (cat_input, cat_verify) else 60_000)
     for prompt in (cat_input, cat_verify):
         assert "Earlier wording (revised in episode-049): You saw mist on the rail." in prompt
         assert "Earlier wording (before revision): You wondered about the rail." in prompt

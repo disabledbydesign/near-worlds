@@ -36,6 +36,7 @@ import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
+import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
 
 REPO = config.REPO
@@ -171,7 +172,7 @@ def sample_divination() -> dict:
 
 
 def _resolve_notices(notices: list[dict], divination: dict) -> list[dict]:
-    """Fixture notices point at a happening's sense from a place; turn them into caught text."""
+    """Look up the literal cue keys in the built-in concrete-only fixture."""
     out = []
     for n in notices:
         sensed = next(s for s in divination["happenings"][n["happening"]]["how_it_can_be_sensed"] if s["from"] == n["from"])
@@ -625,24 +626,30 @@ def roll_catching_for_place(
     Returns (notices_for_resident, detailed_roll_summary). Missed happenings are omitted from notices.
     """
     valid = {name for name in places_toml if not name.startswith("_")}
+    reaches = places_toml.get("_reaches", {})
+    vantage = vctx.load_block_text()["reach_vantage"]
     neighbours = set(places_toml.get(place, {}).get("neighbours", []))
     notices: list[dict] = []
     details: list[dict] = []
 
     for h in divination.get("happenings", []):
         h_name = h.get("name", "unnamed happening")
-        sensed_by_place = {
-            _normalize_place(s.get("from", ""), valid): s
-            for s in h.get("how_it_can_be_sensed", [])
-            if isinstance(s, dict)
-        }
+        entries = [{**s, "from": s["from"] if s["from"] in reaches else _normalize_place(s["from"], valid)}
+                   for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) and s.get("from")]
+        sensed_by_place = {s["from"]: s for s in vreach.expand_sensing(entries, places_toml, vantage=vantage)}
+        edge_places = vreach.edge_only_places(entries, places_toml)
         if place in sensed_by_place:
             r = dice.catch(resident_id, keen_on=keen_on, from_neighbour=False, conditions=conditions, what=h_name)
             entry = sensed_by_place[place]
-            details.append({"happening": h_name, "from": place, "from_neighbour": False, "outcome": r.outcome, "total": r.total, "natural": r.natural})
-            if r.outcome != "nothing":
-                text = entry["what"] if r.outcome == "full" else entry["edge"]
-                notices.append({"number": len(notices) + 1, "happening": h_name, "caught": r.outcome, "text": text})
+            edge_only = h.get("edge_only") or place in edge_places
+            outcome = "edge" if edge_only and r.outcome == "full" else r.outcome
+            if outcome != r.outcome:
+                dice.log[-1]["inputs"]["edge_only"] = True
+                dice.log[-1]["outcome"] = outcome
+            details.append({"happening": h_name, "from": place, "from_neighbour": False, "outcome": outcome, "total": r.total, "natural": r.natural})
+            if outcome != "nothing":
+                text = entry["what"] if r.outcome == "full" and not h.get("edge_only") else entry["edge"]
+                notices.append({"number": len(notices) + 1, "happening": h_name, "caught": outcome, "text": text})
         else:
             # Keyed-in neighbour edge check: at most one neighbour roll per happening
             adj_hit = next((nb for nb in sorted(neighbours) if nb in sensed_by_place), None)
