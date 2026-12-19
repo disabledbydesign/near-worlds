@@ -251,6 +251,12 @@ recent_kinds = "### Kinds of happenings recently set in motion"
 recent_kinds_intro = "The kinds of happenings that began over the last few episodes—notice if the same kind keeps repeating, and let this episode span fresh scales and textures:"
 recent_kinds_item = "- Episode {episode}: {kinds}"
 
+[diviner_starting_places]
+# §4.12 / Section 20: optional block rendered before diviner_job when pre-Diviner dice roll
+# starting places (`rules/dice.toml` `[starting_places]`). Empty when `rolled_places` is empty.
+one = "This episode's dice rolled **{place}** as a starting place. Begin at least one of this episode's happenings there—building what starts out of what physically belongs to **{place}** (its materials, temperature, sounds, smells, and local processes), and let `how_it_can_be_sensed` reach only the places that would genuinely sense it. The episode's other happenings remain free to begin wherever the weave leads."
+many = "This episode's dice rolled these starting places: {places}. Begin one of this episode's happenings in each—building what starts out of what physically belongs to that place, and letting `how_it_can_be_sensed` reach only the places that would genuinely sense it. Any additional happenings remain free to begin wherever the weave leads."
+
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes
 # (chronicler.record.world, then chronicler.growth.world). tools/venus_world_passes.py

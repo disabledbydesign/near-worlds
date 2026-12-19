@@ -26,6 +26,7 @@
 | **14. Wider-register examples, condition cues, standing-conditions heading** | `prompts/roles/narrator-resolve.md`, `prompts/roles/resident-journal.md`, `prompts/block-text.toml`, `prompts/conditions.toml` | Built (Brief 9) |
 | **15. `emboldened` frame, merged G7(a), D1a `this episode`, G11 `[consolidation]`** | `prompts/conditions.toml`, `prompts/roles/chronicler-growth-resident.md`, `prompts/block-text.toml` | Brief 10 (merged G7(a) awaits replay read) |
 | **16. Diviner range: `kind`, `woven_into_the_cosmology`, `what_begins`, `what_it_leaves_open`** | `prompts/roles/diviner-job.md` | Agreed (Brief 11) |
+| **20. §4.12 — `where`-second Diviner schema, local sensing scope, & rolled starting-place dice** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml`, `prompts/context-map.toml`, `rules/dice.toml`, `tools/venus_dice.py`, `tools/venus_diviner.py`, `tools/venus_context.py`, `tools/venus_pilot.py`, `tools/venus_replay.py` | Prompt wording applied; Python plumbing ready for Codex (can pair with §19 D3) |
 
 ---
 
@@ -1639,4 +1640,226 @@ Grounded in `test3-g5.md`, `test4-g6-fixed.md`, and `section17-world` Ep 3 (wher
      {"set_aside":[{"bucket":"passing_moment","note":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared."}],"world_entries":{"append":[{"gone_in":"until_changed","text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"attach_experience":[{"index":1,"experiences":[{"episode_id":"episode-002","experience":"A steady low tremor ran through the shallow silt again while the water stayed otherwise still."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
      ```
 
+---
 
+## 19. Wider-Emotion Happening Turns, Code-Applied Turn Effects, Time of Day & Rolled Sky Weather, and Small Narrator Cleanups (D2 + C5 + D3 + C6 — Handoff for Codex)
+
+All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbatim. Before touching any prompt or schema, check [docs/gemma-tuning-guide.md](gemma-tuning-guide.md). *(All Diviner-facing strings verified free of `"tonight"` to match existing `diviner-job.md` tests. Note: D3's pre-Diviner dice touch the same Diviner/pilot/replay entry points as Section 20's starting-place dice and can be built cleanly alongside or right before Section 20.)*
+
+### 19.1 Wider-emotion happening turns & code-applied turn effects (D2 + C5 + G6 lingering wiring)
+
+**Code requirements for Codex:**
+1. **Expand `rules/dice.toml` `[turns]` (16 starting turns, equal weight `1` to start; rename `"lingers past dawn"` -> `"lingers into the next night"` so dawn episodes stay coherent, while still recognizing legacy `"lingers past dawn"` in saved archives):**
+   - Existing 10: `deepens`, `shifts`, `fades`, `hides`, `reveals`, `misleads`, `answers`, `echoes`, `"turns toward whoever approached"`, `"lingers into the next night"`.
+   - New 6 non-suspense / wider-emotion turns: `"offers itself"`, `"plays along"`, `"warms"`, `"becomes ordinary"`, `"gets in the way"`, `"is shared"`.
+2. **Roll rules (`tools/venus_dice.py`, `tools/venus_narrator.py`):**
+   - Never roll the exact same turn twice in a row for the same happening (exclude that happening's previous round turn from the roll).
+   - Auto re-roll `"turns toward whoever approached"` and `"plays along"` whenever no resident engaged with that happening this round.
+   - Code picks any required target place deterministically from the episode dice seed (`places.toml` neighbours / engaged residents' places / opposite side of Sky ↔ Deep), logs the turn + chosen target in `dice-rolls.json` and `episode.json`, and computes the exact **mechanical sensing constraint** for each happening before `narrator.resolve`:
+     - `hides`: keeps current places, sets `edge_only = true` (code drops full `what` catches next round—residents there catch at most `edge`).
+     - `echoes` / `"is shared"`: keeps current places **and adds** 1 code-chosen neighbouring place.
+     - `shifts`: **replaces** current place(s) with 1 code-chosen neighbouring place.
+     - `"turns toward whoever approached"`: keeps current places **and adds** the current places of residents who engaged with it this round.
+     - `"offers itself"`: centers within easy reach at an engaged resident's place (or origin if unattended), keeping full sensing there.
+     - `fades`: sets `still_active = false` in code after this round's closing sensory beat.
+     - `deepens`: clears `edge_only` if set, restoring full sensing where it reaches.
+     - `reveals`: restores full sensing at its origin, inviting one concrete new sensory detail.
+     - `answers`: adds one opposite-side place across Sky ↔ Deep (adds `The Deep` if topside/sky-rooted; adds a surface/dock/porch place if deep-rooted).
+     - `misleads`, `"plays along"`, `"warms"`, `"becomes ordinary"`, `"gets in the way"`, `"lingers into the next night"`: keep current place set; change only sensory texture / behavior as described below.
+3. **Enforce turn mechanics in code (`tools/venus_narrator.py`):**
+   - Pass each happening's rolled turn + its **code-decided mechanical effect** (exact places it must cover, `edge_only`, `still_active`) inside `narrator.resolve`'s input (`[narrator_resolve] happening_turn_effect`).
+   - After `narrator.resolve` replies, code enforces `still_active` (for `fades`), `edge_only` (for `hides`), and the required place set (preserving/adding code-chosen places if the Narrator dropped one, and logging any corrected mismatch in `rejected_happening_updates` rather than letting the model override the dice).
+4. **Wire `"lingers into the next night"` into G6 persistence (`tools/venus_world_entries.py`, `tools/venus_world_passes.py`):**
+   - Record on the episode's world slice which happenings rolled `"lingers into the next night"` (or legacy `"lingers past dawn"`).
+   - When an `a_few_nights` world entry (`kind == "phenomenon"`) is created or confirmed from an episode where its thread rolled `"lingers into the next night"`, grant +1 extra unseen-night grace (e.g. `linger_grace_nights = 1` on the entry, consumed on its first unseen night) so code never fades a lingering phenomenon prematurely.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[narrator_resolve]`):**
+   ```toml
+   happening_turn_effect = "- **{name}** rolled `{turn}` — {effect}"
+   turn_effect_hides = "Recedes to `edge`-only sensing at {places} (write faint, veiled `edge` fragments; code holds it to edge-only next round)."
+   turn_effect_echoes = "Spreads to include neighbouring {added_place} alongside {places} (write sensing for all of them)."
+   turn_effect_shifts = "Moves from its earlier spot to {new_place} (write sensing at {new_place} only)."
+   turn_effect_turns_toward = "Turns toward whoever approached, reaching {places} (include {added_places})."
+   turn_effect_reveals = "Opens clearly at its origin ({origin}), offering one concrete new sensory detail without explaining its meaning."
+   turn_effect_fades = "Settles out and ends this episode (`still_active: false`; write its quiet closing sensory beat at {places})."
+   turn_effect_deepens = "Grows fuller and more distinct across {places} (full sensing available where it was faint)."
+   turn_effect_misleads = "Stays at {places}, but its sensory cues now read as something else entirely."
+   turn_effect_answers = "Answers across the Sky ↔ Deep threshold, now also sensed at {added_place} alongside {places}."
+   turn_effect_lingers = "Holds steady at {places} with enough staying presence to linger past this episode."
+   turn_effect_offers_itself = "Settles close and tangible at {target_place}, within easy reach to inspect, nudge, carry, or keep."
+   turn_effect_plays_along = "Answers a nearby resident's movement, sound, or touch at {places} with a light, playful, or mischievous physical echo."
+   turn_effect_warms = "Softens at {places} into gentle warmth, ease, or welcoming stillness."
+   turn_effect_becomes_ordinary = "Loses its uncanny edge at {places} and settles into something plain, domestic, or everyday—still there to poke at or ignore, with no mystery pressure."
+   turn_effect_gets_in_the_way = "Drifts right across a path, doorway, sill, or activity at {places}—mildly awkward, stubborn, or comic without doing harm."
+   turn_effect_is_shared = "Reaches across both {places} and neighbouring {added_place} in a way that invites quiet company or parallel noticing."
+   ```
+
+2. **`prompts/roles/narrator-resolve.md` — replace `happening_updates` bullet (lines 31–34):**
+   ```markdown
+   - `happening_updates`: one object per active happening:
+     - `name`: exact happening name.
+     - `still_active`: match code's turn effect (`false` when the rolled turn is `fades`, otherwise `true`).
+     - `sensed_by_place`: array of `{ "from": place, "what": full_text, "edge": edge_text }` covering the exact places listed in that happening's rolled turn effect above. Code enforces which places a happening reaches, whether `fades` ends it, and whether `hides` restricts it to `edge`-only—your job is to write fresh, concrete sensory text (`what` and `edge`) matching how the rolled turn reshaped it (whether eerie, warm, playful, ordinary, stubborn, or inviting).
+   ```
+
+---
+
+### 19.2 Time of Day & Rolled Sky Weather (D3)
+
+**Code requirements for Codex:**
+1. **Add `[time_of_day]` and `[sky_weather]` tables to `rules/dice.toml` and roll functions to `tools/venus_dice.py`:**
+   - **Time-of-day phases (6):** `sunset`, `dusk`, `late_evening`, `deep_night`, `predawn`, `dawn`.
+     - Starting weights (normal): `sunset = 2`, `dusk = 3`, `late_evening = 3`, `deep_night = 1`, `predawn = 1`, `dawn = 1`.
+     - Starting weights (when `late_night = true`, using the existing late-night flag—**never** computed from PC clock times): `sunset = 1`, `dusk = 1`, `late_evening = 2`, `deep_night = 3`, `predawn = 3`, `dawn = 1`.
+   - **Sky weather (6, exclude the previous episode's rolled weather to prevent streaks):**
+     - `clear_crisp = 2`, `soft_mist = 2`, `gentle_rain = 2`, `venusian_bands = 2`, `clearing_after_rain = 2`, `mild_breeze = 2`.
+2. **Roll once per episode before Step 3 (Diviner) runs (`tools/venus_diviner.py`, `tools/venus_pilot.py`, `tools/venus_narrator.py`):**
+   - Save `{ "time_of_day": phase, "venus_visible": bool, "sky_weather": weather }` in `divination.json`, `episode.json`, and `dice-rolls.json`.
+   - `venus_visible` is `false` **only** when `time_of_day == "deep_night"`, otherwise `true`.
+   - In `tools/venus_diviner.py` schema: allow `venus_message` to be `{"type": ["string", "null"]}`; when `venus_visible` is `false`, enforce `venus_message` is `null` (or drop/ignore any stray string with a log note), and when `venus_visible` is `true`, require a nonempty string.
+3. **Pass the same rolled time-of-day + sky-weather block to every role (`tools/venus_context.py`, `prompts/block-text.toml`):**
+   - **Diviner** (`diviner.system` or user input): receives `[episode_sky] diviner_given` naming the rolled phase, Venus status, and sky weather as fixed starting givens.
+   - **Narrator** (`narrator.system`, inside `narrator_divination`): receives `[episode_sky] narrator_line` above `sky_and_weather`.
+   - **Residents** (`evening_situation` in `resident.opening`): receives `[episode_sky] resident_phase` before the sky/Venus lines, and chooses the phase-matching Venus label (`[evening] venus`, `venus_morning`, `venus_deep`, `venus_absent`, or `venus_deep_absent` when `deep_night`). Also update `tools/venus_narrator.py` opening memory search so when `venus_message` is `null`, it searches with `[sky_and_weather, phase_label, rolled_mood]` cleanly without crashing.
+   - **Storyteller** (`chronicler.story`, inside `chronicler_story_episode`): receives `[episode_sky] storyteller_line` so time of day stays consistent from opening to closing.
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` — add `[episode_sky]` section and update `[evening]` Venus labels:**
+   ```toml
+   [episode_sky]
+   # Phase descriptions (Venus is evening star sunset..late_evening, below the horizon in deep_night, morning star predawn..dawn).
+   phase_sunset = "Sunset — low twilight colour fading across the water; Venus shines bright as the evening star."
+   phase_dusk = "Dusk — soft evening twilight settling over the woods and lake; Venus hangs bright as the evening star."
+   phase_late_evening = "Late evening — full dark deepening around the house; Venus sits low and setting as the evening star."
+   phase_deep_night = "Deep night — full darkness across the lake and woods; Venus is below the horizon and absent from the sky, while the Milky Way and dark starfield hold the overhead dark on their own."
+   phase_predawn = "Predawn — the quietest dark before morning; Venus has just risen low over the horizon as the morning star."
+   phase_dawn = "Dawn — pale first light lifting across the shore and reeds; Venus shines as the morning star, beginning to pale."
+
+   # Rolled sky-weather cues (given to the Diviner as open sensory weather, not mood).
+   weather_clear_crisp = "Clear, crisp air — open sky, sharp reflections on the water, and cool unhurried stillness."
+   weather_soft_mist = "Soft lakeside mist — low, drifting wisps resting along the reeds, dock planks, and eaves."
+   weather_gentle_rain = "Gentle rain — light, steady drops pattering on the roof, leaves, and dark water."
+   weather_venusian_bands = "Slow Venusian cloud bands — layered, drifting bands of cloud veiling and uncovering the sky by turns."
+   weather_clearing_after_rain = "Clearing after rain — damp wood, dripping eaves, fresh wet scents, and breaking clouds opening clear patches overhead."
+   weather_mild_breeze = "Mild shore breeze — a soft, shifting breeze stirring the boughs, reeds, and surface ripples."
+
+   # Role-facing headers/lines:
+   diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to match this phase and starting weather—let the day's currents colour its texture without overwriting it into heavy pressure. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
+   narrator_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
+   resident_phase = "**Time of day:** {phase_text}"
+   storyteller_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
+   ```
+
+   Update `[evening]` in `prompts/block-text.toml` (replacing static `venus` label with phase-aware keys):
+   ```toml
+   [evening]
+   venus = "**Venus (the evening star):** {venus_message}"
+   venus_morning = "**Venus (the morning star):** {venus_message}"
+   venus_absent = "**The sky overhead:** Venus is below the horizon right now; the dark starfield and Milky Way hold the night on their own."
+   venus_deep = "**Starlight refracting down through the shimmering ceiling above (Venus):** {venus_message}"
+   venus_deep_absent = "**The shimmering ceiling above:** Venus is below the horizon right now; only faint, scattered starlight filters down through the dark water."
+   sky = "**The sky and the weather:** {sky_and_weather}"
+   ```
+
+2. **`prompts/roles/diviner-job.md` — update `venus_message` (line 39) and `sky_and_weather` (line 40):**
+   ```markdown
+   - `venus_message`: when Venus is visible in the episode's rolled phase (evening star or morning star), what Venus sends across the water in this episode, as images: light, colour, rhythm, weight, temperature, movement (never words or a letter). If "Where the story stands" carries a recent `deep_signal` pulsed by the Anglerfish, let Venus's light and `woven_into_the_cosmology` obliquely answer or deepen that question without using words or settling the mystery. A full paragraph. When the rolled phase is `deep_night` (Venus below the horizon), return `null`—do not invent Venus light or treat the Milky Way as a stand-in for Venus.
+   - `sky_and_weather`: the sky and weather over the lake, shore, and house in this episode, faithfully honoring the rolled **Time of day and starting sky** given above and letting the day's currents colour its texture without forcing dread or heavy pressure (never harsh midday glare). A few sentences.
+   ```
+
+---
+
+### 19.3 Small Narrator & Transcript Cleanups (C6)
+
+**Code requirements for Codex (no new Gemma prompt wording needed):**
+1. **Log dropped cross-place exchanges (`tools/venus_narrator.py`):** When `narrator.judge` proposes an exchange between residents who are not in the same place, log the dropped entry under `rejected_judge_exchanges` in the round log / `episode.json` instead of dropping it silently.
+2. **Canonical `resolved_place` for core housemates (`tools/venus_narrator.py`):** Extend Track 0 #3 so transcript roll summaries and opening paths display canonical `resolved_place` for core housemates as well as supporting cast (preventing free-text slips like `"The Study windowsill"` from appearing as raw place names in headers while keeping literal model replies intact).
+
+---
+
+## 20. §4.12 — Diviner Landscape, `where`-Second Schema Order, and Pre-Diviner Starting-Place Dice (Handoff for Codex)
+
+*(Note: Section 19 is reserved for D2+C5+D3 per [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) §4.13. Codex can build Section 20 standalone after Section 18, or bundle it cleanly with Section 19's D3 pre-Diviner time-of-day/weather rolls since both touch the same files. All `world/` creative map/cast updates are already applied directly in `world/`.)*
+
+### 20.1 Gemma-Facing Prompt Copy
+
+1. **`prompts/roles/diviner-job.md`:**
+   - **Already applied now (works with today's schema):** Updated `woven_into_the_cosmology` to include the garden and woods, updated `where` to anchor happenings in the map place's own physical materials and local processes, and updated `how_it_can_be_sensed` with explicit local/enclosed reach scoping so happenings in sheltered or inland zones (`reaches = []` or zero-lake) stay local rather than stretching across the whole lake:
+     ```markdown
+       - `how_it_can_be_sensed`: what reaches each of the map's places, place by place, guided by what each place is open to. Each entry names one place in `from` (a place counts if the happening can be sensed from there at all: through the Study window or the telescope, across the water from the dock, from below the surface, or across a garden wall or wooded path). Name every place it reaches, and only those—a small or local happening inside a sheltered or inland place (such as The Toolshed, The Grotto, The Overgrown Glasshouse, or The Root Hollow) may reach only that place and one or two neighbours rather than carrying across the whole lake. ...
+     ```
+   - **Apply atomically with `HAPPENING_FIELDS` in Codex's Section 20 build** *(kept aligned with `test_venus_diviner.py::test_section_6_wording_is_in_place_verbatim` and `test_kind_is_a_required_string_before_name` until `HAPPENING_FIELDS` moves `where`)*: move the `where` bullet immediately after `kind`, change `what_begins` to `"matching the `kind` and `where` you chose first"`, and update those two `test_venus_diviner.py` order assertions to check `kind` → `where` → `name`:
+     ```markdown
+       - `where`: choose this **second** (before naming or drafting the event)—the exact place name from the map where this happening begins or centers, built out of what physically belongs there (its materials, temperature, sounds, smells, and local processes).
+     ```
+
+2. **`prompts/block-text.toml` (`[diviner_starting_places]`) — already applied now:**
+   ```toml
+   [diviner_starting_places]
+   # §4.12 / Section 20: optional block rendered before diviner_job when pre-Diviner dice roll
+   # starting places (`rules/dice.toml` `[starting_places]`). Empty when `rolled_places` is empty.
+   one = "This episode's dice rolled **{place}** as a starting place. Begin at least one of this episode's happenings there—building what starts out of what physically belongs to **{place}** (its materials, temperature, sounds, smells, and local processes), and let `how_it_can_be_sensed` reach only the places that would genuinely sense it. The episode's other happenings remain free to begin wherever the weave leads."
+   many = "This episode's dice rolled these starting places: {places}. Begin one of this episode's happenings in each—building what starts out of what physically belongs to that place, and letting `how_it_can_be_sensed` reach only the places that would genuinely sense it. Any additional happenings remain free to begin wherever the weave leads."
+   ```
+
+---
+
+### 20.2 Engineering Specification for Codex
+
+1. **`rules/dice.toml` — add `[starting_places]`:**
+   ```toml
+   # ---- Starting place rolled before the Diviner writes (plan §4.12) ----
+   # Rolls `count` distinct eligible places from places.toml so at least one happening begins
+   # outside the Diviner's habitual spots; remaining happenings stay free for the episode weave.
+   # Set count = 0 to disable (e.g. for map-only A/B replays).
+   [starting_places]
+   count = 1
+   cooldown_episodes = 2    # skip places that centered a happening in the last N world episodes
+   exclude = []             # place names never rolled as forced starting spots
+   default_weight = 1
+
+   [starting_places.weights]
+   # Optional per-place weight overrides; omitted places use default_weight.
+   ```
+
+2. **`tools/venus_dice.py` — add `Dice.starting_places()`:**
+   - Signature: `starting_places(self, places: list[str], *, recent_places: list[str] = (), count: int | None = None) -> list[str]`
+   - Reads `starting_places.count` (unless overridden by `count`), `starting_places.default_weight`, optional `starting_places.exclude`, and optional `starting_places.weights`.
+   - Returns `[]` cleanly when `count <= 0`.
+   - Filters out excluded places; excludes `recent_places` when any eligible non-recent places remain (falling back to all eligible places if cooldown covers everything).
+   - Picks `min(n, len(eligible))` distinct places without replacement via `self._pick("starting_place", "diviner", weights, ...)`, logging each roll with `recent_places` and `excluded` in `inputs`.
+
+3. **`tools/venus_diviner.py` — schema ordering, `where` enum, cooldown lookup, and diagnostics:**
+   - Update `HAPPENING_FIELDS`:
+     ```python
+     HAPPENING_FIELDS = (
+         ("kind", "where", "name", "carries")
+         + WOVEN
+         + ("what_begins", "how_it_can_be_sensed", "what_it_leaves_open")
+     )
+     ```
+   - In `build_schema(places)`: constrain `"where"` to `{"type": "string", "enum": places}` (new places flow through World Chronicler `world_proposals` `new_place`).
+   - Add `recent_starting_places(story_dir: Path, window: int) -> list[str]` reading the last `window` world episodes' `details.divination.happenings[*].where` from `ledger.json` (same path as `_recent_happening_kinds` in `venus_context.py`).
+   - Thread `rolled_places: list[str] | None = None` through `assemble_diviner_system()` and `build_messages()`.
+   - Add `--seed <int>` and `--rolled-places <int>` CLI flags to `main()`, roll via `venus_dice.Dice(seed=args.seed)`, and save `rolled_places` + `dice_rolls` in `run.json` (and `dice-rolls.json` in diagnostics).
+   - Extend `check()` with optional `rolled_places: list[str] = ()` recording an informational (non-failing) `checks["rolled_places"] = {"rolled": [...], "matched": [...], "missed": [...]}`.
+
+4. **`prompts/context-map.toml` & `tools/venus_context.py` — optional `diviner_starting_places` block:**
+   - Add `[blocks.diviner_starting_places]` (`kind = "generator"`, `source = "diviner_starting_places"`, `heading = "## This episode's rolled starting place"`, `visibility = ["diviner"]`, `optional = true`) and place `{ id = "diviner_starting_places" }` immediately before `{ id = "diviner_job" }` in `[contexts."diviner.system"]`.
+   - Implement `_gen_diviner_starting_places(ctx)`: returns `""` when `ctx.get("rolled_places")` is empty; otherwise formats `diviner_starting_places.one` (`place=...`) or `diviner_starting_places.many` (`places=...`, joined cleanly with bold place names).
+
+5. **`tools/venus_pilot.py` & `tools/venus_replay.py` — episode dice & 4-way A/B replay support:**
+   - In `venus_pilot.py run_diviner()`: roll starting places via `Dice` using `seed_places` and `recent_starting_places()`, pass into `assemble_diviner_system()`, and log into `run.json`.
+   - In `venus_replay.py divine` / `_divine_one()`:
+     - Add `--worldbuilding <path>` (optional overlay copying `seed.md` and `places.toml` onto the rebuilt isolated world so saved `pilot5` days can be replayed against either a 6-place enriched fixture or the full 18-place `world/` map).
+     - Add `--rolled-places <int>` (default `None` → uses `rules/dice.toml`; `0` disables for map-only A/B comparison) and `--seed <int>` for reproducible A/B rolls.
+     - Ensure chained replays read `recent_starting_places()` from the replay's own injected divinations (`_divination_for_record` already preserves each happening's `where`).
+
+6. **Automated tests (`machinery/tests/`):**
+   - `test_venus_context.py`: live map integrity assertions (`seed.md` §5 == `places.toml` keys 1:1, 100% symmetric `neighbours`, full BFS connectivity from `The Study`, `venus_reach.validate_reaches()`, and extended Anglerfish/Jellyfish/Axolotl/Cat visibility leak checks covering all new inland/forest zones).
+   - `test_venus_dice.py`: `Dice.starting_places()` (`count = 0/1/2`, cooldown exclusion, fallback when all places are on cooldown, `exclude`, `weights`, logged `Roll` entries).
+   - `test_venus_diviner.py`: `kind` → `where` → `name` → `WOVEN` → `what_begins` schema order, `where` `enum: places`, `diviner_starting_places` block rendering & omission when empty, `recent_starting_places()`, and `checks["rolled_places"]`.
+   - `test_venus_replay.py`: dry-run / fake-caller tests for `--worldbuilding`, `--rolled-places 0|1`, `--seed`, and chained `where` cooldowns.
