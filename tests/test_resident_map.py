@@ -1,11 +1,14 @@
 import copy
+import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_resident_map as maps
+import migrate_resident_maps as migrate
 
 
 def test_baseline_migration_never_invents_visits_or_connections():
@@ -13,6 +16,35 @@ def test_baseline_migration_never_invents_visits_or_connections():
     assert result[0]["source"] == "seed"
     assert result[0]["knowledge"] == [] and result[0]["spatial_relationships"] == []
     assert result == maps.baseline_map("cat", ["a place"])
+
+
+def test_live_18_place_sheets_pass_migration_preview(tmp_path, monkeypatch):
+    context = migrate.context
+    worldbuilding = context.config.story_paths()["worldbuilding"]
+    if not worldbuilding.is_dir():
+        pytest.skip("Configured live worldbuilding folder is absent; resident-map migration needs its character sheets")
+    places = {name for name in context.load_places(worldbuilding) if not name.startswith("_")}
+    assert len(places) == 18
+    _, characters = context.load_characters(worldbuilding)
+    preview = tmp_path / "preview"
+    artifacts = {}
+
+    def capture(path, text, **kwargs):
+        assert path.parent == preview
+        artifacts[path.name] = text
+
+    monkeypatch.setattr(Path, "write_text", capture)
+    assert migrate.preview(worldbuilding, preview) == len(characters) == 6
+    manifest = json.loads(artifacts["manifest.json"])
+    assert {entry["resident"] for entry in manifest["files"]} == characters.keys()
+    for resident, character in characters.items():
+        legacy = character["world"]["known_places"]
+        assert legacy and set(legacy) <= places
+        assert set(character.get("whereabouts", {})) - {"away"} <= places
+        updated = tomllib.loads(artifacts[f"{resident}.after.toml"])
+        migrated = updated["world"]["known_places"]
+        assert [entry["place"] for entry in migrated] == legacy
+        assert all(entry["spatial_relationships"] == [] for entry in migrated)
 
 
 def test_simultaneous_append_and_distinct_revisions_preserve_sources():

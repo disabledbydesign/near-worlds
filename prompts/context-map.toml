@@ -54,6 +54,13 @@ visibility = ["diviner"]
 description = "Rolled time of day and sky weather"
 optional = true
 
+[blocks.diviner_starting_places]
+kind = "generator"
+source = "diviner_starting_places"
+heading = "## This episode's rolled starting place"
+visibility = ["diviner"]
+optional = true
+
 [blocks.diviner_job]
 kind = "file"
 source = "roles/diviner-job.md"
@@ -562,6 +569,7 @@ blocks = [
   { id = "ontology_multinatural", mode = "multinatural" },
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "diviner_episode_sky" },
+  { id = "diviner_starting_places" },
   { id = "diviner_job" },
   { id = "diviner_multinatural", mode = "multinatural" },
 ]

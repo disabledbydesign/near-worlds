@@ -419,9 +419,9 @@ def swap(pilot_dir, out_dir, episode, role, *, round_num=None, base='HEAD', targ
         with tempfile.TemporaryDirectory(dir=out_dir) as temporary:
             world = Path(temporary) / 'world'
             rebuild_world(pilot_dir, world, episode)
-            seed = diviner.seed_text(world / 'worldbuilding/seed.md')
+            places = diviner.map_places(world / 'worldbuilding')
             saved_div = json.loads((run / 'diviner/divination.json').read_text(encoding='utf-8'))
-            schema = diviner.build_schema(diviner.seed_places(seed), venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
+            schema = diviner.build_schema(places, venus_visible=vdice.episode_sky(saved_div).get('venus_visible'))
     elif role == 'story':
         schema = chronicler.story_chronicler_schema()
     else:
@@ -515,7 +515,8 @@ def inject_kinds(story_dir, worldbuilding, replayed):
     `replayed` maps episode number to the divination the replay produced for it. A Diviner-only
     replay runs no Chronicler, so the record's divination details are replaced where
     `_keep_happening_kinds` would have written them; the record's digest text stays the pilot's,
-    since no episode was played. Only the Diviner's recent-kinds list reads these details.
+    since no episode was played. The Diviner's kind history and starting-place cooldown
+    read these details.
     """
     path = Path(story_dir) / 'state' / 'ledger.json'
     if not replayed:
@@ -545,45 +546,54 @@ def _dry_run_divination(label):
 
 
 def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *, label, caller, settings, dry_run,
-                dice_seed=None):
+                dice_seed, overlay, rolled_place_count):
     """One Diviner call on an isolated world rebuilt to just before `before_episode`."""
     ep_out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=ep_out.parent) as temporary:
         world = Path(temporary) / 'world'
         rebuild_world(pilot_dir, world, before_episode)
         wb, story = world / 'worldbuilding', world / 'story'
+        for path in overlay:
+            shutil.copy2(path, wb / path.name)
         injected = inject_kinds(story, wb, replayed)
         mode = chronicler.check_mode_change(story, confirm_mode_change=False)
         seed = diviner.seed_text(wb / 'seed.md')
+        places = diviner.map_places(wb)
+        # Roll the sky first so maps and starting-place counts cannot change it.
         dice, sky = diviner.roll_episode_sky(story, seed=dice_seed, late_night=bool((packet or {}).get('late_night')),
                                              previous_sky=replayed.get(before_episode - 1))
-        assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode, sky=sky)
+        rolled_places = diviner.roll_starting_places(dice, places, story, count=rolled_place_count)
+        assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode,
+                                                    sky=sky, rolled_places=rolled_places)
         manifest = assembled.manifest
     messages = [{'role': 'system', 'content': assembled.verbatim.strip()},
                 {'role': 'user', 'content': 'The day on Venus:\n\n' + json.dumps(reading, ensure_ascii=False, indent=1)}]
     (ep_out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
     _write_json(ep_out / 'manifest.json', manifest)
     dice.save(ep_out / 'dice-rolls.json', sky=sky)
+    episode_dice = {**sky, 'dice_seed': dice.seed, 'rolled_places': rolled_places}
     _write_json(ep_out / 'run.json', {**settings, 'perspective_mode': mode, 'world_before_episode': before_episode,
-                                      'injected_kinds': injected, 'dry_run': dry_run, **diviner.prompt_size(messages)})
+                                      'injected_kinds': injected, 'dry_run': dry_run, **episode_dice,
+                                      **diviner.prompt_size(messages)})
     if dry_run:
         result, _ = diviner.add_episode_sky(_dry_run_divination(label), sky)
         result['dice_seed'] = dice.seed
         _write_json(ep_out / 'dry-run-stub-divination.json', result)
-        return result
-    response = caller(messages, diviner.build_schema(diviner.seed_places(seed), venus_visible=sky['venus_visible']))
+        return result, episode_dice
+    response = caller(messages, diviner.build_schema(places, venus_visible=sky['venus_visible']))
     _write_json(ep_out / 'raw-response.json', response)
     try:
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
     terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
+    diviner.resolve_sensing(result)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check(reading, result, response, settings['num_ctx'], terms)
+    checks = diviner.check(reading, result, response, settings['num_ctx'], terms, rolled_places=rolled_places)
     result['dice_seed'] = dice.seed
     _write_json(ep_out / 'checks.json', {**checks, **diviner.prompt_size(messages), 'episode_sky_normalizations': normalizations})
     _write_json(ep_out / diviner.HANDOFF_FILE, result)
-    return result
+    return result, episode_dice
 
 
 def _ollama_diviner_caller(settings):
@@ -592,15 +602,17 @@ def _ollama_diviner_caller(settings):
     return call
 
 
-def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, extra_days=()):
+def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, extra_days=(),
+           worldbuilding=None, rolled_places=None, seed=None):
     """Replay the Diviner alone over saved day readings, with the current code and prompts.
 
     Chained set: each pilot episode runs from its saved day reading on an isolated copy of the
     pilot world rebuilt to its saved pre-episode snapshot, with the replay's own earlier
-    divinations (and so their D1a kinds) injected into the world record. The chain stops at the
+    divinations injected into the world record for kind history and place cooldown. The chain stops at the
     first failure. Unchained set (`extra_days`): each older day runs alone on the pilot world as
     it stood before Episode 1, with no kinds. Each extra day is a dict with `label`, `reading`
     (path), and optional `packet` (path) and `originals` (paths of the original divinations).
+    `worldbuilding` can replace the rebuilt world's seed and place map for these calls.
     """
     if not dry_run:
         vctx.require_ready_prompts()
@@ -611,6 +623,13 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
         raise ValueError('Replay output directory is not empty')
     episodes = list(episodes)
     runs = _runs(pilot_dir, episodes)
+    worldbuilding = Path(worldbuilding).resolve() if worldbuilding is not None else None
+    overlay = ()
+    if worldbuilding is not None:
+        overlay = tuple(worldbuilding / name for name in ('seed.md', 'places.toml'))
+        for path in overlay:
+            if not path.is_file():
+                raise FileNotFoundError(f'Missing worldbuilding overlay file: {path}')
     extra_days = list(extra_days)
     labels = [d['label'] for d in extra_days]
     if len(set(labels)) != len(labels) or any(not re.fullmatch(r'[A-Za-z0-9._-]+', l) for l in labels):
@@ -624,6 +643,8 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
     metadata = {'source_pilot': str(pilot_dir), 'episodes': episodes, 'git': _git_revision(), 'dry_run': dry_run,
                 'perspective_mode': config.perspective_mode(), 'settings': settings,
                 'world_source': "the pilot's own world, rebuilt to its saved pre-episode snapshot",
+                'worldbuilding': str(worldbuilding) if worldbuilding is not None else None,
+                'rolled_places': rolled_places, 'seed': seed,
                 'chained': [], 'unchained': []}
     def save():
         _write_json(out_dir / 'replay.json', metadata)
@@ -631,8 +652,11 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
     def attempt(entry, ep_out, **kw):
         started = time.monotonic()
         try:
-            result = _divine_one(pilot_dir, reading=json.loads(Path(kw.pop('reading')).read_text(encoding='utf-8')), ep_out=ep_out,
-                                 caller=caller, settings=settings, dry_run=dry_run, **kw)
+            result, episode_dice = _divine_one(
+                pilot_dir, reading=json.loads(Path(kw.pop('reading')).read_text(encoding='utf-8')), ep_out=ep_out,
+                caller=caller, settings=settings, dry_run=dry_run, overlay=overlay, rolled_place_count=rolled_places,
+                **kw)
+            entry.update(episode_dice)
             entry['status'] = 'dry_run' if dry_run else 'completed'
             entry['kinds'] = [h.get('kind') for h in result.get('happenings') or []]
             return result
@@ -650,7 +674,8 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
             ep_out = out_dir / f'ep{number:03d}-diviner'
             packet = run / 'currents' / 'input.json'
             episode_file = run / 'episode/episode.json'
-            dice_seed = json.loads(episode_file.read_text(encoding='utf-8')).get('dice_seed') if episode_file.is_file() else None
+            saved_seed = _read_json(episode_file).get('dice_seed') if episode_file.is_file() else None
+            dice_seed = seed + number - 1 if seed is not None else (saved_seed if saved_seed is not None else number)
             result = attempt(entry, ep_out, before_episode=number, reading=run / 'currents' / currents.HANDOFF_FILE,
                              packet=json.loads(packet.read_text(encoding='utf-8')) if packet.is_file() else None,
                              replayed=dict(replayed), label=f'EPISODE {number}',
@@ -663,14 +688,14 @@ def divine(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings, e
             if result is None:
                 break
             replayed[number] = result
-        for day in extra_days:
+        for index, day in enumerate(extra_days):
             entry = {'label': day['label'], 'reading': str(day['reading']), 'status': 'failed', 'seconds': None, 'error': None}
             metadata['unchained'].append(entry)
             ep_out = out_dir / 'unchained' / f"{day['label']}-diviner"
             ep_out.parent.mkdir(exist_ok=True)
             attempt(entry, ep_out, before_episode=1, reading=day['reading'],
                     packet=json.loads(Path(day['packet']).read_text(encoding='utf-8')) if day.get('packet') else None,
-                    replayed={}, label=day['label'].upper())
+                    replayed={}, label=day['label'].upper(), dice_seed=(seed if seed is not None else 1) + index)
             if ep_out.is_dir():
                 originals = day.get('originals') or []
                 for i, original in enumerate(originals, start=1):
@@ -732,6 +757,9 @@ def main(argv=None):
     d.add_argument('--pilot', required=True)
     d.add_argument('--name', required=True)
     d.add_argument('--episodes', type=_episode_range)
+    d.add_argument('--worldbuilding', type=Path, help='overlay seed.md and places.toml from this directory')
+    d.add_argument('--rolled-places', type=int, help='starting place count (0 disables the roll)')
+    d.add_argument('--seed', type=int, help='dice seed for episode 1, incremented by episode number minus one')
     d.add_argument('--extra-day', type=_extra_day, action='append', default=[], metavar='LABEL=PATH',
                    help='an older saved day-on-venus.json (inside private/), replayed alone on the pre-Episode-1 world')
     d.add_argument('--dry-run', action='store_true')
@@ -770,6 +798,7 @@ def main(argv=None):
             episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
             settings = {'model': args.model, 'num_ctx': args.num_ctx, 'temperature': args.temperature, 'think': False}
             result = divine(pilot, output, episodes, dry_run=args.dry_run, settings=settings, extra_days=extra,
+                            worldbuilding=args.worldbuilding, rolled_places=args.rolled_places, seed=args.seed,
                             caller_factory=lambda: _ollama_diviner_caller(settings))
             print(f"Diviner replay: {len(result['chained'])} chained, {len(result['unchained'])} unchained; output: {output}")
             failed = [r for r in result['chained'] + result['unchained'] if r['status'] == 'failed']

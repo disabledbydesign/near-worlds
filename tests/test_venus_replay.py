@@ -232,9 +232,14 @@ Palette.
 """
 
 
+def place_map(names):
+    return '[_reaches]\n' + ''.join(f'\n[{json.dumps(name)}]\nreaches = []\n' for name in names)
+
+
 def kinds_ledger(n):
     records = [{'id': f'episode-{k:03d}', 'episode': k, 'text': f'Pilot digest {k}.', 'perspective_mode': 'multinatural',
-                'details': {'divination': {'happenings': [{'name': f'Pilot happening {k}'}]}}} for k in range(1, n + 1)]
+                'details': {'divination': {'happenings': [{'name': f'Pilot happening {k}', 'where': 'The Shore'}]}}}
+               for k in range(1, n + 1)]
     return json.dumps({'continuity_format': 'stage2-v1', 'last_episode': n,
                        'world_state': {'world_entries': [], 'open_mysteries': [], 'emerging_themes': []},
                        'continuity': {'world': {'episodes': records}, 'residents': {}}})
@@ -247,6 +252,8 @@ def kinds_pilot(tmp_path):
     write(root / 'pilot.json', json.dumps({'episodes': [1, 2, 3], 'days': ['a', 'b', 'c']}))
     write(story / 'state' / 'ledger.json', kinds_ledger(3))
     write(wb / 'seed.md', KIND_SEED)
+    write(wb / 'places.toml', place_map(['The Dock', 'The Shore']))
+    write(wb / 'characters' / '_shared.toml', '')
     for n in (1, 2, 3):
         before = story / 'archive' / f'episode-{n:03d}' / 'before'
         write(before / 'manifest.json', json.dumps({'episode': n, 'created_memory_file': False,
@@ -257,6 +264,7 @@ def kinds_pilot(tmp_path):
         write(run / 'currents' / 'input.json', json.dumps({'items': []}))
         write(run / 'diviner' / 'model-input.txt', f'original input {n}\n')
         write(run / 'diviner' / 'divination.json', json.dumps({'original': n}))
+        write(run / 'episode' / 'episode.json', json.dumps({'dice_seed': 100 + n}))
     return root
 
 
@@ -269,11 +277,8 @@ def replay_divination(n, kinds):
 
 @pytest.fixture
 def real_assembly(monkeypatch):
-    """Assemble with the real context code over the isolated story; the cast and places come
-    from the configured worldbuilding, as in tests/test_venus_diviner.py."""
+    """Assemble with the real context code over the isolated synthetic world."""
     monkeypatch.setattr(replay.vctx, 'require_ready_prompts', lambda: None)
-    real = replay.diviner.assemble_diviner_system
-    monkeypatch.setattr(replay.diviner, 'assemble_diviner_system', lambda **kw: real(**{**kw, 'worldbuilding': None}))
     monkeypatch.setattr(replay.config, 'perspective_mode', lambda: 'multinatural')
     monkeypatch.setattr(replay.subprocess, 'check_output', lambda *a, **k: 'revision')
 
@@ -311,6 +316,11 @@ def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, rea
         key: value for key, value in replies[1].items() if key != 'venus_message'}
     assert handoff['venus_message'] == (replies[1]['venus_message'] if handoff['venus_visible'] else None)
     assert handoff['sky_weather'] != json.loads((out / 'ep001-diviner/divination.json').read_text(encoding='utf-8'))['sky_weather']
+    assert handoff['dice_seed'] == 102
+    assert meta['chained'][1]['rolled_places'] == ['The Shore']
+    place_roll = json.loads((ep2 / 'dice-rolls.json').read_text(encoding='utf-8'))['rolls'][-1]
+    assert place_roll['inputs']['recent_places'] == ['The Dock']  # replay, not the pilot's original Shore
+    assert place_roll['inputs']['weights'] == {'The Shore': 1}
     assert json.loads((ep2 / 'raw-response.json').read_text(encoding='utf-8'))['message']['content'] == json.dumps(replies[1])
     assert (ep2 / 'model-input.txt').read_text(encoding='utf-8') == replay.currents.model_input_text(calls[1])
     assert (ep2 / 'original-input.txt').read_text(encoding='utf-8') == 'original input 2\n'
@@ -336,7 +346,7 @@ def test_injected_record_matches_what_the_chronicler_keeps(kinds_pilot, tmp_path
     expected = replay.chronicler._keep_happening_kinds({'divination': clean}, div)['divination']
     assert records[0]['details']['divination'] == expected
     assert [h['kind'] for h in expected['happenings']] == ['tender', 'comic'] and 'carries' not in expected['happenings'][0]
-    assert records[1]['details']['divination'] == {'happenings': [{'name': 'Pilot happening 2'}]}
+    assert records[1]['details']['divination'] == {'happenings': [{'name': 'Pilot happening 2', 'where': 'The Shore'}]}
     with pytest.raises(RuntimeError, match='episode 9'):
         replay.inject_kinds(world / 'story', world / 'worldbuilding', {9: div})
 
@@ -377,6 +387,82 @@ def test_divine_dry_run_chains_stub_kinds_without_a_caller(kinds_pilot, tmp_path
         names = {p.name for p in (out / f'ep{n:03d}-diviner').iterdir()}
         assert 'divination.json' not in names and 'raw-response.json' not in names
         assert 'dry-run-stub-divination.json' in names
+
+
+def test_cli_diviner_keeps_sky_fixed_across_maps_and_place_counts(kinds_pilot, tmp_path, real_assembly, monkeypatch):
+    def forbidden(*args):
+        pytest.fail('Dry run constructed a caller')
+    monkeypatch.setattr(replay, '_ollama_diviner_caller', forbidden)
+    monkeypatch.setattr(replay.config, 'REPO', tmp_path)
+    pilot = tmp_path / 'private/pilot/synthetic'
+    shutil.copytree(kinds_pilot, pilot)
+    monkeypatch.setattr(replay.config, 'story_paths', lambda: {
+        'worldbuilding': pilot / 'world/worldbuilding', 'story': pilot / 'world/story'})
+    overlay = tmp_path / 'overlay'
+    write(overlay / 'seed.md', KIND_SEED.replace('planks over water', 'overlay test planks'))
+    write(overlay / 'places.toml', place_map(['The Dock', 'The Shore', 'The Bank']))
+    original = tree(pilot), tree(overlay)
+    skies = []
+    for worldbuilding in (None, overlay):
+        for count in (0, 1):
+            name = f'{"overlay" if worldbuilding else "baseline"}-{count}'
+            flags = ['--worldbuilding', str(worldbuilding)] if worldbuilding else []
+            assert replay.main(['diviner', '--pilot', 'synthetic', '--name', name, '--episodes', '1-2', '--seed', '7',
+                                '--rolled-places', str(count), '--dry-run', *flags]) == 0
+            out = tmp_path / 'private/replays' / name
+            episodes = json.loads((out / 'replay.json').read_text(encoding='utf-8'))['chained']
+            skies.append([(episode['time_of_day'], episode['sky_weather']) for episode in episodes])
+            for n, episode in enumerate(episodes, 1):
+                assert episode['dice_seed'] == 6 + n
+                assert len(episode['rolled_places']) == count
+                episode_dir = out / f'ep{n:03d}-diviner'
+                system = (episode_dir / 'model-input.txt').read_text(encoding='utf-8')
+                assert ('overlay test planks' in system) == bool(worldbuilding)
+                assert ('The Bank' in system) == bool(worldbuilding)
+                assert ("This episode's rolled starting place" in system) == bool(count)
+    assert skies[0] == skies[1] == skies[2] == skies[3]
+    assert (tree(pilot), tree(overlay)) == original
+
+
+def test_diviner_saves_wide_sensing_and_catching_stays_place_specific(kinds_pilot, tmp_path, real_assembly, monkeypatch):
+    import venus_night as night
+
+    reached = [f'Vantage {i}' for i in range(8)]
+    outside = 'Next door'
+    names = [*reached, outside]
+    overlay = tmp_path / 'overlay'
+    write(overlay / 'seed.md', KIND_SEED)
+    write(overlay / 'places.toml', place_map(names) + f'neighbours = {json.dumps(reached[:2])}\n')
+    reply = replay_divination(1, ['wide'])
+    happening = reply['happenings'][0]
+    cues = [{'from': place, 'what': f'cue {i % 5}', 'edge': f'edge {i % 5}'} for i, place in enumerate(reached)]
+    happening.update(where=reached[0], how_it_can_be_sensed=[*cues, dict(cues[0])])
+
+    def caller(messages, schema):
+        fields = schema['properties']['happenings']['items']['properties']
+        assert fields['where']['enum'] == names
+        assert fields['how_it_can_be_sensed']['items']['properties']['from']['enum'] == names
+        return {'message': {'content': json.dumps(reply)}, 'done_reason': 'stop'}
+
+    out = tmp_path / 'wide'
+    meta = replay.divine(kinds_pilot, out, [1], dry_run=False, caller_factory=lambda: caller, settings={},
+                         worldbuilding=overlay, rolled_places=0, seed=7)
+    assert meta['chained'][0]['status'] == 'completed', meta
+    saved = json.loads((out / 'ep001-diviner/divination.json').read_text(encoding='utf-8'))
+    assert saved['happenings'][0]['how_it_can_be_sensed'] == cues
+    places = replay.vctx.load_places(overlay)
+    dice = replay.vdice.Dice(seed=7, characters={'watcher': {'stats': {'perception': {'value': 2}}}})
+    monkeypatch.setattr(dice, 'd20', lambda: 20)
+    for cue in cues:
+        notices, details = night.roll_catching_for_place(dice, 'watcher', cue['from'], saved, places)
+        [roll] = details
+        assert (roll['from'], roll['from_neighbour'], roll['outcome']) == (cue['from'], False, 'full')
+        assert [notice['text'] for notice in notices] == [cue['what']]
+    notices, details = night.roll_catching_for_place(dice, 'watcher', outside, saved, places)
+    [roll] = details
+    assert (roll['from'], roll['from_neighbour'], roll['outcome']) == (reached[0], True, 'edge')
+    assert [(notice['caught'], notice['text']) for notice in notices] == [('edge', cues[0]['edge'])]
+    assert [roll['inputs']['from_neighbour'] for roll in dice.log] == [False] * len(reached) + [True]
 
 
 def test_divine_rejects_bad_extra_days(kinds_pilot, tmp_path):

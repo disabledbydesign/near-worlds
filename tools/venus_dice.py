@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import random
 import sys
 import tomllib
@@ -35,6 +36,7 @@ import config  # noqa: E402
 RULES_FILE = config.REPO / "rules" / "dice.toml"
 EXCEPTION_KINDS = ("good_at", "very_good_at", "poor_at", "very_poor_at")
 LINGER_TURN = "lingers into the next night"
+MAX_HAPPENINGS = 6
 
 
 def canonical_turn(turn: str | None) -> str | None:
@@ -352,6 +354,32 @@ class Dice:
         weights = {k: v for k, v in rule(self.rules, "sky_weather").items() if k != previous_weather}
         weather = self._pick("sky_weather", "episode", weights, inputs={"previous_weather": previous_weather})
         return episode_sky({"time_of_day": phase, "sky_weather": weather})
+
+    def starting_places(self, places: list[str], *, recent_places: list[str] = (),
+                        count: int | None = None) -> list[str]:
+        """Roll distinct starting places, lifting cooldown if it covers the eligible map."""
+        if count is None:
+            count = rule(self.rules, "starting_places.count")
+        if count <= 0:
+            return []
+        settings = rule(self.rules, "starting_places")
+        excluded = settings.get("exclude", [])
+        overrides = settings.get("weights", {})
+        default_weight = rule(self.rules, "starting_places.default_weight")
+        weights = {place: overrides.get(place, default_weight) for place in places if place not in excluded}
+        eligible = {place: weight for place, weight in weights.items() if weight > 0}
+        weights = {place: weight for place, weight in eligible.items() if place not in recent_places} or eligible
+        capped = min(count, MAX_HAPPENINGS, len(weights))
+        if capped < count:
+            logging.getLogger(__name__).warning("Capped starting-place roll count from %s to %s", count, capped)
+        inputs = {"recent_places": list(recent_places), "excluded": list(excluded),
+                  "requested_count": count, "count": capped}
+        rolled = []
+        for _ in range(capped):
+            place = self._pick("starting_place", "diviner", weights.copy(), inputs=inputs)
+            rolled.append(place)
+            del weights[place]
+        return rolled
 
     def evening_order(self, residents: list[str]) -> list[str]:
         order = list(residents)

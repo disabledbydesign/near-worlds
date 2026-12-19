@@ -1132,6 +1132,17 @@ def _gen_diviner_episode_sky(ctx: dict) -> tuple[str, str, dict]:
     return _episode_sky_line(ctx, ctx["divination"], "diviner_given"), "episode dice", {}
 
 
+def _gen_diviner_starting_places(ctx: dict) -> tuple[str, str, dict]:
+    places = ctx.get("rolled_places") or []
+    if len(places) == 1:
+        text = _t(ctx, "diviner_starting_places.one", place=places[0])
+    elif places:
+        text = _t(ctx, "diviner_starting_places.many", places=", ".join(f"**{place}**" for place in places))
+    else:
+        text = ""
+    return text, "episode dice", {}
+
+
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
     prior_leavers = ctx.get("prior_leavers") or []
@@ -2171,6 +2182,7 @@ GENERATORS = {
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,
     "diviner_episode_sky": _gen_diviner_episode_sky,
+    "diviner_starting_places": _gen_diviner_starting_places,
     "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
     "places_for_anglerfish": _gen_places_for_anglerfish,
@@ -2246,6 +2258,7 @@ def assemble_context(
     seed_override: str | None = None,
     characters_override: dict[str, dict] | None = None,
     divination: dict | None = None,
+    rolled_places: list[str] | None = None,
     prior_leavers: list[tuple[str, ...]] | None = None,
     departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
@@ -2333,6 +2346,7 @@ def assemble_context(
         "resident_story_source": resident_story_source,
         "seed_override": seed_override,
         "divination": divination or {},
+        "rolled_places": rolled_places,
         "prior_leavers": prior_leavers or [],
         "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,

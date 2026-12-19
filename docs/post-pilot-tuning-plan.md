@@ -532,6 +532,13 @@ Both `venus_measures.py report` and `compare` list the recorded notes verbatim b
   - `HAPPENING_FIELDS` order (`kind` → `where` → `name` ...) with `where` constrained to `enum: places`, `recent_starting_places()` ledger cooldown lookup, optional `diviner_starting_places` context block, `checks["rolled_places"]`, and `--worldbuilding` / `--rolled-places` / `--seed` flags on `venus_replay.py divine`.
   - Automated map integrity tests (1:1 `seed.md` ↔ `places.toml` sync, symmetric `neighbours`, BFS connectivity, reach validation, extended leak tests) plus dice/diviner/replay unit tests.
 
+**Build status (2026-12-18):** Section 20 is built with Gemini's §21.2 budget sentence. It passes 614 tests with fake callers.
+- Replay flags live on `venus_replay.py diviner` (there is no `divine` subcommand): `--worldbuilding`, `--rolled-places` and `--seed`.
+- Phase and weather are rolled before starting places, so they match across variants.
+- The rolled count is capped at six.
+- The enriched six-place fixture is at `private/fixtures/enriched-6/`, built by `private/fixtures/build_enriched_6.py`.
+- Known confound for the six-place variants: the Diviner job and the rolled-sky line name sheltered places from the 18-place map as examples (the Toolshed, the Grotto, the Overgrown Glasshouse, the Root Hollow).
+
 #### Controlled 4-way replay matrix (for later live evaluation)
 Once Section 20 lands, compare variants with `--worldbuilding` and `--rolled-places 0|1` on `venus_replay.py divine`. Use the same phase and starting weather for each matched episode across variants and verify those values in the replay diagnostics. Read the directly reached places as well as where each happening starts. Equivalent vantage points can share sensory text and keep their direct Catching opportunities.
 

@@ -94,6 +94,19 @@ venusian_bands = 2
 clearing_after_rain = 2
 mild_breeze = 2
 
+# ---- Starting place rolled before the Diviner writes (plan §4.12) ----
+# Rolls `count` distinct eligible places from places.toml so at least one happening begins
+# outside the Diviner's habitual spots; remaining happenings stay free for the episode weave.
+# Set count = 0 to disable (e.g. for map-only A/B replays).
+[starting_places]
+count = 1
+cooldown_episodes = 2    # skip places that centered a happening in the last N world episodes
+exclude = []             # place names never rolled as forced starting spots
+default_weight = 1
+
+[starting_places.weights]
+# Optional per-place weight overrides; omitted places use default_weight.
+
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]
 calling_multiplier = 2    # a happening whose places-and-residents strand calls to it doubles its odds at that place

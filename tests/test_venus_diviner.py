@@ -1,4 +1,6 @@
 """Synthetic tests for tools/venus_diviner.py. No model is called."""
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -226,9 +228,17 @@ def test_section_6_wording_is_in_place_verbatim():
     job = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
     kind_line = blocks[0].rstrip('\n')
     assert job.count(kind_line) == 1
-    assert job.count(kind_line + '\n  - `name`: a short phrase.\n  - `carries`:') == 1  # kind moved before name
+    drafts = (vd.REPO / 'docs/post-pilot-prompt-drafts.md').read_text(encoding='utf-8')
+    section20 = drafts.split('### 20.1 ', 1)[1].split('### 20.2 ', 1)[0]
+    where_line = next(line.lstrip() for line in section20.splitlines() if '- `where`: choose this' in line)
+    assert job.count(kind_line + '\n  ' + where_line + '\n  - `name`: a short phrase.\n  - `carries`:') == 1
     old_tie, new_tie = quotes
-    assert job.count(new_tie) == 1 and old_tie not in job
+    assert job.count(new_tie.replace('matching the `kind` you chose first',
+                                     'matching the `kind` and `where` you chose first')) == 1
+    assert old_tie not in job
+    section21_2 = drafts.split('### 21.2 ', 1)[1].split('### 21.3 ', 1)[0]
+    budget = re.search(r'^```markdown\n([^\n]+)\n```', section21_2, re.M)[1]
+    assert 'rather than carrying across the whole lake. ' + budget in job
     labels = vd.vctx.load_block_text()['diviner_story']
     for key, value in tomllib.loads(blocks[1]).items():
         assert labels[key] == value
@@ -237,11 +247,63 @@ def test_section_6_wording_is_in_place_verbatim():
 
 
 def test_kind_is_a_required_string_before_name():
-    happening = vd.build_schema(['Porch'])['properties']['happenings']['items']
+    places = ['Porch', 'Shore']
+    happening = vd.build_schema(places)['properties']['happenings']['items']
     assert happening['properties']['kind'] == {'type': 'string'}
-    assert 'kind' in happening['required']
+    assert happening['properties']['where'] == {'type': 'string', 'enum': places}
     order = list(happening['properties'])
-    assert order.index('kind') == 0 and order.index('name') == 1  # chosen before it is named (D1a review)
+    assert happening['required'] == order
+    assert order[:9] == ['kind', 'where', 'name', 'carries', *vd.WOVEN, 'what_begins']
+
+
+def test_starting_places_prompt_is_optional_and_precedes_the_job(tmp_path):
+    labels = vd.vctx.load_block_text()['diviner_starting_places']
+    empty = vd.assemble_diviner_system(story_dir=tmp_path, rolled_places=[])
+    assert 'diviner_starting_places' not in [block.block_id for block in empty.blocks]
+    heading = "## This episode's rolled starting place\n\n"
+    one = vd.assemble_diviner_system(story_dir=tmp_path, rolled_places=['First'])
+    job = next(i for i, block in enumerate(one.blocks) if block.block_id == 'diviner_job')
+    assert one.blocks[job - 1].text == heading + labels['one'].format(place='First')
+    message, _ = vd.build_messages({}, story_dir=tmp_path, rolled_places=['First', 'Second'])
+    assert heading + labels['many'].format(places='**First**, **Second**') in message['content']
+
+
+def test_recent_starting_places_reads_only_recent_world_episodes(tmp_path):
+    episodes = [{"details": {"divination": {"happenings": [{"where": place} for place in places]}}}
+                for places in (["Older"], ["First", "Second"], ["First", ""])]
+    episodes.append({"details": {"divination": {"happenings": [{"name": "Legacy"}]}}})
+    ledger = tmp_path / "state" / "ledger.json"
+    ledger.parent.mkdir()
+    ledger.write_text(json.dumps({"continuity_format": "stage2-v1", "continuity": {"world": {"episodes": episodes}}}),
+                      encoding="utf-8")
+    assert vd.recent_starting_places(tmp_path, 3) == ["First", "Second"]
+    assert vd.recent_starting_places(tmp_path, 2) == ["First"]
+    assert vd.recent_starting_places(tmp_path, 1) == []
+    assert vd.recent_starting_places(tmp_path, 0) == []
+    assert vd.recent_starting_places(tmp_path / "absent", 2) == []
+
+
+def test_missed_rolled_places_are_informational():
+    checks = vd.check(READING, good_output(), {"done_reason": "stop"}, 32768, set(),
+                      rolled_places=["Porch", "Shore"])
+    assert checks["rolled_places"] == {"rolled": ["Porch", "Shore"], "matched": ["Shore"], "missed": ["Porch"]}
+    assert checks["problems"] == []
+
+
+def test_cli_dry_run_logs_sky_and_starting_places(tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Called a model during dry run")
+    monkeypatch.setattr(vd.vc, "call_ollama", forbidden)
+    monkeypatch.setattr(vd, "OUTPUT", tmp_path / "output")
+    monkeypatch.setattr(vd, "DIAGNOSTICS", tmp_path / "diagnostics")
+    assert vd.main(["--quiet", "--seed", "7", "--rolled-places", "1", "--dry-run"], story_dir=tmp_path) == 0
+    diagnostics = vd.DIAGNOSTICS / "quiet_dry-run"
+    run = json.loads((diagnostics / "run.json").read_text(encoding="utf-8"))
+    dice = json.loads((diagnostics / "dice-rolls.json").read_text(encoding="utf-8"))
+    assert run["dice_seed"] == dice["seed"] == 7
+    assert run["dice_rolls"] == dice["rolls"]
+    assert [roll["kind"] for roll in dice["rolls"]] == ["time_of_day", "sky_weather", "starting_place"]
+    assert run["rolled_places"] == [dice["rolls"][-1]["outcome"]]
 
 
 def test_kind_is_checked_for_leaks_like_the_other_text_fields():

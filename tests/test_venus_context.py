@@ -2,6 +2,8 @@
 import copy
 import re
 import sys
+import tomllib
+from collections import deque
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_context as vctx  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_reach as reach  # noqa: E402
 
 
 @pytest.mark.parametrize("section", ["round", "journal"])
@@ -105,10 +108,58 @@ MACHINERY_TERMS = [
 ]
 
 WB = vctx.config.story_paths()["worldbuilding"]
+if not WB.is_dir():
+    pytest.skip("Configured live worldbuilding folder is absent; map and context tests require the world files",
+                allow_module_level=True)
 SEED = (WB / "seed.md").read_text(encoding="utf-8")
 _, CHARACTERS = vctx.load_characters(WB)
 CAST = vctx.extract_cast_entries(SEED)
 PLACES = vctx.seed_places_list(SEED)
+
+
+@pytest.mark.parametrize("source, size", [("live", 18), ("enriched-6", 6)])
+def test_map_integrity(source, size):
+    worldbuilding = WB if source == "live" else vctx.config.REPO / "private/fixtures/enriched-6"
+    if not worldbuilding.is_dir():
+        pytest.skip("Ignored enriched-6 fixture is absent")
+    seed = (worldbuilding / "seed.md").read_text(encoding="utf-8")
+    raw_map = tomllib.loads((worldbuilding / "places.toml").read_text(encoding="utf-8"))
+    reach.validate_reaches(raw_map)
+    places = {name: info for name, info in raw_map.items() if not name.startswith("_")}
+    seed_places = vctx.seed_places_list(seed)
+    assert len(seed_places) == len(places) == size and set(seed_places) == places.keys()
+    for name, info in places.items():
+        neighbours = info["neighbours"]
+        assert len(neighbours) == len(set(neighbours)) and name not in neighbours
+        for neighbour in neighbours:
+            assert neighbour in places and name in places[neighbour]["neighbours"], (name, neighbour)
+    visited = {"The Study"}
+    queue = deque(visited)
+    while queue:
+        for neighbour in places[queue.popleft()]["neighbours"]:
+            if neighbour not in visited:
+                visited.add(neighbour)
+                queue.append(neighbour)
+    assert visited == places.keys()
+
+
+@pytest.mark.parametrize("resident, allowed", [
+    ("anglerfish", set()),
+    ("jellyfish", set()),
+    ("axolotl", {"The Grotto", "The Woodland Creek", "The Warm Spring"}),
+    ("cat", {"The Toolshed", "The Overgrown Glasshouse", "The Garden Terrace", "The Old Orchard", "The Clover Meadow"}),
+])
+def test_expanded_map_resident_visibility(resident, allowed, tmp_path):
+    original = {"The Study", "The Porch", "The Dock", "The Water's Surface", "The Deep", "The Forest"}
+    expanded = set(PLACES) - original
+    assert len(expanded) == 12
+    prompt = vctx.assemble_context("resident.system", resident_id=resident, worldbuilding=WB, story_dir=tmp_path)
+    map_block = next(block for block in prompt.blocks if block.block_id.startswith("places_for_"))
+    assert set(map_block.meta["places"]) & expanded == allowed
+    assert {name for name in expanded if name.casefold() in prompt.verbatim.casefold()} == allowed
+    if resident == "anglerfish":
+        assert "The Grotto" in vctx.load_places(WB)["The Deep"]["neighbours"]
+        assert "the grotto" not in prompt.verbatim.casefold()
 
 
 @pytest.mark.parametrize("pass_name", ["record", "growth"])

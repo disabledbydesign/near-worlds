@@ -150,8 +150,11 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
 
 def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *, perspective_mode: str | None = None, diagnostics_root: Path | None = None) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
+    places = diviner.map_places(wb)
     dice, sky = diviner.roll_episode_sky(story, late_night=bool(packet.get("late_night")))
-    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode, sky=sky)
+    rolled_places = diviner.roll_starting_places(dice, places, story)
+    assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode,
+                                                sky=sky, rolled_places=rolled_places)
     messages = [{"role": "system", "content": assembled.verbatim.strip()},
                 {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
     out.mkdir(parents=True, exist_ok=True)
@@ -159,19 +162,21 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     (out / diviner.ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
     dice.save(out / "dice-rolls.json", sky=sky)
     _write(out / "manifest.json", assembled.manifest)
-    _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode})
+    _write(out / "run.json", {**diviner.prompt_size(messages), "perspective_mode": perspective_mode,
+                              "dice_seed": dice.seed, "dice_rolls": dice.log, "rolled_places": rolled_places})
     if dry_run:
         result = {"episode_weave": "", "venus_message": None, "sky_and_weather": "Dry-run placeholder; no divination was generated.",
                   "happenings": [], "dice_seed": dice.seed, **sky}
         diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
     response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False,
-                                    schema=diviner.build_schema(diviner.seed_places(seed), venus_visible=sky["venus_visible"]))
+                                    schema=diviner.build_schema(places, venus_visible=sky["venus_visible"]))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
+    diviner.resolve_sensing(result)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check(reading, result, response, NUM_CTX, terms)
+    checks = diviner.check(reading, result, response, NUM_CTX, terms, rolled_places=rolled_places)
     result["dice_seed"] = dice.seed
     _write(out / "checks.json", {**checks, **diviner.prompt_size(messages), "episode_sky_normalizations": normalizations})
     _write(out / diviner.HANDOFF_FILE, result)

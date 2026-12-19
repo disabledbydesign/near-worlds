@@ -47,6 +47,40 @@ class FixedDice(vdice.Dice):
         return self.naturals.pop(0)
 
 
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_starting_places_count_and_roll_log(count):
+    dice = vdice.Dice(seed=7)
+    rolled = dice.starting_places(["a", "b", "c"], count=count)
+    assert len(rolled) == len(set(rolled)) == count
+    assert [roll["outcome"] for roll in dice.log] == rolled
+    assert all((roll["kind"], roll["who"]) == ("starting_place", "diviner") for roll in dice.log)
+    if count == 2:
+        assert rolled[0] not in dice.log[1]["inputs"]["weights"]
+    assert len(vdice.Dice(seed=7).starting_places(["a", "b"])) == 1
+
+
+def test_starting_places_weights_exclusion_and_cooldown():
+    rules = copy.deepcopy(REAL_RULES)
+    rules["starting_places"].update(exclude=["excluded"], default_weight=3,
+                                   weights={"excluded": 100, "favored": 20, "disabled": 0})
+    places = ["excluded", "favored", "ordinary", "disabled"]
+    dice = vdice.Dice(seed=7, rules=rules)
+    assert dice.starting_places(places, recent_places=["favored"], count=2) == ["ordinary"]
+    inputs = dice.log[0]["inputs"]
+    assert inputs["recent_places"] == ["favored"] and inputs["excluded"] == ["excluded"]
+    assert inputs["weights"] == {"ordinary": 3}
+    assert dice.starting_places(places, recent_places=["favored", "ordinary"], count=2) == ["favored", "ordinary"]
+    assert dice.log[1]["inputs"]["weights"] == {"favored": 20, "ordinary": 3}
+
+
+@pytest.mark.parametrize("available, expected", [(10, 6), (2, 2), (0, 0)])
+def test_starting_places_cap_at_six_and_eligible_places(available, expected, caplog):
+    dice = vdice.Dice(seed=7)
+    assert len(dice.starting_places([str(n) for n in range(available)], count=9)) == expected
+    assert f"Capped starting-place roll count from 9 to {expected}" in caplog.text
+    assert all(roll["inputs"]["count"] == expected for roll in dice.log)
+
+
 def test_every_real_rules_key_is_decided_and_empty_key_stops_roll():
     # Every starting threshold in rules/dice.toml is now decided and rolls cleanly
     dice = vdice.Dice(seed=1, characters={"cat": CAT})
