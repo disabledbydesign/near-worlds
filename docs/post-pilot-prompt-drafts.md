@@ -2013,3 +2013,144 @@ All Part C items in Brief 13 look solid—no objections:
 - Reusing the existing `revise` / `fade` / `remove` code validation messages for `attach_experience` (`attach_bad_index`, `attach_collision`, empty/invalid experience, unauthorized episode ID).
 - Token-only structural prompt updates (`attach_experience` in operation lists, `"ways_attach_experience":[]` in `chronicler-growth-resident.md`'s relationship example).
 - Silent skip of empty unmet-resident `relationship_updates`, schema-enforced `venus_message` nullability by phase, re-rolling turns with no qualifying neighbour, and capping rolled starting places at the Diviner's six happenings.
+
+---
+
+## 22. Surgical `s18-world` Fixes — Narrow World Presence Check (G5 Option B) & Real-Question Mysteries (Handoff for Codex)
+
+Grounded in `private/reviews/s18-world.md` (Episodes 1–5). `s18-resident` (Ep 1–2 checked) validated resident `world_hunch`, `attach_experience`, pronouns, and `familiar_seed_reflex` cleanly—**keep Resident Growth untouched**. On the World Chronicler side, two regressions broke G6 code fading and mystery form:
+1. Unconstrained `world_entries.attach_experience` inside Pass 1 refreshed absent phenomena and even renewed ended ones (*"fell silent"*, *"subsided"*), dropping code fades to `0` across all 5 episodes and splitting shifted phenomena into `attach` + duplicate `append`.
+2. Replacing *"single open question"* with *"single open curiosity"* in Pass 2 caused all four final `open_mysteries` to regress into declarative board recaps with zero question marks.
+
+All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbatim. Checked against [docs/gemma-tuning-guide.md](gemma-tuning-guide.md) (notably placing `tonight_evidence` **before** `outcome` in the presence-check schema so Gemma checks evidence before committing to a status).
+
+---
+
+### 22.1 G5 Option B — Separate Narrow World Presence Check (`chronicler.presence.world`)
+
+**Code requirements for Codex:**
+1. **When it runs (`tools/venus_world_passes.py`):** Runs right before World Pass 1 (`chronicler.record.world`) **only when at least one active `phenomenon` (`kind == "phenomenon"`) exists in `world_entries`**. Skipped automatically on Episode 1 or whenever zero active phenomena exist. Saves `chronicler-presence-world-{input,reply,schema}.json` (or `.txt`/`.json` matching existing world pass files) beside the Pass 1 files and logs outcomes into `chronicler-record-world-entry-checks.json` (preserving the existing diagnostics path).
+2. **Strict input isolation (critical!):** Pass **only**:
+   - The numbered active `phenomenon` entries (using their **exact 1-based numbers from Pass 1's active `world_entries` list** so numbers never drift between the presence check and Pass 1), and
+   - **Strictly tonight's concrete outward events**: played rounds (outward actions, outward exchanges, visible room events, round happening turns), recorded closing turns for unattended happenings, and tonight's **new happenings' `what_begins`** (with `where`).
+   - **Withhold completely** from this call: `episode_weave`, `sky_and_weather`, `venus_message`, `woven_into_*`, `what_it_leaves_open`, and **all** prior-episode recaps/digests.
+3. **Schema (`evidence` BEFORE `outcome`, per `gemma-tuning-guide.md`):**
+   ```json
+   {
+     "type": "object",
+     "properties": {
+       "checks": {
+         "type": "array",
+         "items": {
+           "type": "object",
+           "properties": {
+             "index": { "type": "integer" },
+             "tonight_evidence": { "type": ["string", "null"] },
+             "outcome": {
+               "type": "string",
+               "enum": ["not_present", "explicitly_ended", "continued_same", "shifted"]
+             }
+           },
+           "required": ["index", "tonight_evidence", "outcome"],
+           "additionalProperties": false
+         }
+       }
+     },
+     "required": ["checks"],
+     "additionalProperties": false
+   }
+   ```
+   - Validation (1 retry on error, fail-soft if retry still fails—log a contained warning and treat unchecked entries as `not_present` rather than holding the episode):
+     - Every active `phenomenon` 1-based index appears exactly once (no missing, duplicate, or out-of-range indexes).
+     - `outcome == "not_present"` requires `tonight_evidence is None` (or empty string normalized to `None`).
+     - `outcome in {"explicitly_ended", "continued_same", "shifted"}` requires a non-empty string `tonight_evidence`.
+4. **How code applies presence-check outcomes before Pass 1 runs:**
+   - `not_present` -> leave the entry untouched (its unseen-night counter advances and G6 `apply_code_fades` retires it naturally once unseen nights reach the span).
+   - `explicitly_ended` -> **code fades the entry immediately** (attaching `{"episode_id": current_ep, "experience": tonight_evidence}`), and includes it in Pass 2's `### World entries faded this episode (read-only)` handoff. Do **not** include already-faded entries in Pass 1's active list—or keep Pass 1's original numbering intact and note `(faded tonight by presence check)` if simpler; whichever keeps 1-based numbering unambiguous! *(Recommended: apply `continued_same` and `explicitly_ended` **after** Pass 1 confirms using the same original 1-based indexes, while showing Pass 1 read-only cues for `shifted` and `explicitly_ended`—that way Pass 1's 1-based active list never shifts mid-episode and Pass 1 cannot accidentally re-revise an `explicitly_ended` entry.)*
+   - `continued_same` -> **code attaches `{"episode_id": current_ep, "experience": tonight_evidence}`** to that entry (resetting its unseen-nights counter without touching its `text` or `where`).
+   - `shifted` -> **pass into Pass 1** under `[world_passes]` `presence_shifted_heading` / `presence_shifted_intro` listing the entry number and `tonight_evidence`, directing Pass 1 to update that entry via `world_entries.revise` rather than appending a duplicate. (If Pass 1 fails to revise a `shifted` entry, still attach `tonight_evidence` as a fallback so the episode is recorded, and log it.)
+5. **Simplify World Pass 1 (`tools/venus_world_passes.py`, `tools/venus_world_entries.py`):**
+   - **Remove `world_entries.attach_experience` from World Pass 1** (`record_schema` returns to `append`, `revise`, `fade`; Resident Growth keeps its `attach_experience` unchanged).
+   - Keep `set_aside` first at the top level and `gone_in` first inside `world_entries.append` / `world_entries.revise`.
+
+**Verbatim Gemma-facing text:**
+
+1. **New prompt file `prompts/roles/chronicler-presence-world.md`:**
+   ```markdown
+   You are checking whether active lakeside phenomena from earlier nights actually appeared in **tonight's outward events**.
+
+   You see only the numbered active phenomena and tonight's concrete outward record (played rounds, outward exchanges, visible room events, recorded unattended turns, and new happenings' openings). You do **not** invent new entries or edit wording.
+
+   For each numbered active phenomenon below, decide strictly from tonight's concrete outward events above—never from vague resemblance, shared location alone, or assumption:
+   1. First write **`tonight_evidence`**: one brief **past-tense** sentence naming the concrete round, outward exchange, room event, or new happening above that directly showed this phenomenon tonight—or **`null`** if tonight's events did not directly show it.
+   2. Then choose **`outcome`**:
+      - **`not_present`**: tonight's concrete events did not directly show this phenomenon (`tonight_evidence` must be `null`). When in doubt, choose `not_present`—leaving a phenomenon unconfirmed is normal and lets quiet nights clear naturally.
+      - **`explicitly_ended`**: tonight's events directly showed this phenomenon stopping, clearing, falling silent, or vanishing (`tonight_evidence` states how it ended). Never mark a phenomenon that stopped or fell silent as `continued_same`.
+      - **`continued_same`**: tonight's events directly showed this same phenomenon still active in essentially the same state (`tonight_evidence` states how it appeared).
+      - **`shifted`**: tonight's events directly showed this same phenomenon changing into a clearly new state, motion, or form (`tonight_evidence` states what shifted).
+
+   Fictional illustration of shape (never copy numbers or details):
+   ```json
+   {"checks":[{"index":1,"tonight_evidence":null,"outcome":"not_present"},{"index":2,"tonight_evidence":"The low ringing beneath the dock planks fell completely silent during Round 2.","outcome":"explicitly_ended"},{"index":3,"tonight_evidence":"The pale sheen on the boathouse glass narrowed into thin, drifting streaks in Round 1.","outcome":"shifted"}]}
+   ```
+
+   Write in English. Return only valid JSON matching the schema.
+   ```
+
+2. **`prompts/block-text.toml` (`[world_passes]` additions & updated `near_duplicate_append`):**
+   ```toml
+   presence_request = "Check each numbered active phenomenon against tonight's outward events for Episode {episode} and return JSON."
+   presence_entries_heading = "## Active phenomena to check (1-based numbers)"
+   presence_shifted_heading = "### Phenomena that shifted tonight (update with `world_entries.revise`)"
+   presence_shifted_intro = "The presence check found these active entries shifted into a new state tonight—use `world_entries.revise` on their number instead of appending a duplicate:"
+   presence_ended_heading = "### Phenomena already marked ended tonight (read-only)"
+   presence_ended_intro = "The presence check already retired these entries because tonight's events showed them ending—do not revise or re-append them:"
+   near_duplicate_append = "Your proposed append ({new}) is very close to an existing active entry ({close}). Do not append a duplicate: if this episode shifted that same entry into a new state, use `revise` on its number (continuing unchanged phenomena are already refreshed by the presence check). Keep a separate append only if it is genuinely a different condition or trace—and if so, include `differs_from` naming that entry's number and one brief physical distinction."
+   ```
+
+3. **`prompts/roles/chronicler-record-world.md` — update Pass 1 rules to match presence check + `void` clarification:**
+   - Replace `**Update or refresh rather than duplicate.**` (line 19):
+     ```markdown
+     - **Revise shifted entries rather than duplicating them.** Active phenomena continuing unchanged are refreshed automatically by the presence check, and unseen phenomena fade naturally in code—never `append` a duplicate entry for a phenomenon or thread already in the numbered list. Whenever tonight shifted an existing entry into a new state (including any listed under `### Phenomena that shifted tonight`), use `world_entries.revise` on that number so the entry reflects the newest state. Use `world_entries.fade` when tonight explicitly showed an entry ending, mending, or closing—never fade an entry merely because it went unmentioned.
+     ```
+   - Replace the `Check existing numbered entries` bullet (lines 23–27) with a compact 3-line version:
+     ```markdown
+     - **How existing entries are tended:** Unchanged phenomena are already checked before your pass, and unseen phenomena fade on their own. Focus on: (1) revising any existing entry whose state genuinely shifted tonight (especially any listed under `### Phenomena that shifted tonight`), (2) fading any lasting change that was mended, moved, or closed tonight, and (3) appending only genuinely new conditions or lasting changes that did not already belong in `set_aside`. Never put the same event into both `set_aside` and `world_entries.append`.
+     ```
+   - Update Output rules line 30 (drop `attach_experience`):
+     ```markdown
+     The JSON schema is enforced automatically. Return `set_aside`, `world_entries` (`append`, `revise`, `fade`), `lookup_episodes`, and `withdraw_staged_changes`. Code keeps untouched numbered entries automatically—never retype unchanged items, and always use **originally supplied 1-based list numbers**.
+     ```
+   - Add one brief clarification inside the `until_changed` bullet (line 36):
+     ```markdown
+     Light, sheen, glow, hovering sparks, a patch of shadow or lightless void on water, or a passing trail resting on glass, water, or silt is never `until_changed` (if a settled object also glows briefly, record only the physical object as `until_changed`, and track any lingering glow separately as `a_few_nights`).
+     ```
+   - Remove the `world_entries.attach_experience` bullet and update the fictional example JSON (dropping `"attach_experience": [...]`):
+     ```json
+     {"set_aside":[{"bucket":"passing_moment","note":"A faint silver sheen pooled across the dock planks for a few breaths after the rain cleared."}],"world_entries":{"append":[{"gone_in":"until_changed","text":"A hairline crack split the leeward glass of the porch lantern, letting a thin pale sliver fall across damp boards.","where":[{"type":"place","id":"The Porch"}],"experiences":[{"episode_id":"episode-002","experience":"The lantern pane cracked in a sharp gust while no resident was outside."}]}],"revise":[],"fade":[]},"lookup_episodes":[],"withdraw_staged_changes":[]}
+     ```
+
+---
+
+### 22.2 Restoring Real Questions (`?`) in World Pass 2 `open_mysteries`
+
+**Code requirements for Codex:**
+- In `tools/venus_world_passes.py` (`validate_world_growth_reply` / `open_mysteries` validation): check that every `open_mysteries.append` and `open_mysteries.revise` `text.strip()` ends with `"?"`. If not, return a retry error using `[world_passes] mystery_needs_question` (`{text}`).
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[world_passes]`):**
+   ```toml
+   mystery_needs_question = "Each `open_mysteries` entry must be a real question ending with `?` ({text})—never a declarative summary of `world_entries`. Rewrite it as a single open question pointing at what remains unexplained (without an either/or binary or assumed unseen plan), or drop it if no real question remains."
+   ```
+
+2. **`prompts/roles/chronicler-growth-world.md` — replace `open_mysteries` bullet (line 22) and update the first JSON example's mystery text so the example itself models a genuine `?` question (per `gemma-tuning-guide.md`, examples act as templates):**
+   - `open_mysteries` bullet:
+     ```markdown
+     - **`open_mysteries`** (`append`, `revise`, `fade`): Unanswered questions newly glimpsed or deepened, anchored in concrete clues. Write each mystery in present tense as a **single open question ending with `?`** pointing at what remains unexplained—**never** a declarative statement or restatement of a physical trace already held in `world_entries`, never a pair of competing explanations to pick between, and **do not assume an unseen plan, purpose, or deliberate construction** behind an oddity (let the lake, shore, and sky simply happen and answer one another). Prefer questions that sit in the gap between two threads, an odd silence, or a recurring crossing rather than shadowing `world_entries` one-for-one. When an episode genuinely shifts an existing numbered mystery, use `revise` on that number rather than appending a near-duplicate. Use `fade` (`{"index": 2, "experiences": [...]}`) instead of `revise` whenever a mystery has spent itself—especially when the phenomenon vanished, was superseded, or its underlying `world_entry` appears under `### World entries faded this episode`.
+     ```
+   - Update first JSON example mystery text (line 46) from declarative `"Pale light pulses beneath the dock planks... leaving what draws the two lights together unexplained."` to a real `?` question:
+     ```json
+     {"set_aside":[{"bucket":"resident_behavior","note":"The Cat and Inkblob curled together beside the warm monitor before drifting off."}],"open_mysteries":{"append":[{"text":"What draws the pale light to pulse beneath the dock planks only after the lantern above has dimmed?","experiences":[{"episode_id":"episode-002","experience":"The lantern dimmed over empty planks before a slow glow rose under the boards."}]}],"revise":[],"fade":[]},"world_developing_notes":{"start":[],"append_experience":[{"id":"<supplied-note-id>","experiences_append":[{"episode_id":"episode-002","experience":"Wet reeds bent shoreward at dusk even while the air stayed flat and still."}]}],"promote":[],"set_status":[]},"emerging_themes":{"append":[],"revise":[]},"deep_signal_update":{"active_signal_for_diviner":null,"pending_reply_for_away_anglerfish":null},"world_proposals":[],"lookup_episodes":[],"withdraw_staged_changes":[]}
+     ```
+
