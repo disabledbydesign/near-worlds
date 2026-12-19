@@ -28,6 +28,7 @@
 | **16. Diviner range: `kind`, `woven_into_the_cosmology`, `what_begins`, `what_it_leaves_open`** | `prompts/roles/diviner-job.md` | Agreed (Brief 11) |
 | **20. §4.12 — `where`-second Diviner schema, local sensing scope, & rolled starting-place dice** | `prompts/roles/diviner-job.md`, `prompts/block-text.toml`, `prompts/context-map.toml`, `rules/dice.toml`, `tools/venus_dice.py`, `tools/venus_diviner.py`, `tools/venus_context.py`, `tools/venus_pilot.py`, `tools/venus_replay.py` | Prompt wording applied; Python plumbing ready for Codex (can pair with §19 D3) |
 | **21. Brief 13 — Section 18–20 wording gaps & Part A/B/C sign-off** | `prompts/roles/chronicler-growth-resident.md`, `prompts/roles/diviner-job.md`, `prompts/roles/chronicler-record-world.md`, `prompts/block-text.toml` | Ready for Codex (clears `PENDING-GEMINI` placeholders) |
+| **24. Brief 15 — Presence check happenings visibility, positive `open_mysteries` elicitation, single-target mystery `revise`, & shared `reveals`** | `prompts/roles/chronicler-presence-world.md`, `prompts/roles/chronicler-growth-world.md`, `prompts/block-text.toml`, `tools/venus_context.py`, `tools/venus_world_passes.py` | Ready for Codex (handoff from `s22-world` Ep 1–3) |
 
 ---
 
@@ -2320,5 +2321,153 @@ Grounded in close reading of `private/replays/s18-resident` (Episodes 1–3, all
    ```markdown
      - `what_it_leaves_open`: one small, concrete curiosity left hanging in the air—something a resident might poke at, test, share, keep, or quietly wonder about (for instance, where a stray scent is drifting from, what happens if a paw or tentacle nudges the bead, or what might turn up by morning). Let it stay genuinely open and match the happening's own scale—light and everyday for a homely or playful event, quiet and unhurried for a strange one—never an either/or fork like *"Whether it is X or Y"*.
    ```
+
+---
+
+## 24. Brief 15 — Presence Check Happenings Visibility, Positive `open_mysteries` Elicitation, Single-Target Mystery `revise`, and Shared-Reach `reveals` (Handoff for Codex)
+
+Grounded in close reading of `private/replays/s22-world/runs/` (Episodes 1–3) and the Brief 15 scratch ablation table. All Gemma-facing wording below is drafted by Gemini for Codex to slot in verbatim. Checked against [docs/gemma-tuning-guide.md](gemma-tuning-guide.md).
+
+---
+
+### 24.1 Narrow World Presence Check (`chronicler.presence.world`): recognize tonight's happenings without reviving false confirmations
+
+**Why all 8 single-variable tweaks missed the thrumming (`0 of 8` / `0 of 6`):**
+1. **Structural mismatch between where phenomena live and what the prompt points at.** In the world-level record, residents' private perceptions are withheld from `## Round 1–3`, so environmental phenomena (like the silt thrumming in `The Deep`) frequently appear **only** in the happening's `what_begins` + its rolled turns, never in `visible_activity` or `room_events`. Meanwhile, the presence input labelled those entries `### Diviner opening before play` + `What begins:` (reading as pre-play setup rather than tonight's events), omitted each happening's name so it could not connect to `*Happening turn (The Tremor in the Foundation): deepens*`, and buried them under 40 lines of resident-to-resident exchanges.
+2. **Round-only framing and examples.** The prompt repeated `"tonight's concrete outward events above"` (also pointing `"above"` when the events sat *below*), the user message asked only about `"tonight's outward events"`, both non-null JSON examples cited `"during Round 2"` and `"in Round 1"` (zero examples cited a happening), and the schema jumped straight to `tonight_evidence` (`string | null`) with no field asking Gemma to check tonight's happenings as an explicit evidence source first. Even when `null` was banned, Gemma kept scanning `## Round 1–3` and grabbed resident bodies (Anglerfish's lure, Octopus stirring silt) instead of the happening.
+
+**Input layout & schema changes for Codex (`tools/venus_context.py`, `tools/venus_world_passes.py`):**
+1. **Unify each happening's name, place, `what_begins`, and turns in `render_world_presence_events` (`tools/venus_context.py`):**
+   - **Yes, include happening names** and attach each happening's rolled turns (round turns in order, or closing turn if unattended) directly under that happening under `[world_passes]` `presence_happenings_heading` (`## Happenings active in the world tonight`), dropping both `"Diviner opening before play"` and the `"What begins:"` prefix from the presence view (keep `chronicler.world_episode_opening_heading` untouched for Pass 1 & Pass 2).
+   - Format each happening with `[world_passes]` `presence_happening_item` (`- **{name}** ({place}): {text}`) followed, whenever turns exist, by `presence_happening_turns` (`  - *Turns tonight:* {turns}`, e.g. ``Round 1: `deepens` · Round 2: `turns toward whoever approached` · Round 3: `hides` `` or ``Closing turn: `fades` ``).
+   - Put the played rounds below that under `[world_passes]` `presence_rounds_heading` (`## Played rounds (outward resident activity & visible events)`), keeping outward exchanges, visible room events, and resident visible activity while omitting the now-redundant disconnected `*Happening turn (...):*` lines inside each round so the rounds stay compact and unambiguous.
+2. **Add `matched_source` BEFORE `tonight_evidence` and `outcome` in `presence_schema()` (`tools/venus_world_passes.py`):**
+   Per [docs/gemma-tuning-guide.md](gemma-tuning-guide.md) (*"Schema field order steers generation"*), placing `matched_source` first with `"happening"` ahead of `"none"` forces Gemma to check `## Happenings active in the world tonight` before defaulting to `null`:
+   ```json
+   {
+     "type": "object",
+     "properties": {
+       "checks": {
+         "type": "array",
+         "items": {
+           "type": "object",
+           "properties": {
+             "index": { "type": "integer" },
+             "matched_source": {
+               "type": "string",
+               "enum": ["happening", "round_event", "both", "none"]
+             },
+             "tonight_evidence": { "type": ["string", "null"] },
+             "outcome": {
+               "type": "string",
+               "enum": ["not_present", "explicitly_ended", "continued_same", "shifted"]
+             }
+           },
+           "required": ["index", "matched_source", "tonight_evidence", "outcome"],
+           "additionalProperties": false
+         }
+       }
+     },
+     "required": ["checks"],
+     "additionalProperties": false
+   }
+   ```
+   - **Validation (`validate_presence_reply`):**
+     - `matched_source == "none"` requires `tonight_evidence is None` and `outcome == "not_present"`.
+     - `matched_source in {"happening", "round_event", "both"}` requires non-empty `tonight_evidence` and `outcome in {"explicitly_ended", "continued_same", "shifted"}`.
+   - Keep `matched_source` in presence diagnostics/logs; downstream `apply_world_entries_ops` continues using `{index, tonight_evidence, outcome}` unchanged. *(Optional: pin `PRESENCE_LABEL` to low temperature `0.2`–`0.3` in `TEMPERATURES` for steady classification.)*
+3. **Acceptance check:** Replay the saved `s22-world` Ep 2 and Ep 3 presence inputs:
+   - Ep 2 `#1` (silt thrumming) -> `matched_source: "happening"`, `outcome: "shifted"`, citing `The Tremor in the Foundation`.
+   - Ep 3 `#1` (stuttering thrumming) -> `matched_source: "happening"`, `outcome: "shifted"`, citing `The Calibration of the Reeds`.
+   - Ep 3 `#2` (violet mist at `The Porch`) -> `matched_source: "none"`, `tonight_evidence: null`, `outcome: "not_present"` (no false confirmation).
+
+**Verbatim Gemma-facing text:**
+
+1. **Replace `prompts/roles/chronicler-presence-world.md`:**
+   ````markdown
+   You are checking whether active lakeside phenomena from earlier nights appeared in **tonight's world record below**.
+
+   Tonight's record below has two parts, and **both count as direct evidence of what occurred tonight**:
+   - **`## Happenings active in the world tonight`**: real physical happenings occurring in the world tonight, along with how each turned. Because residents' private perceptions are hidden from this view, a continuing or shifting world phenomenon often appears **only** here (and in its turns) without being named in the played rounds.
+   - **`## Played rounds`**: visible room events, outward exchanges, and resident activity. Never treat a resident's own body or movement (such as a lure pulsing, skin flashing, or limbs stirring silt) as proof of an environmental phenomenon.
+
+   You do **not** invent new entries or edit wording. For each numbered active phenomenon at the bottom, check **`## Happenings active in the world tonight` first**, then **`## Played rounds`**—strictly from direct physical match, never from shared place alone or vague resemblance:
+   1. **`matched_source`**: choose where this same phenomenon directly appeared tonight—`"happening"`, `"round_event"`, `"both"`, or `"none"` if neither section directly described it.
+   2. **`tonight_evidence`**: one brief **past-tense** sentence stating what tonight's happening (by name) or played round directly showed of this phenomenon—or **`null`** when `matched_source` is `"none"`.
+   3. **`outcome`**:
+      - **`not_present`**: neither section directly described this phenomenon (`matched_source` must be `"none"` and `tonight_evidence` must be `null`). When neither section names or describes the phenomenon itself, choose `not_present`—quiet nights clear naturally.
+      - **`explicitly_ended`**: a happening, turn, or round directly showed this phenomenon stopping, clearing, falling silent, or vanishing (`tonight_evidence` states how it ended). Never mark an ended phenomenon as `continued_same`.
+      - **`continued_same`**: a happening or round directly showed this same phenomenon still active in essentially the same state (`tonight_evidence` states how it appeared).
+      - **`shifted`**: a happening or round directly showed this same phenomenon changing into a clearly new state, rhythm, motion, or form (`tonight_evidence` states what shifted).
+
+   Fictional illustration of shape (never copy numbers, names, or details):
+   ```json
+   {"checks":[{"index":1,"matched_source":"happening","tonight_evidence":"In The Narrowing Sheen (The Boathouse), the pale sheen on the glass narrowed into thin, drifting streaks and deepened in Round 1.","outcome":"shifted"},{"index":2,"matched_source":"happening","tonight_evidence":"In The Cedar Draft (The Shed), the dry cedar hum held steady through the floorboards and lingered into the next night.","outcome":"continued_same"},{"index":3,"matched_source":"round_event","tonight_evidence":"The low ringing beneath the dock planks fell completely silent during Round 2.","outcome":"explicitly_ended"},{"index":4,"matched_source":"none","tonight_evidence":null,"outcome":"not_present"}]}
+   ```
+
+   Write in English. Return only valid JSON matching the schema.
+   ````
+
+2. **`prompts/block-text.toml` (`[world_passes]` updates & additions):**
+   ```toml
+   [world_passes]
+   presence_request = "Check each numbered active phenomenon against tonight's happenings and played rounds for Episode {episode} and return JSON."
+   presence_happenings_heading = "## Happenings active in the world tonight"
+   presence_happening_item = "- **{name}** ({place}): {text}"
+   presence_happening_turns = "  - *Turns tonight:* {turns}"
+   presence_rounds_heading = "## Played rounds (outward resident activity & visible events)"
+   ```
+
+---
+
+### 24.2 Eliciting open, non-forking, non-teleological `open_mysteries` (`prompts/roles/chronicler-growth-world.md`)
+
+**Why:** Removing negative rules (*"never force a pair of competing explanations"*, *"never assume an unseen plan, purpose, or deliberate construction"*) stops priming either/or forks and hidden builders. Eliciting a single present-tense *what / where / how* wonder grounded in concrete lakeside textures and the world's own weather and rhythms steers Gemma directly into open questions without naming the patterns we do not want. *(Also incorporates §24.3's single-target `replace` rule directly inside the field definition.)*
+
+**File & location:** `prompts/roles/chronicler-growth-world.md` — replace the `open_mysteries` bullet (line 22):
+
+```markdown
+- **`open_mysteries`** (`append`, `revise`, `fade`): Lingering wonders left hanging in the air after tonight—an odd stillness, an unexplained kinship between two places or threads, or something the lake, shore, woods, and sky keep answering on their own. In `question`, write one simple, open present-tense question (beginning naturally with *what*, *where*, or *how*) that a quiet witness would be left wondering—rooted in concrete sensory details, staying curious without guessing an answer or reaching beyond the world's own weather and rhythms. Leave `open_mysteries` empty when nothing genuinely remains unexplained. When tonight deepens or shifts one existing numbered mystery, update **that single mystery** with `revise` (`"replace": [n]`, targeting exactly one number—never combine two mysteries into one). Use `fade` (`{"index": 2, "experiences": [...]}`) whenever a mystery has spent itself—especially when the phenomenon vanished, was superseded, or its underlying `world_entry` appears under `### World entries faded this episode`.
+```
+
+---
+
+### 24.3 Single-target `open_mysteries.revise` (`replace` length == 1)
+
+**Decision:** Fully agreed—enforce a single target number in `open_mysteries.revise[].replace` so revising one mystery can never swallow an unrelated question (matching `form_vocabulary.revise`'s single-target rule).
+
+**Code requirements for Codex (`tools/venus_world_passes.py`):**
+- In `growth_schema()`: set `"minItems": 1, "maxItems": 1` on `open_mysteries.revise[].replace` (keeping `emerging_themes.revise[].replace` multi-target for consolidation).
+- In `validate_growth_reply()`: explicitly validate `len(replace) == 1` for `open_mysteries.revise` (since constrained decoding can still violate `maxItems`), returning `[world_passes]` `mystery_revise_single_target` formatted with `{text}` (the full proposed `question`) and `{replace}` (the list sent, e.g. `[1, 2]`).
+
+**Verbatim Gemma-facing text:**
+
+1. **`prompts/block-text.toml` (`[world_passes]` addition):**
+   ```toml
+   [world_passes]
+   mystery_revise_single_target = "Your `open_mysteries.revise` entry ({text}) listed multiple numbers in `replace` ({replace}), which would erase an unrelated mystery. Each `open_mysteries.revise` updates exactly one numbered mystery from `## Current numbered open_mysteries`: set `replace` to a single number (e.g. `[1]`) for the mystery this episode deepened, leave unrelated mysteries untouched, and use `open_mysteries.fade` separately only if another mystery has genuinely spent itself."
+   ```
+
+2. **`prompts/roles/chronicler-growth-world.md` — add one fictional `open_mysteries.revise` example line right after line 58 (`- Promoting an eligible world note after review...`):**
+   ```markdown
+   - Deepening one existing mystery (`open_mysteries.revise`, single number in `replace`): `{"replace":[1],"question":"Where does the pale light beneath the dock planks travel once the porch lantern dims and the shoreline goes still?","experiences":[{"episode_id":"episode-003","experience":"After the lantern dimmed, the pale glow shifted out from under the dock boards toward the deeper reeds."}]}`
+   ```
+
+---
+
+### 24.4 Shared-reach wording for `turn_effect_reveals` (§23.1 alignment)
+
+**Decision:** Yes—`turn_effect_reveals` needs a shared-reach counterpart (`turn_effect_reveals_shared`). Under §23.1, a happening on a shared reach (`shared_footprint = True`) keeps its compact reach footprint (`effect["places"]`, e.g. `sky` or `lake_surface`) without adding `{origin}` as a separate `from` entry, and `venus_reach.expand_sensing` continues delivering edge-only sensing to `refracted` / `from_below` places (such as `The Deep`). Naming `{origin}` or promising blanket `"full sensing"` conflicts with both rules.
+
+**Code note for Codex (`tools/venus_context.py` `_happening_turn_line` / `tools/venus_narrator.py`):**
+- Keep `turn_effect_reveals` unchanged for local (non-shared) happenings where `origin` is in `effect["places"]`.
+- When `turn == "reveals"` and the happening uses a shared reach footprint (i.e. `origin` was not added via `not shared_footprint`, or `effect["places"]` contains a shared reach key), format `[narrator_resolve]` `turn_effect_reveals_shared` with `{places}`.
+
+**File & label key:** `prompts/block-text.toml` — `[narrator_resolve]` `turn_effect_reveals_shared`:
+
+```toml
+[narrator_resolve]
+turn_effect_reveals_shared = "Opens more clearly across {places} (clearing any earlier `edge`-only veil while keeping each place's natural reach vantage), offering one concrete new sensory detail without explaining its meaning; write sensing for {places}."
+```
 
 
