@@ -299,7 +299,13 @@ def inkblob_revises_its_staged_append(label: str):
 
 def test_resident_growth_failure_is_contained_and_dossier_written(sandbox):
     wb, story, ep_dir, _ = sandbox
-    ink_before = (wb / "characters" / "inkblob.toml").read_text(encoding="utf-8")
+    sheet = wb / "characters" / "inkblob.toml"
+    # The replayed failure had six forms, so keep six however many the sheet holds now.
+    lines = sheet.read_text(encoding="utf-8").splitlines(keepends=True)
+    first = lines.index("form_vocabulary = [\n") + 1
+    last = lines.index("]\n", first)
+    sheet.write_text("".join(lines[:min(first + 6, last)] + lines[last:]), encoding="utf-8")
+    ink_before = sheet.read_text(encoding="utf-8")
     calls = []
     summary = run(sandbox, scripted(calls=calls, override=inkblob_revises_its_staged_append))
     assert calls.count("chronicler.resident.inkblob.verify") == 1 and "chronicler.resident.inkblob.verify.retry" in calls

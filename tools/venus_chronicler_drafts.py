@@ -52,22 +52,24 @@ def _change_items(response: dict, *, record: bool,
                 operation = "revise" if field == "revise" else "append"
                 out.extend((field, operation, copy.deepcopy(item), None) for item in value)
         return out
-    fields = ("arc",) if record else ("world_knowledge", "known_places", "emergent_traits", "form_vocabulary", "developing_notes")
+    fields = ("arc",) if record else ("developing_notes", "world_knowledge", "known_places", "relationship_updates",
+                                     "emergent_traits", "form_vocabulary")
     for field in fields:
+        if field == "relationship_updates":
+            for rel in response[field]:
+                before = len(out)
+                for op in ("regard", "ways_append", "ways_attach_experience", "ways_revise", "ways_remove", "closeness_delta"):
+                    value = rel[op]
+                    if op in ("regard", "closeness_delta"):
+                        if value is not None:
+                            out.append((field, op, copy.deepcopy(value), rel["who"]))
+                    else:
+                        out.extend((field, op, copy.deepcopy(item), rel["who"]) for item in value)
+                if len(out) == before:
+                    out.append((field, "create", None, rel["who"]))
+            continue
         for operation, items in response[field].items():
             out.extend((field, operation, copy.deepcopy(item), None) for item in items)
-    if not record:
-        for rel in response["relationship_updates"]:
-            before = len(out)
-            for op in ("regard", "ways_append", "ways_attach_experience", "ways_revise", "ways_remove", "closeness_delta"):
-                value = rel[op]
-                if op in ("regard", "closeness_delta"):
-                    if value is not None:
-                        out.append(("relationship_updates", op, copy.deepcopy(value), rel["who"]))
-                else:
-                    out.extend(("relationship_updates", op, copy.deepcopy(item), rel["who"]) for item in value)
-            if len(out) == before:
-                out.append(("relationship_updates", "create", None, rel["who"]))
     return out
 
 

@@ -787,8 +787,8 @@ def _growth_schema(schema: dict[str, Any], *, resident: bool = False) -> dict[st
         schema["properties"]["search_quiet_notes"] = vnotes.search_schema()
         schema["properties"]["lookup_episodes"] = {"type": "array", "items": {"type": "string"}}
         schema["properties"]["withdraw_staged_changes"] = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
-        order = ("set_aside", "world_knowledge", "known_places", "relationship_updates", "emergent_traits",
-                 "form_vocabulary", "developing_notes", "search_quiet_notes", "lookup_episodes",
+        order = ("set_aside", "developing_notes", "world_knowledge", "known_places", "relationship_updates",
+                 "emergent_traits", "form_vocabulary", "search_quiet_notes", "lookup_episodes",
                  "lookup_map_history", "withdraw_staged_changes")
         schema["properties"] = {key: schema["properties"][key] for key in order}
         required = {*schema["required"], "developing_notes", "set_aside", "search_quiet_notes", "lookup_episodes"}
@@ -866,6 +866,39 @@ def _sanitize_divination_for_world_chronicler(divination: dict, valid_places: se
     return out
 
 
+def _opening_places(ep: dict[str, Any]) -> dict[str, str]:
+    residents = ep.get("residents") or {}
+    return {
+        rid: residents[rid].get("opening_resolved_place") or (residents[rid].get("opening") or {}).get("where_i_go", "")
+        for rid in (ep.get("active_residents") or residents)
+    }
+
+
+def residents_met_tonight(ep: dict[str, Any], resident: str) -> set[str]:
+    """Tonight's co-presence, exchanges and explicitly noticed departures."""
+    positions = _opening_places(ep)
+    info = (ep.get("residents") or {}).get(resident, {})
+    met = {d["leaver"] for d in info.get("departures_seen") or [] if d.get("shown") and d.get("leaver")
+           and d.get("reason") != "stayed put"}
+
+    def share_place():
+        place = positions.get(resident)
+        if place:
+            met.update(other for other, where in positions.items() if where == place)
+
+    share_place()
+    for round_log in ep.get("rounds") or []:
+        for exchange in round_log.get("exchanges") or []:
+            participants = exchange.get("participants") or []
+            if resident in participants:
+                met.update(participants)
+        for outcome in (round_log.get("resolved") or {}).get("outcomes") or []:
+            if outcome.get("resident") in positions and outcome.get("new_place"):
+                positions[outcome["resident"]] = outcome["new_place"]
+        share_place()
+    return met - {resident}
+
+
 def build_resident_chronicler_slice(
     ep: dict[str, Any],
     res_id: str,
@@ -882,27 +915,19 @@ def build_resident_chronicler_slice(
     )
 
     # Track every active resident's place round-by-round to know who was visibly co-present
-    places_at_round_start: dict[str, str] = {
-        r: ep["residents"][r].get("opening_resolved_place") or (ep["residents"][r].get("opening") or {}).get("where_i_go", "")
-        for r in active_ids
-    }
+    places_at_round_start = _opening_places(ep)
     vis_act: dict[str, str] = {
         r: "Settled nearby."
         for r in active_ids
     }
 
-    encountered: set[str] = set(characters[res_id].get("relationships") or {})
+    met_tonight = residents_met_tonight(ep, res_id) & characters.keys()
+    encountered = met_tonight | set(characters[res_id].get("relationships") or {})
     accessible_places: set[str] = set(vrmap.names(characters[res_id]))
     if opening.get("where_i_go"):
         accessible_places.add(opening["where_i_go"])
     if res_info.get("ending_place_perceived"):
         accessible_places.add(res_info["ending_place_perceived"])
-
-    # Opening co-presence
-    my_open_place = places_at_round_start.get(res_id, "")
-    for other in active_ids:
-        if other != res_id and my_open_place and places_at_round_start.get(other) == my_open_place:
-            encountered.add(other)
 
     rounds_out: list[dict[str, Any]] = []
     for rlog in ep.get("rounds") or []:
@@ -910,8 +935,7 @@ def build_resident_chronicler_slice(
         my_place = places_at_round_start.get(res_id, "")
         others_here = []
         for other in active_ids:
-            if other != res_id and places_at_round_start.get(other) == my_place:
-                encountered.add(other)
+            if other != res_id and my_place and places_at_round_start.get(other) == my_place:
                 others_here.append({"who": cast[other]["name"], "doing": vis_act.get(other, "")})
 
         caught_raw = (rlog.get("notices") or {}).get(res_id) or []
@@ -925,9 +949,6 @@ def build_resident_chronicler_slice(
             parts = ex.get("participants") or []
             if res_id not in parts:
                 continue
-            for p in parts:
-                if p != res_id:
-                    encountered.add(p)
             beat_bits = []
             for b in ex.get("beats") or []:
                 sp, ls = b.get("speaker"), b.get("listener")
@@ -958,16 +979,12 @@ def build_resident_chronicler_slice(
             if ev.get("place") in {my_place, my_end_place} and ev.get("event")
         ]
 
-        # Advance everyone's positions for next round and check post-move co-presence
+        # Advance everyone's positions for next round.
         for r in active_ids:
             o = outcomes_by_res.get(r)
             if o:
                 places_at_round_start[r] = o.get("new_place") or places_at_round_start.get(r, "")
                 vis_act[r] = o.get("visible_activity") or vis_act.get(r, "")
-        for other in active_ids:
-            if other != res_id and places_at_round_start.get(other) == places_at_round_start.get(res_id):
-                encountered.add(other)
-
         rounds_out.append({
             "round": rnum,
             "place": (rlog.get("places_perceived") or {}).get(res_id) or "your surroundings",
@@ -1019,6 +1036,7 @@ def build_resident_chronicler_slice(
         "prior_story_arc": res_ledger.get("story_arc") or "",
         "prior_conditions": prior_conds,
         "eligible_relationship_targets": eligible_targets,
+        "met_tonight": sorted(met_tonight),
         "accessible_places": sorted(accessible_places),
     }
 
@@ -2273,11 +2291,11 @@ class CallFailure(RuntimeError):
 
 def _empty_resident_growth() -> dict[str, Any]:
     """A growth reply with no changes, so a resident whose growth was dropped still gets code bookkeeping."""
-    return {"emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+    return {"set_aside": [], "developing_notes": {op: [] for op in vnotes.OPERATIONS},
             "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
-            "relationship_updates": [], "known_places": {"append": [], "revise": []},
-            "form_vocabulary": {"append": [], "revise": []},
-            "developing_notes": {op: [] for op in vnotes.OPERATIONS}, "_map_allowed": []}
+            "known_places": {"append": [], "revise": []}, "relationship_updates": [],
+            "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
+            "form_vocabulary": {"append": [], "revise": []}, "_map_allowed": []}
 
 
 def _call_failure(label: str, exc: vdrafts.DraftLoopError, attempts: list[dict[str, Any]]) -> CallFailure:
@@ -2352,11 +2370,54 @@ def _call_with_one_retry(
     return parsed if isinstance(locals().get("parsed"), dict) else None, round(total_sec, 1), last_errors
 
 
+def _without_repeated_arc_appends(reply: dict) -> tuple[dict, list[str]]:
+    def sentences(text: str) -> list[str]:
+        return re.split(r"(?<=[.!?])\s+", text.strip())
+
+    def words(text: str) -> list[str]:
+        return re.findall(r"\w+(?:'\w+)?", text.casefold().replace("’", "'"))
+
+    def repeats(line: list[str], revise: list[str]) -> bool:
+        if not line:
+            return False
+        if line == revise:
+            return True
+        negation = {"no", "not", "never", "nothing", "without"}
+        if [w for w in line if w in negation or w.endswith("n't")] != [
+            w for w in revise if w in negation or w.endswith("n't")
+        ]:
+            return False
+        line_text, revise_text = " ".join(line), " ".join(revise)
+        if f" {line_text} " in f" {revise_text} ":
+            return True
+        if len(line) < 5:
+            return False
+        return (difflib.SequenceMatcher(None, line, revise, autojunk=False).ratio() >= 0.86
+                and difflib.SequenceMatcher(None, line_text, revise_text, autojunk=False).ratio() >= 0.92)
+
+    arc = reply["arc"]
+    revised = [words(sentence) for item in arc["revise"] for sentence in sentences(item["text"])]
+    if not revised:
+        return reply, []
+    appends, adjustments = [], []
+    for item in arc["append"]:
+        original = sentences(item["text"])
+        kept = [sentence for sentence in original if not any(repeats(words(sentence), rev) for rev in revised)]
+        if kept == original:
+            appends.append(item)
+            continue
+        if kept:
+            appends.append({**item, "text": " ".join(kept)})
+        adjustments.append(f"arc.append: omitted text already in this reply's arc.revise from {item['text']!r}")
+    return {**reply, "arc": {**arc, "append": appends}}, adjustments
+
+
 def _record_continuity(
     caller: ModelCaller, label: str, prompt: str, scope: dict[str, Any], episode: int,
     failure_path: Path | None = None,
     resident_journal: str | None = None,
     attempts: list[dict[str, Any]] | None = None,
+    soft_adjustments: list[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], float, str]:
     """Record one sealed perspective; hold the run on invalid history or evidence."""
     ep_id = f"episode-{episode:03d}"
@@ -2419,11 +2480,17 @@ def _record_continuity(
                 label=label, messages=msgs,
                 call=lambda name, messages, checker: _call_with_one_retry(caller, name, messages, schema, checker, attempts=log),
                 check=validate_record, input_check=lambda obj: vgrowth.validate_schema(obj, schema), lookup_fields=["lookup_episodes"],
-                resolve_lookups=resolve_record, preview=preview_record, verify=False)
+                resolve_lookups=resolve_record, preview=preview_record, verify=False,
+                route_reply=lambda obj: (_without_repeated_arc_appends(obj)[0], []))
         except vdrafts.DraftLoopError as exc:
             if failure_path is not None:
                 _write_json(failure_path, {"reply": exc.reply, "errors": exc.errors or [str(exc)], "messages": exc.messages})
             raise _call_failure(label, exc, log) from exc
+        if soft_adjustments is not None:
+            for attempt in log:
+                if not attempt["errors"]:
+                    _, adjustments = _without_repeated_arc_appends(attempt["reply"])
+                    soft_adjustments.extend(adjustments)
         arc = preview_record(parsed)["arc"]
         updated = copy.deepcopy(scope)
         updated["arc"] = arc
@@ -2512,22 +2579,31 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         evidence_ctx = {"block_text": block_text, "block_text_used": set(),
                         "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
         existing_relationships = opts["character"].get("relationships") or {}
-        diagnosing_attachments = False
         recovered_relationships: set[str] = set()
         opts["contained_attachments"] = []
+        opts["note_extension_flags"] = []
+        opts["soft_adjustments"] = []
+        met_tonight = opts.get("met_tonight")
 
         def skip_relationship(rel: Any) -> bool:
             return (isinstance(rel, dict) and isinstance(rel.get("who"), str) and rel["who"] in opts["targets"]
                     and vgrowth.blank_new_relationship(rel, existing_relationships))
 
-        def route_resident(obj: dict) -> tuple[dict, list]:
+        def without_blank_relationships(obj: dict) -> dict:
             relationships = obj.get("relationship_updates")
             if isinstance(relationships, list):
-                return {**obj, "relationship_updates": [rel for rel in relationships if not skip_relationship(rel)]}, []
-            return obj, []
+                return {**obj, "relationship_updates": [rel for rel in relationships if not skip_relationship(rel)]}
+            return obj
+
+        def route_resident(obj: dict) -> tuple[dict, list]:
+            draft, _ = vnotes.drop_unmet_extensions(without_blank_relationships(obj), opts["notes"], met_tonight,
+                                                     opts["full_note_ids"])
+            return {key: draft[key] for key in schema["properties"] if key in draft}, []
 
         def check_resident_schema(obj: dict[str, Any], contract: dict) -> list[str]:
-            errors = vgrowth.validate_schema(obj, contract, diagnose_attachment_indexes=diagnosing_attachments)
+            # Give every integer attachment index the numbered-item retry message.
+            # The decoding schema still requires a positive index.
+            errors = vgrowth.validate_schema(obj, contract, diagnose_attachment_indexes=True)
             if errors:
                 # Include the same target and evidence errors on shape failures and combined drafts.
                 try:
@@ -2628,23 +2704,34 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
 
         log = attempts if attempts is not None else []
 
-        def call_resident(name: str, messages: list[dict], checker: Callable) -> tuple[dict | None, float, list[str]]:
-            nonlocal diagnosing_attachments
-            parsed, seconds, errors = _call_with_one_retry(caller, name, messages, schema, checker, attempts=log)
-            if not errors or not isinstance(parsed, dict):
-                return parsed, seconds, errors
-            # The retry has already run with the normal messages. For diagnosis only,
-            # let the numbered check classify integers below the schema's minimum too.
-            try:
-                diagnosing_attachments = True
-                issues = checker(parsed)
-            except (TypeError, ValueError, KeyError):
-                return parsed, seconds, errors
-            finally:
-                diagnosing_attachments = False
-            if not issues or not all(isinstance(issue, vgrowth.AttachmentIndexError) for issue in issues):
-                return parsed, seconds, errors
+        def log_note_extensions(recent: list[dict], accepted: bool) -> None:
+            for attempt in recent:
+                reply = attempt["reply"]
+                if not isinstance(reply, dict):
+                    continue
+                kept_reply = accepted and attempt is recent[-1]
+                _, dropped = vnotes.drop_unmet_extensions(reply, opts["notes"], met_tonight, opts["full_note_ids"])
+                for position, flag in vnotes.extension_flags(opts["notes"], reply.get("developing_notes"), met_tonight):
+                    was_dropped = kept_reply and position in dropped
+                    if was_dropped:
+                        opts["soft_adjustments"].append(
+                            f"developing_notes.append_experience: dropped extension to {flag['note_id']!r}; "
+                            "met none of the note's companions tonight")
+                    opts["note_extension_flags"].append({
+                        **flag, "call": attempt["call"], "dropped": was_dropped, "reply_accepted": kept_reply,
+                    })
 
+        def call_resident(name: str, messages: list[dict], checker: Callable) -> tuple[dict | None, float, list[str]]:
+            start = len(log)
+            result = _call_with_one_retry(caller, name, messages, schema, checker, attempts=log)
+            parsed, seconds, errors = result
+            if errors and isinstance(parsed, dict) and all(isinstance(issue, vgrowth.AttachmentIndexError) for issue in errors):
+                result = remove_invalid_attachments(parsed, seconds, errors, checker)
+            log_note_extensions(log[start:], not result[2])
+            return result
+
+        def remove_invalid_attachments(parsed, seconds, issues, checker):
+            # Contain only diagnosed attachment indexes after the usual retry.
             cleaned = copy.deepcopy(parsed)
             emptied = set()
             for issue in issues:
@@ -2654,12 +2741,12 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                     rel = next((rel for rel in cleaned["relationship_updates"]
                                 if rel["who"] == issue.who and issue.item in rel["ways_attach_experience"]), None)
                     if rel is None:
-                        return parsed, seconds, errors
+                        return parsed, seconds, issues
                     items = rel["ways_attach_experience"]
                     if vgrowth.blank_new_relationship({**rel, "ways_attach_experience": []}, {}):
                         emptied.add(id(rel))
                 if issue.item not in items:
-                    return parsed, seconds, errors
+                    return parsed, seconds, issues
                 items.remove(issue.item)
 
             # An emptied update carries no new change ID. New blank relationships
@@ -2667,7 +2754,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             cleaned["relationship_updates"] = [rel for rel in cleaned["relationship_updates"]
                 if id(rel) not in emptied or not vgrowth.blank_new_relationship(rel, {}) or skip_relationship(rel)]
             if checker(cleaned):
-                return parsed, seconds, errors
+                return parsed, seconds, issues
             recovered_relationships.update(rel["who"] for rel in cleaned["relationship_updates"] if skip_relationship(rel))
             opts["contained_attachments"].append((issues, log[-2:]))
             return cleaned, seconds, []
@@ -2676,7 +2763,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
                 label=label, messages=msgs,
                 call=call_resident,
-                check=check_resident, input_check=lambda obj: check_resident_schema(route_resident(obj)[0], schema),
+                check=check_resident, input_check=lambda obj: check_resident_schema(without_blank_relationships(obj), schema),
                 route_reply=route_resident,
                 render_staged=lambda changes: vctx.compact_chronicler_evidence(evidence_ctx, changes),
                 lookup_fields=["lookup_episodes", "lookup_map_history", "search_quiet_notes"],
@@ -2690,7 +2777,6 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         opts["skipped_relationships"] = sorted(recovered_relationships | {
             rel["who"] for attempt in log if not attempt["errors"]
             for rel in attempt["reply"].get("relationship_updates", []) if skip_relationship(rel)})
-        opts["soft_adjustments"] = []
         opts["result"] = full_preview(parsed, soft_adjustments=opts["soft_adjustments"])
         opts["allowed"] = set(visible)
         return parsed, seconds, used_msgs[0]["content"]
@@ -2994,14 +3080,18 @@ def run_chronicler(
     # First pass: the world and each active resident record their own history.
     record_replies = {}
     dropped_records: set[str] = set()
+    resident_soft_adjustments: list[str] = []
+    resident_note_extension_flags = {}
     for res_id in resident_ids:
         scope = continuity["residents"].get(res_id) or {"episodes": [], "arc": []}
         stem = f"chronicler-record-resident-{res_id}"
         journal_text = str((resident_slices[res_id].get("journal") or {}).get("entry") or "")
+        arc_adjustments: list[str] = []
         try:
             updated, rep, seconds, actual_prompt = _record_continuity(
                 caller, f"chronicler.record.resident.{res_id}", record_prompts[res_id], scope, episode_num,
                 failure_path=chron_dir / f"{stem}-held.json", resident_journal=journal_text, attempts=[],
+                soft_adjustments=arc_adjustments,
             )
         except CallFailure as exc:
             if not exc.contained:
@@ -3022,6 +3112,7 @@ def run_chronicler(
         continuity["residents"][res_id] = updated
         call_timings[f"chronicler.record.resident.{res_id}"] = seconds
         if rep is not None:
+            resident_soft_adjustments.extend(f"{res_id}: {adjustment}" for adjustment in arc_adjustments)
             record_replies[res_id] = rep
             _atomic_write_text(chron_dir / f"{stem}-prompt.txt", actual_prompt)
             _write_json(chron_dir / f"{stem}-reply.json", rep)
@@ -3029,7 +3120,6 @@ def run_chronicler(
             print(f"  [Resident record] {cast[res_id]['name']} " + (f"({seconds}s)" if rep is not None else "CONTAINED FAILURE: arc edits dropped"))
     dropped_growth: dict[str, dict[str, Any]] = {}
     skipped_relationships = {}
-    resident_soft_adjustments: list[str] = []
     evidence_ctx = {"block_text": block_text, "block_text_used": set(),
                     "max_inline_experiences": continuity_settings.get("max_inline_experiences", 3)}
     for res_id in resident_ids:
@@ -3141,6 +3231,7 @@ def run_chronicler(
         opts = {"resident": res_id, "name": vctx.display_name(cast[res_id]["name"]),
                 "episode": episode_num, "character": characters[res_id],
                 "notes": private_notes, "targets": set(r_slice["eligible_relationship_targets"]),
+                "met_tonight": set(r_slice["met_tonight"]),
                 "recalled_ids": recalled_ids, "embedder": note_embedder, "block_text": block_text,
                 "set_aside_hint": block_text["world_passes"]["verify_set_aside_hint"],
                 "max_verifications": config.continuity_settings().get("growth_verification_calls", 3),
@@ -3165,6 +3256,7 @@ def run_chronicler(
                                        "errors": exc.errors, "dossier": path.name})
             dropped_growth[res_id] = _empty_resident_growth()
             parsed, sec, actual_growth_prompt = None, None, growth_prompt
+        resident_note_extension_flags[res_id] = opts["note_extension_flags"]
         for number, (issues, attempts) in enumerate(opts["contained_attachments"], 1):
             path = vdossier.write_dossier(
                 chron_dir, f"{g_stem}-attachments-{number:02d}", label=f"chronicler.resident.{res_id}",
@@ -3284,6 +3376,7 @@ def run_chronicler(
         resident_replies = reused_residents["summary"]["resident_replies"]
         record_replies = reused_residents["summary"]["resident_record_replies"]
         set_aside["resident_growth"] = reused_residents["summary"].get("set_aside", {}).get("resident_growth", {})
+        resident_note_extension_flags = reused_residents["summary"].get("resident_note_extension_flags")
     prepared_world_reply = None if reused_world is not None else {
         **copy.deepcopy(world_reply),
         "world_entries": copy.deepcopy(world_record_reply["world_entries"]),
@@ -3533,6 +3626,7 @@ def run_chronicler(
             "resident_overview": resident_overview_rows,
             "resident_replies": resident_replies,
             "resident_record_replies": record_replies,
+            "resident_note_extension_flags": resident_note_extension_flags,
             "world_record_reply": world_record_reply,
             **world_diagnostics,
             "world_reply": world_reply,
@@ -3577,6 +3671,7 @@ def run_chronicler(
         "resident_overview": resident_overview_rows,
         "resident_replies": resident_replies,
         "resident_record_replies": record_replies,
+        "resident_note_extension_flags": resident_note_extension_flags,
         "skipped_blank_relationships": skipped_relationships,
         "world_record_reply": world_record_reply,
         **world_diagnostics,

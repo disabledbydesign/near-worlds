@@ -26,6 +26,7 @@ The JSON schema is enforced automatically. Return `arc` (`append` and `revise`),
 
 - **`arc.append`:** Add a new thread as `{"text": "...", "evidence": ["episode-001"]}` when a particular experience earned a place in long memory (including moments from the transcript that the journal skipped).
 - **`arc.revise`:** Update or weave existing numbered entries together with `{"replace": [1], "text": "...", "evidence": ["episode-001", "episode-002"]}`. Untouched entries stay as they are; never retype them.
+- Place each of tonight's moments in one spot only—either woven into an existing entry with `arc.revise` or added fresh with `arc.append`, not both.
 - **`evidence`:** Nonempty list of available episode IDs supporting each added or revised entry.
 - **`lookup_episodes`:** Available earlier resident-scoped episode IDs to read before deciding (or `[]` when finished). You may submit arc changes and lookup requests in the same reply; code stages your changes and returns the original numbered arc, a preview, and the requested material. In later replies, submit only further changes (never repeat already-staged ones) using the **original** list numbers.
 - **`withdraw_staged_changes`:** Code-assigned change IDs (e.g. `"change-001"`) to take back, or `[]` to keep all. To correct a staged entry, withdraw it and submit its replacement in the same reply.

@@ -16,10 +16,14 @@ import argparse
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from functools import lru_cache
+from itertools import combinations
 import json
 from pathlib import Path
 import re
 import tomllib
+
+import venus_developing_notes as vnotes
+import venus_world_passes as vworld
 
 WORDS = re.compile(r"[\w]+(?:['’][\w]+)?", re.UNICODE)
 SET_ASIDE_ROLES = {
@@ -310,6 +314,107 @@ def set_aside_entries(summaries):
     return grouped
 
 
+def note_groups(ledger):
+    return {
+        None: vworld.normalize_notes((ledger.get('world_state') or {}).get('world_developing_notes')),
+        **{resident: scope.get('developing_notes') or [] for resident, scope in
+           ((ledger.get('continuity') or {}).get('residents') or {}).items()},
+    }
+
+
+def promotion_review(ledgers, summaries):
+    """Follow eligible notes across saved states, including notes quieted by promotion."""
+    review = {}
+
+    def observe(resident, note, number, count, promoted=False):
+        if count is None:
+            return
+        entry = review.setdefault((resident, note['id']), {
+            'resident': resident, 'note_id': note['id'], 'text': note.get('text', ''),
+            'first_eligible_episode': number, 'episode_count': count, 'promoted_episode': None,
+        })
+        entry['episode_count'] = max(entry['episode_count'], count)
+        if promoted and entry['promoted_episode'] is None:
+            entry['promoted_episode'] = number
+
+    for number, (before, after) in sorted(ledgers.items()):
+        summary = summaries.get(number, {})
+        replies = {None: summary.get('world_reply'), **(summary.get('resident_replies') or {})}
+        before_groups, after_groups = note_groups(before), note_groups(after)
+        for resident, notes in after_groups.items():
+            field = 'world_developing_notes' if resident is None else 'developing_notes'
+            ready_count = vworld.ready_count if resident is None else vnotes.ready_count
+            promoted_ids = {item['id'] for item in
+                            ((replies.get(resident) or {}).get(field) or {}).get('promote', [])}
+            if resident is not None:
+                scope = after.get('continuity', {}).get('residents', {}).get(resident, {})
+                for item in scope.get('growth_history') or []:
+                    if item.get('episode_id') == f'episode-{number:03d}' and item.get('field') == field:
+                        promoted_ids.update(op['id'] for op in item.get('change', {}).get('promote', []))
+            for note in before_groups.get(resident, []):
+                observe(resident, note, number, ready_count(note))
+            active_before = {note['id'] for note in before_groups.get(resident, []) if note.get('status') == 'active'}
+            for note in notes:
+                promoted = note['id'] in promoted_ids and note.get('status') == 'quiet'
+                count = ready_count({**note, 'status': 'active'} if promoted or note['id'] in active_before else note)
+                observe(resident, note, number, count, promoted)
+    return [{**entry, 'promoted': entry['promoted_episode'] is not None} for entry in review.values()]
+
+
+def note_extension_reports(summaries, ledgers, episodes, call_dirs):
+    from venus_chronicler import residents_met_tonight
+
+    flags = []
+    for number, summary in summaries.items():
+        recorded = summary.get('resident_note_extension_flags')
+        if recorded is not None:
+            flags.extend({'episode': number, 'resident': resident, **flag}
+                         for resident, items in sorted(recorded.items()) for flag in items)
+            continue
+
+        # Older pilots may have only the confirmed reply or a failure dossier.
+        # A successful retry's rejected first reply was not always saved.
+        if number not in ledgers:
+            continue
+        before, _ = ledgers[number]
+        old_notes = note_groups(before)
+        saved = [(resident, reply, True, None) for resident, reply in (summary.get('resident_replies') or {}).items()]
+        dossier_files = {}
+        for directory in call_dirs.get(number, []):
+            for path in sorted(directory.glob('chronicler-growth-resident-*-failure-attempt-*-reply.json')):
+                dossier_files.setdefault(path.name, path)
+        for filename, path in dossier_files.items():
+            resident = filename.removeprefix('chronicler-growth-resident-').split('-failure-attempt-')[0].split('-attachments-')[0]
+            try:
+                reply = read_json(path)
+            except json.JSONDecodeError:
+                continue
+            saved.append((resident, reply, False, filename))
+        for resident, reply, accepted, call in saved:
+            if not isinstance(reply, dict):
+                continue
+            episode = episodes.get(number)
+            met = residents_met_tonight(episode, resident) if episode is not None and resident in (episode.get('residents') or {}) else None
+            flags.extend({'episode': number, 'resident': resident, **flag, 'call': call,
+                          'dropped': False, 'reply_accepted': accepted}
+                         for _, flag in vnotes.extension_flags(old_notes.get(resident, []), reply.get('developing_notes'), met))
+    return flags
+
+
+# Set from 24 real pairs in Pilots 5 and 6: the two repeats scored 0.47 and 0.39, the rest 0.30 or less.
+SIMILAR_WAYS = 0.35
+
+
+def near_duplicate_ways(resident, sheet):
+    """Lines in one bond that share wording, for close reading. A scene retold in new words is not caught."""
+    for companion, bond in sorted((sheet.get('relationships') or {}).items()):
+        ways = [text_of(item) for item in (bond.get('ways') or [])]
+        for (i, a), (j, b) in combinations(enumerate(ways, 1), 2):
+            left, right = words(a), words(b)
+            if left and right and SequenceMatcher(None, left, right, autojunk=False).ratio() >= SIMILAR_WAYS:
+                yield {'resident': resident, 'companion': companion, 'lines': [i, j], 'text': [a, b]}
+
+
 def build_report(root):
     root = Path(root); world = root/'world'; archive = world/'story/archive'
     final = read_json(world/'story/state/ledger.json')
@@ -333,10 +438,15 @@ def build_report(root):
         for name, items in sheet_fields(sheet).items():
             if name in fields: fields[name].extend(items)
             elif name.endswith('.ways'): fields['ways'].extend(items)
-    changes = {}; singles = {}; world_history = {}
+    changes = {}; singles = {}; world_history = {}; ledgers = {}
     for num in numbers:
-        ledger_path = after_file(num, ('story', 'state/ledger.json'))
-        if ledger_path and ledger_path.exists(): world_history[str(num)] = world_counts(read_json(ledger_path))
+        ledger_key = ('story', 'state/ledger.json')
+        prior_path = snapshots[num].get(ledger_key)
+        ledger_path = after_file(num, ledger_key)
+        after = read_json(ledger_path) if ledger_path and ledger_path.exists() else {}
+        if after:
+            world_history[str(num)] = world_counts(after)
+        ledgers[num] = (read_json(prior_path) if prior_path and prior_path.is_file() else {}, after)
         changes[str(num)] = {}; singles[str(num)] = {}
         for key, path in snapshots[num].items():
             if key[0] != 'worldbuilding' or not key[1].startswith('characters/') or not key[1].endswith('.toml'): continue
@@ -348,10 +458,14 @@ def build_report(root):
             if found: singles[str(num)][resident] = found
     runs = sorted((root/'runs').glob('episode-*'))
     holding = {}; leakage = {}; repeats = {}; resident_episodes = defaultdict(dict)
+    episodes = {}
     for run in runs:
         epfile = run/'episode/episode.json'; divfile = run/'diviner/divination.json'
-        if not epfile.exists() or not divfile.exists(): continue
+        if not epfile.exists(): continue
         ep = read_json(epfile); num = str(ep.get('episode', episode_number(run.name)))
+        if num.isdigit():
+            episodes[int(num)] = ep
+        if not divfile.exists(): continue
         if num in holding: raise ValueError('Multiple completed runs for episode ' + num)
         dicefile = run/'episode/dice-rolls.json'
         holding[num] = holding_checks(ep, read_json(dicefile) if dicefile.exists() else None); leakage[num] = question_leakage(ep, read_json(divfile)); repeats[num] = repeated_views(ep)
@@ -360,8 +474,24 @@ def build_report(root):
     for resident, eps in resident_episodes.items():
         voice[resident] = {'images': voice_images([t for texts in eps.values() for t in texts]), 'phrases': recurring_phrases(eps)}
     summaries = chronicler_summaries(archives, runs)
+    call_dirs = defaultdict(list)
+    for directories, relative in ((archives, 'chronicler'), (runs, 'episode/chronicler')):
+        for directory in directories:
+            call_dirs[episode_number(directory.name)].append(directory / relative)
+    for directory in archives:
+        number = episode_number(directory.name)
+        path = directory / 'episode.json'
+        if number not in episodes and path.is_file():
+            episodes[number] = read_json(path)
+    review_ledgers = ledgers or {final.get('last_episode', 0): ({}, final)}
+    resident_review = {
+        'note_extensions': note_extension_reports(summaries, ledgers, episodes, call_dirs),
+        'near_duplicate_ways': [flag for resident, sheet in sheets.items() for flag in near_duplicate_ways(resident, sheet)],
+        'eligible_notes': promotion_review(review_ledgers, summaries),
+    }
     return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries']),
-            'near_duplicates': near_duplicate_reports(archives, runs, summaries)}, 'notes': resident_notes(final), 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(summaries)}
+            'near_duplicates': near_duplicate_reports(archives, runs, summaries)}, 'notes': resident_notes(final),
+            'resident_review': resident_review, 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(summaries)}
 
 def headlines(report):
     g=report['generalization']; w=report['world']; n=report['narrator']; notes=report['notes']['total']
@@ -377,6 +507,37 @@ MEASURES_GUIDANCE = (
     "**Diagnostic flags only.** Read the generated passages and their inputs before drawing conclusions."
 )
 SET_ASIDE_HEADING = "## Set-aside / Leak Triage"
+RESIDENT_REVIEW_HEADING = "## Notes and bonds for close reading"
+
+
+def resident_review_markdown(review):
+    lines = []
+    for flag in review.get('note_extensions', []):
+        details = []
+        if flag['no_active_notes']:
+            details.append('attempted with no active notes')
+        if flag['residents_not_met']:
+            details.append('residents absent from this resident’s night — ' + ', '.join(flag['residents_not_met']))
+        if flag['dropped']:
+            details.append('extension dropped')
+        elif flag['reply_accepted']:
+            details.append('reply accepted')
+        else:
+            details.append('reply rejected')
+        call = f" (`{flag['call']}`)" if flag.get('call') else ''
+        note = f"`{flag['note_id']}`" if flag['note_id'] else 'missing note ID'
+        lines.append(f"- Episode {flag['episode']:03d}, {flag['resident']}, {note}{call} — "
+                     + ', '.join(details))
+    for pair in review.get('near_duplicate_ways', []):
+        a, b = pair['lines']
+        first, second = pair['text']
+        lines.append(f"- {pair['resident']} with {pair['companion']}, ways {a} and {b} — “{first}” / “{second}”")
+    for note in review.get('eligible_notes', []):
+        outcome = (f"promoted in episode {note['promoted_episode']:03d}" if note['promoted']
+                   else 'no recorded promotion')
+        lines.append(f"- {note['resident'] or 'world'}, `{note['note_id']}` — "
+                     f"{note['episode_count']} distinct episodes, {outcome}. {note['text']}")
+    return '\n'.join(lines) if lines else 'No notes or bonds flagged in the saved material.'
 
 
 def set_aside_markdown(grouped, *, heading_level=3):
@@ -404,7 +565,8 @@ def markdown(report):
     comparisons = sum(len(item.get('comparisons', [])) for item in report['world'].get('near_duplicates', {}).values())
     out=['## Generalization', f"- Can lines: {sum(map(len,g['can'].values()))}; conditional lines: {sum(map(len,g['conditional'].values()))}; stale entries: {len(g['stale'])}.", f"- World knowledge added / revised / removed: {h['world knowledge added / revised / removed']}; emergent traits added: {h['emergent traits added']}.", f"- Active entry tense (present / past / mixed / unknown): {h['active entries present / past / mixed / unknown']}.", f"- Single-episode additions: {sum(len(lines) for residents in g['single_episode_additions'].values() for lines in residents.values())}.", '## World chronicler', f"- Active world entries by episode: {h['world active by episode']}; inactive at end: {h['world inactive at end']}.", f"- Final open mysteries: {h['open mysteries at end']}; emerging themes: {h['emerging themes at end']}; either/or matches: {len(report['world']['either_or'])}.", f"- Logged near-duplicate comparisons: {comparisons}.", '## Resident notes', f"- Started: {h['notes started']}; quieted: {h['notes quieted']}; extended: {h['notes extended']}.", '## Narrator', f"- Holding checks: {h['holding checks']}; recorded rolls: {h['holding rolls']}; failed: {h['holding failed']}; held: {sum(x['held'] for x in n['holding'].values())}.", f"- Question overlap of at least five words: {sum(x['hit'] for items in n['leakage'].values() for x in items)}; repeated views: {sum(map(len,n['repeated_views'].values()))}.", '## Voice', f"- Residents measured: {len(report['voice']['residents'])}; vocabulary candidates: {len(report['voice']['vocabulary'])}. Full matches and per-episode details are available in JSON."]
     return '\n\n'.join((MEASURES_GUIDANCE, '\n'.join(out), SET_ASIDE_HEADING,
-                        set_aside_markdown(report.get('set_aside', {}))))
+                        set_aside_markdown(report.get('set_aside', {})), RESIDENT_REVIEW_HEADING,
+                        resident_review_markdown(report.get('resident_review', {}))))
 
 
 def compare_markdown(report_a, report_b):
@@ -418,6 +580,9 @@ def compare_markdown(report_a, report_b):
         MEASURES_GUIDANCE, '\n'.join(rows), SET_ASIDE_HEADING,
         '### Run A', set_aside_markdown(report_a.get('set_aside', {}), heading_level=4),
         '### Run B', set_aside_markdown(report_b.get('set_aside', {}), heading_level=4),
+        RESIDENT_REVIEW_HEADING,
+        '### Run A', resident_review_markdown(report_a.get('resident_review', {})),
+        '### Run B', resident_review_markdown(report_b.get('resident_review', {})),
     ))
 
 def main():

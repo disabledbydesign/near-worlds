@@ -69,6 +69,76 @@ def test_report_fixture(tmp_path):
     assert '## Voice' in m.markdown(report)
 
 
+def test_promotion_review_reports_eligible_world_and_resident_notes():
+    def note(ident, status, *episodes, fields=()):
+        return {'id': ident, 'status': status, 'text': ident, 'related_fields': fields,
+                'experiences': [{'episode_id': f'episode-{n:03d}'} for n in episodes]}
+
+    def ledger(world, cat):
+        return {'world_state': {'world_developing_notes': world},
+                'continuity': {'residents': {'cat': {'developing_notes': cat}}}}
+
+    before = ledger([note('world-note-001', 'active', 1, 2)],
+                    [note('note-001', 'active', 1, 1, fields=['world_hunch']),
+                     note('note-002', 'active', 1, 2, fields=['emergent_traits'])])
+    after = ledger([note('world-note-001', 'quiet', 1, 2, 3), note('world-note-002', 'active', 1, 2, 3)],
+                   [note('note-001', 'quiet', 1, 1, 3, fields=['world_hunch']),
+                    note('note-002', 'quiet', 1, 2, fields=['emergent_traits']),
+                    note('note-003', 'active', 1, 2, 3, fields=['relationship_updates'])])
+    summaries = {3: {'world_reply': {'world_developing_notes': {'promote': [{'id': 'world-note-001'}]}},
+                     'resident_replies': {'cat': {'developing_notes': {'promote': [{'id': 'note-001'}]}}}}}
+    review = m.promotion_review({3: (before, after), 4: (after, after)}, summaries)
+    assert {(row['resident'], row['note_id']): (row['episode_count'], row['promoted_episode']) for row in review} == {
+        (None, 'world-note-001'): (3, 3), (None, 'world-note-002'): (3, None),
+        ('cat', 'note-001'): (2, 3), ('cat', 'note-002'): (2, None),
+    }
+
+
+def test_old_pilot_report_recovers_saved_bond_extensions_and_dossier_attempts(tmp_path):
+    def put(relative, data):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding='utf-8')
+
+    before = 'world/story/archive/episode-002/before'
+    run = 'runs/episode-002-test/episode'
+    note = {'id': 'note-001', 'text': 'A damp crossing.', 'status': 'active', 'related_fields': ['relationship_updates'],
+            'related_residents': ['octopus'], 'experiences': [{'episode_id': 'episode-001'}]}
+    ledger = {'last_episode': 2, 'continuity': {'residents': {'cat': {'developing_notes': [note]}}}}
+    put('world/story/state/ledger.json', ledger)
+    put(f'{before}/manifest.json', {'files': [{'root': 'story', 'rel_path': 'state/ledger.json', 'existed_before': True}]})
+    put(f'{before}/story/state/ledger.json', {**ledger, 'last_episode': 1})
+    put(f'{run}/episode.json', {'episode': 2, 'active_residents': ['cat', 'octopus'],
+                              'residents': {'cat': {'opening': {'where_i_go': 'Porch'}},
+                                            'octopus': {'opening': {'where_i_go': 'Dock'}}}})
+    put(f'{run}/chronicler-summary.json', {'resident_replies': {
+        'cat': {'developing_notes': {'append_experience': [{'id': 'note-001'}]}}}})
+    put(f'{run}/chronicler/chronicler-growth-resident-octopus-failure-attempt-01-reply.json',
+        {'developing_notes': {'append_experience': [{'id': 'note-999'}]}})
+    cat = tmp_path / 'world/worldbuilding/characters/cat.toml'
+    cat.parent.mkdir(parents=True)
+    cat.write_text(
+        '[relationships.octopus]\nways = ["You waited by the sill until they drifted closer.", '
+        '"You waited by the quiet sill until they drifted closer.", "You shared a pinecone."]\n'
+        '[relationships.moth]\nways = ["You waited by the sill until they drifted closer."]\n', encoding='utf-8')
+    report = m.build_report(tmp_path)
+    bond, unmatched = report['resident_review']['note_extensions']
+    assert (bond['resident'], bond['residents_not_met'], bond['reply_accepted'], bond['dropped']) == (
+        'cat', ['octopus'], True, False)
+    assert (unmatched['resident'], unmatched['no_active_notes'], unmatched['reply_accepted']) == ('octopus', True, False)
+    [pair] = report['resident_review']['near_duplicate_ways']
+    assert (pair['resident'], pair['companion'], pair['lines']) == ('cat', 'octopus', [1, 2])
+    assert 'attempted with no active notes' in m.markdown(report)
+    assert 'ways 1 and 2' in m.compare_markdown(report, report)
+
+
+def test_report_prefers_recorded_extension_flags_including_dropped_ones():
+    flag = {'note_id': 'note-001', 'no_active_notes': False, 'residents_not_met': ['octopus'],
+            'dropped': True, 'call': 'growth.cat', 'reply_accepted': True}
+    summaries = {2: {'resident_note_extension_flags': {'cat': [flag]}}}
+    assert m.note_extension_reports(summaries, {}, {}, {}) == [{'episode': 2, 'resident': 'cat', **flag}]
+
+
 def test_leak_triage_reports_every_note_once_with_provenance(tmp_path, monkeypatch, capsys):
     def put(path, data):
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -244,6 +244,7 @@ journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, ground
 
 [chronicler]
 baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
+attach_out_of_range = "To add a brand-new line, use `ways_append` (or `append`); `ways_attach_experience` (and `attach_experience`) only pins tonight's moment onto an existing numbered line (1–{count})."
 attach_baseline_home_fact = "Line {index} ({text}) is a steady starting fact of {name}'s home, not an impression picked up on a night, so it does not need tonight's moments pinned to it. Drop this `attach_experience`: if tonight stirred a fresh wondering about the lake, house, or sky, start a `world_hunch` note in `developing_notes`; if it was a passing moment, park it in `set_aside` (`passing_one_off`)."
 experiences_omitted_note = "[... {omitted} earlier episodes in history; request via lookup_episodes if needed]"
 # Labels used when assembling chronicler.resident and the world Chronicler pass inputs.

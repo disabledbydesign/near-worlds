@@ -154,6 +154,44 @@ def _union(old: Any, new: list[str]) -> list[str]:
     return kept + [x for x in new if x not in kept]
 
 
+def extension_flags(notes: list[dict], edits: Any, met_tonight: set[str] | None):
+    """Yield each flagged attempt with its position in append_experience (zero-based)."""
+    if not isinstance(edits, dict) or not isinstance(edits.get("append_experience"), list):
+        return
+    by_id = {note["id"]: note for note in notes if isinstance(note.get("id"), str)}
+    no_active = not any(note.get("status") == "active" for note in notes)
+    for position, change in enumerate(edits["append_experience"]):
+        change = change if isinstance(change, dict) else {}
+        ident = change.get("id") if isinstance(change.get("id"), str) else None
+        note = by_id.get(ident, {})
+        stored = set(note.get("related_residents") or [])
+        supplied = change.get("related_residents")
+        named = stored | {r for r in supplied if isinstance(r, str)} if isinstance(supplied, list) else stored
+        is_bond = "relationship_updates" in (note.get("related_fields") or [])
+        added_fields = change.get("related_fields")
+        adds_bond = isinstance(added_fields, list) and "relationship_updates" in added_fields
+        missing = sorted(named - met_tonight) if (is_bond or adds_bond) and met_tonight is not None else []
+        unmet_bond = is_bond and met_tonight is not None and not stored.intersection(met_tonight)
+        if no_active or missing or unmet_bond:
+            yield position, {
+                "note_id": ident, "no_active_notes": no_active, "residents_not_met": missing,
+                "unmet_bond": unmet_bond, "experiences": change.get("experiences_append"),
+            }
+
+
+def drop_unmet_extensions(reply: dict, notes: list[dict], met_tonight: set[str] | None,
+                          visible_note_ids: set[str]) -> tuple[dict, set[int]]:
+    """Leave unknown or unread IDs to normal validation, even on nights with no encounters."""
+    edits = reply.get("developing_notes")
+    dropped = {i for i, flag in extension_flags(notes, edits, met_tonight)
+               if flag["unmet_bond"] and flag["note_id"] in visible_note_ids}
+    if not dropped:
+        return reply, dropped
+    return {**reply, "developing_notes": {**edits, "append_experience": [
+        change for i, change in enumerate(edits["append_experience"]) if i not in dropped
+    ]}}, dropped
+
+
 def apply_edits(notes: list[dict], edits: dict, *, allowed_episodes: set[str],
                 eligible_residents: set[str], visible_quiet_ids: set[str]) -> list[dict]:
     """Apply one complete draft of note operations to a copy of the original collection.

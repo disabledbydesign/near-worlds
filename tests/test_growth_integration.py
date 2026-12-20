@@ -20,12 +20,12 @@ TWO_EPISODES = [{"episode_id": "episode-004", "experience": "You held back."},
 def empty_reply():
     return {
         "set_aside": [],
+        "developing_notes": {"append_experience": [], "start": [], "promote": [], "set_status": []},
         "world_knowledge": {"append": [], "attach_experience": [], "revise": [], "remove": []},
         "known_places": {"append": [], "revise": []},
         "relationship_updates": [],
         "emergent_traits": {"append": [], "attach_experience": [], "revise": [], "remove": []},
         "form_vocabulary": {"append": [], "revise": []},
-        "developing_notes": {"start": [], "append_experience": [], "promote": [], "set_status": []},
         "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": [],
     }
 
@@ -609,26 +609,134 @@ def test_section_17_promotion_review_is_in_place_verbatim():
     assert world_rule.strip() in prompt
 
 
-def test_resident_growth_schema_and_fake_reply_emit_set_aside_first(monkeypatch):
+def test_resident_growth_schema_and_fake_reply_emit_set_aside_then_notes(monkeypatch):
     _, _, scope, schema, opts = setup_resident(monkeypatch)
-    order = ["set_aside", "world_knowledge", "known_places", "relationship_updates", "emergent_traits",
-             "form_vocabulary", "developing_notes", "search_quiet_notes", "lookup_episodes",
+    order = ["set_aside", "developing_notes", "world_knowledge", "known_places", "relationship_updates",
+             "emergent_traits", "form_vocabulary", "search_quiet_notes", "lookup_episodes",
              "lookup_map_history", "withdraw_staged_changes"]
     assert list(json.loads(json.dumps(schema))["properties"]) == order
     calls = []
 
     def caller(label, messages, schema):
+        emitted = json.loads(json.dumps(schema))
+        assert list(emitted["properties"]) == order
+        assert emitted["required"] == order[:-1]  # Withdrawal remains optional.
         reply = json.loads(json.dumps({**empty_reply(), "withdraw_staged_changes": []}))
         assert list(reply) == order
         calls.append(messages)
+        if len(calls) == 1:
+            reply["developing_notes"]["append_experience"] = [
+                {"id": "note-999", "experiences_append": TWO_EPISODES[1:]}]
         return {"parsed": reply, "seconds": 0}
 
     parsed, _, _ = run(caller, scope, schema, opts)
+    assert list(parsed) == order[:-1]
     assert parsed["world_knowledge"] == empty_reply()["world_knowledge"]
     hint = opts["set_aside_hint"]
     assert hint not in calls[0][-1]["content"]
-    assert calls[1][-1] == {"role": "user",
+    assert "note-999" in calls[1][-1]["content"]
+    assert opts["note_extension_flags"][0]["no_active_notes"]
+    assert not opts["note_extension_flags"][0]["reply_accepted"]
+    assert calls[2][-1] == {"role": "user",
                             "content": chronicler.vdrafts.RESIDENT_VERIFY_INSTRUCTION + f" ({hint})"}
+
+
+@pytest.mark.parametrize(("where", "related", "met", "kept", "missing"), [
+    ("Porch", ["octopus"], {"octopus"}, True, []),
+    ("Porch", ["octopus", "moth"], {"octopus"}, True, ["moth"]),
+    ("Dock", ["octopus"], set(), False, ["octopus"]),
+    ("Dock", ["moth"], set(), False, ["moth"]),
+])
+def test_bond_note_extension_uses_tonights_encounters(monkeypatch, where, related, met, kept, missing):
+    character, notes, scope, schema, opts = setup_resident(monkeypatch)
+    character["relationships"] = {"octopus": {}}
+    # Octopus is a standing companion, and moth is eligible only through the remembered note.
+    notes[0].update(status="active", related_fields=["relationship_updates"], related_residents=related)
+    residents = {"cat": {"opening_resolved_place": "Porch"}, "octopus": {"opening_resolved_place": where}}
+    episode = {"episode": 6, "active_residents": list(residents), "residents": residents}
+    characters = {"cat": character, "octopus": {}, "moth": {}}
+    sliced = chronicler.build_resident_chronicler_slice(episode, "cat", characters, {}, {})
+    assert set(sliced["met_tonight"]) == met
+    opts.update(targets=set(sliced["eligible_relationship_targets"]) | set(related),
+                met_tonight=set(sliced["met_tonight"]), full_note_ids={"note-001"})
+    first = empty_reply()
+    first["developing_notes"]["append_experience"] = [{"id": "note-001", "experiences_append": TWO_EPISODES[1:]}]
+    first["world_knowledge"]["append"] = [{"text": "You took the damp plank for stone.", "experiences": TWO_EPISODES[1:]}]
+    caller, calls = scripted(first, empty_reply())
+    result, _, _ = run(caller, scope, schema, opts)
+    assert [label for label, _ in calls] == ["growth.cat", "growth.cat.verify"]
+    assert bool(result["developing_notes"]["append_experience"]) is kept
+    assert result["world_knowledge"] == first["world_knowledge"]
+    assert len(opts["result"]["developing_notes"][0]["experiences"]) == (2 if kept else 1)
+    assert bool(opts["soft_adjustments"]) is not kept
+    if missing:
+        [flag] = opts["note_extension_flags"]
+        assert flag["residents_not_met"] == missing and flag["dropped"] is not kept
+    else:
+        assert not opts["note_extension_flags"]
+
+
+def test_encounters_include_exchanges_and_noticed_departures_but_exclude_unknown_places():
+    episode = {
+        "active_residents": ["cat", "octopus", "moth", "anglerfish"],
+        "residents": {"cat": {"departures_seen": [{"leaver": "inkblob", "shown": "headed out"},
+                                                  {"leaver": "jellyfish", "shown": None}]},
+                      "octopus": {}, "moth": {}, "anglerfish": {}},
+        "rounds": [{"exchanges": [{"participants": ["cat", "octopus"]},
+                                 {"participants": ["moth", "anglerfish"]}]}],
+    }
+    assert chronicler.residents_met_tonight(episode, "cat") == {"octopus", "inkblob"}
+
+
+@pytest.mark.parametrize(("append", "expected"), [
+    ("I held my paws still until the pale shimmer went past.", None),
+    ("  I HELD my paws still until the pale shimmer went past. ", None),
+    ("I held my paws very still until the pale shimmer went past.", None),
+    ("I followed the pale shimmer down to the edge of the water.",
+     "I followed the pale shimmer down to the edge of the water."),
+    ("I held my paws still until the pale shimmer went past. The pinecone rolled twice.",
+     "The pinecone rolled twice."),
+    ("I never held my paws still until the pale shimmer went past.",
+     "I never held my paws still until the pale shimmer went past."),
+])
+def test_resident_arc_overlap_keeps_the_revise_and_any_fresh_sentence(append, expected):
+    revise = "I stayed by the sill. I held my paws still until the pale shimmer went past."
+    scope = {"arc": [{"text": "I stayed by the sill.", "evidence": ["episode-005"]}],
+             "episodes": [{"id": "episode-005", "episode": 5, "text": "I stayed by the sill."}]}
+    reply = {"arc": {"append": [{"text": append, "evidence": ["episode-006"]}],
+                     "revise": [{"replace": [1], "text": revise, "evidence": ["episode-005", "episode-006"]}]},
+             "lookup_episodes": [], "withdraw_staged_changes": []}
+    caller, calls = scripted(reply)
+    adjustments = []
+    _, recorded, _, _ = chronicler._record_continuity(caller, "record.cat", "Remember tonight.", scope, 6,
+                                                       resident_journal="I stayed by the sill.", soft_adjustments=adjustments)
+    assert len(calls) == 1
+    assert recorded["arc"]["revise"] == reply["arc"]["revise"]
+    assert [item["text"] for item in recorded["arc"]["append"]] == ([] if expected is None else [expected])
+    assert bool(adjustments) == (expected != append)
+
+
+def test_wave4_uses_the_final_plan_wording_verbatim():
+    root = Path(__file__).resolve().parent.parent
+    plan = (root / "docs" / "pilot6-tuning-plan.md").read_text(encoding="utf-8")
+    prefixes = {
+        "resident-part.md": ["**Others in this world.**"],
+        "chronicler-growth-resident.md": ["`regard`:", "`ways_append`,", "Extend a `relationship_updates` note",
+                                         "**Before you write:**"],
+        "chronicler-record-resident.md": ["Place each of tonight's moments"],
+        "chronicler-story-job.md": ["- **Live inside"],
+    }
+    for filename, starts in prefixes.items():
+        prompt = (root / "prompts" / "roles" / filename).read_text(encoding="utf-8")
+        for start in starts:
+            assert any(line.strip().removeprefix("> ").startswith(start)
+                       and line.strip().removeprefix("> ") in prompt for line in plan.splitlines())
+        if filename == "chronicler-growth-resident.md":
+            assert prompt.index("### Private Growth Chronicler notes") < prompt.index("### Character sheet fields")
+            example = json.loads(next(line for line in prompt.splitlines() if line.startswith('{"set_aside":')))
+            assert list(example) == [*empty_reply(), "withdraw_staged_changes"]
+    cue = next(line.strip().removeprefix("> ") for line in plan.splitlines() if "To add a brand-new line" in line)
+    assert context.load_block_text()["chronicler"]["attach_out_of_range"] == cue
 
 @pytest.mark.parametrize("field", ["world_knowledge", "emergent_traits", "ways"])
 def test_attachment_uses_original_index_across_rounds(monkeypatch, field):
@@ -662,6 +770,12 @@ def test_attachment_uses_original_index_across_rounds(monkeypatch, field):
         assert growth.validate_growth(invalid, {"episode-005"}, character, "cat", {"moth"})
     first = reply("attach_experience", attach)
     first["lookup_episodes"] = ["episode-001"]
+    cue = context.load_block_text()["chronicler"]["attach_out_of_range"].format(count=1)
+    for index in (0, 2):
+        bad = reply("attach_experience", {**attach, "index": index})
+        invalid_caller, invalid_calls = scripted(bad, empty_reply(), empty_reply())
+        run(invalid_caller, scope, schema, opts)
+        assert cue in invalid_calls[1][1][-1]["content"]
     caller, calls = scripted(first, reply("remove", changed), reply("attach_experience", attach), empty_reply())
     parsed, _, _ = run(caller, scope, schema, opts)
     retry = calls[2][1][-1]["content"]
@@ -713,11 +827,17 @@ def test_section_18_resident_prompt_matches_approved_blocks():
 
     for block in blocks(section_1, "markdown") + blocks(section_2, "markdown") + blocks(section_2, "json"):
         if block.startswith(("- **`world_knowledge`**", "- **Check each existing sheet line", "**Before you write:**")):
-            continue  # §23 replaces these blocks.
+            continue  # Replaced after drafts §18.
+        if block.startswith(("- `regard`:", "- `ways_append`,")):
+            continue  # Pilot 6 P6-4 supplies the replacement bullets.
         if block.startswith("- **`developing_notes`**"):
             block = block[block.index("  - `promote`:"):]
         block = block.replace('"developing_notes":{"start":[],"append_experience":[]',
                               '"developing_notes":{"append_experience":[],"start":[]')
+        if block.lstrip().startswith('{"set_aside":'):
+            old_example = json.loads(block)
+            order = ("set_aside", "developing_notes", *(key for key in old_example if key not in {"set_aside", "developing_notes"}))
+            block = json.dumps({key: old_example[key] for key in order}, separators=(",", ":"))
         assert block.strip() in prompt
     for key, value in tomllib.loads(blocks(section_1, "toml")[0] + blocks(section_2, "toml")[0]).items():
         assert context.load_block_text()["chronicler"][key] == value

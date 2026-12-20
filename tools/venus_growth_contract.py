@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import re
-from functools import partial
 from typing import Any
 
 import venus_numbered_targets as vtargets
@@ -159,11 +158,17 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                         errors.extend(vtargets.duplicate_errors(where, item.get("text"), item.get("replace"),
                                                                 [str(line) for line in current], list_name=list_name))
                 elif op in ("attach_experience", "remove"):
-                    out_of_range = (partial(AttachmentIndexError, field=label, who=who, item=item)
-                                    if op == "attach_experience" else str)
+                    def attachment_index_error(message: str) -> AttachmentIndexError:
+                        from venus_context import load_block_text
+
+                        labels = (block_text or load_block_text())["chronicler"]
+                        cue = labels.get("attach_out_of_range", "PENDING-GEMINI attach_out_of_range")
+                        return AttachmentIndexError(f"{message} {cue.format(count=len(current))}",
+                                                    field=label, who=who, item=item)
+
                     errors.extend(vtargets.check_targets(where, "index", item.get("index"),
                                                          len(current), touched, list_name=list_name, single=True,
-                                                         out_of_range=out_of_range))
+                                                         out_of_range=attachment_index_error if op == "attach_experience" else str))
         errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
                                                        list_name=list_name, op_names=names))
     knowledge = (character.get("world") or {}).get("knowledge") or []
