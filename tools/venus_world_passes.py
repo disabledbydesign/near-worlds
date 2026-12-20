@@ -778,14 +778,14 @@ class WorldPasses:
     def _happening_links(self, active: list[dict]) -> list[str]:
         numbers = {entry["id"]: index for index, entry in enumerate(active, 1)}
         entries = {entry["id"]: entry for entry in self.entries}
-        sections = {"carried_happenings": [], "returning_thread": []}
+        sections = {"carried_happenings": [], "carried_unlinked": [], "returning_thread": []}
         for h in self.happenings:
             thread = h.get("returning_thread") or {}
             entry_id, _ = vcarry.active_entry_link(h.get("world_entry_id") or thread.get("entry_id"), entries)
             index = numbers.get(entry_id)
             if h.get("carried_from"):
                 key = "carried_happenings_item" if index else "carried_happenings_unlinked"
-                sections["carried_happenings"].append(self._fill(
+                sections["carried_happenings" if index else "carried_unlinked"].append(self._fill(
                     key, name=h["name"], place=h["where"], from_episode=h["carried_from"], index=index))
             if thread and index:
                 sections["returning_thread"].append(self._fill(

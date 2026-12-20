@@ -470,3 +470,67 @@ Fills the wording gaps identified against the build branch (`private/gemini-brie
     ```
 - **6b — `prompts/roles/chronicler-growth-resident.md` empty example JSON:** Confirmed—no objection to reordering the empty JSON to `set_aside`, `developing_notes`, `world_knowledge`, `known_places`, `relationship_updates`, `emergent_traits`, `form_vocabulary`, then the lookups.
 - **6c — `prompts/venus-currents.md` final line:** Confirmed—no objection to keeping `Write in English. Return only the JSON that matches the schema.` as the closing line after Layer 2.
+
+## 7. Currents Register and Unlinked Carried Happenings (Brief 17, drafted by Claude)
+
+**Status.** Gemini was out of reach, so the Human asked Claude to draft this wording, matching the voice Gemini has been building. **Flagged for Gemini to review** if the test readings say it still needs honing. Brief 17 (`machinery/private/gemini-brief-17-currents-register.md`) holds the reasoning and examples.
+
+**The Human's diagnosis (2026-12-20).** The aim is emotional range, not less weight: weight is welcome in its many senses. The register is an artistic choice the system makes, not a truth about the Human's days. `the_life_around_the_work` restated the whole goal sheet every day "without necessarily considering how my activities actually fit into specific themes." Machine words matter only through their effect downstream: fewer Study-bound happenings.
+
+### 7.1. Structure (code)
+
+- `the_life_around_the_work` moves after `work` in the currents schema, so it is written once the day's own work is laid out. The handoff to the Diviner follows the same order: `day_summary`, `work`, `the_life_around_the_work`, `venus_currents`.
+- Carried happenings with no numbered line get their own World Pass 1 section, instead of sitting under the heading that says each one is already in the list. (In replay `p6-a2`, Episode 2 held: Gemma put the unlinked snagged silt onto the violet border's line #1 and faded #1 in the same draft, twice.)
+
+### 7.2. `prompts/venus-currents.md`
+
+Opening, second paragraph:
+
+   ```markdown
+   Write as that friend would tell it: warmly, plainly and attentively, noticing what the day was like to live through—its absorbed stretches and its fiddly ones, its small pleasures and its snags alike. This is a friend's telling, not a report: say what happened and what it meant in the plain, homely words you would use across a kitchen table.
+   ```
+
+`background` bullet:
+
+   ```markdown
+   - `background`: from the planning system {handle} keeps: their goals (what they are reaching for, the circumstances and barriers, what would count as resolved), their projects (each with its parent project, the goals it serves and notes on what it is), their strategies, and the current focus period. Keep it at hand as you read the items: it tells you what a piece of work belongs to, and which of {handle}'s longer reaches a day's doings happen to brush against.
+   ```
+
+Layer 1 bullets:
+
+   ```markdown
+   - `why_it_matters`: a paragraph on what this piece of work is for and what it meant to {handle} on this particular day, and where the day leaves it. Look up its project and goal in `background` to see where it belongs, and bring in a wider circumstance only where this day's items actually touch it: a small errand can simply be a small errand, and a bit of play can simply be play. If nothing in `background` touches this work, say so plainly and do not invent a larger purpose for it.
+   - `what_it_felt_like`: a few sentences on the texture of doing it, based on what the items show: absorbed or scattered, playful or dogged, quick back-and-forth or long patient waiting, the small pleasure of something finally looking right or the itch of something that will not.
+   ```
+
+The former *First: the life around the work* section is replaced by this section, placed after Layer 1:
+
+   ```markdown
+   ## Then: the life this day touched (`the_life_around_the_work`)
+
+   Once the day's work is laid out, step back and tell where this particular day sat inside {handle}'s wider life. Start from the pieces of work you have just described and follow each one outward only as far as it really reaches: which of the goals in `background` it brushed against, what it moved along or set down, and what is waiting on it. A day of tinkering may touch little beyond the pleasure of tinkering; a day spent on an application may reach a great deal further. Let the length follow the day—a few sentences when it stayed close to home, more where it truly reached into the larger questions—and leave the goals it never touched resting where they are.
+   ```
+
+Layer 2, desk-work paragraph and a new paragraph after it:
+
+   ```markdown
+   When the day was spent in quiet desk work, translate the *doing* of it—reaching, sorting, waiting, picking burrs out of a sleeve, being interrupted, or setting something down cleanly—into living, sensory movement. Where a hum, a click, a tangle or a mend comes through, let it belong to something living or homely that a creature at the lakeside could put a paw on, rather than to the work's own equipment.
+
+   How the day feels from Venus is Venus's own reading, felt from across the water: the items tell what happened, not what weather it has to be. The same afternoon of sorting might come across as burr-picking, as a game of patience, or as a slow, contented pleasure, depending on how it moved; let each day find its own temper, so that a week of currents reads like a week of different weathers rather than one long season. Heaviness can belong among them—heavy as wet wool, as a sleeping cat, as a held breath—alongside the light, the silly, and the tender.
+   ```
+
+### 7.3. `prompts/roles/diviner-job.md`
+
+   ```markdown
+   You will receive a reading of one day on Venus, the PC, as JSON. It has three parts: `day_summary` and `work` (a plain account of the day), `the_life_around_the_work` (where the day touched {handle}'s wider life), and `venus_currents` (the day's patterns as Venus sensed them: weathers, drifts, reliefs, snags, and turns, each with its feel, pull, arc, and—when something stayed hanging in the air—what it left unresolved).
+   ```
+
+and "why they weigh what they do" becomes "why they feel the way they do".
+
+### 7.4. `prompts/block-text.toml` under `[world_passes]`
+
+   ```toml
+   carried_happenings_unlinked = "- **{name}** ({place}, lingering from Episode {from_episode})"
+   carried_unlinked_heading = "### Still lingering, but not yet in your numbered list"
+   carried_unlinked_intro = "These happenings were already stirring around the lakeside on an earlier dusk but never found a line of their own in `## What the world holds now`. If one still sits in the world tonight, give it a fresh line with `world_entries.append`; if it has thinned away to nothing, let it pass unrecorded. Each keeps to itself rather than borrowing another happening's numbered line:"
+   ```

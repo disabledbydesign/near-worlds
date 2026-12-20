@@ -1210,4 +1210,8 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
         candidates = re.findall(r"(?ms)^ *```toml\n(.*?)^ *```$", plan.split(section, 1)[1])
         draft = next(textwrap.dedent(block) for block in candidates if block.lstrip().startswith(prefix))
         approved = tomllib.loads(draft)
+        # Section 7 supersedes earlier drafts of the same labels.
+        later = tomllib.loads(textwrap.dedent(re.findall(r"(?ms)^ *```toml\n(.*?)^ *```$", plan.split("### 7.4.", 1)[1])[0]))
+        approved = {key: later.get(key, value) for key, value in approved.items()}
         assert {key: labels["world_passes"][key] for key in approved} == approved
+    assert {key: labels["world_passes"][key] for key in later} == later

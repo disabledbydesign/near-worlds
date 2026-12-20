@@ -57,7 +57,6 @@ EQUIPMENT_RE = re.compile(r"\b(?:" + "|".join(EQUIPMENT_WORDS) + r")\b", re.I)
 SCHEMA = {
     "type": "object",
     "properties": {
-        "the_life_around_the_work": {"type": "string"},
         "day_summary": {"type": "string"},
         "work": {"type": "array", "items": {"type": "object", "properties": {
             "label": {"type": "string"},
@@ -74,6 +73,8 @@ SCHEMA = {
             "what_it_felt_like": {"type": "string"},
             "evidence": {"type": "string"},
         }, "required": WORK_FIELDS}},
+        # Written after the work, so the wider life follows what the day actually touched.
+        "the_life_around_the_work": {"type": "string"},
         "venus_currents": {"type": "array", "items": {"type": "object", "properties": {
             "name": {"type": "string"},
             "description": {"type": "string"},
@@ -87,7 +88,7 @@ SCHEMA = {
         "items_not_used": {"type": "array", "items": {"type": "object", "properties": {
             "id": {"type": "string"}, "reason": {"type": "string"}}, "required": ["id", "reason"]}},
     },
-    "required": ["the_life_around_the_work", "day_summary", "work", "venus_currents", "items_not_used"],
+    "required": ["day_summary", "work", "the_life_around_the_work", "venus_currents", "items_not_used"],
 }
 
 # Words that may appear capitalised in the record but name nothing.
@@ -286,8 +287,8 @@ def handoff(output: dict) -> dict:
     """What step 3 receives: the model's reply with the item IDs taken out. The IDs are for
     checking against the input; they mean nothing to the next step. Nothing else changes."""
     strip = lambda rows: [{k: v for k, v in row.items() if k != "item_ids"} for row in rows]
-    return {"the_life_around_the_work": output.get("the_life_around_the_work"),
-            "day_summary": output.get("day_summary"), "work": strip(output.get("work", [])),
+    return {"day_summary": output.get("day_summary"), "work": strip(output.get("work", [])),
+            "the_life_around_the_work": output.get("the_life_around_the_work"),
             "venus_currents": strip(output.get("venus_currents", []))}
 
 

@@ -233,6 +233,7 @@ def test_pass_two_delivery_and_pass_one_numbering(tmp_path, anglerfish_here):
                                 "venus_message": "Rose light lay on the water.", "happenings": [
                                     _happening("Older sound", "The Dock") | {"carried_from": 1, "world_entry_id": "we-002"},
                                     _happening("Returning light", "The Study") | {"returning_thread": {"entry_id": "we-003"}},
+                                    _happening("Silt knot", "The Warm Spring") | {"carried_from": 1},
                                 ]},
                 "resident_trajectories": [{"id": "anglerfish", "deep_signal": "One new pulse."}] if anglerfish_here else []}
     entries = [{"id": "we-001", "text": "Faded light.", "active": False},
@@ -248,6 +249,11 @@ def test_pass_two_delivery_and_pass_one_numbering(tmp_path, anglerfish_here):
     record_input = passes.record_messages()[0]["content"]
     assert "Older sound** (The Dock, lingering from Episode 1) -> numbered line #1" in record_input
     assert "Returning light** (The Study) -> numbered line #2" in record_input
+    # A carried happening with no line sits apart, never under the "already in your list" heading.
+    labels = replay.vctx.load_block_text()["world_passes"]
+    linked, unlinked = record_input.split(labels["carried_unlinked_heading"], 1)
+    assert "Silt knot" not in linked.split(labels["carried_happenings_heading"], 1)[1]
+    assert unlinked.split("\n\n", 2)[2].startswith("- **Silt knot** (The Warm Spring, lingering from Episode 1)\n")
     draft = empty_record()
     assert passes.code_fades(draft) == []
     assert passes.skipped_live_fades[0]["id"] == "we-002"
