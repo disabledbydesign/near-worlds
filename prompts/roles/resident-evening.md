@@ -4,4 +4,4 @@ Return JSON with:
 
 - `where_i_go`: where you want to go, in your own words.
 - `my_opening`: what you are doing there as this episode begins and why there, in first-person voice. A paragraph.
-- `parting_gesture`: optional (`null` if you slip off quietly without showing anyone anything). If you leave the others with a brief visible gesture, sound, posture, or shift of body as you go, write one short sentence describing strictly what someone nearby could visibly see or hear—non-verbal and grounded in your body, without explaining what it means.
+- `parting_gesture`: optional (`null` if you stay put where you are or slip off quietly without showing anyone anything). When you head out to a different place and leave a brief visible gesture, sound, posture, or shift of body for anyone nearby, write one short sentence describing strictly what they could visibly see or hear—non-verbal and grounded in your body, without explaining what it means.

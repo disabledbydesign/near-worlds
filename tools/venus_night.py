@@ -227,10 +227,10 @@ def _write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-def _try_embedder(no_embed: bool) -> tuple[vm.OllamaEmbedder | None, str]:
+def _try_embedder(no_embed: bool, *, settings: dict | None = None) -> tuple[vm.OllamaEmbedder | None, str]:
     if no_embed:
         return None, "disabled (--no-embed)"
-    cfg = config.embedding_settings()
+    cfg = config.embedding_settings() if settings is None else settings
     embedder = vm.OllamaEmbedder(
         model=cfg["model"],
         url=cfg["url"],

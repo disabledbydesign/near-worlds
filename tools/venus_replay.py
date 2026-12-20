@@ -640,6 +640,148 @@ def narrate(pilot_dir, out_dir, episode, *, dry_run=False):
     return meta
 
 
+def _saved_departure_lines(resident, evening):
+    if 'departure_lines' in resident:
+        return resident['departure_lines']
+    opening = next((turn for turn in resident.get('resident_episode_transcript') or []
+                    if turn.get('kind') == 'opening'), {})
+    if not isinstance(opening.get('input'), str):
+        return None
+    lines = opening['input'].splitlines()
+    if evening['no_leavers'] in lines:
+        return [evening['no_leavers']]
+    if evening['leavers_heading'] in lines:
+        start = lines.index(evening['leavers_heading'])
+        end = lines.index('', start) if '' in lines[start:] else len(lines)
+        return lines[start:end]
+    return []
+
+
+def _openings_reading(results):
+    lines = ['# Openings replay', '']
+    for result in results:
+        lines += [f"## Night {result['episode']} · sample {result['sample']}", '']
+        if result['error']:
+            lines += [f"Failed: {result['error']}", '']
+        saved = result.get('pilot_openings', {})
+        replayed = result.get('replayed', {}).get('residents', {})
+        for resident_id, original in saved.items():
+            current = replayed.get(resident_id, {})
+            lines += [f"### {original['name']}", '', f"Started at {original['origin'] or '(unknown)'}.", '']
+            for label, row in [('Pilot', original), ('Replay', current)]:
+                opening = row.get('opening') or {}
+                departure_lines = row.get('departure_lines')
+                lines.extend([
+                    f"{label} · What they were told about departures", '',
+                    *(['(input unavailable)'] if departure_lines is None else departure_lines or ['(no departure lines)']),
+                    '',
+                    f"{label} · Where they went", '', row.get('opening_resolved_place') or '(unavailable)', '',
+                    f"{label} · my_opening", '', opening.get('my_opening') or '(unavailable)', '',
+                    f"{label} · Parting gesture", '',
+                    (opening.get('parting_gesture') or '(none)') if opening else '(unavailable)', '',
+                ])
+    return '\n'.join(lines)
+
+
+def openings(pilot_dir, out_dir, episodes, *, samples=1, dry_run=False, caller_factory=None):
+    """Replay saved housemate Openings on independent pre-episode snapshots."""
+    if type(samples) is not int or samples < 1:
+        raise ValueError('Samples must be a positive integer')
+    pilot_dir, out_dir = Path(pilot_dir).resolve(), Path(out_dir).resolve()
+    if out_dir.is_relative_to(pilot_dir) or pilot_dir.is_relative_to(out_dir):
+        raise ValueError('Source and destination must not overlap')
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        raise ValueError('Replay output directory is not empty')
+    _check_tree(pilot_dir)
+    runs = _runs(pilot_dir, episodes)
+    settings = {'model': 'gemma4:26b', 'num_ctx': DIVINER_NUM_CTX, 'temperature': 0.8, 'think': False}
+    if not dry_run and caller_factory is None:
+        vctx.require_ready_prompts()
+        caller_factory = lambda: narrator._default_ollama_caller(**settings, keep_invalid=True)
+    meta = {'command': 'openings', 'pilot': pilot_dir.name, 'episodes': episodes, 'samples': samples,
+            'dry_run': dry_run, 'settings': settings, 'git': _git_revision(), 'results': []}
+    evening = vctx.load_block_text()['evening']
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for number, run in zip(episodes, runs):
+        ep_dir = out_dir / f'episode-{number:03d}'
+        pilot_openings = {}
+        setup_error = None
+        try:
+            saved = _read_json(run / 'episode/episode.json')
+            div = _read_json(run / 'diviner/divination.json')
+            sky = vdice.episode_sky(saved)
+            if sky and not vdice.episode_sky(div):
+                div = {**div, **sky}
+            packet = _read_json(run / 'currents/input.json')
+            rebuild_world(pilot_dir, ep_dir / 'world', number)
+            story, wb = ep_dir / 'world/story', ep_dir / 'world/worldbuilding'
+            prior = chronicler.load_ledger(story).get('residents') or {}
+            places = vctx.load_places(wb)
+            saved_seed = saved['dice_seed']
+            no_embed = saved.get('no_embed', False)  # Older completed pilots enabled recall embeddings.
+            for rid in saved['opening_order']:
+                original = saved['residents'][rid]
+                origin = (prior.get(rid) or {}).get('last_physical_place')
+                pilot_openings[rid] = {
+                    'name': original.get('name', rid),
+                    'origin': original.get('opening_origin', origin if origin in places else None),
+                    'opening_resolved_place': narrator._opening_place(original),
+                    'opening': original.get('opening'),
+                    'departure_lines': _saved_departure_lines(original, evening),
+                }
+        except Exception as exc:
+            setup_error = f'{type(exc).__name__}: {exc}'
+
+        for sample in range(1, samples + 1):
+            sample_dir = ep_dir / f'sample-{sample:03d}'
+            calls = []
+            result = {'episode': number, 'sample': sample, 'status': 'failed', 'error': setup_error,
+                      'pilot_openings': pilot_openings, 'calls': calls}
+            meta['results'].append(result)
+            if setup_error:
+                break
+            result.update(departure_seed=saved_seed + sample - 1, no_embed=no_embed)
+            sample_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                caller = None if dry_run else caller_factory()
+
+                def recorded_call(label, messages, schema):
+                    stem = f'{len(calls) + 1:02d}-{label}'
+                    artifacts = {'label': label, 'input': f'{stem}-input.txt', 'reply': f'{stem}-reply.txt'}
+                    calls.append(artifacts)
+                    (sample_dir / artifacts['input']).write_text(currents.model_input_text(messages), encoding='utf-8', newline='')
+                    raw = ''
+                    try:
+                        reply = caller(label, messages, schema)
+                        content = (reply.get('raw') or {}).get('message', {}).get('content')
+                        raw = content if isinstance(content, str) else json.dumps(reply.get('parsed'), ensure_ascii=False, indent=1)
+                    except Exception as exc:
+                        artifacts['error'] = f'{type(exc).__name__}: {exc}'
+                        raise
+                    finally:
+                        (sample_dir / artifacts['reply']).write_text(raw, encoding='utf-8', newline='')
+                    return reply
+
+                replayed = narrator.run_episode(
+                    divination=div, source_label=str(run / 'diviner'), episode_num=number, seed=result['departure_seed'],
+                    tired=bool(packet.get('late_night')), no_embed=no_embed, caller=None if dry_run else recorded_call,
+                    out_dir=sample_dir, worldbuilding=wb, story_dir=story, dry_run=dry_run, verbose=False,
+                    opening_replay=saved,
+                )
+                result.update(replayed=replayed, error=replayed['error'])
+                if not result['error']:
+                    result['status'] = 'dry_run' if dry_run else 'completed'
+            except Exception as exc:
+                result['error'] = f'{type(exc).__name__}: {exc}'
+            if result['error']:
+                if calls:
+                    calls[-1].setdefault('error', result['error'])
+                break
+    _write_json(out_dir / 'replay.json', meta)
+    (out_dir / 'reading.md').write_text(_openings_reading(meta['results']), encoding='utf-8')
+    return meta
+
+
 def _loop_reading(number, setup, episode, before, after, result, injection=None):
     def show(value):
         return value or "none"
@@ -1073,6 +1215,12 @@ def main(argv=None):
     n.add_argument('--episode', type=int, required=True)
     n.add_argument('--name', required=True)
     n.add_argument('--dry-run', action='store_true')
+    o = sub.add_parser('openings', help='replay only the housemates’ saved Opening turns')
+    o.add_argument('--pilot', required=True)
+    o.add_argument('--name', required=True)
+    o.add_argument('--episodes', type=_episode_range)
+    o.add_argument('--samples', type=int, default=1)
+    o.add_argument('--dry-run', action='store_true')
     c = sub.add_parser('currents', help='replay Currents alone over saved pilot day packets')
     c.add_argument('--pilot', required=True)
     c.add_argument('--name', required=True)
@@ -1153,6 +1301,13 @@ def main(argv=None):
                 print(f"  {r.get('episode') or r.get('label')}: failed: {r['error']}")
             return 1 if failed else 0
         episodes = args.episodes or json.loads((pilot / 'pilot.json').read_text(encoding='utf-8'))['episodes']
+        if args.command == 'openings':
+            result = openings(pilot, output, episodes, samples=args.samples, dry_run=args.dry_run)
+            failed = [r for r in result['results'] if r['status'] == 'failed']
+            print(f"Openings replay: {len(result['results'])} night sample(s). Output {output}")
+            for r in failed:
+                print(f"  Episode {r['episode']}, sample {r['sample']} failed. {r['error']}")
+            return 1 if failed else 0
         if args.command == 'loop':
             source = _inside(private / 'replays' / args.currents, private / 'replays')
             result = loop(pilot, output, episodes, currents_replay=source, dry_run=args.dry_run,

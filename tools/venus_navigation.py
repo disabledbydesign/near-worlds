@@ -33,6 +33,13 @@ def interpret_opening(caller: Callable, *, resident_id: str, intention: str,
     return {**result, "intention": intention}
 
 
+def opening_for_continuation(reply: dict, origin: str | None, destination: str | None) -> dict:
+    """Keep a stayer's raw gesture in the saved Opening only."""
+    if origin is not None and origin == destination and reply.get("parting_gesture") is not None:
+        return {**reply, "parting_gesture": None}
+    return reply
+
+
 def neighbours_of(places: dict, place: str | None) -> list[str]:
     """Places listed as `neighbours` of `place` in places.toml."""
     info = places.get(place) if place else None

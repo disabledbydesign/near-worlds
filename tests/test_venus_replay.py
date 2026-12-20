@@ -49,6 +49,167 @@ def tree(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}
 
 
+@pytest.fixture
+def openings_pilot(pilot, monkeypatch):
+    wb = replay.config.story_paths()['worldbuilding']
+    world = pilot / 'world'
+    shutil.copytree(wb, world / 'worldbuilding', dirs_exist_ok=True)
+    seed = (wb / 'seed.md').read_text(encoding='utf-8')
+    for n in (1, 2):
+        before = world / 'story/archive' / f'episode-{n:03d}' / 'before'
+        write(before / 'worldbuilding/seed.md', seed)
+        previous = json.loads(ledger(n - 1))
+        if n == 2:
+            previous['residents'] = {
+                r: {'last_physical_place': 'The Study'} for r in replay.narrator.CORE_RESIDENTS
+            }
+            previous['residents']['octopus']['conditions'] = [
+                {'name': 'absorbed', 'frame': 'Your arms keep to their slow work.', 'future_episodes': 1},
+            ]
+        write(before / 'story/state/ledger.json', json.dumps(previous))
+        record = replay.narrator.vm.journal_record(n, 'octopus', {'entry': 'Saved journal.', 'what_lingers': ''},
+                                                 place='The Study')
+        write(world / 'story/memories' / f'episode-{n:03d}.jsonl', json.dumps(record) + '\n')
+        run = pilot / 'runs' / f'episode-{n:03d}-day'
+        order = ['inkblob', 'cat', 'octopus'] if n == 1 else ['octopus', 'inkblob', 'cat']
+        write(run / 'episode/episode.json', json.dumps({
+            'episode': n, 'dice_seed': 70 + n, 'opening_order': order, 'no_embed': n == 1,
+            'residents': {
+                rid: {'starting_mood': 'curious', 'opening_resolved_place': 'The Study',
+                      'opening': {'my_opening': f'Old {rid}.', 'parting_gesture': 'Old wave.'},
+                      'resident_episode_transcript': [
+                          {'kind': 'opening', 'input': '**Before you chose:** No one else has left yet.\n\nNight.'},
+                      ]} for rid in order
+            },
+        }))
+        write(run / 'currents/input.json', json.dumps({'late_night': n == 2}))
+        write(run / 'diviner/divination.json', json.dumps({
+            'venus_message': f'Saved Venus {n}.', 'sky_and_weather': f'Saved weather {n}.', 'happenings': [],
+        }))
+    monkeypatch.setattr(replay, '_git_revision', lambda: {'commit': 'revision', 'dirty': True})
+    return pilot
+
+
+def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(openings_pilot, tmp_path, monkeypatch):
+    original = tree(openings_pilot)
+    wb = openings_pilot / 'world/worldbuilding'
+    destination = replay.vctx.load_places(wb)['The Study']['neighbours'][0]
+    calls = []
+    embeddings = []
+
+    def embed(self, texts):
+        embeddings.append((self.num_gpu, self.cache_path))
+        return [[1.0, 0.0] for text in texts]
+
+    monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', embed)
+    monkeypatch.setattr(replay.narrator.vdice.Dice, 'mood', lambda *a: pytest.fail('Re-rolled a saved mood'))
+    monkeypatch.setattr(replay.narrator.vdice.Dice, 'evening_order', lambda *a: pytest.fail('Re-rolled the saved order'))
+    monkeypatch.setattr(replay.narrator, 'roll_supporting_cast', lambda *a, **kw: pytest.fail('Rolled supporting cast'))
+    settings = replay.config.embedding_settings()
+    monkeypatch.setattr(replay.config, 'embedding_settings', lambda: {**settings, 'num_gpu': 8})
+
+    def caller(label, messages, schema):
+        calls.append(label)
+        if label.startswith('narrator.navigation.opening.'):
+            data = json.loads(messages[-1]['content'])
+            if data['resident'] == 'octopus' and data['current_place'] == 'The Study':
+                assert data['intention'] == 'The next room.'
+                reply = {'resolved_place': destination, 'reason': 'They went next door.'}
+            else:
+                reply = {'resolved_place': 'The Study', 'reason': 'They stayed here.'}
+        elif label.startswith('narrator.parting.octopus.'):
+            reply = {'what_they_did': 'An arm rose briefly.'}
+        elif label.endswith('.opening'):
+            text = messages[-1]['content']
+            assert 'curious' in text
+            assert ('Saved Venus 1.' in text) != ('Saved Venus 2.' in text)
+            if label == 'octopus.opening' and 'Saved Venus 2.' in text:
+                assert 'absorbed' in text and 'tired' in text
+            reply = {'where_i_go': 'The next room.', 'my_opening': f'New {label}.',
+                     'parting_gesture': 'One arm rises.' if label == 'octopus.opening' else None}
+        else:
+            pytest.fail(f'Unexpected call {label}')
+        return {'parsed': reply, 'raw': {'message': {'content': '  ' + json.dumps(reply) + '\n'}}}
+
+    output = tmp_path / 'openings'
+    report = replay.openings(openings_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
+    assert tree(openings_pilot) == original
+    assert all(r['status'] == 'completed' for r in report['results'])
+    assert [(r['episode'], r['sample'], r['departure_seed']) for r in report['results']] == [
+        (1, 1, 71), (1, 2, 72), (2, 1, 72), (2, 2, 73),
+    ]
+    assert [r['label'] for result in report['results'] for r in result['calls']] == calls
+    for result in report['results']:
+        number, sample = result['episode'], result['sample']
+        sample_dir = output / f'episode-{number:03d}' / f'sample-{sample:03d}'
+        expected = ['inkblob', 'cat', 'octopus'] if number == 1 else ['octopus', 'inkblob', 'cat']
+        assert [c['label'].split('.')[0] for c in result['calls'] if c['label'].endswith('.opening')] == expected
+        for call in result['calls']:
+            assert (sample_dir / call['input']).is_file()
+            assert (sample_dir / call['reply']).read_bytes().startswith(b'  {')
+        if number == 2:
+            octopus = result['replayed']['residents']['octopus']
+            assert octopus['opening_origin'] == 'The Study' and octopus['opening_resolved_place'] == destination
+            assert [c['label'] for c in result['calls'] if c['label'].startswith('narrator.parting.')] == [
+                'narrator.parting.octopus.inkblob', 'narrator.parting.octopus.cat',
+            ]
+            for watcher in ('inkblob', 'cat'):
+                cue = result['replayed']['residents'][watcher]['departure_lines'][-1]
+                assert 'As they went: An arm rose briefly.' in cue
+                prompt = next(c['input'] for c in result['calls'] if c['label'] == f'{watcher}.opening')
+                assert cue in (sample_dir / prompt).read_text(encoding='utf-8')
+    assert embeddings and all(settings == (0, None) for settings in embeddings)
+    assert not list(output.rglob('memory-records.jsonl'))
+    assert not (output / 'episode-001/world/story/memories/episode-001.jsonl').exists()
+    assert (output / 'episode-002/world/story/memories/episode-001.jsonl').is_file()
+    assert replay._read_json(output / 'replay.json') == report
+    reading = (output / 'reading.md').read_text(encoding='utf-8')
+    assert 'Started at The Study.' in reading and 'Old octopus.' in reading and 'New octopus.opening.' in reading
+    assert 'Old wave.' in reading and 'One arm rises.' in reading and 'As they went: An arm rose briefly.' in reading
+
+
+def test_openings_cli_dry_run_assembles_first_chooser_on_each_night(openings_pilot, tmp_path, monkeypatch):
+    original = tree(openings_pilot)
+    repo = replay.config.REPO
+    sandbox_pilot = tmp_path / 'private/pilot/saved'
+    shutil.copytree(openings_pilot, sandbox_pilot)
+    shutil.copy2(repo / 'config.toml', tmp_path / 'config.toml')
+    monkeypatch.setattr(replay.config, 'REPO', tmp_path)
+    monkeypatch.setattr(replay.narrator, '_default_ollama_caller', lambda *a, **kw: pytest.fail('Constructed model caller'))
+    monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: pytest.fail('Called embedder'))
+    cmd = ['openings', '--pilot', 'saved', '--name', 'preview', '--episodes', '1-2', '--dry-run']
+    assert replay.main(cmd) == 0
+    output = tmp_path / 'private/replays/preview'
+    assert [r['status'] for r in replay._read_json(output / 'replay.json')['results']] == ['dry_run', 'dry_run']
+    assert sorted(p.name for p in output.rglob('*-input.txt')) == ['inkblob-opening-input.txt', 'octopus-opening-input.txt']
+    assert not list(output.rglob('*-reply.txt'))
+    assert tree(sandbox_pilot) == original
+
+
+def test_openings_records_failed_call_and_continues_with_next_night(openings_pilot, tmp_path, monkeypatch):
+    original = tree(openings_pilot)
+    monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: [[1.0, 0.0]])
+
+    def caller(label, messages, schema):
+        if label.endswith('.opening'):
+            if 'Saved Venus 1.' in messages[-1]['content']:
+                return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
+            return {'parsed': {'where_i_go': 'The Study', 'my_opening': 'A quiet room.'}}
+        return {'parsed': {'resolved_place': 'The Study', 'reason': 'They stayed.'}}
+
+    output = tmp_path / 'partial'
+    report = replay.openings(openings_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
+    assert [(row['episode'], row['status']) for row in report['results']] == [
+        (1, 'failed'), (2, 'completed'), (2, 'completed'),
+    ]
+    failed = report['results'][0]
+    assert 'usable opening intention' in failed['error']
+    assert failed['calls'][0]['error'] == failed['error']
+    assert (output / 'episode-001/sample-001' / failed['calls'][0]['reply']).read_text(encoding='utf-8') == 'broken JSON'
+    assert 'Failed:' in (output / 'reading.md').read_text(encoding='utf-8')
+    assert tree(openings_pilot) == original
+
+
 def current(name, unresolved):
     return {'name': name, 'intensity': 'faint', 'description': 'Cool mist by the shore.',
             'movement': 'Along the bank.', 'strength': 'Brief.', 'unresolved': unresolved,

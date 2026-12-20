@@ -1223,6 +1223,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     # resident's own words. A gesture is the narrator's translation of what this resident saw as the
     # leaver went (D6 parting gesture), never the leaver's own words.
     # departures_unnoticed: others left, but this resident saw none go, so no "no one has left" line.
+    departure_start = len(lines)
     if prior_leavers:
         lines.append(_t(ctx, "evening.leavers_heading"))
         for who, where, *rest in prior_leavers:
@@ -1237,6 +1238,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
                 lines.append(_t(ctx, "evening.leaver" + suffix, who=who, where=_resident_place_label(ctx, where), **extra))
     elif ctx["characters"][ctx["resident_id"]].get("relationships") and not ctx.get("departures_unnoticed"):
         lines.append(_t(ctx, "evening.no_leavers"))
+    departure_lines = lines[departure_start:]
 
     if conditions:
         lines.append("")
@@ -1259,6 +1261,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), "divination.json (venus_message, sky_and_weather only) + opening turn order", {
         "eligible_places": eligible,
         "prior_leavers": prior_leavers,
+        "departure_lines": departure_lines,
     }
 
 

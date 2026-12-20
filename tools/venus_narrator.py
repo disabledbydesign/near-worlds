@@ -685,7 +685,7 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
     return valid, fallbacks
 
 
-def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool) -> ModelCaller:
+def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
     def call(label: str, messages: list[dict], schema: dict) -> dict:
         resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
         content = resp.get("message", {}).get("content", "")
@@ -693,7 +693,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         try:
             parsed = json.loads(content)
         except ValueError as exc:
-            if label.startswith(("narrator.first_contact.", "narrator.parting.", "continuity_check.")):
+            if keep_invalid or label.startswith(("narrator.first_contact.", "narrator.parting.", "continuity_check.")):
                 return {"parsed": None, "raw": resp, "seconds": sec}
             raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
         return {"parsed": parsed, "raw": resp, "seconds": sec}
@@ -716,6 +716,11 @@ def _engrossed(rules: dict, mood: str, conditions: list[dict]) -> bool:
     return mood in moods or any(c.get("name") in names for c in conditions or [])
 
 
+def _left(origin: str | None, dest: str | None, places: dict) -> bool:
+    """Count a resolved move, including a first-night choice with no recorded origin."""
+    return dest in places and not dest.startswith("_") and origin != dest
+
+
 def seen_departures(
     dice: vdice.Dice,
     places: dict,
@@ -729,7 +734,8 @@ def seen_departures(
     """Which earlier choosers a later chooser saw leave, and what they learned of where (D6 Step 1).
 
     `earlier` holds {"id", "name", "origin", "place"} per earlier chooser, with canonical places.
-    A departure is seen when it set out from the watcher's place or a neighbour of it; an unknown
+    An earlier chooser who stayed in a known place is recorded without a roll. A departure
+    is seen when it set out from the watcher's place or a neighbour of it; an unknown
     origin on either side counts as setting out together. An engrossed watcher notices it only on an
     edge-strength Catching roll (from a neighbouring place when the leaver set out from one).
     A destination in view gives the place; otherwise the first place on the leaver's route.
@@ -740,8 +746,12 @@ def seen_departures(
     record: list[dict] = []
     for e in earlier:
         dest, origin = e.get("place"), e.get("origin")
-        if dest not in places or str(dest).startswith("_"):
-            continue  # "away" or unknown: nothing to show
+        if dest not in places or dest.startswith("_"):
+            continue
+        if dest == origin:
+            record.append({"leaver": e["id"], "shown": None, "place": None,
+                           "engrossed_roll": None, "reason": "stayed put"})
+            continue
         together = watcher_origin is None or origin is None
         if not together and not navigation.in_view(places, watcher_origin, origin):
             continue
@@ -954,6 +964,56 @@ def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
     return turns, effects
 
 
+def _run_core_openings(
+    opening_order, *, resident_state, dice, places_toml, origin_for, run_opening,
+    characters, caller, ctx_paths, div, out_dir, parting_gestures, verbose,
+    stop_on_parting_failure,
+):
+    """Play housemate Openings in order, including each watcher's view of earlier departures."""
+    earlier_choosers: list[dict] = []
+    parting_system: dict | None = None
+    for res_id in opening_order:
+        st = resident_state[res_id]
+        seen, st["departures_seen"] = seen_departures(
+            dice, places_toml, watcher=res_id, watcher_origin=origin_for(res_id), mood=st["mood"],
+            conditions=st["conditions"], earlier=earlier_choosers,
+        )
+        # D6 parting gesture: for each departure this resident saw, the leaver's gesture (if any)
+        # reaches them only as the narrator's translation, one call per watcher, before they choose.
+        seen_entries = [d for d in st["departures_seen"] if d.get("shown")]
+        assert len(seen_entries) == len(seen)
+        for d in st["departures_seen"]:
+            d["gesture"] = None
+        shown_leavers: list[tuple[str, ...]] = []
+        for d, leaver_line in zip(seen_entries, seen):
+            written = (resident_state[d["leaver"]].get("opening") or {}).get("parting_gesture")
+            if isinstance(written, str) and written.strip():
+                if parting_system is None:
+                    # Built once for every parting call: the core cast, before anyone's place is settled.
+                    parting_system = {"role": "system", "content": vctx.assemble_context(
+                        "narrator.system", **ctx_paths, active_residents=opening_order, divination=div).verbatim.strip()}
+                leaver_origin = next(e["origin"] for e in earlier_choosers if e["id"] == d["leaver"])
+                rec = translate_parting_gesture(
+                    leaver=d["leaver"], watcher=res_id, gesture=written.strip(),
+                    place=leaver_origin or origin_for(res_id), characters=characters,
+                    names={r: resident_state[r]["name"] for r in opening_order}, caller=caller,
+                    system=parting_system, ctx_paths=ctx_paths, active_ids=opening_order, divination=div,
+                    out_dir=None if stop_on_parting_failure else out_dir,
+                )
+                parting_gestures.append(rec)
+                d["gesture"] = rec["shown"]
+                if stop_on_parting_failure and rec["shown"] is None:
+                    raise RuntimeError(f"{rec['label']}: {rec['fallback']}")
+                if verbose and rec["shown"] is None:
+                    print(f"  [Parting] {rec['label']}: {rec['fallback']}")
+            shown_leavers.append((*leaver_line, d["gesture"]))
+        any_left = any(_left(e["origin"], e["place"], places_toml) for e in earlier_choosers)
+        run_opening(res_id, leavers=shown_leavers, departures_unnoticed=any_left and not seen)
+        earlier_choosers.append({"id": res_id, "name": st["name"], "origin": st["opening_origin"], "place": st["place"]})
+
+    return earlier_choosers
+
+
 def run_episode(
     *,
     divination: dict,
@@ -976,8 +1036,9 @@ def run_episode(
     continuity_caller: ModelCaller | None = None,
     diviner_check: dict | None = None,
     diagnostics_root: Path | None = None,
+    opening_replay: dict | None = None,
 ) -> dict[str, Any]:
-    """Run a full multi-resident episode with Narrator, Exchanges, Dice, and Journals."""
+    """Run a full episode, or stop after the housemates' saved setup and replayed Openings."""
     if verbose and hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(line_buffering=True)
@@ -986,10 +1047,14 @@ def run_episode(
     paths = config.story_paths()
     wb = Path(worldbuilding or paths["worldbuilding"])
     story_dir = Path(story_dir or paths["story"])
-    perspective_mode = vchron.check_mode_change(story_dir, confirm_mode_change=confirm_mode_change)
+    replaying_openings = opening_replay is not None
+    if replaying_openings and "perspective_mode" in opening_replay:
+        perspective_mode = config.validate_perspective_mode(opening_replay["perspective_mode"])
+    else:
+        perspective_mode = vchron.check_mode_change(story_dir, confirm_mode_change=confirm_mode_change)
     if episode_num is None:
         episode_num = vchron.next_episode_number(story_dir)
-    if diviner_check is None and not dry_run and out_dir:
+    if diviner_check is None and not dry_run and not replaying_openings and out_dir:
         check_path = Path(out_dir).parent / "diviner" / "continuity-check-diviner.json"
         if check_path.exists():
             diviner_check = json.loads(check_path.read_text(encoding="utf-8"))
@@ -1054,8 +1119,12 @@ def run_episode(
 
     # Memory store + optional embedder
     stored_memories = vm.load_memory_store(story_dir)
-    embedder, embed_status = vn._try_embedder(no_embed or dry_run or not stored_memories)
     ecfg, mcfg = config.embedding_settings(), config.memory_settings()
+    skip_embed = no_embed or dry_run or not stored_memories
+    if replaying_openings:
+        embedder, embed_status = vn._try_embedder(skip_embed, settings={**ecfg, "num_gpu": 0, "cache_dir": None})
+    else:
+        embedder, embed_status = vn._try_embedder(skip_embed)
     recalled_by_resident: dict[str, dict[str, dict[str, Any]]] = {}
     # A resident's turn prompts are already visibility-filtered. Preserve them in
     # the order actually sent, including repeated recall, for their Chroniclers.
@@ -1103,16 +1172,27 @@ def run_episode(
         return result
 
     # ---- Phase 0: Core opening order, supporting cast whereabouts, moods ----
-    opening_order = dice.evening_order(core_ids) if len(core_ids) > 1 else list(core_ids)
+    if replaying_openings:
+        opening_order = list(opening_replay["opening_order"])
+        if not opening_order or len(set(opening_order)) != len(opening_order) or set(opening_order) - set(core_ids):
+            raise ValueError("Saved opening order must list distinct housemates")
+    else:
+        opening_order = dice.evening_order(core_ids) if len(core_ids) > 1 else list(core_ids)
     # Roll moods for core first; supporting cast rolls moods if they arrive
     resident_state: dict[str, dict[str, Any]] = {}
     for res_id in opening_order:
-        rolled_mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)
-        conds = _starting_conditions(res_id)
+        if replaying_openings:
+            saved = opening_replay["residents"][res_id]
+            mood = saved["starting_mood"]
+            conds = (copy.deepcopy(saved["starting_conditions"]) if "starting_conditions" in saved
+                     else _starting_conditions(res_id))
+        else:
+            mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)["mood"]
+            conds = _starting_conditions(res_id)
         resident_state[res_id] = {
             "id": res_id,
             "name": cast[res_id]["name"],
-            "mood": rolled_mood["mood"],
+            "mood": mood,
             "conditions": conds,
             "place": None,
             "visible_activity": "",
@@ -1124,7 +1204,7 @@ def run_episode(
         }
 
     # For dry-run, also roll supporting cast now so we can inspect the full Narrator system prompt
-    if dry_run:
+    if dry_run and not replaying_openings:
         sup_places, away_ids = roll_supporting_cast(dice, characters, div, {}, supporting_ids, places=places_toml)
         for res_id, place in sup_places.items():
             rolled_mood = dice.mood(res_id, characters[res_id]["moods"], shared["tired_moods"] if tired else None)
@@ -1173,15 +1253,17 @@ def run_episode(
         check = continuity_checks.run_check("narrator", worldbuilding=wb, story_dir=story_dir, episode=episode_num, mode=perspective_mode, out_dir=out_dir, caller=None, rounds=[], residents=active_ids, dry_run=True, diagnostics_root=diagnostics_root)
         return {"dry_run": True, **sky, "episode_sky_normalizations": sky_normalizations, "active": active_ids, "away": away_ids, "narrator_system_chars": len(narr_sys.verbatim), "continuity_checks": {"diviner": diviner_check, "narrator": check}}
 
-    assert caller is not None, "caller is required when dry_run=False"
+    assert dry_run or caller is not None, "caller is required when dry_run=False"
     if out_dir:
-        vn._prepare_dir(out_dir)
+        if replaying_openings:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            vn._prepare_dir(out_dir)
 
     if verbose:
         print(f"=== Episode {episode_num} ({source_label}) · seed={dice.seed} · RAG={embed_status} ===")
 
     # ---- Phase 1: Opening Turns (core housemates in rolled order, then supporting cast) ----
-    core_chosen_places: dict[str, str] = {}
     prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
 
     def origin_for(res_id: str, forced_place: str | None = None) -> str | None:
@@ -1194,8 +1276,11 @@ def run_episode(
         leavers: list[tuple[str, ...]] = (),
         allow_away: bool = False,
         departures_unnoticed: bool = False,
-    ) -> str:
+    ) -> str | None:
         st = resident_state[res_id]
+        origin = origin_for(res_id, forced_place)
+        st["opening_origin"] = origin
+        st["starting_conditions"] = copy.deepcopy(st["conditions"])
         eligible = _eligible_places_for(res_id, characters, cast, all_places, forced_place=forced_place)
         common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
         sys_p = vctx.assemble_context("resident.system", **common)
@@ -1210,23 +1295,30 @@ def run_episode(
             {"role": "system", "content": sys_p.verbatim.strip()},
             {"role": "user", "content": open_p.verbatim.strip()},
         ]
+        st["departure_lines"] = next(
+            (block.meta["departure_lines"] for block in open_p.blocks if block.block_id == "evening_situation"), [],
+        )
+        if dry_run:
+            if out_dir:
+                (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
+            return None
         res = caller(f"{res_id}.opening", msgs, vn.evening_schema(eligible))
         reply = res["parsed"]
         if res_id == "anglerfish":
             reply = vreach.withhold_topside(reply, topside_cues)
         if not isinstance(reply, dict) or not isinstance(reply.get("where_i_go"), str) or not reply["where_i_go"].strip():
             raise RuntimeError(f"{res_id} did not provide a usable opening intention")
-        record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), reply, mem_open,
-                             system_input=sys_p.verbatim.strip())
-        origin = origin_for(res_id, forced_place)
+        st["opening"] = reply
         nav = navigation.interpret_opening(
             caller, resident_id=res_id, intention=reply["where_i_go"],
             resident_map=resident_map.entries(characters[res_id], res_id), places=places_toml,
             current_place=origin, allow_away=allow_away,
         )
-        msgs.append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
+        continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
+        record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
+                             system_input=sys_p.verbatim.strip())
+        msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
         st["messages"] = msgs
-        st["opening"] = reply
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]
@@ -1237,46 +1329,34 @@ def run_episode(
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
         return st["place"]
 
-    earlier_choosers: list[dict] = []
     parting_gestures: list[dict] = []
-    parting_system: dict | None = None
-    for res_id in opening_order:
-        st = resident_state[res_id]
-        seen, st["departures_seen"] = seen_departures(
-            dice, places_toml, watcher=res_id, watcher_origin=origin_for(res_id), mood=st["mood"],
-            conditions=st["conditions"], earlier=earlier_choosers,
+    opening_error = None
+    try:
+        earlier_choosers = _run_core_openings(
+            opening_order[:1] if dry_run else opening_order, resident_state=resident_state,
+            dice=dice, places_toml=places_toml, origin_for=origin_for, run_opening=run_opening,
+            characters=characters, caller=caller, ctx_paths=ctx_paths, div=div, out_dir=out_dir,
+            parting_gestures=parting_gestures, verbose=verbose,
+            stop_on_parting_failure=replaying_openings,
         )
-        # D6 parting gesture: for each departure this resident saw, the leaver's gesture (if any)
-        # reaches them only as the narrator's translation, one call per watcher, before they choose.
-        seen_entries = [d for d in st["departures_seen"] if d.get("shown")]
-        assert len(seen_entries) == len(seen)
-        for d in st["departures_seen"]:
-            d["gesture"] = None
-        shown_leavers: list[tuple[str, ...]] = []
-        for d, leaver_line in zip(seen_entries, seen):
-            written = (resident_state[d["leaver"]].get("opening") or {}).get("parting_gesture")
-            if isinstance(written, str) and written.strip():
-                if parting_system is None:
-                    # Built once for every parting call: the core cast, before anyone's place is settled.
-                    parting_system = {"role": "system", "content": vctx.assemble_context(
-                        "narrator.system", **ctx_paths, active_residents=opening_order, divination=div).verbatim.strip()}
-                leaver_origin = next(e["origin"] for e in earlier_choosers if e["id"] == d["leaver"])
-                rec = translate_parting_gesture(
-                    leaver=d["leaver"], watcher=res_id, gesture=written.strip(),
-                    place=leaver_origin or origin_for(res_id), characters=characters,
-                    names={r: resident_state[r]["name"] for r in opening_order}, caller=caller,
-                    system=parting_system, ctx_paths=ctx_paths, active_ids=opening_order, divination=div,
-                    out_dir=out_dir,
-                )
-                parting_gestures.append(rec)
-                d["gesture"] = rec["shown"]
-                if verbose and rec["shown"] is None:
-                    print(f"  [Parting] {rec['label']}: {rec['fallback']}")
-            shown_leavers.append((*leaver_line, d["gesture"]))
-        run_opening(res_id, leavers=shown_leavers, departures_unnoticed=bool(earlier_choosers) and not seen)
-        core_chosen_places[res_id] = st["place"]
-        earlier_choosers.append({"id": res_id, "name": st["name"], "origin": origin_for(res_id), "place": st["place"]})
+    except Exception as exc:
+        if not replaying_openings:
+            raise
+        opening_error = f"{type(exc).__name__}: {exc}"
+    if replaying_openings:
+        return {
+            "opening_order": opening_order, "parting_gestures": parting_gestures,
+            "departure_rolls": dice.log, "recall": embed_status, "error": opening_error,
+            "residents": {
+                r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
+                    "opening", "opening_resolved_place", "departure_lines", "departures_seen") if key in st}
+                for r, st in resident_state.items()
+            },
+        }
 
+    core_chosen_places = {e["id"]: e["place"] for e in earlier_choosers}
+    core_leavers = {e["id"]: e["place"] for e in earlier_choosers
+                    if _left(e["origin"], e["place"], places_toml)}
     drawn_in_ids: set[str] = set()
     sup_places, away_ids = roll_supporting_cast(
         dice, characters, div, core_chosen_places, supporting_ids, drawn_in_out=drawn_in_ids, places=places_toml
@@ -1292,11 +1372,12 @@ def run_episode(
         }
         if res_id in drawn_in_ids:
             known_friends = [
-                (cast[o]["name"], core_chosen_places[o])
+                (cast[o]["name"], core_leavers[o])
                 for o, r in sorted((characters[res_id].get("relationships") or {}).items())
-                if int(r.get("closeness", 0)) >= 1 and o in core_chosen_places
+                if int(r.get("closeness", 0)) >= 1 and o in core_leavers
             ]
-            chosen_pl = run_opening(res_id, forced_place=None, leavers=known_friends, allow_away=True)
+            chosen_pl = run_opening(res_id, leavers=known_friends, allow_away=True,
+                                    departures_unnoticed=bool(core_leavers) and not known_friends)
             if chosen_pl == "away":
                 away_ids.append(res_id)
                 del resident_state[res_id]
@@ -2037,6 +2118,7 @@ def run_episode(
         **({"carry_diagnostics": carry_diagnostics} if carry_diagnostics else {}),
         "source": source_label,
         "dice_seed": dice.seed,
+        "no_embed": no_embed,
         **sky,
         **({"episode_sky_normalizations": sky_normalizations} if sky_normalizations else {}),
         "active_residents": active_ids,
@@ -2046,6 +2128,9 @@ def run_episode(
             r: {
                 "name": resident_state[r]["name"],
                 "starting_mood": resident_state[r]["mood"],
+                "starting_conditions": resident_state[r]["starting_conditions"],
+                "opening_origin": resident_state[r]["opening_origin"],
+                "departure_lines": resident_state[r]["departure_lines"],
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
@@ -2736,12 +2821,16 @@ def render_transcript(
         if r in ep["opening_order"]:
             pos = ep["opening_order"].index(r)
             earlier = ep["opening_order"][:pos]
+            stayed = {d["leaver"] for d in info.get("departures_seen", []) if d.get("reason") == "stayed put"}
+            earlier = [leaver for leaver in earlier if leaver not in stayed]
             saw = ([d["leaver"] for d in info["departures_seen"] if d.get("shown")]
                    if "departures_seen" in info else earlier)
             if saw:
                 note = f"Saw earlier leaver(s) {', '.join(saw)} heading out before choosing."
             elif earlier:
                 note = f"Noticed none of the earlier leavers ({', '.join(earlier)}) before choosing."
+            elif pos:
+                note = "Chose before any other housemate left."
             else:
                 note = "Chose first before any other housemate left."
         else:

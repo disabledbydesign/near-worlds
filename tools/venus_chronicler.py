@@ -62,6 +62,7 @@ from venus_cap_monitor import track_caps  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
+import venus_navigation as navigation  # noqa: E402
 import venus_resident_map as vrmap  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
@@ -876,7 +877,9 @@ def build_resident_chronicler_slice(
     """Extract strictly what `res_id` chose, perceived, experienced, and wrote—zero other-resident secrets."""
     active_ids = list(ep.get("active_residents") or [])
     res_info = ep["residents"][res_id]
-    opening = res_info.get("opening") or {}
+    opening = navigation.opening_for_continuation(
+        res_info.get("opening") or {}, res_info.get("opening_origin"), res_info.get("opening_resolved_place"),
+    )
 
     # Track every active resident's place round-by-round to know who was visibly co-present
     places_at_round_start: dict[str, str] = {
