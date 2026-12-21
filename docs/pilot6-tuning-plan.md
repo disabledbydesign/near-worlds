@@ -581,11 +581,12 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 - ~~§7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), the seed's new phenomena sentences~~: reviewed by Gemini (two polishes to `prompts/venus-currents.md`, one to the Dock in `seed.md`; see §9.6). Still open for any trial wording adopted later.
 
 **Before Pilot 7**
+- Update `docs/gemma-tuning-guide.md` with what the variety trials taught (sinks rehearse rather than divert; min-p at 1.1 and a different starting place leave the shape unchanged; rolled tempers land only when concrete; whatever tellings, approaches and the feeling rewrite show), and record how the system is tuned now.
 - Update README, this plan's status, and the handoff note.
 
 **Open, for the Human**
 - ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, reviewed by Gemini).
-- Emerging themes as a further promotion step (the Human's idea): a theme that holds across many nights could become something new in the world (a place, a newcomer, a role, a rare happening). World Pass 2 already has `world_proposals` (new_place, newcomer_sheet, rare_happening, happening_turn), but nothing links a proposal to a mature theme. How it resurfaces is undecided.
+- Emerging themes as a further promotion step (the Human's idea): a theme that holds across many nights could become something new in the world (a place, a newcomer, a role, a rare happening). World Pass 2 already has `world_proposals` (new_place, newcomer_sheet, rare_happening, happening_turn), but nothing links a proposal to a mature theme. The Human declined a nudge note in the pilot review page; it is held as a parked task in Controlled Drift (Keyboard pet project).
 - Gemini's proposed fourth list, sensory doorways (§9.4): try it as a rolled trial once the tellings and approaches trials are read.
 - Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
 - Geometry and steering research (KV-cache detection, control vectors): captured in Controlled Drift as a parked task, not yet linked to a project (no keyboard-pet project there yet); the Human's Liberation Labs notes from the Mac.
