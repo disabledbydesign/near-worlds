@@ -562,7 +562,7 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 **Waiting on the 2026-12-20 runs**
 - Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests.
 - ~~Place glimpse (Stage B2 rerun)~~ Done: the housemates chose the Study 4 of 15 times (14 before), 8 went to a glimpsed place, each with its own reason. The Human is happy with it; mood weighting not needed.
-- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Codex's elevated Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in"), most likely because this session runs over SSH, where the sandbox's separate accounts cannot reach a desktop session. The unelevated sandbox refuses to run because it cannot enforce the deny-read rules, rightly. Retest Codex from a session on venus's desktop. Meanwhile the Human agreed to build this one with a Claude subagent.
+- ~~Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Codex's elevated Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in"), most likely because this session runs over SSH, where the sandbox's separate accounts cannot reach a desktop session. The unelevated sandbox refuses to run because it cannot enforce the deny-read rules, rightly. Retest Codex from a session on venus's desktop. Meanwhile the Human agreed to build this one with a Claude subagent.~~ Built (Claude subagent), committed on pilot6-build; run the real-world suite after main fast-forwards.
 - Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.
 - Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.
 - Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.
@@ -573,7 +573,7 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 
 **Watch in Pilot 7**
 - No developing note was promoted in five nights of Stage C.
-- Dropped growth replies (F4), if part-level containment is not enough.
+- Dropped growth replies (F4), if part-level containment is not enough. Watch the next runs' `contained_failures` for "partly contained" rows.
 - Inkblob's colour line in `form_vocabulary` (F7).
 
 **Wording flagged for Gemini review**
