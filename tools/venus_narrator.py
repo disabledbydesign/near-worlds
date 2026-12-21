@@ -2590,8 +2590,18 @@ def _render_chronicler_top_overview(chronicler_summary: dict | None) -> list[str
         out += [f"> [!warning] Contained Chronicler failures: {len(contained)} call(s) stayed invalid after their retry. "
                 "Their changes were dropped and the rest of the episode applied."]
         for item in contained:
+            if item.get("outcome") == "partly contained":
+                # Only this part (or item) went; the rest of that reply applied.
+                out.append(f"> - `{item.get('label')}`: partly contained, dropped {item.get('dropped')} "
+                           f"({item.get('reason')}). Dropped verbatim: `{json.dumps(item.get('item'), ensure_ascii=False)}`"
+                           + (f"; staged changes withdrawn with it: `{json.dumps(item['withdrawn_staged'], ensure_ascii=False)}`"
+                              if item.get("withdrawn_staged") else "")
+                           + f". Dossier: `chronicler/{item.get('dossier')}`.")
+                continue
             out.append(f"> - `{item.get('label')}`: dropped {item.get('dropped')}. "
                        f"Dossier: `chronicler/{item.get('dossier')}`. First error: {(item.get('errors') or ['?'])[0]}")
+        if any(item.get("outcome") == "partly contained" for item in contained):
+            out.append("> Partly contained: for the rows marked so, only the named part was dropped and the rest of that reply applied.")
         out.append("")
 
     digest = (chronicler_summary.get("episode_digest") or "").strip()

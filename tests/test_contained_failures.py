@@ -375,10 +375,18 @@ def test_inkblob_growth_with_two_notes_and_first_meeting(sandbox, missing_relati
     summary = run(sandbox, scripted(calls=calls, override={label: draft, label + ".retry": draft}.get))
     inkblob_calls = [call for call in calls if call.startswith(label)]
     if missing_relationship_target:
-        assert inkblob_calls == [label, label + ".retry"]
+        # Only developing_notes is dropped (partly contained); the first meeting still applies.
+        assert inkblob_calls == [label, label + ".retry", label + ".verify"]
         [failure] = summary["contained_failures"]
         assert failure["errors"] == ["relationship notes require at least one related resident"]
+        assert failure["outcome"] == "partly contained" and failure["dropped"] == "developing_notes"
+        assert failure["item"] == draft["developing_notes"]
         assert not any("cleared related_residents" in message for message in summary["validation"]["soft_adjustments"])
+        _, characters = vctx.load_characters(wb)
+        assert characters["inkblob"]["relationships"]["axolotl"] == {
+            "regard": regard["text"], "ways": [way["text"]], "closeness": 0}
+        ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+        assert not ledger["continuity"]["residents"]["inkblob"].get("developing_notes")
         return
 
     assert inkblob_calls == [label, label + ".verify"]
@@ -518,10 +526,16 @@ def test_bad_attach_does_not_hide_another_error(sandbox, octopus_growth, other_e
     else:
         rel["ways_attach_experience"][0].update(index=0, unexpected=True)
     summary = run(sandbox, scripted(override={OCTOPUS_GROWTH: reply, OCTOPUS_GROWTH + ".retry": reply}.get))
+    # The other error is not an attachment index, so the attachment rule alone does not
+    # apply: the whole Inkblob entry goes (not just the attachment), and the notes stay.
     [failure] = summary["contained_failures"]
-    assert failure["kind"] == "invalid" and "octopus" not in summary["resident_replies"]
+    assert failure["kind"] == "part" and failure["dropped"] == "relationship_updates[who=inkblob]"
+    assert failure["outcome"] == "partly contained" and failure["item"] == reply["relationship_updates"]
+    assert len(failure["errors"]) >= 2  # the attachment index and the other error, both kept in the record
+    assert summary["resident_replies"]["octopus"]["relationship_updates"] == []
     scope = json.loads(ledger_path.read_text(encoding="utf-8"))["continuity"]["residents"]["octopus"]
-    assert scope["developing_notes"] == notes
+    assert scope["developing_notes"] == [
+        {**note, "experiences": note["experiences"] + edit["experiences_append"]} for note, edit in zip(notes, appends)]
 
 
 def test_bad_attach_on_first_attempt_can_be_fixed_by_retry(sandbox, octopus_growth):

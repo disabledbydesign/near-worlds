@@ -12,6 +12,8 @@ import json
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from venus_reply_parts import PartValueError, error_text
+
 
 class DraftLoopError(RuntimeError):
     """A held draft, with the response and context for diagnostics.
@@ -97,7 +99,8 @@ def _assemble_staged(template: dict, staged: list[dict], lookup_fields: Sequence
                 continue
             if op in ("regard", "closeness_delta"):
                 if rel[op] is not None:
-                    raise ValueError(f"{who}: withdraw the previous staged {op} before replacing it")
+                    raise PartValueError(f"{who}: withdraw the previous staged {op} before replacing it",
+                                         part=(field, who))
                 rel[op] = value
             else:
                 rel[op].append(value)
@@ -221,14 +224,16 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
                 if same not in repeats:
                     repeats.append(same)
                 continue
+            # A conflict names its part (the field, and the relationship for a ways edit).
+            part = (field,) if who is None else (field, who)
             if op in ("revise", "ways_revise") and isinstance(value, dict):
                 for idx in value.get("replace") or []:
                     if (field, who, idx) in staged_indexes:
                         cid = staged_indexes[(field, who, idx)]
-                        raise ValueError(f"{field} entry {idx} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
+                        raise PartValueError(f"{field} entry {idx} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)", part=part)
             elif op in ("remove", "ways_remove", "fade") and isinstance(value, dict) and (field, who, value.get("index")) in staged_indexes:
                 cid = staged_indexes[(field, who, value["index"])]
-                raise ValueError(f"{field} entry {value['index']} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)")
+                raise PartValueError(f"{field} entry {value['index']} is already staged under {cid}; do not repeat already-staged edits (return empty lists to confirm, or include {cid!r} in withdraw_staged_changes first)", part=part)
             item = {"id": f"change-{next_id + added:03d}", "field": field, "operation": op, "value": value}
             if who is not None:
                 item["who"] = who
@@ -247,8 +252,17 @@ def run_incremental_loop(*, label: str, messages: list[dict], call: Callable,
         try:
             _, combined, _, _ = candidate(route_reply(obj)[0] if route_reply else obj)
         except (TypeError, KeyError, ValueError) as exc:
-            return [str(exc)]
+            return [error_text(exc)]
         return check(combined)
+
+    def reply_changes(obj):
+        return items_of(route_reply(obj)[0] if route_reply else obj)
+
+    # What a caller's ``call`` needs to drop only a failed part of a reply
+    # (venus_reply_parts.contain): the changes staged so far, and how a reply splits
+    # into the changes this loop would stage from it.
+    check_response.staged_changes = lambda: copy.deepcopy(staged)
+    check_response.reply_changes = reply_changes
 
     while True:
         if reviewing:

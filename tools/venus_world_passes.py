@@ -32,6 +32,7 @@ import venus_dice as vdice
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
 import venus_numbered_targets as vtargets
+import venus_reply_parts as vparts
 from venus_memory import OllamaEmbedder
 from venus_world_entries import (DURATION_KINDS, PASSING_DURATIONS, NearDuplicateEntries, active_world_entries,
                                  apply_code_fades, apply_world_entries_ops, render_anchor_vocabulary,
@@ -329,12 +330,15 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
         return ["expected a JSON object"]
     errors: list[str] = []
     authorized = set(authorized)
+    # Each message is tagged with the reply part it belongs to (venus_reply_parts).
     for field, current in (("open_mysteries", mysteries), ("emerging_themes", themes)):
+        start = len(errors)
         is_mystery = field == "open_mysteries"
         text_key = "question" if is_mystery else "text"
         ops = reply.get(field)
         if not isinstance(ops, dict):
             errors.append(f"{field}: expected an operations object")
+            vparts.tag(errors, start, (field,))
             continue
         count = len(active_items(current))
         used: dict[int, str] = {}
@@ -384,10 +388,14 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                 check_story_dates(label, [str(text or ""), *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
         errors.extend(vtargets.append_duplicate_errors(field, ops, [item_text(i) for i in active_items(current)],
                                                        list_name=f"The numbered `{field}` list", text_key=text_key))
+        vparts.tag(errors, start, (field,))
+    start = len(errors)
     note_ops = reply.get("world_developing_notes")
     if isinstance(note_ops, dict) and "promote" not in note_ops and set(note_ops) == set(NOTE_OPERATIONS) - {"promote"}:
         note_ops = {**note_ops, "promote": []}  # a reply saved before promote existed
     errors.extend(validate_notes_ops(note_ops, notes, authorized, check_story_dates))
+    vparts.tag(errors, start, ("world_developing_notes",))
+    start = len(errors)
     proposals = reply.get("world_proposals")
     if not isinstance(proposals, list):
         errors.append("world_proposals: expected a list")
@@ -405,6 +413,8 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
         errors.extend(_experience_errors(item, authorized, label))
         check_story_dates(label, [*(str(item.get(k) or "") for k in ("name", "proposal", "why")),
                                   *(str(e.get("experience") or "") for e in item.get("experiences") or [] if isinstance(e, dict))], errors)
+    vparts.tag(errors, start, ("world_proposals",))
+    start = len(errors)
     signal = reply.get("deep_signal_update")
     keys = ("active_signal_for_diviner", "pending_reply_for_away_anglerfish")
     if not isinstance(signal, dict) or any(k not in signal for k in keys):
@@ -414,6 +424,7 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
             if signal[key] is not None and not isinstance(signal[key], str):
                 errors.append(f"deep_signal_update.{key} must be a string or null")
         check_story_dates("deep_signal_update", [str(signal.get(k) or "") for k in keys], errors)
+    vparts.tag(errors, start, ("deep_signal_update",))
     return errors
 
 
@@ -672,6 +683,7 @@ class WorldPasses:
             if not any(row["id"] == "anglerfish" for row in self.episode_slice.get("resident_trajectories") or []):
                 self.signal_delivery_lines.append(self.labels["signal_delivered_anglerfish_away"])
         self.skipped_live_fades = []
+        self.growth_partial: list[tuple[list[str], list[dict], list[dict]]] = []
         prior = sorted((r for r in world_episodes if r.get("id") != self.episode_id), key=lambda r: int(r["episode"]))
         self.by_id = {r["id"]: r for r in prior}
         # The Diviner's next window holds the n most recent episodes including
@@ -950,8 +962,11 @@ class WorldPasses:
         visible = set(self.authorized)
         supplied: set[str] = set()
 
+        growth = label == GROWTH_LABEL
+        partial: list[tuple[list[str], list[dict], list[dict]]] = []
+
         def input_check(obj: dict) -> list[str]:
-            errors = vgrowth.validate_schema(obj, schema)
+            errors = vgrowth.validate_schema(obj, schema, parts=vparts.schema_parts("world_growth") if growth else None)
             if errors:
                 # The schema only guides decoding; add the plain rule so a retry can act on it.
                 try:
@@ -977,7 +992,19 @@ class WorldPasses:
         attempts: list[dict] = []
 
         def call(name: str, msgs: list[dict], checker: Callable) -> tuple[Any, float, list[str]]:
-            return call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
+            result = call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
+            parsed, seconds, errors = result
+            # Pass 2 only: after the usual retry, drop just the parts the errors name and what
+            # depends on them (venus_reply_parts). Pass 1 still holds the episode whole.
+            if growth and errors and isinstance(parsed, dict) and callable(getattr(checker, "staged_changes", None)):
+                kept = vparts.contain(parsed, errors, kind="world_growth", staged=checker.staged_changes(),
+                                      reply_changes=checker.reply_changes, recheck=checker,
+                                      whole_default=lambda field: copy.deepcopy(self.signal))
+                if kept is not None:
+                    cleaned, dropped = kept
+                    partial.append((list(errors), attempts[-2:], dropped))
+                    return cleaned, seconds, []
+            return result
 
         try:
             reply, seconds, _ = vdrafts.run_incremental_loop(
@@ -998,6 +1025,7 @@ class WorldPasses:
         reply.pop("lookup_episodes", None)
         if label == GROWTH_LABEL:
             reply["open_mysteries"] = _mystery_text_ops(reply["open_mysteries"])
+            self.growth_partial = partial
         _write(Path(chron_dir) / f"{stem}-reply.json", _json(reply))
         return reply, seconds
 
@@ -1039,8 +1067,10 @@ class WorldPasses:
         A failed Pass 1 raises WorldPassHeld: Pass 2 reads Pass 1's staged entries, and the
         world record is what later episodes' Diviner, narrator and world passes build on.
         A Pass 2 whose reply stayed invalid is contained: its changes are dropped, the result
-        carries ``growth_failure`` and ``growth_reply`` is None. A structural Pass 2 failure
-        still raises. Each failure writes ``<stem>-failure.md``.
+        carries ``growth_failure`` and ``growth_reply`` is None. A Pass 2 round whose errors all
+        name parts drops only those parts (``venus_reply_parts``) and goes on; such rounds are
+        listed in ``growth_partial``. A structural Pass 2 failure still raises. Each whole
+        failure writes ``<stem>-failure.md``; the caller writes the partial rounds' dossiers.
         """
         common = {"caller": caller, "chron_dir": chron_dir, "call_with_retry": call_with_retry,
                   "max_verifications": max_verifications}
@@ -1091,6 +1121,8 @@ class WorldPasses:
                     "timings": {**timings, GROWTH_LABEL: None}}
         return {"record_reply": record, "growth_reply": growth, "entry_diagnostics": self.entry_diagnostics(),
                 "code_fades": code_fades, "phenomenon_fade_after_unseen": self.phenomenon_fade,
+                # Rounds of Pass 2 that dropped only some parts: (errors, attempts, dropped records).
+                "growth_partial": list(self.growth_partial),
                 "timings": {**timings, GROWTH_LABEL: growth_seconds}}
 
     def write_inputs(self, chron_dir: Path) -> dict[str, int]:

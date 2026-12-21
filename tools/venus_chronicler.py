@@ -20,6 +20,9 @@ Runs after an episode completes (`episode.json` + `memory-records.jsonl`):
      - Contained failures: a resident's record or growth call, or the world growth pass (Pass 2),
        whose reply is still invalid after its retry has only its own changes dropped; the episode
        applies and the drop is listed under `contained_failures` (summary, validation, transcript).
+       Finer containment (tools/venus_reply_parts.py): a resident growth or Pass 2 reply drops only
+       the parts its errors name, with what depends on them, when the rest passes the full check
+       ("partly contained", one row per dropped part); otherwise the whole reply, as before.
        A failed world record pass (Pass 1) and structural failures (preview, connection) still hold.
        Every contained or held call failure writes `<stem>-failure.md` (tools/venus_failure_dossier.py).
      - Escalation consolidation (G11, tools/venus_consolidation.py): a resident sheet list
@@ -71,6 +74,7 @@ import venus_failure_dossier as vdossier  # noqa: E402
 import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_reach as vreach  # noqa: E402
+import venus_reply_parts as vparts  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
 from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops, entry_age_nights,
     render_anchor_vocabulary, render_numbered_world_entries,
@@ -2580,7 +2584,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                         "max_inline_experiences": config.continuity_settings().get("max_inline_experiences", 3)}
         existing_relationships = opts["character"].get("relationships") or {}
         recovered_relationships: set[str] = set()
-        opts["contained_attachments"] = []
+        opts["contained_parts"] = []
         opts["note_extension_flags"] = []
         opts["soft_adjustments"] = []
         met_tonight = opts.get("met_tonight")
@@ -2603,7 +2607,8 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         def check_resident_schema(obj: dict[str, Any], contract: dict) -> list[str]:
             # Give every integer attachment index the numbered-item retry message.
             # The decoding schema still requires a positive index.
-            errors = vgrowth.validate_schema(obj, contract, diagnose_attachment_indexes=True)
+            errors = vgrowth.validate_schema(obj, contract, diagnose_attachment_indexes=True,
+                                             parts=vparts.schema_parts("resident_growth"))
             if errors:
                 # Include the same target and evidence errors on shape failures and combined drafts.
                 try:
@@ -2615,7 +2620,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                     vnotes.apply_edits(opts["notes"], obj.get("developing_notes"), allowed_episodes=visible,
                                        eligible_residents=opts["targets"], visible_quiet_ids=opts["full_note_ids"])
                 except (TypeError, ValueError, KeyError) as exc:
-                    errors.append(str(exc))
+                    errors.append(vparts.PartError(str(exc), part=("developing_notes",)))
             return list(dict.fromkeys(errors))
 
         def check_resident(obj: dict[str, Any]) -> list[str]:
@@ -2632,7 +2637,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
                 vnotes.apply_edits(opts["notes"], obj["developing_notes"], allowed_episodes=visible,
                                    eligible_residents=opts["targets"], visible_quiet_ids=opts["full_note_ids"])
             except ValueError as exc:
-                errors.append(str(exc))
+                errors.append(vparts.PartError(str(exc), part=("developing_notes",)))
             if not errors:
                 try:
                     vgrowth.preview(opts["character"], opts["notes"], obj,
@@ -2725,39 +2730,35 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             start = len(log)
             result = _call_with_one_retry(caller, name, messages, schema, checker, attempts=log)
             parsed, seconds, errors = result
-            if errors and isinstance(parsed, dict) and all(isinstance(issue, vgrowth.AttachmentIndexError) for issue in errors):
-                result = remove_invalid_attachments(parsed, seconds, errors, checker)
-            log_note_extensions(log[start:], not result[2])
+            notes_kept = True
+            if errors and isinstance(parsed, dict):
+                kept = contain_parts(parsed, errors, checker)
+                if kept is not None:
+                    cleaned, dropped = kept
+                    notes_kept = not any(record["part"] == "developing_notes" for record in dropped)
+                    result = (cleaned, seconds, [])
+            log_note_extensions(log[start:], not result[2] and notes_kept)
             return result
 
-        def remove_invalid_attachments(parsed, seconds, issues, checker):
-            # Contain only diagnosed attachment indexes after the usual retry.
-            cleaned = copy.deepcopy(parsed)
-            emptied = set()
-            for issue in issues:
-                if issue.who is None:
-                    items = cleaned[issue.field]["attach_experience"]
-                else:
-                    rel = next((rel for rel in cleaned["relationship_updates"]
-                                if rel["who"] == issue.who and issue.item in rel["ways_attach_experience"]), None)
-                    if rel is None:
-                        return parsed, seconds, issues
-                    items = rel["ways_attach_experience"]
-                    if vgrowth.blank_new_relationship({**rel, "ways_attach_experience": []}, {}):
-                        emptied.add(id(rel))
-                if issue.item not in items:
-                    return parsed, seconds, issues
-                items.remove(issue.item)
-
-            # An emptied update carries no new change ID. New blank relationships
-            # still go through the usual blank-relationship routing and reporting.
-            cleaned["relationship_updates"] = [rel for rel in cleaned["relationship_updates"]
-                if id(rel) not in emptied or not vgrowth.blank_new_relationship(rel, {}) or skip_relationship(rel)]
-            if checker(cleaned):
-                return parsed, seconds, issues
+        def contain_parts(parsed, issues, checker):
+            # After the usual retry, drop only the parts the errors name and what depends on
+            # them (venus_reply_parts); None keeps today's whole-reply containment.
+            # An attachment index outside its list drops only that attachment.
+            if not callable(getattr(checker, "staged_changes", None)):
+                return None
+            kept = vparts.contain(
+                parsed, issues, kind="resident_growth", staged=checker.staged_changes(),
+                reply_changes=checker.reply_changes, recheck=checker,
+                resolvers={vparts.NOTE_PROMOTION_TARGET: vparts.resident_promote_targets(opts["notes"])},
+                # An emptied update carries no new change ID. New blank relationships
+                # still go through the usual blank-relationship routing and reporting.
+                prune_entry=lambda rel: vgrowth.blank_new_relationship(rel, {}) and not skip_relationship(rel))
+            if kept is None:
+                return None
+            cleaned, dropped = kept
             recovered_relationships.update(rel["who"] for rel in cleaned["relationship_updates"] if skip_relationship(rel))
-            opts["contained_attachments"].append((issues, log[-2:]))
-            return cleaned, seconds, []
+            opts["contained_parts"].append((list(issues), log[-2:], dropped))
+            return cleaned, dropped
 
         try:
             parsed, seconds, used_msgs = vdrafts.run_incremental_loop(
@@ -2824,6 +2825,42 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
         requested = parsed.get("lookup_episodes") or []
         requested_maps = parsed.get("lookup_map_history") or []
     return parsed, round(seconds, 1), msgs[0]["content"]
+
+
+def _partly_contained(chron_dir: Path, stem: str, number: int, *, label: str, scope: str, extra: dict,
+                      episode: int, issues: list[str], attempts: list[dict], dropped: list[dict],
+                      block_text: dict, extra_files: list[str]) -> list[dict[str, Any]]:
+    """Write the dossier for one partly contained round and return its `contained_failures` rows.
+
+    A round that dropped only bad attachments keeps the older `-attachments-NN` dossier and
+    rows; any other dropped part writes `-parts-NN`. Every dropped thing is one row, with
+    its verbatim content and its reason ("error: ..." or "depends on <part>").
+    """
+    only_attachments = all(record.get("attachment") for record in dropped)
+    if only_attachments:
+        outcome = "Contained. The listed attachments were dropped from this round. The remaining draft passed validation."
+        suffix = "attachments"
+    else:
+        outcome = ("Partly contained. Only the parts listed under Dropped parts were dropped from this round, with "
+                   "everything that depends on them; the remaining draft passed validation and went on.")
+        suffix = "parts"
+    path = vdossier.write_dossier(chron_dir, f"{stem}-{suffix}-{number:02d}", label=label, episode=episode,
+                                  outcome=outcome, reason="; ".join(issues), attempts=attempts,
+                                  block_text=block_text, extra_files=extra_files, dropped_parts=dropped)
+    rows = []
+    for record in dropped:
+        row = {"label": label, "scope": scope, **extra, "outcome": "partly contained"}
+        if record.get("attachment"):
+            row.update(kind="attachment_index", dropped=f"{record['part']}.{record['operation']}")
+        else:
+            row.update(kind="dependent" if "depends_on" in record else "part", dropped=record["part"])
+        row.update(item=record["item"], reason=record["reason"], errors=record["errors"])
+        for key in ("withdrawn_staged", "change_id", "depends_on"):
+            if record.get(key):
+                row[key] = record[key]
+        row["dossier"] = path.name
+        rows.append(row)
+    return rows
 
 
 def run_chronicler(
@@ -3189,7 +3226,7 @@ def run_chronicler(
             try:
                 vrmap.apply_edits(resident_map, obj.get("known_places"), resident=_rid, episode=episode_num, allowed=allowed, known_residents=_targets)
             except ValueError as exc:
-                errs.append(f"invalid known_places: {exc}")
+                errs.append(vparts.PartError(f"invalid known_places: {exc}", part=("known_places",)))
             map_allowed.clear()
             map_allowed.update(allowed)
             rel_strings: list[str] = []
@@ -3257,17 +3294,12 @@ def run_chronicler(
             dropped_growth[res_id] = _empty_resident_growth()
             parsed, sec, actual_growth_prompt = None, None, growth_prompt
         resident_note_extension_flags[res_id] = opts["note_extension_flags"]
-        for number, (issues, attempts) in enumerate(opts["contained_attachments"], 1):
-            path = vdossier.write_dossier(
-                chron_dir, f"{g_stem}-attachments-{number:02d}", label=f"chronicler.resident.{res_id}",
-                episode=episode_num, outcome="Contained. The listed attachments were dropped from this round. "
-                "The remaining draft passed validation.", reason="; ".join(issues), attempts=attempts,
-                block_text=block_text, extra_files=[f"{g_stem}-prompt.txt"])
-            for issue in issues:
-                operation = "ways_attach_experience" if issue.who is not None else "attach_experience"
-                contained_failures.append({"label": f"chronicler.resident.{res_id}", "scope": "resident_growth",
-                                           "resident": res_id, "kind": "attachment_index", "dropped": f"{issue.field}.{operation}",
-                                           "item": issue.item, "errors": [str(issue)], "dossier": path.name})
+        # Rounds that dropped only some parts; superseded when the whole reply was dropped after all.
+        for number, (issues, attempts, dropped) in enumerate(opts["contained_parts"] if parsed is not None else [], 1):
+            contained_failures.extend(_partly_contained(
+                chron_dir, g_stem, number, label=f"chronicler.resident.{res_id}", scope="resident_growth",
+                extra={"resident": res_id}, episode=episode_num, issues=issues, attempts=attempts, dropped=dropped,
+                block_text=block_text, extra_files=[f"{g_stem}-prompt.txt"]))
         _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
@@ -3293,7 +3325,8 @@ def run_chronicler(
             resident_replies[res_id] = {**parsed, "_map_allowed": list(opts["allowed"]),
                                         "_promotions": copy.deepcopy(opts["result"]["promotions"])}
         if verbose:
-            print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s)" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
+            partly = " PARTLY CONTAINED: only the listed parts dropped" if parsed is not None and opts["contained_parts"] else ""
+            print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s){partly}" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 
     # ---- Step B: the two world passes (record, then growth); held unless both confirm ----
     if reused_world is None:
@@ -3312,6 +3345,12 @@ def run_chronicler(
             },
         }
         call_timings.update(world_run["timings"])
+        for number, (issues, attempts, dropped) in enumerate(world_run.get("growth_partial") or [], 1):
+            contained_failures.extend(_partly_contained(
+                chron_dir, vworld.GROWTH_LABEL.replace(".", "-"), number, label=vworld.GROWTH_LABEL, scope="world_growth",
+                extra={}, episode=episode_num, issues=issues, attempts=attempts, dropped=dropped, block_text=block_text,
+                extra_files=[f"{vworld.GROWTH_LABEL.replace('.', '-')}-calls.json",
+                             f"{vworld.GROWTH_LABEL.replace('.', '-')}-schema.json"]))
         if world_run.get("growth_failure"):
             failure = world_run["growth_failure"]
             contained_failures.append({"label": failure["label"], "scope": "world_growth", "kind": failure["kind"],
@@ -3709,8 +3748,10 @@ def run_chronicler(
         errs = len(validation["hard_errors"])
         print(f"  [Checks] passed={validation['passed']} ({errs} hard error(s), {adj} soft adjustment(s), {props} proposal(s))")
         for item in contained_failures:
-            detail = f" {json.dumps(item['item'], ensure_ascii=False)} ({item['errors'][0]})" if "item" in item else ""
-            print(f"  [CONTAINED] {item['label']}: dropped {item['dropped']}{detail}; see chronicler/{item['dossier']}")
+            reason = item.get("reason") or (item["errors"][0] if item.get("errors") else "")
+            detail = f" {json.dumps(item['item'], ensure_ascii=False)} ({reason})" if "item" in item else ""
+            partly = "partly contained, " if item.get("outcome") == "partly contained" else ""
+            print(f"  [CONTAINED] {item['label']}: {partly}dropped {item['dropped']}{detail}; see chronicler/{item['dossier']}")
     return summary
 
 

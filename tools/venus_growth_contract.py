@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 import venus_numbered_targets as vtargets
+from venus_reply_parts import PartError, tag as _tag
 
 # An emergent trait must cite this many distinct episodes (plan §4.7); a first
 # occurrence goes to developing_notes, and a ready trait note can be promoted.
@@ -109,12 +110,18 @@ def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove
 WAYS_OPERATIONS = ("append", "attach_experience", "revise", "remove")
 
 
-class AttachmentIndexError(str):
-    """A retry message that also identifies the attachment in the draft."""
+class AttachmentIndexError(PartError):
+    """A retry message that also identifies the attachment in the draft.
+
+    Its part is the list (or the relationship entry) holding the attachment; ``item`` and
+    ``operation`` let only that attachment be dropped (``venus_reply_parts.contain``).
+    """
 
     def __new__(cls, message: str, *, field: str, who: str | None, item: dict):
-        error = super().__new__(cls, message)
-        error.field, error.who, error.item = field, who, item
+        part = ("relationship_updates", who) if who is not None else (field,)
+        operation = "ways_attach_experience" if who is not None else "attach_experience"
+        error = super().__new__(cls, message, part=part, item=item, operation=operation)
+        error.field, error.who = field, who
         return error
 
 
@@ -171,6 +178,8 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                                                          out_of_range=attachment_index_error if op == "attach_experience" else str))
         errors.extend(vtargets.append_duplicate_errors(label, value, [str(line) for line in current],
                                                        list_name=list_name, op_names=names))
+    # Each message is tagged with the reply part it belongs to (venus_reply_parts).
+    start = len(errors)
     knowledge = (character.get("world") or {}).get("knowledge") or []
     numbered(obj.get("world_knowledge"), knowledge, "world_knowledge", True,
              "The numbered `world.knowledge` list")
@@ -187,6 +196,8 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                 errors.append(labels["attach_baseline_home_fact"].format(
                     index=index, text=knowledge[index - 1], name=name or character.get("name") or resident))
     errors.extend(seedling_errors(resident, knowledge, revise=wk.get("revise"), remove=wk.get("remove")))
+    _tag(errors, start, ("world_knowledge",))
+    start = len(errors)
     numbered(obj.get("emergent_traits"), (character.get("personality") or {}).get("emergent_traits") or [], "emergent_traits", True,
              "The numbered `emergent_traits` list")
     traits = obj.get("emergent_traits")
@@ -198,6 +209,8 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
             errors.append(f"{vtargets.reply_item('emergent_traits.append', pos, item)}: an emergent trait must cite {TRAIT_MIN_EPISODES} or more distinct "
                           f"episode IDs in experiences (found {len(cited)}: {cited}); request a scrolled-out episode in "
                           "lookup_episodes before citing it, or keep the thread in developing_notes")
+    _tag(errors, start, ("emergent_traits",))
+    start = len(errors)
     fv = obj.get("form_vocabulary")
     numbered(fv, (character.get("body") or {}).get("form_vocabulary") or [], "form_vocabulary", False,
              "The numbered `form_vocabulary` list")
@@ -214,6 +227,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                     errors.append("form_vocabulary text must remain nonempty after normalization")
     if resident != "inkblob" and isinstance(fv, dict) and (fv.get("append") or fv.get("revise")):
         errors.append("form_vocabulary is only available to inkblob")
+    _tag(errors, start, ("form_vocabulary",))
     rels = obj.get("relationship_updates")
     if not isinstance(rels, list):
         errors.append("relationship_updates must be an array")
@@ -225,6 +239,7 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
             continue
         who = rel["who"]
         seen.add(who)
+        start = len(errors)
         relationships = character.get("relationships") or {}
         if blank_new_relationship(rel, relationships):
             continue
@@ -244,15 +259,32 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                 errors.append(f"relationship {who} is new: set closeness_delta to null; code starts it at 0")
             elif not isinstance(delta, dict) or type(delta.get("value")) is not int or delta["value"] not in (-1, 1):
                 errors.append(f"relationship {who} closeness_delta must be null or an object with value -1 or 1")
+        _tag(errors, start, ("relationship_updates", who))
     return errors
 
 
 def validate_schema(value: Any, schema: dict, path: str = "response", *,
-                    diagnose_attachment_indexes: bool = False, _keys: tuple[str, ...] = ()) -> list[str]:
-    """Validate the subset of JSON Schema used by resident output contracts."""
+                    diagnose_attachment_indexes: bool = False, parts: dict[str, str | None] | None = None,
+                    _keys: tuple[str, ...] = (), _part: tuple | None = None) -> list[str]:
+    """Validate the subset of JSON Schema used by resident output contracts.
+
+    With ``parts`` (top-level field -> entry key or None, from ``venus_reply_parts``), each
+    message below a listed field names that field's part, or for an entry field the part of
+    the entry (by its entry key). Messages about the top-level object itself name no part.
+    """
+    return _validate_schema(value, schema, path, diagnose_attachment_indexes=diagnose_attachment_indexes,
+                            parts=parts, _keys=_keys, _part=_part)
+
+
+def _validate_schema(value: Any, schema: dict, path: str, *, diagnose_attachment_indexes: bool,
+                     parts: dict[str, str | None] | None, _keys: tuple[str, ...], _part: tuple | None) -> list[str]:
+    def named(messages: list[str]) -> list[str]:
+        return [PartError(m, part=_part) if parts is not None and _part is not None and not isinstance(m, PartError) else m
+                for m in messages]
+
     if "anyOf" in schema:
-        return [] if any(not validate_schema(value, choice, path, diagnose_attachment_indexes=diagnose_attachment_indexes,
-                                            _keys=_keys) for choice in schema["anyOf"]) else [f"{path} does not match an allowed shape"]
+        return [] if any(not _validate_schema(value, choice, path, diagnose_attachment_indexes=diagnose_attachment_indexes,
+                                              parts=None, _keys=_keys, _part=None) for choice in schema["anyOf"]) else named([f"{path} does not match an allowed shape"])
     types = schema.get("type")
     if isinstance(types, str):
         types = [types]
@@ -261,18 +293,23 @@ def validate_schema(value: Any, schema: dict, path: str = "response", *,
               "number": lambda v: type(v) in (int, float), "boolean": lambda v: type(v) is bool,
               "null": lambda v: v is None}
     if types and not any(t in checks and checks[t](value) for t in types):
-        return [f"{path} has invalid type"]
+        return named([f"{path} has invalid type"])
     if "enum" in schema and value not in schema["enum"]:
-        return [f"{path} has invalid value"]
+        return named([f"{path} has invalid value"])
     if isinstance(value, dict):
-        errors = [f"{path} is missing {k}" for k in schema.get("required", []) if k not in value]
+        errors = named([f"{path} is missing {k}" for k in schema.get("required", []) if k not in value])
         for key, child in schema.get("properties", {}).items():
             if key in value:
+                child_part = _part
+                if parts is not None and not _keys:
+                    # A top-level field: its own part (an entry field is named per entry below).
+                    child_part = (key,) if key in parts else None
                 # After an item label (which ends in a quote), `>` marks the key inside that item.
-                errors.extend(validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}",
-                                              diagnose_attachment_indexes=diagnose_attachment_indexes, _keys=(*_keys, key)))
+                errors.extend(_validate_schema(value[key], child, f"{path} > {key}" if path.endswith((")", "sent")) else f"{path}.{key}",
+                                               diagnose_attachment_indexes=diagnose_attachment_indexes, parts=parts,
+                                               _keys=(*_keys, key), _part=child_part))
         if schema.get("additionalProperties") is False:
-            errors.extend(f"{path} has unknown field {k}" for k in value if k not in schema.get("properties", {}))
+            errors.extend(named([f"{path} has unknown field {k}" for k in value if k not in schema.get("properties", {})]))
         return errors
     if isinstance(value, list):
         errors = []
@@ -280,15 +317,24 @@ def validate_schema(value: Any, schema: dict, path: str = "response", *,
             errors.append(f"{path} has invalid length")
         if schema.get("uniqueItems") and any(value[i] == value[j] for i in range(len(value)) for j in range(i)):
             errors.append(f"{path} contains duplicate items")
+        entry_key = parts.get(_keys[0]) if parts is not None and len(_keys) == 1 and _part == (_keys[0],) else None
+        if not entry_key:
+            # (An entry field's list as a whole is not a part; each entry is, by its entry key.)
+            errors = named(errors)
         if "items" in schema:
             for i, item in enumerate(value, 1):
-                errors.extend(validate_schema(item, schema["items"], vtargets.reply_item(path, i, item),
-                                              diagnose_attachment_indexes=diagnose_attachment_indexes, _keys=_keys))
+                item_part = _part
+                if entry_key:
+                    who = item.get(entry_key) if isinstance(item, dict) else None
+                    item_part = (_keys[0], who) if isinstance(who, str) else None
+                errors.extend(_validate_schema(item, schema["items"], vtargets.reply_item(path, i, item),
+                                               diagnose_attachment_indexes=diagnose_attachment_indexes, parts=parts,
+                                               _keys=_keys, _part=item_part))
         return errors
     if type(value) in (int, float) and value < schema.get("minimum", float("-inf")):
         if diagnose_attachment_indexes and _keys[-2:] in (("attach_experience", "index"), ("ways_attach_experience", "index")):
             return []  # Let the numbered-target check diagnose the index during recovery.
-        return [f"{path} is below minimum"]
+        return named([f"{path} is below minimum"])
     return []
 
 

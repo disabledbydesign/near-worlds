@@ -142,8 +142,13 @@ def staged_material(system: str, field: str) -> str | None:
 
 
 def write_dossier(chron_dir: Path, stem: str, *, label: str, episode: int, outcome: str, reason: str,
-                  attempts: list[dict], block_text: dict, extra_files: list[str] | None = None) -> Path:
-    """Write ``<stem>-failure.md`` and the failing attempts' full inputs and replies; return the dossier path."""
+                  attempts: list[dict], block_text: dict, extra_files: list[str] | None = None,
+                  dropped_parts: list[dict] | None = None) -> Path:
+    """Write ``<stem>-failure.md`` and the failing attempts' full inputs and replies; return the dossier path.
+
+    ``dropped_parts`` (a partly contained round, ``venus_reply_parts.contain``) adds a
+    "Dropped parts" section: each dropped part or item verbatim, with its reason.
+    """
     chron_dir = Path(chron_dir)
     chron_dir.mkdir(parents=True, exist_ok=True)
     # The failing call is the last one made; earlier calls in the loop passed.
@@ -182,6 +187,20 @@ def write_dossier(chron_dir: Path, stem: str, *, label: str, episode: int, outco
                       f"`{name}-reply.json`.", ""]
     if not final:
         lines += ["No attempt was recorded for this call.", ""]
+    if dropped_parts:
+        lines += ["## Dropped parts", "",
+                  "Only these were dropped from the round; the rest of the reply passed validation and went on.", ""]
+        for record in dropped_parts:
+            lines += [f"### `{record.get('part')}`" + (f" ({record['operation']})" if record.get("operation") else ""), "",
+                      f"- **Reason:** {record.get('reason')}"]
+            if record.get("change_id"):
+                lines.append(f"- **Staged change:** `{record['change_id']}`")
+            lines += ["", ("Withdrawn from the staged changes, verbatim:" if record.get("change_id")
+                           else "Dropped from this round's reply, verbatim:"), "",
+                      "```json", json.dumps(record.get("item"), ensure_ascii=False, indent=1), "```", ""]
+            if record.get("withdrawn_staged"):
+                lines += ["Staged changes of this part from earlier rounds, withdrawn with it, verbatim:", "",
+                          "```json", json.dumps(record["withdrawn_staged"], ensure_ascii=False, indent=1), "```", ""]
     system = ""
     if final:
         system = next((m.get("content", "") for m in final[-1].get("messages") or [] if m.get("role") == "system"), "")
