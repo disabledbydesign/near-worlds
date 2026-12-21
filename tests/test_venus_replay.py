@@ -97,7 +97,7 @@ def glimpse_pilot(openings_pilot):
         seed = path.read_text(encoding='utf-8')
         seed = re.sub(
             r'^(\d+)\. \*\*([^\n]+):\*\* .+$',
-            lambda m: m[0] if m[2] == 'The Grotto' else
+            lambda m: f'{m[1]}. **{m[2]}:** Overview only, with no clauses after it.' if m[2] == 'The Grotto' else
             f'{m[1]}. **{m[2]}:** Overview {m[1]}; overview clause. clause {m[1]}A; clause {m[1]}B. clause {m[1]}C...',
             seed, flags=re.M,
         )
