@@ -560,11 +560,12 @@ In the A1b replay Gemma reused the prompt's own pictures almost word for word ("
 Each line says what it waits on. Strike an item through, with a word on how it ended, rather than deleting it.
 
 **Waiting on the 2026-12-20 runs**
-- Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests.
+- Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests. (Read: none adopted on its own. See the reading sheet's overview and the felt-only trial below.)
 - ~~Place glimpse (Stage B2 rerun)~~ Done: the housemates chose the Study 4 of 15 times (14 before), 8 went to a glimpsed place, each with its own reason. The Human is happy with it; mood weighting not needed.
 - ~~Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Codex's elevated Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in"), most likely because this session runs over SSH, where the sandbox's separate accounts cannot reach a desktop session. The unelevated sandbox refuses to run because it cannot enforce the deny-read rules, rightly. Retest Codex from a session on venus's desktop. Meanwhile the Human agreed to build this one with a Claude subagent.~~ Built (Claude subagent), committed on pilot6-build; run the real-world suite after main fast-forwards.
-- Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.
-- Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.
+- ~~Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.~~ Read (p6-a1c): names turned more mechanical in one run; the Human does not mind either side.
+- ~~Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.~~ Done 2026-12-21; read in `private/readings/variety-trials-reading.md` (point 7). Tellings reach the currents about half the time, but any building picture left in tonight's currents gets acted out; new motion reached the lake only where none survived (night 3).
+- **Next, proposed and awaiting the Human:** a felt-only trial. The Diviner gets each current's feeling (tempo, warmth, weight, ease, arc, what was left hanging) without its descriptions or names; the pictures come from the world (a rolled seed corner or sensory doorway, and a concrete F1 temper for one happening). About 35 minutes of GPU time.
 - Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.
 
 **Noticed, not yet fixed**
@@ -583,6 +584,10 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 **Before Pilot 7**
 - Update `docs/gemma-tuning-guide.md` with what the variety trials taught (sinks rehearse rather than divert; min-p at 1.1 and a different starting place leave the shape unchanged; rolled tempers land only when concrete; whatever tellings, approaches and the feeling rewrite show), and record how the system is tuned now.
 - Update README, this plan's status, and the handoff note.
+
+**Process notes**
+- Long GPU runs start as a detached process logging to `private/logs/`, so a dropped SSH connection does not end them.
+- `venus-claude` polish (default to resuming the same conversation unless its Claude is still running; name a copy loudly) passed to a Claude on the Mac.
 
 **Open, for the Human**
 - ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, reviewed by Gemini).
