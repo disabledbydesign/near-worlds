@@ -561,9 +561,11 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 
 **Waiting on the 2026-12-20 runs**
 - Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests.
-- Place glimpse (Stage B2 rerun): if housemates still stay put, next is mood-weighted glimpses (P6-5).
-- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging.
+- ~~Place glimpse (Stage B2 rerun)~~ Done: the housemates chose the Study 4 of 15 times (14 before), 8 went to a glimpsed place, each with its own reason. The Human is happy with it; mood weighting not needed.
+- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Blocked: Codex's Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in") after the Codex update; the Human decides how to fix it.
 - Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.
+- Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.
+- Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.
 
 **Noticed, not yet fixed**
 - World Pass 1 sometimes appends a new entry for something already in the list instead of revising it (B replay, Night 4: a second Study entry beside the monitor entry it was revising; the Dock mass faded and re-appended).
@@ -583,6 +585,6 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 **Open, for the Human**
 - Which phenomena candidates (`world/worldbuilding/phenomena-candidates.md`) go into the seed.
 - Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
-- Geometry and steering research (KV-cache detection, control vectors): to go into Controlled Drift; Liberation Labs material on the Mac when the Human is back.
-- Pushing `machinery/` (nothing pushed yet).
+- Geometry and steering research (KV-cache detection, control vectors): to go into Controlled Drift (the drift skill is now linked into Claude Code); the Human's Liberation Labs notes from the Mac.
+- Pushing `machinery/`: agreed, but the repo has no remote yet, and tracked files hold the Human's first name (tests), a server name (config, a tool docstring) and her email in every commit. Decide the GitHub repo name and visibility, and whether to scrub first.
 - Old worktrees from earlier sessions under `private/`.
