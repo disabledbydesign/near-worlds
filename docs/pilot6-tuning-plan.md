@@ -562,7 +562,7 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 **Waiting on the 2026-12-20 runs**
 - Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests.
 - ~~Place glimpse (Stage B2 rerun)~~ Done: the housemates chose the Study 4 of 15 times (14 before), 8 went to a glimpsed place, each with its own reason. The Human is happy with it; mood weighting not needed.
-- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Blocked: Codex's Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in") after the Codex update; the Human decides how to fix it.
+- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Codex's elevated Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in"), most likely because this session runs over SSH, where the sandbox's separate accounts cannot reach a desktop session. The unelevated sandbox refuses to run because it cannot enforce the deny-read rules, rightly. Retest Codex from a session on venus's desktop. Meanwhile the Human agreed to build this one with a Claude subagent.
 - Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.
 - Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.
 - Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.
@@ -577,13 +577,13 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 - Inkblob's colour line in `form_vocabulary` (F7).
 
 **Wording flagged for Gemini review**
-- §7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), and any trial wording adopted.
+- §7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), the seed's new phenomena sentences, and any trial wording adopted.
 
 **Before Pilot 7**
 - Update README, this plan's status, and the handoff note.
 
 **Open, for the Human**
-- Which phenomena candidates (`world/worldbuilding/phenomena-candidates.md`) go into the seed.
+- ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, flag for Gemini review).
 - Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
 - Geometry and steering research (KV-cache detection, control vectors): to go into Controlled Drift (the drift skill is now linked into Claude Code); the Human's Liberation Labs notes from the Mac.
 - Pushing `machinery/`: agreed, but the repo has no remote yet, and tracked files hold the Human's first name (tests), a server name (config, a tool docstring) and her email in every commit. Decide the GitHub repo name and visibility, and whether to scrub first.
