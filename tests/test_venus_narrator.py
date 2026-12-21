@@ -261,7 +261,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     )
 
     assert len(ep["rounds"]) == 2
-    # D6 Step 1: no origins on record, so later choosers saw earlier ones head for the Study.
+    # D6 Step 1: no origins on record (a world's first night), so nobody is seen leaving anyone:
+    # every earlier chooser is recorded as "origin unknown", with no roll and no "headed toward" line.
     saved_residents = json.loads((out_dir / "episode.json").read_text(encoding="utf-8"))["residents"]
     for pos, chooser in enumerate(ep["opening_order"]):
         seen = ep["residents"][chooser]["departures_seen"]
@@ -271,15 +272,14 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         if pos == 0:
             assert "No one else has left yet." in prompt
         for d in seen:
-            assert d["shown"] in ("place", None) and (d["shown"] is None) == (d["engrossed_roll"] is not None and d["engrossed_roll"]["outcome"] == "nothing")
-            if d["shown"]:
-                assert f"{ep['residents'][d['leaver']]['name']} headed toward The Study." in prompt
+            assert d == {"leaver": d["leaver"], "shown": None, "place": None, "engrossed_roll": None,
+                         "reason": "origin unknown", "gesture": None}
+        assert "headed toward" not in prompt
     assert all("departures_seen" not in ep["residents"][r] for r in ep["active_residents"] if r not in ep["opening_order"])
     departure_rolls = [r for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
                        if (r.get("inputs") or {}).get("departure_of")]
-    assert len(departure_rolls) == (len(ep["opening_order"]) * (len(ep["opening_order"]) - 1) // 2 if holding_outcome == "held" else 0)
+    assert departure_rolls == []
     transcript = (out_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
-    assert all(f"#{r['seq']} · Catching (`{r['who']}`" in transcript for r in departure_rolls)
     first_round = ep["rounds"][0]
     cat_outcome = next(o for o in first_round["resolved"]["outcomes"] if o["resident"] == "cat")
     assert bool(cat_outcome["holding_reaction"]) == (holding_outcome == "reaction" and written)
