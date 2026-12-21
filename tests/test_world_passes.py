@@ -629,7 +629,9 @@ def test_world_notes_and_faded_mysteries_stay_out_of_other_contexts(monkeypatch)
     readers = sorted(path.name for path in (vchron.REPO / "tools").glob("*.py")
                      if "world_developing_notes" in path.read_text(encoding="utf-8"))
     # The failure dossier quotes the input sections a failed field depends on, for the Human's prompt fixes.
-    assert readers == ["venus_chronicler.py", "venus_failure_dossier.py", "venus_measures.py", "venus_world_passes.py"]
+    # The reply-parts table names the field so a failed notes operation can be dropped on its own.
+    assert readers == ["venus_chronicler.py", "venus_failure_dossier.py", "venus_measures.py",
+                       "venus_reply_parts.py", "venus_world_passes.py"]
 
 
 def test_proposals_appear_only_in_the_report(sandbox):
