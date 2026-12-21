@@ -69,10 +69,8 @@ PARTS: dict[str, dict[str, dict[str, Any]]] = {
     },
     "world_growth": {
         "set_aside": {"treat": "diagnostic", "shape": "list", "operations": {}},
-        # The schema also offers `attach_experience` here (left over from the shared numbered
-        # shape); no validator or apply step reads it, so it carries nothing and names nothing.
         "open_mysteries": {"treat": "part", "shape": "ops", "operations": {
-            "append": (), "attach_experience": (), "revise": (), "fade": ()}},
+            "append": (), "revise": (), "fade": ()}},
         "world_developing_notes": {"treat": "part", "shape": "ops", "operations": {
             "append_experience": (), "start": (), "promote": ("emerging_themes",), "set_status": ()}},
         "emerging_themes": {"treat": "part", "shape": "ops", "operations": {"append": (), "revise": ()}},

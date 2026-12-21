@@ -539,6 +539,8 @@ def notes_schema(note_ids: list[str]) -> dict:
 def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] | None = None) -> dict:
     mysteries = vgrowth.numbered_schema(removable=True, single_revision=True, text_key="question")
     mysteries["properties"]["fade"] = mysteries["properties"].pop("remove")
+    # Nothing pins a night onto a standing mystery; only append, revise and fade are offered.
+    mysteries["properties"].pop("attach_experience")
     mysteries["required"] = ["append", "revise", "fade"]
     if not has_mysteries:
         mysteries["properties"]["revise"] = {"type": "array", "maxItems": 0}
