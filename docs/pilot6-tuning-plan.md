@@ -573,6 +573,7 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 
 **Watch in Pilot 7**
 - No developing note was promoted in five nights of Stage C.
+- The world growth schema still offers `open_mysteries.attach_experience`, which nothing reads or applies (found by the containment build's coverage test). Remove it from the schema, or give it a meaning, with a Pass 2 replay.
 - Dropped growth replies (F4), if part-level containment is not enough. Watch the next runs' `contained_failures` for "partly contained" rows.
 - Inkblob's colour line in `form_vocabulary` (F7).
 
