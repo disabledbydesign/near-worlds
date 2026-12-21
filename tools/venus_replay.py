@@ -675,6 +675,15 @@ def _openings_reading(results):
                     f"{label} · What they were told about departures", '',
                     *(['(input unavailable)'] if departure_lines is None else departure_lines or ['(no departure lines)']),
                     '',
+                ])
+                if label == 'Replay' or row.get('places_glimpsed') is not None:
+                    glimpses = row.get('places_glimpsed')
+                    lines.extend([
+                        f"{label} · Places glimpsed", '',
+                        *(['(input unavailable)'] if glimpses is None else [item['line'] for item in glimpses] or ['(none)']),
+                        '',
+                    ])
+                lines.extend([
                     f"{label} · Where they went", '', row.get('opening_resolved_place') or '(unavailable)', '',
                     f"{label} · my_opening", '', opening.get('my_opening') or '(unavailable)', '',
                     f"{label} · Parting gesture", '',
@@ -728,6 +737,7 @@ def openings(pilot_dir, out_dir, episodes, *, samples=1, dry_run=False, caller_f
                     'opening_resolved_place': narrator._opening_place(original),
                     'opening': original.get('opening'),
                     'departure_lines': _saved_departure_lines(original, evening),
+                    'places_glimpsed': original.get('places_glimpsed'),
                 }
         except Exception as exc:
             setup_error = f'{type(exc).__name__}: {exc}'

@@ -534,3 +534,13 @@ and "why they weigh what they do" becomes "why they feel the way they do".
    carried_unlinked_heading = "### Still lingering, but not yet in your numbered list"
    carried_unlinked_intro = "These happenings were already stirring around the lakeside on an earlier dusk but never found a line of their own in `## What the world holds now`. If one still sits in the world tonight, give it a fresh line with `world_entries.append`; if it has thinned away to nothing, let it pass unrecorded. Each keeps to itself rather than borrowing another happening's numbered line:"
    ```
+
+### 7.5 Place glimpse heading (drafted by Claude, flagged for Gemini review)
+
+Stage B2 after the departure fix: the housemates still chose the Study in 14 of 15 Openings, so the plain place glimpse (P6-5 step 2) is built. The heading drafted above said "outside this room", which reads wrongly for a resident who wakes on the Porch or at the Dock. It now reads:
+
+```toml
+places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, wander to one of these, or go anywhere else you know):**"
+```
+
+Each glimpse is one clause, picked by code, from that place's seed §5 description (the overview sentence left out), from a generator of its own so the night's dice stay as they were.

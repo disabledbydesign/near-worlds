@@ -172,6 +172,8 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 conditions = "**Active conditions on you:** {names}."
 places = "**Places you know of:** {places}."
+places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, wander to one of these, or go anywhere else you know):**"
+places_glimpse_item = "- **{place}:** {glimpse}"
 
 [deep_sight]
 # The Anglerfish's extra sight of what reaches the deep.

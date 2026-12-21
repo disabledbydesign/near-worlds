@@ -203,6 +203,14 @@ class Dice:
     def d20(self) -> int:
         return self.rng.randint(1, 20)
 
+    def record_place_glimpses(self, who: str, episode: int, glimpses: list[dict[str, str]]) -> None:
+        """Record choices made independently of the main dice generator."""
+        self._record(Roll(kind="place glimpse", who=who, stat=None, natural=None, inputs={
+            "episode": episode, "places_glimpsed": [
+                {"place": item["place"], "clause": item["glimpse"]} for item in glimpses
+            ],
+        }))
+
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
                    toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None) -> Roll:

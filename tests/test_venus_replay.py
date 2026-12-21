@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -90,9 +91,87 @@ def openings_pilot(pilot, monkeypatch):
     return pilot
 
 
-def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(openings_pilot, tmp_path, monkeypatch):
-    original = tree(openings_pilot)
-    wb = openings_pilot / 'world/worldbuilding'
+@pytest.fixture
+def glimpse_pilot(openings_pilot):
+    for path in (openings_pilot / 'world').rglob('seed.md'):
+        seed = path.read_text(encoding='utf-8')
+        seed = re.sub(
+            r'^(\d+)\. \*\*([^\n]+):\*\* .+$',
+            lambda m: m[0] if m[2] == 'The Grotto' else
+            f'{m[1]}. **{m[2]}:** Overview {m[1]}; overview clause. clause {m[1]}A; clause {m[1]}B. clause {m[1]}C...',
+            seed, flags=re.M,
+        )
+        write(path, seed)
+    return openings_pilot
+
+
+GLIMPSE_HEADING = (
+    '**A couple of familiar spots calling faintly from elsewhere tonight '
+    '(stay where you are, wander to one of these, or go anywhere else you know):**'
+)
+
+
+@pytest.mark.parametrize(('known', 'origin', 'expected'), [
+    (['The Study', 'Porch', 'The Forest', 'The Grotto', 'Unmapped'], 'The Study', {'Porch', 'The Forest'}),
+    (['The Study', 'Porch', 'The Grotto', 'Unmapped'], 'The Study', {'Porch'}),
+    (['The Study', 'The Grotto', 'Unmapped'], 'The Study', set()),
+    (['The Study', 'Porch'], None, {'The Study', 'Porch'}),
+    (['The Study', 'Porch'], 'The Porch', {'The Study'}),
+])
+def test_opening_glimpse_uses_known_places_and_seed_clauses(glimpse_pilot, known, origin, expected):
+    wb = glimpse_pilot / 'world/worldbuilding'
+    _, characters = replay.vctx.load_characters(wb)
+    characters['cat']['world']['known_places'] = replay.narrator.resident_map.baseline_map('cat', known)
+    dice = replay.vdice.Dice(seed=71)
+    prompt = replay.vctx.assemble_context(
+        'resident.opening', resident_id='cat', worldbuilding=wb, story_dir=glimpse_pilot / 'world/story',
+        characters_override=characters, opening_origin=origin, opening_dice=dice, episode_num=2,
+    )
+    block = next(b for b in prompt.blocks if b.block_id == 'evening_situation')
+    picks = block.meta['places_glimpsed']
+    assert {item['place'] for item in picks} == expected
+    assert len(picks) == len(expected)
+    described = {'The Study': 1, 'Porch': 2, 'The Forest': 3}
+    for item in picks:
+        assert item['glimpse'] in [f"Clause {described[item['place']]}{letter}." for letter in 'ABC']
+        assert item['line'] == f"- **{item['place']}:** {item['glimpse']}"
+    places_line = f"**Places you know of:** {'; '.join(known)}."
+    suffix = [places_line, '', GLIMPSE_HEADING, *(item['line'] for item in picks)] if picks else [places_line]
+    assert block.text.endswith('\n'.join(suffix))
+    assert (GLIMPSE_HEADING in prompt.verbatim) == bool(expected)
+    assert 'Overview' not in block.text
+    assert dice.log[-1]['who'] == 'cat'
+    assert dice.log[-1]['inputs']['places_glimpsed'] == [
+        {'place': item['place'], 'clause': item['glimpse']} for item in picks
+    ]
+
+
+def test_opening_glimpse_uses_seed_episode_and_resident_without_advancing_dice(glimpse_pilot):
+    wb = glimpse_pilot / 'world/worldbuilding'
+    _, characters = replay.vctx.load_characters(wb)
+    known = ['The Study', 'Porch', 'The Forest', 'The Dock']
+    for resident in ('cat', 'octopus'):
+        characters[resident]['world']['known_places'] = known
+
+    def glimpses(dice, resident='cat', episode=2):
+        prompt = replay.vctx.assemble_context(
+            'resident.opening', resident_id=resident, worldbuilding=wb, story_dir=glimpse_pilot / 'world/story',
+            characters_override=characters, opening_dice=dice, episode_num=episode,
+        )
+        return next(b.meta['places_glimpsed'] for b in prompt.blocks if b.block_id == 'evening_situation')
+
+    dice, control = replay.vdice.Dice(seed=71), replay.vdice.Dice(seed=71)
+    assert dice.d20() == control.d20()
+    picks = glimpses(dice)
+    assert picks == glimpses(replay.vdice.Dice(seed=71))
+    assert picks != glimpses(replay.vdice.Dice(seed=71), resident='octopus')
+    assert picks != glimpses(replay.vdice.Dice(seed=71), episode=3)
+    assert picks != glimpses(replay.vdice.Dice(seed=72))
+    assert [dice.d20() for _ in range(20)] == [control.d20() for _ in range(20)]
+
+
+def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(glimpse_pilot, tmp_path, monkeypatch):
+    wb = glimpse_pilot / 'world/worldbuilding'
     destination = replay.vctx.load_places(wb)['The Study']['neighbours'][0]
     calls = []
     embeddings = []
@@ -116,7 +195,7 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(o
                 assert data['intention'] == 'The next room.'
                 reply = {'resolved_place': destination, 'reason': 'They went next door.'}
             else:
-                reply = {'resolved_place': 'The Study', 'reason': 'They stayed here.'}
+                reply = {'resolved_place': data['current_place'] or 'The Study', 'reason': 'They stayed here.'}
         elif label.startswith('narrator.parting.octopus.'):
             reply = {'what_they_did': 'An arm rose briefly.'}
         elif label.endswith('.opening'):
@@ -132,24 +211,42 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(o
         return {'parsed': reply, 'raw': {'message': {'content': '  ' + json.dumps(reply) + '\n'}}}
 
     output = tmp_path / 'openings'
-    report = replay.openings(openings_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
-    assert tree(openings_pilot) == original
+    # Give one chooser an outdoor origin while keeping the saved departures scenario.
+    before = glimpse_pilot / 'world/story/archive/episode-002/before/story/state/ledger.json'
+    previous = replay._read_json(before)
+    previous['residents']['inkblob']['last_physical_place'] = destination
+    write(before, json.dumps(previous))
+    original = tree(glimpse_pilot)
+    report = replay.openings(glimpse_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
+    assert tree(glimpse_pilot) == original
     assert all(r['status'] == 'completed' for r in report['results'])
     assert [(r['episode'], r['sample'], r['departure_seed']) for r in report['results']] == [
         (1, 1, 71), (1, 2, 72), (2, 1, 72), (2, 2, 73),
     ]
     assert [r['label'] for result in report['results'] for r in result['calls']] == calls
+    reading = (output / 'reading.md').read_text(encoding='utf-8')
+    assert 'Replay · Places glimpsed' in reading
     for result in report['results']:
         number, sample = result['episode'], result['sample']
         sample_dir = output / f'episode-{number:03d}' / f'sample-{sample:03d}'
         expected = ['inkblob', 'cat', 'octopus'] if number == 1 else ['octopus', 'inkblob', 'cat']
         assert [c['label'].split('.')[0] for c in result['calls'] if c['label'].endswith('.opening')] == expected
+        for rid, row in result['replayed']['residents'].items():
+            input_file = next(c['input'] for c in result['calls'] if c['label'] == f'{rid}.opening')
+            prompt = (sample_dir / input_file).read_text(encoding='utf-8')
+            picks = row['places_glimpsed']
+            assert len(picks) == 2
+            assert row['opening_origin'] not in {item['canonical_place'] for item in picks}
+            assert GLIMPSE_HEADING in prompt
+            assert all(item['line'] in prompt and item['line'] in reading for item in picks)
+        assert [r['who'] for r in result['replayed']['place_glimpse_rolls']] == expected
         for call in result['calls']:
             assert (sample_dir / call['input']).is_file()
             assert (sample_dir / call['reply']).read_bytes().startswith(b'  {')
         if number == 2:
             octopus = result['replayed']['residents']['octopus']
             assert octopus['opening_origin'] == 'The Study' and octopus['opening_resolved_place'] == destination
+            assert result['replayed']['residents']['inkblob']['opening_origin'] == destination
             assert [c['label'] for c in result['calls'] if c['label'].startswith('narrator.parting.')] == [
                 'narrator.parting.octopus.inkblob', 'narrator.parting.octopus.cat',
             ]
@@ -163,7 +260,8 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(o
     assert not (output / 'episode-001/world/story/memories/episode-001.jsonl').exists()
     assert (output / 'episode-002/world/story/memories/episode-001.jsonl').is_file()
     assert replay._read_json(output / 'replay.json') == report
-    reading = (output / 'reading.md').read_text(encoding='utf-8')
+    for first, second in zip(report['results'][::2], report['results'][1::2]):
+        assert first['replayed']['place_glimpse_rolls'] != second['replayed']['place_glimpse_rolls']
     assert 'Started at The Study.' in reading and 'Old octopus.' in reading and 'New octopus.opening.' in reading
     assert 'Old wave.' in reading and 'One arm rises.' in reading and 'As they went: An arm rose briefly.' in reading
 

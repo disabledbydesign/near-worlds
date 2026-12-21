@@ -38,6 +38,7 @@ import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
+from venus_resident_map import normalize_place as _normalize_place  # noqa: E402
 
 REPO = config.REPO
 OUTPUT = REPO / "private" / "night"
@@ -380,7 +381,8 @@ def _inspect_one_resident(
     parts = {
         "1-system": vctx.assemble_context("resident.system", **common),
         "2-opening": vctx.assemble_context(
-            "resident.opening", **common, prior_leavers=prior_leavers, eligible_places=home_places, memory_result=mem_evening
+            "resident.opening", **common, prior_leavers=prior_leavers, eligible_places=home_places,
+            memory_result=mem_evening, opening_dice=vdice.Dice(seed=dice_seed), episode_num=5 if is_night_n else 1,
         ),
         "3-round": vctx.assemble_context(
             "resident.round", **common, round_data=round_data, memory_result=mem_round
@@ -573,23 +575,6 @@ def cmd_sheet(args) -> int:
     return 0
 
 
-# Maps pre-rename place strings from older diviner runs onto current seed §5 names.
-LEGACY_PLACE_NAMES = {
-    "Indoors (The Study)": "The Study",
-    "Porch": "The Porch",
-    "Shore / Dock": "The Dock",
-    "Swimming (Surface Layer)": "The Water's Surface",
-    "Underwater (The Deep)": "The Deep",
-}
-
-
-def _normalize_place(name: str, valid_places: set[str]) -> str:
-    if name in valid_places:
-        return name
-    mapped = LEGACY_PLACE_NAMES.get(name)
-    return mapped if mapped in valid_places else name
-
-
 def _latest_divination(day: str) -> Path:
     runs = [p for p in vd.OUTPUT.glob(f"{day}_*") if "dry-run" not in p.name and (p / vd.HANDOFF_FILE).exists()]
     if not runs:
@@ -701,6 +686,10 @@ def cmd_try(args) -> int:
             conditions.append(c)
             existing_c.add(c["name"])
     eligible_places = resident_map.names(characters[resident_id])
+    ledger = vchron.load_ledger(story_dir)
+    previous = (ledger.get("residents") or {}).get(resident_id) or {}
+    origin = previous.get("last_physical_place")
+    origin = origin if origin in all_places else None
 
     records = vm.load_memory_store(story_dir)
     embedder, embed_status = _try_embedder(args.no_embed or not records)
@@ -721,7 +710,8 @@ def cmd_try(args) -> int:
     common = dict(resident_id=resident_id, mood=rolled["mood"], conditions=conditions, divination=divination)
     sys_prompt = vctx.assemble_context("resident.system", **common)
     eve_prompt = vctx.assemble_context(
-        "resident.opening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve
+        "resident.opening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve,
+        opening_origin=origin, opening_dice=dice, episode_num=int(ledger.get("last_episode", 0)) + 1,
     )
 
     model_tag = "dry-run" if args.dry_run else args.model.replace(":", "-").replace("/", "-")
@@ -765,12 +755,10 @@ def cmd_try(args) -> int:
     def call_navigation(label: str, nav_messages: list[dict], schema: dict) -> dict:
         response = vc.call_ollama(args.model, nav_messages, args.num_ctx, args.temperature, args.think, schema=schema)
         return {"parsed": json.loads(response.get("message", {}).get("content", "")), "seconds": 0}
-    previous = (vchron.load_ledger(story_dir).get("residents") or {}).get(resident_id) or {}
-    origin = previous.get("last_physical_place")
     nav_result = navigation.interpret_opening(
         call_navigation, resident_id=resident_id, intention=eve_reply["where_i_go"],
         resident_map=resident_map.entries(characters[resident_id], resident_id), places=places_toml,
-        current_place=origin if origin in all_places else None,
+        current_place=origin,
     )
     _write_json(run_dir / "1-opening-navigation.json", nav_result)
     chosen_place = nav_result["resolved_place"]

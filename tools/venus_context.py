@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import re
 import sys
 import tomllib
@@ -1192,6 +1193,41 @@ def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
     return text, "world ledger (waiting signal)", {}
 
 
+def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, str]]:
+    dice = ctx["opening_dice"]
+    if dice is None:
+        return []
+
+    descriptions = seed_place_descriptions(ctx["seed_text"])
+    canonical_names = {name.casefold(): name for name in descriptions}
+    valid_places = set(descriptions)
+    candidates = {}
+    for place in eligible:
+        mapped = resident_map.normalize_place(place, valid_places)
+        canonical = canonical_names.get(mapped.casefold())
+        if canonical is None or canonical == ctx["opening_origin"] or canonical in candidates:
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", descriptions[canonical])[1:]
+        clauses = [clause.strip().rstrip(".!?") for sentence in sentences for clause in sentence.split("; ")]
+        clauses = [clause for clause in clauses if clause]
+        if clauses:
+            candidates[canonical] = (place, clauses)
+
+    rng = random.Random(f"place glimpse:{dice.seed}:{ctx['episode_num']}:{ctx['resident_id']}")
+    glimpses = []
+    for canonical in rng.sample(list(candidates), min(2, len(candidates))):
+        place, clauses = candidates[canonical]
+        clause = rng.choice(clauses)
+        glimpse = clause[0].upper() + clause[1:] + "."
+        glimpses.append({
+            "place": place, "glimpse": glimpse,
+            "line": _t(ctx, "evening.places_glimpse_item", place=place, glimpse=glimpse),
+            "canonical_place": canonical,
+        })
+    dice.record_place_glimpses(ctx["resident_id"], ctx["episode_num"], glimpses)
+    return glimpses
+
+
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
     prior_leavers = ctx.get("prior_leavers") or []
@@ -1248,6 +1284,17 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
 
+    source = "divination.json (venus_message, sky_and_weather only) + opening turn order"
+    glimpses = _opening_place_glimpses(ctx, eligible)
+    seed_lines = []
+    if glimpses:
+        lines.extend(["", _t(ctx, "evening.places_glimpse_heading"), *(item["line"] for item in glimpses)])
+        entries = seed_place_entries(ctx["seed_text"])
+        for item in glimpses:
+            number, _ = entries[item["canonical_place"]]
+            seed_lines.append([number, number])
+        source += " + seed.md §5 (place descriptions)"
+
     if ctx["resident_id"] == "anglerfish":
         ctx["withheld"].append(
             "Diviner hidden fields withheld: episode_weave, non-deep happenings, and for deep happenings: "
@@ -1258,10 +1305,12 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             "Diviner hidden fields withheld: episode_weave, all happenings (name, carries, woven_into_*, "
             "what_begins, where, how_it_can_be_sensed, what_it_leaves_open)"
         )
-    return "\n".join(lines), "divination.json (venus_message, sky_and_weather only) + opening turn order", {
+    return "\n".join(lines), source, {
         "eligible_places": eligible,
         "prior_leavers": prior_leavers,
         "departure_lines": departure_lines,
+        "places_glimpsed": glimpses,
+        "seed_lines": seed_lines,
     }
 
 
@@ -2387,6 +2436,9 @@ def assemble_context(
     prior_leavers: list[tuple[str, ...]] | None = None,
     departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
+    opening_origin: str | None = None,
+    opening_dice: vdice.Dice | None = None,
+    episode_num: int = 1,
     round_data: dict | None = None,
     exchange_data: dict | None = None,
     journal_data: dict | None = None,
@@ -2484,6 +2536,9 @@ def assemble_context(
         "prior_leavers": prior_leavers or [],
         "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,
+        "opening_origin": opening_origin,
+        "opening_dice": opening_dice,
+        "episode_num": episode_num,
         "round_data": round_data or {},
         "exchange_data": exchange_data or {},
         "journal_data": journal_data or {},
@@ -2582,6 +2637,8 @@ def assemble_context(
 
         if kind == "generator":
             body = venus_reach.withhold_topside(body, protected)
+            for item in meta.get("places_glimpsed", []):
+                item["line"] = venus_reach.withhold_topside(item["line"], protected)
         full_block_text = f"{heading}\n\n{body.strip()}" if heading else body.strip()
         rendered_blocks.append(RenderedBlock(
             block_id=block_id,

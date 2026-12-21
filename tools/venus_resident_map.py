@@ -8,6 +8,23 @@ from typing import Any
 import venus_numbered_targets as vtargets
 
 
+# Names from before the seed §5 map was renamed.
+LEGACY_PLACE_NAMES = {
+    "Indoors (The Study)": "The Study",
+    "Porch": "The Porch",
+    "Shore / Dock": "The Dock",
+    "Swimming (Surface Layer)": "The Water's Surface",
+    "Underwater (The Deep)": "The Deep",
+}
+
+
+def normalize_place(name: str, valid_places: set[str]) -> str:
+    if name in valid_places:
+        return name
+    mapped = LEGACY_PLACE_NAMES.get(name)
+    return mapped if mapped in valid_places else name
+
+
 def edit_schema() -> dict[str, Any]:
     def item(spatial: bool, revision: bool = False) -> dict:
         props = {"kind": {"type": "string"}, "description": {"type": "string"},

@@ -114,10 +114,10 @@ def normalize_divination_places(divination: dict, valid_places: set[str], *, rea
     out = copy.deepcopy(divination)
     for h in out.get("happenings") or []:
         if h.get("where"):
-            h["where"] = vn._normalize_place(h["where"], valid_places)
+            h["where"] = resident_map.normalize_place(h["where"], valid_places)
         for s in h.get("how_it_can_be_sensed") or []:
             if s.get("from") and s["from"] not in reaches:
-                s["from"] = vn._normalize_place(s["from"], valid_places)
+                s["from"] = resident_map.normalize_place(s["from"], valid_places)
     return out
 
 
@@ -1203,6 +1203,12 @@ def run_episode(
             "journal": None,
         }
 
+    prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
+
+    def origin_for(res_id: str, forced_place: str | None = None) -> str | None:
+        prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
+        return forced_place or (prior_physical if prior_physical in all_places else None)
+
     # For dry-run, also roll supporting cast now so we can inspect the full Narrator system prompt
     if dry_run and not replaying_openings:
         sup_places, away_ids = roll_supporting_cast(dice, characters, div, {}, supporting_ids, places=places_toml)
@@ -1241,7 +1247,8 @@ def run_episode(
             for rid in active_ids:
                 st = resident_state[rid]
                 opening = vctx.assemble_context("resident.opening", **ctx_paths, resident_id=rid, mood=st["mood"],
-                                                conditions=st["conditions"], divination=div)
+                                                conditions=st["conditions"], divination=div, opening_dice=dice,
+                                                episode_num=episode_num, opening_origin=origin_for(rid, sup_places.get(rid)))
                 (out_dir / f"{rid}-opening-input.txt").write_text(opening.verbatim, encoding="utf-8")
             dice.save(out_dir / "dice-rolls.json", sky=sky)
         if verbose:
@@ -1264,12 +1271,6 @@ def run_episode(
         print(f"=== Episode {episode_num} ({source_label}) · seed={dice.seed} · RAG={embed_status} ===")
 
     # ---- Phase 1: Opening Turns (core housemates in rolled order, then supporting cast) ----
-    prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
-
-    def origin_for(res_id: str, forced_place: str | None = None) -> str | None:
-        prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
-        return forced_place or (prior_physical if prior_physical in all_places else None)
-
     def run_opening(
         res_id: str,
         forced_place: str | None = None,
@@ -1289,15 +1290,18 @@ def run_episode(
             phase_text=vctx.episode_phase_text(div, res_id)))
         open_p = vctx.assemble_context(
             "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
-            eligible_places=eligible, memory_result=mem_open,
+            eligible_places=eligible, memory_result=mem_open, opening_origin=origin, opening_dice=dice,
+            episode_num=episode_num,
         )
         msgs = [
             {"role": "system", "content": sys_p.verbatim.strip()},
             {"role": "user", "content": open_p.verbatim.strip()},
         ]
-        st["departure_lines"] = next(
-            (block.meta["departure_lines"] for block in open_p.blocks if block.block_id == "evening_situation"), [],
+        evening_meta = next(
+            (block.meta for block in open_p.blocks if block.block_id == "evening_situation"), {},
         )
+        st["departure_lines"] = evening_meta.get("departure_lines", [])
+        st["places_glimpsed"] = evening_meta.get("places_glimpsed", [])
         if dry_run:
             if out_dir:
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
@@ -1346,10 +1350,13 @@ def run_episode(
     if replaying_openings:
         return {
             "opening_order": opening_order, "parting_gestures": parting_gestures,
-            "departure_rolls": dice.log, "recall": embed_status, "error": opening_error,
+            "departure_rolls": [roll for roll in dice.log if roll["kind"] != "place glimpse"],
+            "place_glimpse_rolls": [roll for roll in dice.log if roll["kind"] == "place glimpse"],
+            "recall": embed_status, "error": opening_error,
             "residents": {
                 r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
-                    "opening", "opening_resolved_place", "departure_lines", "departures_seen") if key in st}
+                    "opening", "opening_resolved_place", "departure_lines", "departures_seen",
+                    "places_glimpsed") if key in st}
                 for r, st in resident_state.items()
             },
         }
@@ -2131,6 +2138,7 @@ def run_episode(
                 "starting_conditions": resident_state[r]["starting_conditions"],
                 "opening_origin": resident_state[r]["opening_origin"],
                 "departure_lines": resident_state[r]["departure_lines"],
+                "places_glimpsed": resident_state[r]["places_glimpsed"],
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
@@ -2199,6 +2207,10 @@ def _format_code_roll(r: dict) -> str:
     note = f" — _{r['note']}_" if r.get("note") else ""
     if kind == "evening order":
         return f"**#{seq} · Opening order (`all`):** shuffled housemates → **`{outcome}`**"
+    if kind == "place glimpse":
+        picks = (r.get("inputs") or {}).get("places_glimpsed") or []
+        details = " ".join(f"**{item['place']}:** {item['clause']}" for item in picks)
+        return f"**#{seq} · Opening place glimpse (`{who}`):** {details or '(none)'}"
     if kind == "mood":
         tired_tag = " (tired weights applied)" if r.get("note") == "tired" else ""
         return f"**#{seq} · Mood roll (`{who}`):** weighted pick from `[moods]`{tired_tag} → **`{outcome}`**"
@@ -2839,6 +2851,9 @@ def render_transcript(
             f"### {info['name']} (`{r}.opening`) — `{info['starting_mood']}` → **{place}**",
             "",
         ]
+        if info.get("places_glimpsed"):
+            lines += ["Places glimpsed in the opening prompt", "",
+                      *(item["line"] for item in info["places_glimpsed"]), ""]
         for pg in [p for p in ep.get("parting_gestures") or [] if p.get("watcher") == r]:
             lv = pg["leaver"]
             lv_nm = (ep["residents"].get(lv) or {}).get("name", lv)
