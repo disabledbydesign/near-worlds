@@ -578,14 +578,176 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 - Inkblob's colour line in `form_vocabulary` (F7).
 
 **Wording flagged for Gemini review**
-- §7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), the seed's new phenomena sentences, and any trial wording adopted.
+- ~~§7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), the seed's new phenomena sentences~~: reviewed by Gemini (two polishes to `prompts/venus-currents.md`, one to the Dock in `seed.md`; see §9.6). Still open for any trial wording adopted later.
 
 **Before Pilot 7**
 - Update README, this plan's status, and the handoff note.
 
 **Open, for the Human**
-- ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, flag for Gemini review).
+- ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, reviewed by Gemini).
+- Gemini's proposed fourth list, sensory doorways (§9.4): try it as a rolled trial once the tellings and approaches trials are read.
 - Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
-- Geometry and steering research (KV-cache detection, control vectors): to go into Controlled Drift (the drift skill is now linked into Claude Code); the Human's Liberation Labs notes from the Mac.
+- Geometry and steering research (KV-cache detection, control vectors): captured in Controlled Drift as a parked task, not yet linked to a project (no keyboard-pet project there yet); the Human's Liberation Labs notes from the Mac.
 - Pushing `machinery/`: agreed, but the repo has no remote yet, and tracked files hold the Human's first name (tests), a server name (config, a tool docstring) and her email in every commit. Decide the GitHub repo name and visibility, and whether to scrub first.
 - Old worktrees from earlier sessions under `private/`.
+
+---
+
+## 9. Rolled Variety Lists (Brief 18) & Gemini Review Sign-Off
+
+Completed against `machinery/private/gemini-brief-18-variety-lists.md` (2026-12-20). Ready for Claude to paste verbatim into the rolled variety trials.
+
+### 9.1. Tellings for the currents (`prompts/venus-currents.md`) — 34 entries
+
+- as weather passing over open water: how the air builds, shifts, clears, or leaves the surface behind
+- as a draft wandering indoors: slipping under edges, stirring loose things, cooling one spot, vanishing
+- as water finding its way: trickling, pooling, spilling over a lip, or seeping out of sight
+- as a tide turning in the dark: drawing back to uncover what lay beneath, pausing slack, creeping in again
+- as dew gathering on a cool surface: fine beads collecting slowly until one slips and clears a track
+- as a small animal's evening: foraging, freezing to listen, basking, bristling, or curling back into cover
+- as birds crossing a dusk sky: wheeling, scattering, banking together, or dropping one by one into the trees
+- as a creature shedding an old skin: feeling tight and prickly, wriggling loose, resting soft in the new
+- as a beetle's stubborn detour: climbing right over what could be gone around, pausing to wave its feelers, wandering off satisfied anyway
+- as a garden through a turning season: sowing, waiting on damp soil, thinning out, or a sudden stray bloom
+- as moss taking hold on rough stone: spreading unhurriedly, softening sharp corners, drinking in damp
+- as seeds riding a mild breeze: scattering without a plan, catching in odd corners, some settling and some drifting on
+- as a bough bending under rain: bearing quiet weight, bowing low, springing lightly back once the load slips off
+- as something steeped or simmered at a hearth: warming slowly, catching at the rim, tasting as it goes, cooling into its flavour
+- as dough left to rise in a quiet corner: resting untouched, swelling in its own time, knocked back and shaped again
+- as a midnight snack cobbled together from leftovers: improvising happily, finding an unexpected pairing, leaving a few crumbs behind
+- as fruit ripening on a cool sill: sweetening slowly, softening in one spot, drawing quiet attention
+- as a household chore and the room after it: the small fuss of doing, a pause halfway through, the settled ease once it is put down
+- as cloth being mended by hand: finding where it wore thin, drawing loose edges together, leaving the stitch softly visible
+- as untangling a knotted skein: loosening one loop gently, making it worse for a minute, then pulling clean through
+- as rummaging through an old coat or satchel: turning up forgotten odds and ends, keeping what still fits, letting the rest go
+- as a game played with whoever happened to be near: inventing the rules mid-way, taking turns, getting delightfully sidetracked
+- as a small, dignified mishap: tripping over nothing, pretending it was meant to happen, and quietly straightening up
+- as hide-and-seek with no one keeping score: ducking out of view, waiting in amused stillness, popping up somewhere unexpected
+- as a walk with turns, stiles, and puddles: detouring around mud, pausing to lean on a wall, coming home by another lane
+- as a song finding its footing: its tempo, a clumsy stumble, a stretch that hums along, and where the last note hangs
+- as a quiet conversation across a table: who leaned in, who went off on a tangent, who went companionably silent
+- as an echo answering across water: what comes back fainter, what comes back altered, what never answers at all
+- as drifting toward sleep and blinking back awake: sinking soft, catching on a stray thought, finally letting go
+- as eyes adjusting to a dim room: seeing nothing at first, then shapes, then small glints you had not expected
+- as carrying something awkward in both arms: shifting the grip, propping it up, setting it down with a puff of relief
+- as a daydream drifting off-course: wandering away from the errand, catching a strange bright detail, returning pleasantly unhurried
+- as a letter written, folded, and left to wait: choosing plain words, crossing one out, leaving it for someone else to pick up
+- as twilight changing the colour of familiar things: ordinary shapes turning velvety, odd glints waking up, shadows stretching long and friendly
+
+### 9.2. Approaches for the Diviner's fresh happenings (`prompts/roles/diviner-job.md`) — 32 entries
+
+- allegory: the current told straight as a small, concrete happening in the place's own things
+- inversion: the current turned inside out—hurry becoming hush, strain becoming ease, holding fast becoming letting go
+- displacement: the current felt somewhere unexpected, by whatever ordinarily lives or sits there
+- echo across a threshold: the current answered softly from the far side of a surface, water-line, wall, or edge
+- an odd small absence: something familiar quietly missing from where it usually sits, leaving its shaped hush behind
+- the aftermath: not the current itself, only the damp trace, lingering warmth, or scatter left once it has already passed
+- a quiet rehearsal: the current tried out gently at half-strength, starting and pausing as if testing the air or water
+- in miniature: a wide current shrunk down to the scale of a single droplet, pebble, leaf, or paw-width
+- grown oversize: a tiny passing itch or whim from the day expanded until it fills a whole corner, clearing, or basin
+- a misdelivery: the current arriving addressed to the wrong corner of the lakeside, slightly puzzled to find itself there
+- a leftover: the stray scraps or shavings of the current—the minor byproduct nobody meant to keep—resting on its own
+- a late arrival: the current turning up drowsy and behind schedule, out of step with the rest of the evening
+- a polite interruption: the current breaking off mid-beat when something ordinary and local cuts quietly across it
+- a small offering: the current presenting itself as a modest, unasked-for comfort or curiosity left within easy reach
+- an earnest mimicry: something ordinary at this place trying—slightly clumsily—to imitate the current's shape or tempo
+- a quiet refusal: one small local thing stubbornly declining to go along with the current's push
+- two currents colliding: two of today's currents brushing against each other in one spot and making an unexpected third texture
+- a borrowed season: the current slipping into the warmth, chill, scent, or feel of a different time of year altogether
+- a decoy: the current announcing itself lightly in one sense while its real, softer pull hides in another
+- a gentle parody: the current played back in a faintly crooked, absurd, or dryly comic key
+- a stray side-effect: leaving the main sweep of the current alone and following only one odd minor detail it brushed past
+- a pause held too long: the breath right before or right after the current turns, stretched wide enough to step inside
+- a small trade: the place giving up one familiar minor habit for the night in exchange for the current's texture
+- the underside: turning the current over to show the quiet, unlooked-at half that sat beneath the visible day
+- a scattering: a tightly held current loosening its grip and drifting apart into separate, harmless little pieces
+- a mishearing: the place catching only half of the current—as if muffled through water or wall—and making its own charmingly crooked sense of it
+- a sense-swap: a bustling or visual current arriving purely as warmth, scent, weight, or hush—or a quiet one turning unexpectedly vivid
+- a truce: two rubbing or competing edges of the current laying their friction down to rest side by side
+- a mirror-skew: the current reflected back slightly reversed, doubled, or bent as if seen through uneven dark water
+- a soft hand-off: the current passing lazily from one ordinary thing in the place to the next, changing a little each time
+- an unlikely pairing: two ordinary things in the place that rarely have business together temporarily caught up with one another
+- an unfinished errand: something set halfway along by the current and simply left where it stopped, waiting to see if anyone notices
+
+### 9.3. Tempers for one happening a night (fallback F1) — 32 entries
+
+- an ordinary homely quirk: something that belongs to the place slipping slightly out of its usual habit
+- a passing wild creature or growing thing: something small, alive, and busy about its own unhurried business
+- a small comic snag: a harmless, faintly ridiculous tangle or hitch with no real stakes
+- a pocket of warmth or comfort: an unexpected patch of ease, softness, or lingering warmth to sink into
+- a found curio: a small, unfamiliar thing turned up where it was not before, ready to be nudged, sniffed, or kept
+- a quiet strangeness: something subtly off-kilter and dusk-lit that asks no alarm and offers no explanation
+- a brief, unasked-for beauty: a small passing loveliness of colour, sheen, or stillness that expects nothing back
+- a mild nuisance: something slightly stubborn, in the way, or fidgety—annoying enough to notice, harmless enough to laugh at
+- a drowsy lull: a heavy-lidded hush where everything slows down and invites resting rather than investigating
+- a playful invitation: something bobbing, skittering, or answering back as if daring a passing creature to poke at it
+- a harmless bluff: something that looks grand or portentous for half a breath before turning out to be tiny and completely ordinary
+- a dry, understated absurdity: one small detail behaving with complete solemnity while making no practical sense
+- a tactile curiosity: an unusual texture—velvety, slick, springy, crumbly, or cool—begging to be touched or tested
+- a stray, accidental tune: a soft unintentional melody or gentle clatter made by ordinary local things tapping, dripping, or knocking together
+- a tender small shelter: a tucked-in nook or soft cover that feels briefly private, safe, and made for curling up
+- a wistful leftover: a weathered, half-forgotten trace of an earlier season or passerby, gentle and slightly bittersweet
+- a brisk refreshment: a clean wash of coolness, crisp scent, or fresh movement that wakes the senses without startling them
+- a gothy dusk flourish: something darkly lush, velvety, or faintly uncanny—beautiful in a shadowy, nocturnal way without malice
+- a quietly alien marvel: a brief detail that feels as though it wandered in from a different sky or deep entirely, calm and untroubled
+- a small everyday mix-up: a tiny, low-stakes oddity—something nudged out of place, half-done, or swapped with no grand meaning behind it
+- an easy-company draw: something gentle and roomy enough that creatures meeting beside it naturally fall into quiet parallel noticing
+- a stubborn little knot: something wedged, oddly balanced, or tucked just out of easy reach that rewards patience or sideways cleverness
+- a sudden lightness: a fizzy, buoyant shift—lift, scatter, bubbles, or bright glint—that makes the place feel briefly weightless
+- a slow, patient unfolding: something unhurriedly shifting right in front of anyone willing to stay still long enough to watch
+- a soft, lived-in mess: harmless scatter—shed bits, drifted scraps, stirred silt, or tumbled odds and ends—making the place feel warmly untidy
+- a clean, solitary breather: a wide, uncluttered space where nothing asks for attention and being alone feels easy
+- a deep, solemn hush: a weighty, unhurried quiet—old and cool as deep water or weathered stone—without any edge of threat
+- a quiet weariness: something drooping, spent, or settling down after its own long stretch, asking only gentle company or none
+- a small windfall: something pleasant, useful, or faintly sweet drifting right into reach by sheer luck
+- a bashful retreat: something small and half-seen ducking politely out of sight the moment attention turns its way, leaving a funny little trace
+- a quiet tenderness: something small looking briefly fragile, sheltering, or gently leaned against another thing, inviting soft handling
+- a small generous abundance: slightly too much of one ordinary local good thing—softness, drift, scent, or shelter—spilling gently over
+
+### 9.4. Proposed fourth list: Sensory doorways for a happening (`prompts/roles/diviner-job.md`) — 30 entries
+
+**Where it sits:** Rolled by code for one fresh happening per night (or one distinct doorway for each fresh happening) and handed to the Diviner as what a creature's body meets first in `what_begins` and `how_it_can_be_sensed`. Breaks Gemma's glowing-light / low-hum default without adding schema fields or extra calls, and keeps sight as one sense among many from The Deep to The Toolshed.
+
+- a patch of unexpected warmth: felt first against skin, fur, paw, or limb before anything is seen
+- a clean pocket of coolness: a crisp drop in temperature that sharpens the air or water around you
+- a warm-and-cool boundary: two distinct temperatures sitting right beside one another with a clear edge between them
+- a faint earthy or mineral tang: a quiet taste or scent rising from damp stone, silt, bark, or soil
+- a sweet or green trace on the drift: a mild, pleasant smell of plant, sap, fruit, or moss carried from nearby
+- a clean tang of shifting weather or fresh water: the crisp scent or taste of rain, thaw, or a fresh seep arriving before anything shows
+- a sudden hush: ordinary background noises dropping away for a beat until the quiet itself feels noticeable
+- a soft muffling: nearby sounds and edges turning velvety and cushioned, as if wrapped in moss or mist
+- a tiny, uneven tap or click: a small dry or hollow sound that pauses whenever you lean closer
+- a light rustle or graze: the soft sound and brush of small things shifting past one another
+- a resonant hollowness: an ordinary surface answering a small nudge with a deeper, fuller tone than expected
+- a faint tremor underfoot or under-body: a tiny vibration felt through boards, rock, branch, or silt rather than heard
+- a gentle tug or push: a mild drift of air or water leaning sideways against your balance
+- a brief buoyancy or lightness: a pleasant easing of weight—fur lifting, water holding higher, footing turning springy
+- an unexpected texture on first touch: something velvety, slick, crumbly, or springy right where a paw, nose, or tentacle lands
+- a soft, harmless cling: something lightly catching at fur, whisker, or filament without ever trapping it
+- fine dampness beading on the surface: tiny cool drops gathering out of nowhere on skin, coat, wood, or stone
+- a faint static prickle: a curious, non-alarming tickle along whiskers, gills, fur, or edges
+- a slow, lazy sway: small loose things around you leaning gently together in an unhurried lean
+- a sudden stillness in what usually moves: ripples, fronds, drafts, or drifting kelp pausing flat all at once
+- a fine scatter drifting downward: tiny harmless specks—drops, petals, needles, or silt-flakes—settling from above
+- a slow, buoyant rising: stray bubbles, fluff, motes, or tiny bits floating upward against expectation
+- a small, unhurried trail: a faint track of dampness, scent, warmth, or disturbed silt leading a few paces onward
+- a sudden pocket of clarity: dim air or cloudy water turning unusually clear and sharp for a span
+- a tiny peripheral stir: something small moving only at the edge of notice, going still the moment you look straight at it
+- a dull, skewed reflection: a pale mirror-glint on water, glass, or wet surface showing something slightly askew
+- a deepening shadow: a patch of darkness that looks softer, thicker, or oddly shaped beside its neighbours
+- a muted wash of stray colour: a faint tint—rose, moss, amber, indigo, or teal—resting gently where it does not usually sit
+- a single pinpoint glint: one tiny bead of caught twilight or deep-glow winking once and waiting
+- a gentle sense of roominess: the air or water feeling subtly wider, looser, and less crowded around you
+
+### 9.5. Pruning notes (dropped candidates)
+
+- **Gravity-well triggers:** Dropped *balancing small stones* and *roots working around a buried stone* (List 1), *a gathering* and *a shared secret* (List 2), and *a soft, odd radiance* (List 3), plus *"rhythm"* and *"humming"* from List 3's sound entry—to avoid pulling Gemma back into neat alignments, heavy-stone strain, synchronized correspondence, or light/hum defaults.
+- **Place-locked items:** Dropped *a smoky or resinous drift* (fails in The Deep) and generalized *condensation on cool glass* → *dew gathering on a cool surface* so it doesn't pull toward The Study window.
+- **Overlapping near-duplicates:** Consolidated *sorting a jar*, *rearranging a shelf*, and *fussing over a nest* into *a household chore* and *rummaging through an old coat or satchel*; dropped *a counterweight* (overlapped *inversion*), *a stray souvenir* (overlapped List 3's *found curio*), *a clumsy bit of slapstick* (overlapped *a small comic snag*), and *a mischievous echo* (overlapped *a playful invitation*, replaced with *a small windfall*).
+
+### 9.6. Gemini sign-off on §7, §7.5, §7.6 & `seed.md` phenomena
+
+- **Applied polishes:**
+  - `prompts/venus-currents.md` (Layer 2): removed the stray lakeside-creature reference (`"that a creature at the lakeside could put a paw on"` → `"something living, weathered, or homely—wood, water, cloth, small wild things, or weather"`) and tightened the repeated `"friend"` in the `name` bullet.
+  - `world/worldbuilding/seed.md` (§5, The Dock): smoothed `"plays, held to an ear, the weather from somewhere else"` → `"plays weather from somewhere else when held close"`.
+- **Approved as written:** §7.3 (`prompts/roles/diviner-job.md`), §7.4 (`prompts/block-text.toml` `carried_unlinked_*`), §7.5 (`places_glimpse_heading`), and the rest of the new `seed.md` §4–§5 phenomena.
