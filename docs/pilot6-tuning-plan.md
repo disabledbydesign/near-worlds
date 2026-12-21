@@ -585,6 +585,7 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 
 **Open, for the Human**
 - ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, reviewed by Gemini).
+- Emerging themes as a further promotion step (the Human's idea): a theme that holds across many nights could become something new in the world (a place, a newcomer, a role, a rare happening). World Pass 2 already has `world_proposals` (new_place, newcomer_sheet, rare_happening, happening_turn), but nothing links a proposal to a mature theme. How it resurfaces is undecided.
 - Gemini's proposed fourth list, sensory doorways (§9.4): try it as a rolled trial once the tellings and approaches trials are read.
 - Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
 - Geometry and steering research (KV-cache detection, control vectors): captured in Controlled Drift as a parked task, not yet linked to a project (no keyboard-pet project there yet); the Human's Liberation Labs notes from the Mac.
