@@ -517,7 +517,7 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
 
 
 def notes_schema(note_ids: list[str]) -> dict:
-    """``world_developing_notes``: append_experience, start, promote and set_status (IDs from the supplied notes)."""
+    """``world_developing_notes`` in reply order: promote, append_experience, start and set_status (IDs from the supplied notes)."""
     experiences = vgrowth.experiences_schema()
     start = {"type": "object", "properties": {"text": {"type": "string"}, "experiences_append": experiences},
              "required": ["text", "experiences_append"], "additionalProperties": False}
@@ -529,11 +529,13 @@ def notes_schema(note_ids: list[str]) -> dict:
     promote = {"type": "object", "properties": {"id": ident, "text": {"type": "string"}},
                "required": ["id", "text"], "additionalProperties": False}
     closed = {"type": "array", "maxItems": 0}
-    props = {"append_experience": {"type": "array", "items": append} if note_ids else closed,
+    # `promote` is written first, so a ready note's whole trail is weighed before tonight's moments.
+    # Code still applies append_experience before promote (see apply_notes_ops and promoted_themes).
+    props = {"promote": {"type": "array", "items": promote} if note_ids else closed,
+             "append_experience": {"type": "array", "items": append} if note_ids else closed,
              "start": {"type": "array", "items": start},
-             "promote": {"type": "array", "items": promote} if note_ids else closed,
              "set_status": {"type": "array", "items": status} if note_ids else closed}
-    return {"type": "object", "properties": props, "required": list(NOTE_OPERATIONS), "additionalProperties": False}
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
 def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] | None = None) -> dict:
@@ -726,6 +728,11 @@ class WorldPasses:
             lines.extend(self._evidence_lines(item))
         return "\n".join(lines) + self._cue(len(items), soft)
 
+    def _promote_cue(self) -> str:
+        """The calm review cue above the notes, only when an active note already carries the ready mark."""
+        ready = any(ready_count(note) is not None for note in active_notes(self.dev_notes))
+        return self.labels["promote_review_cue"] + "\n\n" if ready else ""
+
     def _notes_listing(self) -> str:
         notes = active_notes(self.dev_notes)
         if not notes:
@@ -828,7 +835,7 @@ class WorldPasses:
             + json.dumps(standing, ensure_ascii=False, indent=2),
             *handoff,
             self.labels["mysteries_heading"] + "\n\n" + self._numbered(self.mysteries, SOFT_OPEN_MYSTERIES),
-            self.labels["world_developing_notes_heading"] + "\n\n" + self._notes_listing(),
+            self.labels["world_developing_notes_heading"] + "\n\n" + self._promote_cue() + self._notes_listing(),
             self.labels["themes_heading"] + "\n\n" + themes,
             self.labels["signal_heading"] + "\n\n" + self.labels["signal_intro"] + "\n\n"
             + json.dumps(self.signal, ensure_ascii=False, indent=2),

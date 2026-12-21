@@ -159,7 +159,8 @@ def test_growth_prompt_carries_the_three_note_operations():
     assert "**`developing_notes`** (`append_experience`, `start`, `promote`, `set_status`)" in prompt
     assert "(`append`, `revise`): Your private working notes" not in prompt
     assert "developing_notes.revise" not in prompt and "Quieting a note (`revise`" not in prompt
-    assert '"developing_notes":{"append_experience":[],"start":[],"promote":[],"set_status":[]}' in prompt
+    # Pilot 7 prep: the empty example follows the schema, which now writes `promote` first.
+    assert '"developing_notes":{"promote":[],"append_experience":[],"start":[],"set_status":[]}' in prompt
     assert '"developing_notes":{"append":[],"revise":[]}' not in prompt
     assert "8 `world_knowledge`" not in prompt
 
@@ -549,6 +550,7 @@ def _section_10_blocks() -> list[str]:
 
 
 def test_section_10_examples_remain_after_promotion_review_update():
+    import re
     root = Path(__file__).resolve().parent.parent / "prompts"
     blocks = _section_10_blocks()
     assert len(blocks) == 11
@@ -561,13 +563,17 @@ def test_section_10_examples_remain_after_promotion_review_update():
     expected_promote_example = expected_promote_example.replace(
         '"world_developing_notes":{"start":[],"append_experience":[]',
         '"world_developing_notes":{"append_experience":[],"start":[]')
+    # Pilot 7 prep: the examples follow the schema, which now writes `promote` first.
+    expected_promote_example = re.sub(
+        r'"world_developing_notes":\{("append_experience":\[.*?\],"start":\[\]),("promote":\[.*?\])(?=,"set_status")',
+        r'"world_developing_notes":{\2,\1', expected_promote_example)
     assert expected_promote_example in world
     for index, lines in ((5, world), (9, resident)):
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)
     assert any("(`append_experience`, `start`, `promote`, `set_status`)" in line for line in world)
     first = next(line for line in world if '"open_mysteries":{"append":[{"question":' in line)
-    assert '"world_developing_notes":{"append_experience":[' in first and '"start":[],"promote":[],"set_status":[]}' in first
+    assert '"world_developing_notes":{"promote":[],"append_experience":[' in first and '"start":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
 
@@ -589,6 +595,9 @@ def test_section_22_2_mystery_retry_and_example_remain_verbatim():
     assert replaced_bullet not in prompt.splitlines()
     example = re.sub(rb'"world_developing_notes":\{"start":\[\],("append_experience":\[.*?\])(?=,"promote")',
                      rb'"world_developing_notes":{\1,"start":[]', example)
+    # Pilot 7 prep: the examples follow the schema, which now writes `promote` first.
+    example = re.sub(rb'"world_developing_notes":\{("append_experience":\[.*?\],"start":\[\]),("promote":\[.*?\])(?=,"set_status")',
+                     rb'"world_developing_notes":{\2,\1', example)
     assert prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0] == example
 
 
@@ -837,6 +846,9 @@ def test_section_18_resident_prompt_matches_approved_blocks():
         if block.lstrip().startswith('{"set_aside":'):
             old_example = json.loads(block)
             order = ("set_aside", "developing_notes", *(key for key in old_example if key not in {"set_aside", "developing_notes"}))
+            # Pilot 7 prep: the empty example follows the schema, which now writes `promote` first.
+            notes = old_example["developing_notes"]
+            old_example["developing_notes"] = {"promote": notes["promote"], **{k: v for k, v in notes.items() if k != "promote"}}
             block = json.dumps({key: old_example[key] for key in order}, separators=(",", ":"))
         assert block.strip() in prompt
     for key, value in tomllib.loads(blocks(section_1, "toml")[0] + blocks(section_2, "toml")[0]).items():

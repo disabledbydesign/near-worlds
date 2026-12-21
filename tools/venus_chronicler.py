@@ -3190,7 +3190,9 @@ def run_chronicler(
         recall_previews = vnotes.recall_matches(private_notes, resident=res_id, recalled_episode_ids=recalled_ids)
         active_notes = vnotes.with_ready_marks(vnotes.active_notes(private_notes), block_text["chronicler"]["note_ready_mark"],
                                                block_text["chronicler"]["note_ready_mark_world_hunch"])
-        growth_prompt += "\n\n## Your private active developing notes\n" + json.dumps(
+        # A calm cue to read a ready note's trail first, only when one already carries the ready mark.
+        promote_cue = vnotes.review_cue(active_notes, block_text["chronicler"]["promote_review_cue"] + "\n")
+        growth_prompt += "\n\n## Your private active developing notes\n" + promote_cue + json.dumps(
             [vctx.chronicler_evidence_item(evidence_ctx, note) for note in active_notes], ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Active note soft guides\n" + json.dumps(vnotes.soft_guides(private_notes), ensure_ascii=False, indent=1)
         growth_prompt += "\n\n## Quiet notes linked to recalled episodes\n" + json.dumps(recall_previews, ensure_ascii=False, indent=1)

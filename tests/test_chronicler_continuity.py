@@ -946,8 +946,11 @@ def test_full_pipeline_promotes_a_ready_resident_note(tmp_path, tag, field):
                                    story_dir=story, apply=True, no_embed=True, caller=caller, verbose=False)
     assert result["validation"]["passed"] and result["mode"] == "applied"
     notes_input = seen["chronicler.resident.cat"].split("## Your private active developing notes\n", 1)[1].split("\n\n## ", 1)[0]
-    shown = json.loads(notes_input)
     labels = vctx.load_block_text()["chronicler"]
+    # A ready note brings the calm review cue, directly above the notes list.
+    cue_line, notes_input = notes_input.split("\n", 1)
+    assert cue_line == labels["promote_review_cue"]
+    shown = json.loads(notes_input)
     mark = labels["note_ready_mark_world_hunch" if tag == "world_hunch" else "note_ready_mark"]
     assert shown[0] == {"id": "note-001", "ready_mark": mark.format(count=2),
                         **{k: v for k, v in ready.items() if k != "id"}}
