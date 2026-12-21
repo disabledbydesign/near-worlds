@@ -878,7 +878,7 @@ def test_world_promote_validation_readiness_and_conflicts():
     assert vworld.apply_notes_ops(notes, legacy["world_developing_notes"]) == vworld.normalize_notes(notes)
     # The schema offers promote for supplied IDs and closes it when there are no active notes.
     schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-003"])["properties"]["world_developing_notes"]
-    order = ["append_experience", "start", "promote", "set_status"]
+    order = ["promote", "append_experience", "start", "set_status"]
     assert schema["required"] == order
     assert list(schema["properties"]) == order
     assert schema["properties"]["promote"]["items"]["properties"]["id"]["enum"] == ["wnote-003"]
@@ -919,6 +919,42 @@ def test_world_ready_mark_in_input_and_preview():
     assert shown["wnote-004"]["ready_mark"] == "[eligible to review for promotion — 3 episodes]"
     assert preview["emerging_themes_after_this_episode"] == [
         {"text": "Glass and water keep answering.", "experiences": three_sources(1, 2, 3)}]
+
+
+def test_world_append_still_applies_before_promote_in_the_new_reply_order():
+    """Pass 2 now writes promote first; the append still lands first and counts toward readiness."""
+    schema = vworld.growth_schema(has_mysteries=False, has_themes=False, note_ids=["wnote-004"])
+    ops = {key: [] for key in schema["properties"]["world_developing_notes"]["properties"]}
+    ops["promote"] = [{"id": "wnote-004", "text": "Reeds lean toward the house."}]
+    ops["append_experience"] = [{"id": "wnote-004", "experiences_append": source("episode-004", "The reeds leaned again.")}]
+    assert list(ops) == ["promote", "append_experience", "start", "set_status"]
+    reply = empty_growth()
+    reply["world_developing_notes"] = ops
+    visible = {"episode-002", "episode-003", "episode-004"}
+    assert vworld.validate_growth_reply(reply, [], [], visible, vchron._check_story_dates, notes=[TWO_NOTE]) == []
+    themes = vworld.promoted_themes([TWO_NOTE], ops)
+    assert themes == [{"text": "Reeds lean toward the house.",
+                       "experiences": three_sources(2, 3) + source("episode-004", "The reeds leaned again.")}]
+    after = vworld.apply_notes_ops([TWO_NOTE], ops)
+    assert after[0]["status"] == "quiet" and after[0]["experiences"] == themes[0]["experiences"]
+
+
+def test_world_promote_review_cue_only_when_a_note_is_ready():
+    labels = vctx.load_block_text()["world_passes"]
+    cue = labels["promote_review_cue"]
+    assert cue.startswith("A developing note below has gathered enough dusks to become one of the world's themes")
+
+    def notes_section(notes):
+        passes = make_passes(episode=5, world_state={"world_developing_notes": notes})
+        system = passes.growth_messages(passes.record_preview(passes.empty_record()))[0]["content"]
+        return system.split(labels["world_developing_notes_heading"] + "\n\n", 1)[1].split("\n\n" + labels["themes_heading"], 1)[0]
+
+    ready = notes_section([TWO_NOTE, READY_NOTE, QUIET_NOTE])
+    assert ready.startswith(cue + "\n\n- wnote-004: Reeds leaned toward the house.")
+    assert ready.count(cue) == 1
+    assert cue not in notes_section([TWO_NOTE, QUIET_NOTE])
+    assert cue not in notes_section([{**READY_NOTE, "status": "quiet"}])  # a quiet note is not ready
+    assert notes_section([]) == labels["none_yet"]
 
 
 def test_world_promote_applies_through_a_full_run(sandbox):

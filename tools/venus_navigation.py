@@ -34,8 +34,8 @@ def interpret_opening(caller: Callable, *, resident_id: str, intention: str,
 
 
 def opening_for_continuation(reply: dict, origin: str | None, destination: str | None) -> dict:
-    """Keep a stayer's raw gesture in the saved Opening only."""
-    if origin is not None and origin == destination and reply.get("parting_gesture") is not None:
+    """Keep the raw gesture of a stayer, or of a resident with no known origin, in the saved Opening only."""
+    if (origin is None or origin == destination) and reply.get("parting_gesture") is not None:
         return {**reply, "parting_gesture": None}
     return reply
 

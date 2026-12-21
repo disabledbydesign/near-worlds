@@ -270,11 +270,15 @@ def test_links_follow_merges_and_require_clear_embedding_matches(tmp_path):
     wb, _ = _copy_world_sandbox(tmp_path)
     places = replay.vctx.load_places(wb)
     tonight = "episode-002"
-    entries = [{"id": "merged", "active": False, "merged_into": "one"},
+    # The carried happening follows its merge to "three", which it then claims, so only "one" and "two"
+    # reach the embedding tie-break for the new happening.
+    entries = [{"id": "merged", "active": False, "merged_into": "three"},
                {"id": "ended", "active": False},
                {"id": "one", "text": "A current stirred under a board.", "active": True,
                 "where": [{"type": "place", "id": "The Dock"}], "experiences": source(tonight)},
                {"id": "two", "text": "A nail ticked.", "active": True,
+                "where": [{"type": "place", "id": "The Dock"}], "experiences": source(tonight)},
+               {"id": "three", "text": "A stir kept moving under the boards.", "active": True,
                 "where": [{"type": "place", "id": "The Dock"}], "experiences": source(tonight)}]
     happenings = [_happening("A current", "The Dock"),
                   _happening("Still stirring", "The Dock") | {"world_entry_id": "merged", "carried_from": 1},
@@ -286,7 +290,7 @@ def test_links_follow_merges_and_require_clear_embedding_matches(tmp_path):
             return [[1, 0], [0.85, 0.5268], [0.62, 0.7846]]
 
     linked, audit = replay.carry.link_entries(happenings, {}, entries, places, {}, tonight, Embedder())
-    assert [item["world_entry_id"] for item in linked] == ["one", "one", None]
+    assert [item["world_entry_id"] for item in linked] == ["one", "three", None]
     assert [item["reason"] for item in audit] == ["embedding_match", "followed_merge", "entry_ended"]
     assert audit[0]["scores"] == pytest.approx({"one": 0.85, "two": 0.62}, abs=0.0001)
     linked, audit = replay.carry.link_entries(happenings[:1], {}, entries, places, {}, tonight)
@@ -306,3 +310,80 @@ def test_an_entry_at_the_happenings_own_place_outranks_its_wider_reach(tmp_path)
     assert linked[0]["world_entry_id"] == "forest" and audit[0]["candidates"] == ["forest"]
     assert replay.carry.sensed_text(mist) == "Mist hung between trunks."
     assert replay.carry.sensed_text(mist | {"where": "The Grotto"}) == "Mist hung between trunks. Fog touched the boards."
+
+
+# ---- p6-a2b Episode 4: claimed entries, entries written tonight, and what_begins in the tie-break ----
+
+class _NoEmbedder:
+    def embed(self, texts, *, use_cache):
+        raise AssertionError("no embedding tie-break expected")
+
+
+def _dock_entry(ident, text, *experiences, history=()):
+    return {"id": ident, "text": text, "active": True, "kind": "phenomenon",
+            "where": [{"type": "place", "id": "The Dock"}], "experiences": [e for exp in experiences for e in exp],
+            "history": list(history)}
+
+
+def test_an_entry_kept_by_a_carried_happening_is_no_candidate_for_a_new_one(tmp_path):
+    wb, _ = _copy_world_sandbox(tmp_path)
+    places = replay.vctx.load_places(wb)
+    tonight = "episode-004"
+    entries = [_dock_entry("we-005", "Heavy silt settled under the boards.", source("episode-003"), source(tonight)),
+               _dock_entry("we-007", "Stones tightened against each other.", source(tonight))]
+    silt = _happening("The settling of the heavy silt", "The Dock") | {
+        "id": "episode-003/happening-1", "world_entry_id": "we-005", "carried_from": 3}
+    stones = _happening("The tightening of the stones", "The Dock") | {"id": "episode-004/happening-1"}
+    # The new happening is listed first: the carried one still claims its entry before it is matched.
+    for order in ([stones, silt], [silt, stones]):
+        linked, audit = replay.carry.link_entries(order, {}, entries, places, {}, tonight, _NoEmbedder())
+        assert [item["name"] for item in linked] == [item["name"] for item in order]
+        links = {item["name"]: item["world_entry_id"] for item in linked}
+        assert links == {silt["name"]: "we-005", stones["name"]: "we-007"}
+        decisions = {item["name"]: item for item in audit}
+        assert decisions[silt["name"]]["reason"] == "kept" and decisions[silt["name"]]["previous"] == "we-005"
+        assert decisions[stones["name"]]["reason"] == "only_candidate"
+        assert decisions[stones["name"]]["candidates"] == ["we-007"]
+        assert set(decisions[stones["name"]]) == {"happening_id", "name", "previous", "world_entry_id",
+                                                 "reason", "candidates", "scores"}
+
+
+def test_an_entry_written_tonight_outranks_an_older_one_the_night_only_touched(tmp_path):
+    wb, _ = _copy_world_sandbox(tmp_path)
+    places = replay.vctx.load_places(wb)
+    tonight = "episode-004"
+    entries = [_dock_entry("we-002", "Dew gathered on the boards.", source("episode-001"), source(tonight)),
+               _dock_entry("we-008", "Dew was swept off the boards in arcs.", source(tonight))]
+    dew = _happening("The sweeping of the dew", "The Dock")
+    linked, audit = replay.carry.link_entries([dew], {}, entries, places, {}, tonight, _NoEmbedder())
+    assert linked[0]["world_entry_id"] == "we-008"
+    assert audit[0]["reason"] == "only_new_candidate"
+    assert audit[0]["candidates"] == ["we-002", "we-008"] and audit[0]["scores"] == {}
+    # An older entry revised tonight still counts as older: its earlier trail sits in its history.
+    revised = _dock_entry("we-002", "Dew lay heavier on the boards.", source(tonight), history=[
+        {"text": "Dew gathered on the boards.", "where": [], "experiences": source("episode-001"), "episode_id": tonight}])
+    linked, audit = replay.carry.link_entries([dew], {}, [revised, entries[1]], places, {}, tonight, _NoEmbedder())
+    assert linked[0]["world_entry_id"] == "we-008" and audit[0]["reason"] == "only_new_candidate"
+
+
+def test_several_new_entries_go_to_embeddings_among_the_new_ones_with_what_begins(tmp_path):
+    wb, _ = _copy_world_sandbox(tmp_path)
+    places = replay.vctx.load_places(wb)
+    tonight = "episode-004"
+    entries = [_dock_entry("we-002", "Dew gathered on the boards.", source("episode-001"), source(tonight)),
+               _dock_entry("we-008", "Dew was swept off the boards in arcs.", source(tonight)),
+               _dock_entry("we-009", "A rope creaked at the post.", source(tonight))]
+    dew = _happening("The sweeping of the dew", "The Dock", "Wet arcs shone on the planks.")
+    seen = []
+
+    class Embedder:
+        def embed(self, texts, *, use_cache):
+            seen.append(list(texts))
+            return [[1, 0], [0.9, 0.4359], [0.5, 0.866]]
+
+    linked, audit = replay.carry.link_entries([dew], {}, entries, places, {}, tonight, Embedder())
+    assert seen[0][1:] == ["Dew was swept off the boards in arcs.", "A rope creaked at the post."]
+    assert dew["what_begins"] in seen[0][0] and "Wet arcs shone on the planks." in seen[0][0]
+    assert linked[0]["world_entry_id"] == "we-008" and audit[0]["reason"] == "embedding_match"
+    assert audit[0]["candidates"] == ["we-002", "we-008", "we-009"]
+    assert set(audit[0]["scores"]) == {"we-008", "we-009"}

@@ -40,7 +40,7 @@ def _experience_schema() -> dict:
 
 
 def edit_schema() -> dict:
-    """Schema for the note operations: append_experience, start, promote and set_status."""
+    """Schema for the note operations, in reply order: promote, append_experience, start and set_status."""
     fields = {"type": "array", "items": {"type": "string", "enum": sorted(FIELDS)}, "minItems": 1, "uniqueItems": True}
     residents = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     experiences = {"type": "array", "items": _experience_schema(), "minItems": 1}
@@ -55,11 +55,13 @@ def edit_schema() -> dict:
               "required": ["id", "status"], "additionalProperties": False}
     promote = {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}},
                "required": ["id", "text"], "additionalProperties": False}
-    return {"type": "object", "properties": {"append_experience": {"type": "array", "items": append},
-                                                "start": {"type": "array", "items": start},
-                                                "promote": {"type": "array", "items": promote},
-                                                "set_status": {"type": "array", "items": status}},
-            "required": list(OPERATIONS), "additionalProperties": False}
+    # `promote` is written first, so a ready note's whole trail is weighed before tonight's moments.
+    # Code still applies append_experience before promote (see apply_edits_with_promotions).
+    properties = {"promote": {"type": "array", "items": promote},
+                  "append_experience": {"type": "array", "items": append},
+                  "start": {"type": "array", "items": start},
+                  "set_status": {"type": "array", "items": status}}
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
 def distinct_episodes(note: dict) -> list[str]:
@@ -103,6 +105,11 @@ def with_ready_marks(notes: list[dict], mark: str, world_hunch_mark: str) -> lis
         marked.update({key: copy.deepcopy(value) for key, value in note.items() if key not in marked})
         out.append(marked)
     return out
+
+
+def review_cue(marked_notes: list[dict], cue: str) -> str:
+    """``cue`` when a note from ``with_ready_marks`` carries a ready mark, else nothing; readiness is not re-judged."""
+    return cue if any(isinstance(note, dict) and "ready_mark" in note for note in marked_notes) else ""
 
 
 def search_schema() -> dict:

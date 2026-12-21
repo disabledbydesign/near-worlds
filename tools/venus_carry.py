@@ -272,9 +272,29 @@ def active_entry_link(entry_id, entries: dict) -> tuple[str | None, str]:
     return None, "entry_ended"
 
 
+def _created_this_episode(entry: dict, episode_id: str) -> bool:
+    """Whether every experience the entry has carried, including revised-away ones, is from this episode."""
+    experiences = [*(entry.get("experiences") or []),
+                   *(exp for old in entry.get("history") or [] for exp in (old.get("experiences") or old.get("fade") or []))]
+    cited = {exp.get("episode_id") for exp in experiences if isinstance(exp, dict) and exp.get("episode_id")}
+    return cited == {episode_id}
+
+
+def _embedding_text(happening: dict) -> str:
+    """The happening's opening line and how it is sensed, for an embedding tie-break."""
+    parts = [(happening.get("what_begins") or "").strip(), sensed_text(happening)]
+    return " ".join(dict.fromkeys(part for part in parts if part))
+
+
 def link_entries(happenings: list[dict], endings: dict, entries: list[dict], places: dict,
                  resident_places: dict, episode_id: str, embedder=None) -> tuple[list[dict], list[dict]]:
-    """Link played happenings against the final, applied-world entries."""
+    """Link played happenings against the final, applied-world entries.
+
+    Happenings that continue an entry (carried or returning, through ``previous``) are
+    resolved first, and the entries they keep are no candidate for any other happening.
+    Among a new happening's candidates, entries created this episode come before older
+    ones. The output keeps the input order.
+    """
     entries_by_id = {entry["id"]: entry for entry in entries}
     anchors = {}
     for entry in active_world_entries(entries):
@@ -282,48 +302,67 @@ def link_entries(happenings: list[dict], endings: dict, entries: list[dict], pla
             matches, _ = vreach.expand_anchors(entry.get("where") or [], places, resident_places)
             anchors[entry["id"]] = {match["place"] for match in matches}
     threshold = config.world_entries_settings()["returning_thread_match_threshold"]
-    linked, decisions = [], []
-    for happening in happenings:
+
+    def previous_of(happening: dict):
         thread = happening.get("returning_thread") or {}
-        previous = happening.get("world_entry_id") or thread.get("entry_id")
+        return happening.get("world_entry_id") or thread.get("entry_id")
+
+    results: dict[int, tuple[dict, dict]] = {}
+    claimed: set[str] = set()
+    for index, happening in enumerate(happenings):
+        previous = previous_of(happening)
+        if not previous:
+            continue
+        entry_id, reason = active_entry_link(previous, entries_by_id)
+        if entry_id:
+            claimed.add(entry_id)
+        results[index] = ({**happening, "world_entry_id": entry_id},
+                          {"happening_id": happening.get("id"), "name": happening["name"], "previous": previous,
+                           "world_entry_id": entry_id, "reason": reason, "candidates": [], "scores": {}})
+    open_anchors = {key: reached for key, reached in anchors.items() if key not in claimed}
+    for index, happening in enumerate(happenings):
+        if index in results:
+            continue
         scores = {}
-        candidates = []
-        if previous:
-            entry_id, reason = active_entry_link(previous, entries_by_id)
-        else:
-            ending = endings.get(happening["name"], {})
-            resumed = _resumed(happening, ending, places)
-            cues = [*(happening.get("how_it_can_be_sensed") or []), *resumed["how_it_can_be_sensed"]]
-            footprint = {happening["where"], resumed["where"], *(
-                cue["from"] for cue in vreach.expand_sensing(cues, places))}
-            # An entry at the happening's own place outranks one its wider reach merely touches.
-            centers = {happening["where"], resumed["where"]}
-            candidates = ([key for key, reached in anchors.items() if reached & centers]
-                          or [key for key, reached in anchors.items() if reached & footprint])
-            entry_id, reason = None, "no_candidate"
-            if len(candidates) == 1:
-                entry_id, reason = candidates[0], "only_candidate"
-            elif candidates:
-                reason = "ambiguous_without_embeddings"
-                if embedder is not None:
-                    reason = "embedding_unavailable"
-                    try:
-                        vectors = embedder.embed([sensed_text(happening),
-                                                  *(entries_by_id[key]["text"] for key in candidates)],
-                                                 use_cache=False)
-                        if len(vectors) == len(candidates) + 1:
-                            scores = {key: cosine_similarity(vectors[0], vector)
-                                      for key, vector in zip(candidates, vectors[1:])}
-                            best, runner_up, *_ = sorted(scores, key=scores.get, reverse=True)
-                            reason = "embedding_match_uncertain"
-                            if scores[best] >= threshold and scores[best] - scores[runner_up] >= 0.03:
-                                entry_id, reason = best, "embedding_match"
-                    except (RuntimeError, OSError, ValueError):
-                        pass
-        linked.append({**happening, "world_entry_id": entry_id})
-        decisions.append({"happening_id": happening.get("id"), "name": happening["name"], "previous": previous,
-                          "world_entry_id": entry_id, "reason": reason, "candidates": candidates, "scores": scores})
-    return linked, decisions
+        ending = endings.get(happening["name"], {})
+        resumed = _resumed(happening, ending, places)
+        cues = [*(happening.get("how_it_can_be_sensed") or []), *resumed["how_it_can_be_sensed"]]
+        footprint = {happening["where"], resumed["where"], *(
+            cue["from"] for cue in vreach.expand_sensing(cues, places))}
+        # An entry at the happening's own place outranks one its wider reach merely touches.
+        centers = {happening["where"], resumed["where"]}
+        candidates = ([key for key, reached in open_anchors.items() if reached & centers]
+                      or [key for key, reached in open_anchors.items() if reached & footprint])
+        # An entry written this episode outranks an older one the episode only touched.
+        fresh = [key for key in candidates if _created_this_episode(entries_by_id[key], episode_id)]
+        contenders = fresh or candidates
+        entry_id, reason = None, "no_candidate"
+        if len(candidates) == 1:
+            entry_id, reason = candidates[0], "only_candidate"
+        elif len(fresh) == 1:
+            entry_id, reason = fresh[0], "only_new_candidate"
+        elif contenders:
+            reason = "ambiguous_without_embeddings"
+            if embedder is not None:
+                reason = "embedding_unavailable"
+                try:
+                    vectors = embedder.embed([_embedding_text(happening),
+                                              *(entries_by_id[key]["text"] for key in contenders)],
+                                             use_cache=False)
+                    if len(vectors) == len(contenders) + 1:
+                        scores = {key: cosine_similarity(vectors[0], vector)
+                                  for key, vector in zip(contenders, vectors[1:])}
+                        best, runner_up, *_ = sorted(scores, key=scores.get, reverse=True)
+                        reason = "embedding_match_uncertain"
+                        if scores[best] >= threshold and scores[best] - scores[runner_up] >= 0.03:
+                            entry_id, reason = best, "embedding_match"
+                except (RuntimeError, OSError, ValueError):
+                    pass
+        results[index] = ({**happening, "world_entry_id": entry_id},
+                          {"happening_id": happening.get("id"), "name": happening["name"], "previous": None,
+                           "world_entry_id": entry_id, "reason": reason, "candidates": candidates, "scores": scores})
+    ordered = [results[index] for index in range(len(happenings))]
+    return [item for item, _ in ordered], [decision for _, decision in ordered]
 
 
 def happening_endings(episode: dict) -> dict:

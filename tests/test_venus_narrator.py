@@ -821,12 +821,28 @@ def test_known_stayer_is_logged_without_a_departure_roll():
     assert record == [{"leaver": "octopus", "shown": None, "place": None, "engrossed_roll": None, "reason": "stayed put"}]
 
 
-def test_unknown_origin_counts_as_setting_out_together_and_away_lists_nothing():
+def test_unknown_watcher_origin_counts_as_setting_out_together_and_away_lists_nothing():
     places, characters = _departure_world()
     dice = vnarr.vdice.Dice(seed=1, characters=characters)
-    leavers, _ = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=None, mood="curious", conditions=[],
-                                       earlier=[_leaver("octopus", None, "The Deep"), _leaver("inkblob", None, "away")])
-    assert leavers == [("The Octopus", "The Deep", "place")]
+    destination = places["The Study"]["neighbours"][0]
+    leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=None, mood="curious", conditions=[],
+                                            earlier=[_leaver("octopus", "The Study", destination),
+                                                     _leaver("inkblob", "The Study", "away")])
+    assert leavers == [("The Octopus", destination, "place")]
+    assert [d["leaver"] for d in record] == ["octopus"]
+
+
+@pytest.mark.parametrize("mood", ["curious", "hyperfixated"])
+def test_a_leaver_with_no_known_origin_is_logged_like_a_stayer(mood):
+    """A world's first night: nobody had a place before, so nobody is seen leaving anyone."""
+    places, characters = _departure_world()
+    dice = vnarr.vdice.Dice(seed=1, characters=characters)
+    for watcher_origin in (None, "The Study"):
+        leavers, record = vnarr.seen_departures(dice, places, watcher="cat", watcher_origin=watcher_origin, mood=mood,
+                                                conditions=[], earlier=[_leaver("octopus", None, "The Study")])
+        assert leavers == [] and dice.log == []
+        assert record == [{"leaver": "octopus", "shown": None, "place": None, "engrossed_roll": None,
+                           "reason": "origin unknown"}]
 
 
 @pytest.mark.parametrize("natural,seen", [(1, False), (20, True)])
@@ -868,6 +884,14 @@ def test_old_unseen_destination_wording_is_gone():
 
 # ---- D6: parting gesture, translated once per watcher who saw the leaver go ----
 
+def _known_origin_ledger():
+    """Every core housemate starts beside The Study, so each one's move into it is a real departure."""
+    places, _ = _departure_world()
+    ledger = vnarr.vchron.default_ledger()
+    ledger["residents"] = {r: {"last_physical_place": places["The Study"]["neighbours"][0]} for r in vnarr.CORE_RESIDENTS}
+    return ledger
+
+
 def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None, ledger=None,
                          destinations=None, supporting=False, divination=None):
     """One-round core-only episode with stubbed callers. `gestures` maps resident -> parting_gesture;
@@ -888,7 +912,7 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
     story = tmp_path / "story"
     (story / "memories").mkdir(parents=True)
     (story / "state").mkdir(parents=True)
-    (story / "state" / "ledger.json").write_text(json.dumps(ledger or vnarr.vchron.default_ledger()), encoding="utf-8")
+    (story / "state" / "ledger.json").write_text(json.dumps(ledger or _known_origin_ledger()), encoding="utf-8")
     calls: list[str] = []
     prompts: dict[str, str] = {}
 
@@ -1005,6 +1029,52 @@ def test_a_real_unseen_departure_hides_the_no_leavers_line(tmp_path, monkeypatch
     rolls = json.loads((out / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
     departures = [(r["who"], r["inputs"]["departure_of"]) for r in rolls if r.get("inputs", {}).get("departure_of")]
     assert departures == [(watcher, first) for watcher in ep["opening_order"][1:]]
+
+
+def test_first_night_gestures_are_kept_but_never_shown_or_translated(tmp_path, monkeypatch):
+    """No one has a known origin yet: no leaver is shown, no parting call runs, and each gesture stays in its
+    writer's saved Opening, logged in later watchers' departures_seen as "origin unknown"."""
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ("cat", "octopus", "inkblob")}
+    ep, calls, prompts, out = _run_parting_episode(
+        tmp_path, monkeypatch, gestures=gestures, ledger=vnarr.vchron.default_ledger(),
+        parting_reply=lambda *args: pytest.fail("A first-night gesture reached the caller"),
+        divination={"sky_and_weather": "Mist.", "happenings": []},
+    )
+    assert not any(c.startswith("narrator.parting.") for c in calls)
+    assert ep["parting_gestures"] == []
+    for position, resident in enumerate(ep["opening_order"]):
+        info = ep["residents"][resident]
+        assert info["opening_origin"] is None
+        assert info["opening"]["parting_gesture"] == gestures[resident]
+        assert [(d["reason"], d["shown"], d["gesture"]) for d in info["departures_seen"]] == [
+            ("origin unknown", None, None)] * position
+        assert info["resident_episode_transcript"][0]["response"]["parting_gesture"] is None
+        prompt = prompts[f"{resident}.opening"]
+        assert "Before you chose, you noticed" not in prompt and "headed toward" not in prompt
+    assert all(gesture not in prompt for gesture in gestures.values() for prompt in prompts.values())
+    transcript = (out / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+    assert "Noticed none of the earlier leavers" not in transcript
+    wb = vnarr.config.story_paths()["worldbuilding"]
+    _, characters = vctx.load_characters(wb)
+    cast = vctx.extract_cast_entries((wb / "seed.md").read_text(encoding="utf-8"))
+    chronicler_slice = vnarr.vchron.build_resident_chronicler_slice(ep, ep["opening_order"][0], characters, cast,
+                                                                    vnarr.vchron.default_ledger())
+    assert chronicler_slice["opening"]["parting_gesture"] is None
+
+
+def test_known_origins_still_translate_each_seen_gesture(tmp_path, monkeypatch):
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ("cat", "octopus", "inkblob")}
+    ep, calls, prompts, _ = _run_parting_episode(tmp_path, monkeypatch, gestures=gestures, parting_reply=_translated,
+                                                 divination={"sky_and_weather": "Mist.", "happenings": []})
+    order = ep["opening_order"]
+    expected = [f"narrator.parting.{order[i]}.{order[j]}" for j in range(len(order)) for i in range(j)]
+    assert [c for c in calls if c.startswith("narrator.parting.")] == expected
+    assert [p["label"] for p in ep["parting_gestures"]] == expected
+    for pos, watcher in enumerate(order):
+        assert [d["gesture"] for d in ep["residents"][watcher]["departures_seen"]] == [
+            f"SEEN_{leaver.upper()}_BY_{watcher.upper()}" for leaver in order[:pos]]
+        for leaver in order[:pos]:
+            assert f"As they went: SEEN_{leaver.upper()}_BY_{watcher.upper()}" in prompts[f"{watcher}.opening"]
 
 
 def _translated(leaver, watcher):

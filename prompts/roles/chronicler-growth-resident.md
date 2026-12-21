@@ -76,7 +76,7 @@ Existing numbered lists are preserved automatically by code—never retype untou
 
 Empty no-change reply (complete and welcome on quiet episodes):
 ```json
-{"set_aside":[],"developing_notes":{"append_experience":[],"start":[],"promote":[],"set_status":[]},"world_knowledge":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"known_places":{"append":[],"revise":[]},"relationship_updates":[],"emergent_traits":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"form_vocabulary":{"append":[],"revise":[]},"search_quiet_notes":[],"lookup_episodes":[],"lookup_map_history":[],"withdraw_staged_changes":[]}
+{"set_aside":[],"developing_notes":{"promote":[],"append_experience":[],"start":[],"set_status":[]},"world_knowledge":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"known_places":{"append":[],"revise":[]},"relationship_updates":[],"emergent_traits":{"append":[],"attach_experience":[],"revise":[],"remove":[]},"form_vocabulary":{"append":[],"revise":[]},"search_quiet_notes":[],"lookup_episodes":[],"lookup_map_history":[],"withdraw_staged_changes":[]}
 ```
 
 Example fragments showing in-voice register and field shapes (combine with all required root fields):

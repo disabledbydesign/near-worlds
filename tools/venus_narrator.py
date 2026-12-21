@@ -721,6 +721,11 @@ def _left(origin: str | None, dest: str | None, places: dict) -> bool:
     return dest in places and not dest.startswith("_") and origin != dest
 
 
+# A departure record's reason when the leaver had no known origin; handled like "stayed put".
+UNKNOWN_ORIGIN = "origin unknown"
+NOT_A_DEPARTURE = ("stayed put", UNKNOWN_ORIGIN)
+
+
 def seen_departures(
     dice: vdice.Dice,
     places: dict,
@@ -734,9 +739,11 @@ def seen_departures(
     """Which earlier choosers a later chooser saw leave, and what they learned of where (D6 Step 1).
 
     `earlier` holds {"id", "name", "origin", "place"} per earlier chooser, with canonical places.
-    An earlier chooser who stayed in a known place is recorded without a roll. A departure
-    is seen when it set out from the watcher's place or a neighbour of it; an unknown
-    origin on either side counts as setting out together. An engrossed watcher notices it only on an
+    An earlier chooser who stayed in a known place is recorded without a roll. So is one with
+    no known origin (a world's first night): everyone arrives, nobody is seen leaving anyone,
+    and their parting gesture stays in their own saved Opening only. A departure
+    is seen when it set out from the watcher's place or a neighbour of it; a watcher with
+    no known origin counts as setting out together. An engrossed watcher notices it only on an
     edge-strength Catching roll (from a neighbouring place when the leaver set out from one).
     A destination in view gives the place; otherwise the first place on the leaver's route.
     Returns (prompt leavers, record for episode.json).
@@ -752,7 +759,11 @@ def seen_departures(
             record.append({"leaver": e["id"], "shown": None, "place": None,
                            "engrossed_roll": None, "reason": "stayed put"})
             continue
-        together = watcher_origin is None or origin is None
+        if origin is None:
+            record.append({"leaver": e["id"], "shown": None, "place": None,
+                           "engrossed_roll": None, "reason": UNKNOWN_ORIGIN})
+            continue
+        together = watcher_origin is None
         if not together and not navigation.in_view(places, watcher_origin, origin):
             continue
         roll = None
@@ -2843,7 +2854,7 @@ def render_transcript(
         if r in ep["opening_order"]:
             pos = ep["opening_order"].index(r)
             earlier = ep["opening_order"][:pos]
-            stayed = {d["leaver"] for d in info.get("departures_seen", []) if d.get("reason") == "stayed put"}
+            stayed = {d["leaver"] for d in info.get("departures_seen", []) if d.get("reason") in NOT_A_DEPARTURE}
             earlier = [leaver for leaver in earlier if leaver not in stayed]
             saw = ([d["leaver"] for d in info["departures_seen"] if d.get("shown")]
                    if "departures_seen" in info else earlier)

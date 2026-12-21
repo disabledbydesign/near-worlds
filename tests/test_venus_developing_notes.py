@@ -11,10 +11,10 @@ import venus_developing_notes as dn  # noqa: E402
 import venus_memory as vm  # noqa: E402
 
 
-def test_resident_note_schema_emits_append_experience_before_start():
+def test_resident_note_schema_emits_promote_first_and_append_experience_before_start():
     schema = json.loads(json.dumps(dn.edit_schema()))
     assert list(schema["properties"]) == schema["required"] == [
-        "append_experience", "start", "promote", "set_status"]
+        "promote", "append_experience", "start", "set_status"]
 
 
 def note(number, text="hesitation by water", *, status="quiet", episode="episode-001"):
@@ -249,6 +249,35 @@ def test_promote_and_append_experience_on_one_note_in_one_reply():
         allowed_episodes={"episode-001", "episode-002"}, eligible_residents=set(), visible_quiet_ids=set())
     assert [e["episode_id"] for e in promoted[0]["experiences"]] == ["episode-001", "episode-002"]
     assert after[0]["status"] == "quiet" and after[0]["experiences"] == promoted[0]["experiences"]
+
+
+def test_append_experience_still_applies_before_promote_in_the_new_reply_order():
+    """The reply now writes promote first; code still applies the append first, so it counts toward readiness."""
+    before = [note(1, status="active")]  # one episode: ready only with this reply's append
+    edits = json.loads(json.dumps({key: [] for key in dn.edit_schema()["properties"]}))
+    edits["promote"] = [{"id": "note-001", "text": "You waited by water."}]
+    edits["append_experience"] = [{"id": "note-001", "experiences_append": EP2}]
+    assert list(edits) == ["promote", "append_experience", "start", "set_status"]
+    after, promoted = dn.apply_edits_with_promotions(
+        before, edits, allowed_episodes={"episode-001", "episode-002"}, eligible_residents=set(), visible_quiet_ids=set())
+    assert [e["episode_id"] for e in promoted[0]["experiences"]] == ["episode-001", "episode-002"]
+    assert after[0]["status"] == "quiet" and after[0]["experiences"] == promoted[0]["experiences"]
+
+
+def test_promote_review_cue_only_when_a_note_carries_the_ready_mark():
+    import venus_context as vctx
+    labels = vctx.load_block_text()["chronicler"]
+    cue = labels["promote_review_cue"]
+    assert cue.startswith("One of your developing notes has gathered enough nights to stand on its own")
+    marks = (labels["note_ready_mark"], labels["note_ready_mark_world_hunch"])
+    ready, early = two_episode_note(1), note(2, status="active")
+    hunch = two_episode_note(3, fields=("world_hunch",))
+    assert dn.review_cue(dn.with_ready_marks([early, ready], *marks), cue) == cue
+    assert dn.review_cue(dn.with_ready_marks([hunch], *marks), cue) == cue
+    assert dn.review_cue(dn.with_ready_marks([early], *marks), cue) == ""
+    relationship = two_episode_note(4, fields=("relationship_updates",), residents=("moth",))
+    assert dn.review_cue(dn.with_ready_marks([relationship], *marks), cue) == ""  # relationship notes never promote
+    assert dn.review_cue([], cue) == ""
 
 
 def test_promote_rejects_unready_unknown_quiet_untagged_and_double_use():

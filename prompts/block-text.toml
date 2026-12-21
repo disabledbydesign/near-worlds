@@ -269,6 +269,8 @@ story_episode_intro = "**Episode {episode}** — complete dramatic record (atmos
 note_ready_mark = "[eligible to review for promotion to emergent_traits — {count} episodes]"
 # Shown on active resident notes tagged `world_hunch` with 2+ distinct episodes.
 note_ready_mark_world_hunch = "[eligible to review for promotion to world_knowledge as a belief — {count} episodes]"
+# Shown directly above the resident's active developing notes only when at least one carries a ready mark.
+promote_review_cue = "One of your developing notes has gathered enough nights to stand on its own (it carries the mark below). Read its whole trail first, before tonight's own moments: if the same thing truly held across those nights, let it settle onto your sheet with `promote`; if it is still shifting, leave it growing."
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
@@ -381,6 +383,8 @@ themes_heading = "## Current numbered `emerging_themes`"
 themes_rule = "An `eligible to review for promotion` mark (3+ distinct episodes) is a minimum floor, never a command to promote. Review every cited experience on the note—and request scrolled-out source episodes in `lookup_episodes` if needed—to check whether one consistent world motif truly held across those nights. Promote with `world_developing_notes.promote` only when it genuinely holds together, writing the theme from what actually recurred across all cited episodes; if later nights drifted or the thread is still unfolding, leave it developing or quiet it instead."
 item_episodes = "   Episodes: {citations}"
 note_ready_mark = "[eligible to review for promotion — {count} episodes]"
+# Shown directly above the active world_developing_notes only when at least one carries the ready mark.
+promote_review_cue = "A developing note below has gathered enough dusks to become one of the world's themes (it carries the mark below). Read its whole trail before tonight's own moments: if one thread truly held across those nights, give it to `promote`; if it is still drifting, let it keep growing."
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
 turns_heading = "## Current happening turns (read-only)"
