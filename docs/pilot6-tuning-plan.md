@@ -544,3 +544,45 @@ places_glimpse_heading = "**A couple of familiar spots calling faintly from else
 ```
 
 Each glimpse is one clause, picked by code, from that place's seed §5 description (the overview sentence left out), from a generator of its own so the night's dice stay as they were.
+
+### 7.6 Currents: copied pictures taken out (drafted by Claude, flagged for Gemini review)
+
+In the A1b replay Gemma reused the prompt's own pictures almost word for word ("picking burrs out of a sleeve", "waiting on a stuck latch", "felt like wet wool"), and the latch then spread into the Diviner's happenings. The wider-life paragraph also quoted the goals' titles from `background` ("'Builder practice'", "material survival"). Changes in `prompts/venus-currents.md`:
+
+- The desk-work list drops "picking burrs out of a sleeve" for "fiddling".
+- "burr-picking, as a game of patience" becomes "a chore, as a game".
+- "heavy as wet wool, as a sleeping cat, as a held breath" becomes "in whichever of its senses this day carried it—a weight that drags, one that settles warmly, one that waits".
+- The `name` bullet's three quoted examples are replaced by: "a small, particular picture of this day's own, the kind a friend only reaches for after hearing how it actually went."
+- The wider-life section ends: "Tell it in your own plain words, as a friend would, rather than by the titles the goals carry in `background`."
+
+## 8. Loose Threads (kept here so none is lost)
+
+Each line says what it waits on. Strike an item through, with a word on how it ended, rather than deleting it.
+
+**Waiting on the 2026-12-20 runs**
+- Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests.
+- Place glimpse (Stage B2 rerun): if housemates still stay put, next is mood-weighted glimpses (P6-5).
+- Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging.
+- Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.
+
+**Noticed, not yet fixed**
+- World Pass 1 sometimes appends a new entry for something already in the list instead of revising it (B replay, Night 4: a second Study entry beside the monitor entry it was revising; the Dock mass faded and re-appended).
+- First-night parting gestures describe leaving while everyone arrives at the same place. Affects only a world's very first night (no starting place yet); low priority.
+
+**Watch in Pilot 7**
+- No developing note was promoted in five nights of Stage C.
+- Dropped growth replies (F4), if part-level containment is not enough.
+- Inkblob's colour line in `form_vocabulary` (F7).
+
+**Wording flagged for Gemini review**
+- §7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), and any trial wording adopted.
+
+**Before Pilot 7**
+- Update README, this plan's status, and the handoff note.
+
+**Open, for the Human**
+- Which phenomena candidates (`world/worldbuilding/phenomena-candidates.md`) go into the seed.
+- Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
+- Geometry and steering research (KV-cache detection, control vectors): to go into Controlled Drift; Liberation Labs material on the Mac when the Human is back.
+- Pushing `machinery/` (nothing pushed yet).
+- Old worktrees from earlier sessions under `private/`.
