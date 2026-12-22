@@ -172,8 +172,18 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 conditions = "**Active conditions on you:** {names}."
 places = "**Places you know of:** {places}."
-places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, wander to one of these, or go anywhere else you know):**"
+places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, drift over to one of these, go anywhere else you know, or wander past the edge):**"
 places_glimpse_item = "- **{place}:** {glimpse}"
+wandering_hint_heading = "**Drifting faintly from somewhere just beyond the edges you know (unnamed—follow it if your mood pulls you to wander past the edge, or leave it be):**"
+wandering_hint_item = "- From just beyond **{from_place}**: {hint}"
+
+[navigation]
+# The resident's body and habitat limits, sent to the private Narrator's navigation call as
+# `body_and_habitat` (Gemini's four terms, brief 20 §5). Code picks one from tools/venus_wandering.py.
+body_dry_footed = "dry-footed"
+body_amphibious = "amphibious"
+body_aquatic_only = "aquatic-only"
+body_deep_water = "deep-water"
 
 [deep_sight]
 # The Anglerfish's extra sight of what reaches the deep.
@@ -208,6 +218,8 @@ views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
+wander_arrival = "Following your wander past the edge ({direction}), you came out into a quiet stretch altogether new to {name}—unnamed still, with only whatever textures, scents, sounds, light, or movement reach your senses first."
+where_unfamiliar = "an unnamed stretch past the edges you know"
 
 [exchange]
 where = "**Where you are:** {place}."

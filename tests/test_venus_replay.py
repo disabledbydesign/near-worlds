@@ -105,10 +105,7 @@ def glimpse_pilot(openings_pilot):
     return openings_pilot
 
 
-GLIMPSE_HEADING = (
-    '**A couple of familiar spots calling faintly from elsewhere tonight '
-    '(stay where you are, wander to one of these, or go anywhere else you know):**'
-)
+GLIMPSE_HEADING = replay.vctx.load_block_text()['evening']['places_glimpse_heading']
 
 
 @pytest.mark.parametrize(('known', 'origin', 'expected'), [
@@ -118,7 +115,9 @@ GLIMPSE_HEADING = (
     (['The Study', 'Porch'], None, {'The Study', 'Porch'}),
     (['The Study', 'Porch'], 'The Porch', {'The Study'}),
 ])
-def test_opening_glimpse_uses_known_places_and_seed_clauses(glimpse_pilot, known, origin, expected):
+def test_opening_glimpse_uses_known_places_and_seed_clauses(glimpse_pilot, known, origin, expected, monkeypatch):
+    # The rolled wandering hint follows the glimpses when shown; this test is about the glimpses alone.
+    monkeypatch.setattr(replay.vctx.venus_wandering, 'roll_hint', lambda *args, **kwargs: None)
     wb = glimpse_pilot / 'world/worldbuilding'
     _, characters = replay.vctx.load_characters(wb)
     characters['cat']['world']['known_places'] = replay.narrator.resident_map.baseline_map('cat', known)

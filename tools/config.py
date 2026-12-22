@@ -81,6 +81,19 @@ def narrator_settings() -> dict:
     return settings
 
 
+def wandering_settings() -> dict:
+    """Merged [wandering] config: the rolled unnamed hint and how a place's body zone is read."""
+    settings = {"hint_chance": 0.5, "underwater_reach": "deep_water", "open_water_reach": "lake_surface",
+                **_merged_section("wandering")}
+    chance = settings["hint_chance"]
+    if isinstance(chance, bool) or not isinstance(chance, (int, float)) or not 0 <= chance <= 1:
+        raise ValueError("[wandering].hint_chance must be a number from 0 to 1")
+    for key in ("underwater_reach", "open_water_reach"):
+        if not isinstance(settings[key], str) or not settings[key]:
+            raise ValueError(f"[wandering].{key} must name a reach in places.toml [_reaches]")
+    return settings
+
+
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window, and the Chronicler's soft-guide escalation."""
     settings = {"recent_episodes": 3, "growth_verification_calls": 3, "max_inline_experiences": 3, "entry_age_long_ago_after": 10,
