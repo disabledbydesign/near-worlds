@@ -70,6 +70,7 @@ refracted = "Refracted down through the water from above: {edge}"
 # Natural-language layout + descriptions from seed section 5 (graph connections stay in places.toml for code).
 intro = "How the places sit in relation to one another: {layout}"
 place = "- **{place}:** {description}"
+wandered_unmapped_note = "A corner you wandered into past the edge; still mostly texture and first impression."
 
 [places_for_anglerfish]
 # Deep-only map for the Anglerfish: no topside places (house, porch, woods, dock, study).
@@ -180,10 +181,10 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 conditions = "**Active conditions on you:** {names}."
 places = "**Places you know of:** {places}."
-places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, drift over to one of these, go anywhere else you know, or wander past the edge):**"
+places_glimpse_heading = "**A couple of familiar spots drifting through your mind tonight:**"
 places_glimpse_item = "- **{place}:** {glimpse}"
-wandering_hint_heading = "**Drifting faintly from somewhere just beyond the edges you know (unnamed—follow it if your mood pulls you to wander past the edge, or leave it be):**"
-wandering_hint_item = "- From just beyond **{from_place}**: {hint}"
+wandering_hint_heading = "**Catching faintly on the air from somewhere past the edges you know (follow it into the unnamed dark if it pulls at you, or go somewhere familiar instead):**"
+wandering_hint_item = "- {hint} — drifting from somewhere past {from_place}."
 
 [navigation]
 # The resident's body and habitat limits, sent to the private Narrator's navigation call as
@@ -192,6 +193,8 @@ body_dry_footed = "dry-footed"
 body_amphibious = "amphibious"
 body_aquatic_only = "aquatic-only"
 body_deep_water = "deep-water"
+wander_user_intro = "Read this resident's drift against the corners they can reach, and name every place on the list that fits:"
+wander_retry = "Your last list of places did not line up cleanly with `reachable_places` ({issue}). Copy at least one exact place name from `reachable_places` into `fitting_places` with no repeats, and return clean JSON matching the schema."
 
 [deep_sight]
 # The Anglerfish's extra sight of what reaches the deep.
@@ -297,6 +300,10 @@ promote_review_cue = "Any developing note carrying the mark below has gathered e
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
+# Shown beside a newly wandered map entry in the resident growth Chronicler's dossier (never reveals the canonical place name).
+wandered_place_mark = "[newly wandered to — unnamed; give it {name}'s own name and impressions with known_places.revise]"
+# Shown directly above the numbered known_places list only when at least one entry carries wandered_place_mark.
+wandered_place_cue = "Any spot marked below was found by wandering past the edge of {name}'s map and still carries only their setting-out words. Use `known_places.revise` on its number to give it a short, lived-in name in {name}'s own words, add a `visited` impression of what met their senses there, and note how it sits beside the familiar border they stepped past—or leave those first words in place if tonight gave them too little to name it yet."
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.

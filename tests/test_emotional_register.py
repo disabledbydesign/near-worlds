@@ -121,7 +121,9 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
         if label.startswith("narrator.first_contact"):
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
-            return {"parsed": {"resolved_place": "The Study", "reason": "Here."}, "raw": {}, "seconds": 0.1}
+            listed = schema["properties"]["fitting_places"]["items"]["enum"]
+            return {"parsed": {"pull": "Here.", "fitting_places": ["The Study" if "The Study" in listed else listed[0]],
+                               "reason": "Here."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             return {"parsed": {"where_i_go": "The Study", "my_opening": "I settle in.", "parting_gesture": None}, "raw": {}, "seconds": 0.1}
         if ".round" in label:

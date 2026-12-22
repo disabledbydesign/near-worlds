@@ -49,7 +49,9 @@ def test_three_nights_keep_happening_identity_and_private_recall(tmp_path, monke
             elif label.startswith("narrator.first_contact"):
                 return first_contact_stub(messages)
             elif label.startswith("narrator.navigation.opening"):
-                reply = {"resolved_place": "The Study", "reason": "Here."}
+                listed = schema["properties"]["fitting_places"]["items"]["enum"]
+                reply = {"pull": "Here.", "fitting_places": ["The Study" if "The Study" in listed else listed[0]],
+                         "reason": "Here."}
             elif label.endswith(".opening"):
                 reply = {"where_i_go": "The Study", "my_opening": "I sit on the sill.", "parting_gesture": None}
             elif label.startswith("cat.round"):

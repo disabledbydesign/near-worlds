@@ -203,12 +203,13 @@ class Dice:
     def d20(self) -> int:
         return self.rng.randint(1, 20)
 
-    def record_place_glimpses(self, who: str, episode: int, glimpses: list[dict[str, str]]) -> None:
-        """Record choices made independently of the main dice generator."""
+    def record_place_glimpses(self, who: str, episode: int, glimpses: list[dict[str, str]],
+                              count: int | None = None) -> None:
+        """Record choices made independently of the main dice generator (`count`: how many were to be shown)."""
         self._record(Roll(kind="place glimpse", who=who, stat=None, natural=None, inputs={
             "episode": episode, "places_glimpsed": [
                 {"place": item["place"], "clause": item["glimpse"]} for item in glimpses
-            ],
+            ], **({"count": count} if count is not None else {}),
         }))
 
     def record_wandering_hint(self, who: str, episode: int, roll: dict) -> None:
@@ -344,6 +345,18 @@ class Dice:
         self._record(Roll(kind=kind, who=who, stat=None, natural=None, outcome=choice, note=note,
                           inputs=dict(inputs or {}, weights=weights)))
         return choice
+
+    def wander_landing(self, who: str, fitting_places: list[str], *, inputs: dict | None = None) -> str:
+        """Where a wander lands: an even pick among the places the Narrator named as fitting (brief 24 §2)."""
+        if not fitting_places:
+            raise ValueError(f"No fitting place to land {who}'s wander in")
+        inputs = {**(inputs or {}), "fitting_places": list(fitting_places)}
+        if len(fitting_places) == 1:
+            # Nothing to choose between: logged, but no draw, so the night's other dice are unchanged.
+            self._record(Roll(kind="wander landing", who=who, stat=None, natural=None, outcome=fitting_places[0],
+                              note="only one fitting place", inputs=inputs))
+            return fitting_places[0]
+        return self._pick("wander landing", who, {place: 1.0 for place in fitting_places}, inputs=inputs)
 
     def mood(self, who: str, weights: dict, tired_moods: dict | None = None) -> dict:
         """Tonight's starting mood; after a late night, tired_moods multiplies the weights first."""

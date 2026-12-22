@@ -1,8 +1,9 @@
 """Wandering at Openings (Pilot 7 A6): a resident's body horizon, rolled unnamed hints, landing checks.
 
-Option A: a resident may give a wandering direction in `where_i_go`; the private Narrator lands them
-in one adjacent place, and `check_landing` keeps that landing honest (a real place on the map, next to
-where they started or to a place they know, and one their body can reach).
+Option A: a resident may give a wandering direction in `where_i_go`. Since brief 24 the places it
+could land in are listed by code first (`venus_navigation.reachable_places`: next to where it started
+or to a place it knows, and within its body), the Narrator names those that fit, and dice pick one.
+`check_landing` states the same rule for a single landing.
 
 Option B: now and then a resident is shown one unnamed hint (`wandering_hints` in places.toml) from a
 neighbouring place it does not know, kept to its natural horizon. The hint has its own random stream,
@@ -56,11 +57,8 @@ def place_zone(places: dict, place: str | None, cfg: dict | None = None) -> str 
 
 def known_canonical(character: dict, places: dict) -> dict[str, str]:
     """{canonical place: the resident's own name for it} for each known place that is on the map."""
-    valid = set(_places(places))
-    by_fold = {name.casefold(): name for name in valid}
     out: dict[str, str] = {}
-    for label in resident_map.names(character):
-        canonical = by_fold.get(resident_map.normalize_place(label, valid).casefold())
+    for label, canonical in resident_map.labelled_places(character, set(_places(places))):
         if canonical and canonical not in out:
             out[canonical] = label
     return out

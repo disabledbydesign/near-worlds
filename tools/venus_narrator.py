@@ -705,8 +705,7 @@ def _eligible_places_for(res_id: str, characters: dict, cast: dict, all_places: 
 
 
 def _subjective_place(character: dict, physical: str) -> str:
-    return next((name for name in resident_map.names(character)
-                 if name.casefold() == str(physical or "").casefold()), "an unfamiliar place")
+    return resident_map.label_for(character, physical) or "an unfamiliar place"
 
 
 def _engrossed(rules: dict, mood: str, conditions: list[dict]) -> bool:
@@ -1075,6 +1074,7 @@ def run_episode(
     all_places = vctx.seed_places_list(seed_text)
     valid_places = set(all_places)
     places_toml = vctx.load_places(wb)
+    place_descriptions = vctx.seed_place_descriptions(seed_text)
     cond_defs = vctx.load_conditions()
     narrator_standing = {standing_condition_key(n): n for n in vctx.condition_names_set_by("narrator")}
     mood_defs = vctx.load_moods(board=shared.get("board"))
@@ -1314,6 +1314,7 @@ def run_episode(
         )
         st["departure_lines"] = evening_meta.get("departure_lines", [])
         st["places_glimpsed"] = evening_meta.get("places_glimpsed", [])
+        st["places_glimpse_count"] = evening_meta.get("places_glimpse_count")
         st["wandering_hint"] = evening_meta.get("wandering_hint")
         if dry_run:
             if out_dir:
@@ -1326,11 +1327,11 @@ def run_episode(
         if not isinstance(reply, dict) or not isinstance(reply.get("where_i_go"), str) or not reply["where_i_go"].strip():
             raise RuntimeError(f"{res_id} did not provide a usable opening intention")
         st["opening"] = reply
-        nav = navigation.interpret_opening(
-            caller, resident_id=res_id, intention=reply["where_i_go"],
-            resident_map=resident_map.entries(characters[res_id], res_id), places=places_toml,
-            current_place=origin, allow_away=allow_away, character=characters[res_id],
-            wandering_hint=navigation.navigation_hint(st["wandering_hint"]), drawn_toward=drawn_toward,
+        nav = navigation.resolve_opening(
+            caller, dice, resident_id=res_id, character=characters[res_id], places=places_toml,
+            current_place=origin, where_i_go=reply["where_i_go"], opening_or_action=reply.get("my_opening"),
+            wandering_hint=navigation.navigation_hint(st["wandering_hint"]), may_be_away=allow_away,
+            descriptions=place_descriptions, drawn_toward=drawn_toward, resident_name=st["name"],
         )
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
@@ -1341,7 +1342,14 @@ def run_episode(
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]
         wander = nav.get("wander") or {}
-        st["wander_arrival"] = bool(wander.get("held"))
+        st["wander_arrival"] = bool(wander.get("new_to_resident"))
+        if st["wander_arrival"]:
+            # Decision 5: a place found by wandering joins this resident's own map, under its own words.
+            entry = resident_map.wandered_entry(res_id, episode=episode_num, where_i_go=reply["where_i_go"],
+                                                canonical=st["place"])
+            if resident_map.add_wandered(characters[res_id], res_id, entry):
+                st["wandered_place"] = {"place": entry["place"], "canonical_place": entry["canonical_place"],
+                                        "id": entry["id"]}
         if st["place"] != "away":
             if st["wander_arrival"]:
                 st["last_outcome"] = vctx.block_text_line(
@@ -1352,8 +1360,8 @@ def run_episode(
         if verbose:
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
             if wander:
-                print(f"  [Wander] {st['name']} -> {wander['landed']}: "
-                      + ("landed" if wander["held"] else "did not hold, stays put (" + "; ".join(wander["problems"]) + ")"))
+                print(f"  [Wander] {st['name']} -> {wander['landed']} (rolled among {', '.join(wander['fitting_places'])})"
+                      + (", new to them" if wander.get("new_to_resident") else ""))
         return st["place"]
 
     parting_gestures: list[dict] = []
@@ -1373,14 +1381,16 @@ def run_episode(
     if replaying_openings:
         return {
             "opening_order": opening_order, "parting_gestures": parting_gestures,
-            "departure_rolls": [roll for roll in dice.log if roll["kind"] not in ("place glimpse", "wandering hint")],
+            "departure_rolls": [roll for roll in dice.log if roll["kind"] not in ("place glimpse", "wandering hint", "wander landing")],
             "wandering_hint_rolls": [roll for roll in dice.log if roll["kind"] == "wandering hint"],
+            "wander_landing_rolls": [roll for roll in dice.log if roll["kind"] == "wander landing"],
             "place_glimpse_rolls": [roll for roll in dice.log if roll["kind"] == "place glimpse"],
             "recall": embed_status, "error": opening_error,
             "residents": {
                 r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
                     "opening", "opening_resolved_place", "departure_lines", "departures_seen",
-                    "places_glimpsed", "wandering_hint", "opening_navigation") if key in st}
+                    "places_glimpsed", "places_glimpse_count", "wandering_hint", "opening_navigation",
+                    "wandered_place") if key in st}
                 for r, st in resident_state.items()
             },
         }
@@ -2165,8 +2175,11 @@ def run_episode(
                 "opening_origin": resident_state[r]["opening_origin"],
                 "departure_lines": resident_state[r]["departure_lines"],
                 "places_glimpsed": resident_state[r]["places_glimpsed"],
+                **({"places_glimpse_count": resident_state[r]["places_glimpse_count"]}
+                   if resident_state[r].get("places_glimpse_count") is not None else {}),
                 **({"wandering_hint": resident_state[r]["wandering_hint"]} if resident_state[r].get("wandering_hint") else {}),
                 **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
+                **({"wandered_place": resident_state[r]["wandered_place"]} if resident_state[r].get("wandered_place") else {}),
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
@@ -2255,6 +2268,9 @@ def _format_code_roll(r: dict) -> str:
         return f"**#{seq} · Draw-in roll (`{who}` → `{inp.get('toward')}`):** closeness `{inp.get('closeness', 0):+d}` (chance {inp.get('chance')}) → **`{outcome}`**"
     if kind == "turn":
         return f"**#{seq} · Happening turn (`{who}`):** rolled from `[turns]` → **`{outcome}`**"
+    if kind == "wander landing":
+        fitting = (r.get("inputs") or {}).get("fitting_places") or []
+        return f"**#{seq} · Wander landing (`{who}`):** even pick among {', '.join(fitting)} → **`{outcome}`**"
     # d20 stat roll
     stat = r.get("stat") or ""
     nat = r.get("natural")

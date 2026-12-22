@@ -731,8 +731,8 @@ def test_wave4_uses_the_final_plan_wording_verbatim():
     plan = (root / "docs" / "pilot6-tuning-plan.md").read_text(encoding="utf-8")
     prefixes = {
         "resident-part.md": ["**Others in this world.**"],
-        "chronicler-growth-resident.md": ["`regard`:", "`ways_append`,", "Extend a `relationship_updates` note",
-                                         "**Before you write:**"],
+        # The closing "**Before you write:**" paragraph was replaced by brief 24 §5 wording (newly wandered places).
+        "chronicler-growth-resident.md": ["`regard`:", "`ways_append`,", "Extend a `relationship_updates` note"],
         "chronicler-record-resident.md": ["Place each of tonight's moments"],
         "chronicler-story-job.md": ["- **Live inside"],
     }
