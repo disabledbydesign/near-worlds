@@ -18,7 +18,7 @@ NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfi
 
 
 def empty_record() -> dict:
-    return {"set_aside": [], "world_entries": {"append": [], "revise": [], "fade": []},
+    return {"set_aside": [], "world_entries": {"append": [], "revise": [], "revive": [], "fade": []},
             "lookup_episodes": [], "withdraw_staged_changes": []}
 
 
@@ -1187,7 +1187,7 @@ def test_world_record_rejects_removed_attachment_operation(tmp_path):
     result = passes.run(caller=scripted(record=legacy, seen=seen, override={retry: empty_record()}.get),
                         chron_dir=tmp_path, call_with_retry=vchron._call_with_one_retry, max_verifications=3)
     assert "has unknown field attach_experience" in seen[retry][-1]["content"]
-    assert set(result["record_reply"]["world_entries"]) == {"append", "revise", "fade"}
+    assert set(result["record_reply"]["world_entries"]) == {"append", "revise", "revive", "fade"}
 
 
 def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
@@ -1211,10 +1211,27 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
             for block in re.findall(rf"(?ms)^{margin}```{language}\n(.*?)^{margin}```$", source)
         ]
 
+    # Pilot 7 (plan §9.9.1 and Gemini brief 20 §4) superseded a few phrases of the §22 drafts.
+    record_lines = record_prompt.splitlines()
+    differs = next(line for line in record_lines if line.startswith("- If an append truly describes a separate thing"))
+    revive = next(line for line in record_lines if line.startswith("- **`world_entries.revive`:**"))
+
+    def pilot7(block):
+        for old, new in (("stillness, rhythm, weight", "stillness, warmth, scent"),
+                         ("(`append`, `revise`, `fade`)", "(`append`, `revise`, `revive`, `fade`)"),
+                         ('"revise":[],"fade":[]}', '"revise":[],"revive":[],"fade":[]}')):
+            block = block.replace(old, new)
+        lines = []
+        for line in block.split("\n"):
+            lines.append(differs if line.startswith("- If an append truly describes a separate thing") else line)
+            if line.startswith("- **`world_entries.revise`:**"):
+                lines.append(revive)
+        return "\n".join(lines)
+
     for block in blocks(record, "markdown", 5) + blocks(record, "json", 5):
         if block.startswith("Light, sheen, glow"):
             continue
-        assert block in record_prompt
+        assert pilot7(block) in record_prompt
     duration = next(block for block in blocks(plan.split("### P6-6.", 1)[1], "markdown", 3)
                     if block.startswith("- **Ask one plain question"))
     assert "\n".join("  " + line for line in duration.splitlines()) in record_prompt

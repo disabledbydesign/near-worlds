@@ -109,11 +109,13 @@ def test_near_duplicate_retries_and_records_a_distinction_and_lower_band(tmp_pat
     report = json.loads((tmp_path / "chronicler-record-world-entry-checks.json").read_text(encoding="utf-8"))
     check = report["near_duplicates"]
     assert check["status"] == "checked"
-    assert check["threshold"] == 0.88 and check["note_threshold"] == 0.82
+    # Item 1 has no anchor, so it sits elsewhere and retries at the different-place threshold.
+    assert (check["same_place_threshold"], check["different_place_threshold"], check["note_threshold"]) == (0.80, 0.88, 0.75)
     assert [(event["index"], event["outcome"]) for event in check["comparisons"]] == [
         (1, "retry_required"), (2, "noted"), (1, "distinguished"),
     ]
     assert check["comparisons"][-1]["difference"] == "This was a different plank."
+    assert [(retry["index"], retry["same_place"], retry["outcome"]) for retry in check["retries"]] == [(1, False, "distinguished")]
     assert p.check_record(record_with(append=[{**KEEPER, "differs_from": {"index": 2, "difference": "A plank split."}}]),
                           set(p.authorized))
 

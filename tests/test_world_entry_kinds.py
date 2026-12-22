@@ -41,7 +41,7 @@ def fades(entries, tonight, default=2, numbers=None):
 def test_schema_puts_gone_in_first_for_append_and_revise():
     schema = vworld.record_schema(["The Dock"], [], ["cat"], has_entries=True)
     ops = schema["properties"]["world_entries"]["properties"]
-    assert list(ops) == ["append", "revise", "fade"]
+    assert list(ops) == ["append", "revise", "revive", "fade"]
     for operation in ("append", "revise"):
         props = ops[operation]["items"]["properties"]
         assert list(props)[:4] == ["gone_in", "text", "where", "experiences"], operation

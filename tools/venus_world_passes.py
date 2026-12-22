@@ -35,7 +35,7 @@ import venus_numbered_targets as vtargets
 import venus_reply_parts as vparts
 from venus_memory import OllamaEmbedder
 from venus_world_entries import (DURATION_KINDS, PASSING_DURATIONS, NearDuplicateEntries, active_world_entries,
-                                 apply_code_fades, apply_world_entries_ops, render_anchor_vocabulary,
+                                 apply_code_fades, apply_world_entries_ops, faded_world_entries, render_anchor_vocabulary,
                                  render_numbered_world_entries, unseen_phenomena, validate_world_entries_reply,
                                  world_entry_anchor_line)
 
@@ -479,7 +479,11 @@ def validate_presence_reply(reply: Any, indexes: set[int]) -> tuple[dict[int, di
     return valid, errors
 
 
-def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
+def record_schema(places, reaches, residents, *, has_entries: bool, faded_ids: list[str] | None = None) -> dict:
+    """Pass 1's reply. ``faded_ids`` are the faded entries ``revive`` may wake (A1); with none,
+    ``revive`` stays an empty list. ``differs_from`` names an active entry by ``index`` or a
+    faded entry by ``id``, never both."""
+    faded_ids = sorted(faded_ids or [])
     anchor = {"type": "object", "properties": {
         "type": {"type": "string", "enum": ["place", "reach", "resident", "unknown"]},
         "id": {"type": "string", "enum": sorted(set(places) | set(reaches) | set(residents) | {"unknown"})}},
@@ -493,19 +497,32 @@ def record_schema(places, reaches, residents, *, has_entries: bool) -> dict:
     revision = copy.deepcopy(entry)
     revision["properties"]["replace"] = {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}
     revision["required"].append("replace")
+    # The order of §9.9.1: id, gone_in, text, where, experiences. A revival lasts beyond tonight.
+    revival = {"type": "object", "properties": {
+        "id": {"type": "string", "enum": faded_ids},
+        "gone_in": {"type": "string", "enum": [kind for kind in DURATION_KINDS if kind not in PASSING_DURATIONS]},
+        **{key: copy.deepcopy(entry["properties"][key]) for key in ("text", "where", "experiences")}},
+        "required": ["id", "gone_in", "text", "where", "experiences"], "additionalProperties": False}
+    shapes = []
     if has_entries:
-        entry["properties"]["differs_from"] = {
-            "type": ["object", "null"], "properties": {
-                "index": {"type": "integer", "minimum": 1},
-                "difference": {"type": "string"},
-            }, "required": ["index", "difference"], "additionalProperties": False,
-        }
+        shapes.append({"type": "object", "properties": {
+            "index": {"type": "integer", "minimum": 1}, "difference": {"type": "string"},
+        }, "required": ["index", "difference"], "additionalProperties": False})
+    if faded_ids:
+        shapes.append({"type": "object", "properties": {
+            "id": {"type": "string", "enum": faded_ids}, "difference": {"type": "string"},
+        }, "required": ["id", "difference"], "additionalProperties": False})
+    if len(shapes) == 1:
+        entry["properties"]["differs_from"] = {**shapes[0], "type": ["object", "null"]}
+    elif shapes:
+        entry["properties"]["differs_from"] = {"anyOf": [*shapes, {"type": "null"}]}
     target = {"type": "object", "properties": {
         "index": {"type": "integer", "minimum": 1},
         "experiences": vgrowth.experiences_schema()},
         "required": ["index", "experiences"], "additionalProperties": False}
     ops = {"append": {"type": "array", "items": entry},
            "revise": {"type": "array", "items": revision} if has_entries else {"type": "array", "maxItems": 0},
+           "revive": {"type": "array", "items": revival} if faded_ids else {"type": "array", "maxItems": 0},
            "fade": {"type": "array", "items": target} if has_entries else {"type": "array", "maxItems": 0}}
     properties = {
         "set_aside": vgrowth.set_aside_schema("passing_moment", "resident_body", "sky_or_weather", "other"),
@@ -664,8 +681,12 @@ class WorldPasses:
         self.presence_checks: list[dict] = []
         self.presence_diagnostics: dict = {"status": "skipped", "checks": [], "shifted_fallback": []}
         self.near_duplicates = NearDuplicateEntries(
-            active_world_entries(self.entries), entry_embedder, entry_settings["near_duplicate_threshold"],
-            entry_settings["near_duplicate_note_threshold"], self.labels["near_duplicate_append"])
+            self.entries, entry_embedder,
+            same_place_threshold=entry_settings["near_duplicate_same_place_threshold"],
+            different_place_threshold=entry_settings["near_duplicate_different_place_threshold"],
+            note_threshold=entry_settings["near_duplicate_note_threshold"],
+            retry_text=self.labels["near_duplicate_append"], faded_retry_text=self.labels["near_duplicate_faded_append"],
+            residents=self.residents)
         self.mysteries = normalize_items(world_state.get("open_mysteries"))
         self.themes = normalize_items(world_state.get("emerging_themes"))
         # Pass 2's own working threads; an older ledger without them starts with none.
@@ -848,7 +869,8 @@ class WorldPasses:
 
     def record_schema(self) -> dict:
         return record_schema(self.place_names, self.reach_ids, self.residents,
-                             has_entries=bool(active_world_entries(self.entries)))
+                             has_entries=bool(active_world_entries(self.entries)),
+                             faded_ids=[entry["id"] for entry in faded_world_entries(self.entries)])
 
     def growth_schema(self) -> dict:
         return growth_schema(has_mysteries=bool(active_items(self.mysteries)), has_themes=bool(active_items(self.themes)),
@@ -923,7 +945,7 @@ class WorldPasses:
         }
 
     def empty_record(self) -> dict:
-        return {"world_entries": {"append": [], "revise": [], "fade": []}}
+        return {"world_entries": {"append": [], "revise": [], "revive": [], "fade": []}}
 
     def _run_presence(self, caller: Callable, chron_dir: Path) -> float:
         stem = PRESENCE_LABEL.replace(".", "-")
@@ -1092,6 +1114,7 @@ class WorldPasses:
                 check=self.check_record, preview=lambda draft: self.record_preview(draft, include_presence=False),
                 change_fields=["world_entries"],
                 whole_fields=(), verify_instruction=RECORD_VERIFY, route_reply=_route_passing_appends, **common)
+            self.near_duplicates.resolve(record["world_entries"])
             revised = {index for item in record["world_entries"]["revise"] for index in item["replace"]}
             self.presence_diagnostics["shifted_fallback"] = [
                 row["index"] for row in self.presence_checks if row["outcome"] == "shifted" and row["index"] not in revised]
