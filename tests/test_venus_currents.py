@@ -595,3 +595,13 @@ def test_acronyms_match_only_as_written_so_the_plain_word_it_does_not_count():
     assert vc._term_hits("it settles on the sill", terms) == []
     assert vc._term_hits("the IT desk hums", terms) == ["IT"]
     assert vc._term_hits("the harbour bell", terms) == ["Harbour"]
+
+
+def test_a_capitalised_word_that_only_opens_a_sentence_is_not_a_name():
+    packet = {"items": [
+        {"where": "Keyboard pet", "text": "Mark the old rows. Still waiting on the Harbour build. Decided to move the IT notes."},
+        {"where": "", "text": "Harbour: tidy. Looked into it again."},
+    ]}
+    terms = vc.record_terms(packet)
+    assert {"Harbour", "IT", "Keyboard"} <= terms
+    assert not terms & {"Mark", "Still", "Decided", "Looked"}

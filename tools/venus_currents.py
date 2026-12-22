@@ -388,14 +388,33 @@ def _stats(response: dict) -> dict:
 
 # ---------- leak check (Call 1) ----------
 
+NAME_RE = re.compile(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b")
+
+
+def _opens_a_sentence(text: str, start: int) -> bool:
+    before = text[:start].rstrip()
+    return not before or before[-1] in ".!?:;\n-*#>\"“‘'([•"
+
+
 def record_terms(packet: dict) -> set:
-    """Distinctive words from the day's items: names that must not appear in the currents."""
-    terms = set()
+    """Distinctive words from the day's items: names that must not appear in the currents.
+    Acronyms and every capitalised word of a `where` always count. In item text, a capitalised word
+    that only ever opens a sentence ("Mark the…", "Still…") is an ordinary word, not a name: it counts
+    only if it also shows up capitalised mid-sentence or in a `where`."""
+    terms, openers, inner = set(), set(), set()
     for item in packet["items"]:
-        for text in (item.get("where") or "", item.get("text") or ""):
-            for word in re.findall(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b", text):
-                if word.lower() not in COMMON:
-                    terms.add(word)
+        for word in NAME_RE.findall(item.get("where") or ""):
+            inner.add(word)
+        text = item.get("text") or ""
+        for m in NAME_RE.finditer(text):
+            word = m.group(0)
+            if word.isupper() or not _opens_a_sentence(text, m.start()):
+                inner.add(word)
+            else:
+                openers.add(word)
+    for word in inner:
+        if word.lower() not in COMMON:
+            terms.add(word)
     return terms
 
 
