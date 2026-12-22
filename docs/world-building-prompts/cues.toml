@@ -1,0 +1,64 @@
+[turning_deck]
+# Code draws one per encounter (never the same card twice running for one resident)
+# and fills {who_arrives} and {what_they_meet} before placing it in Step 3.
+
+# Reversal (the Human's wording)
+reversal = "{what_they_meet} perceives {who_arrives} the way {who_arrives} perceives it."
+
+# Quiet — stillness and motion synced to the resident
+keeps_pace = "{what_they_meet} falls into the exact pace and stillness of {who_arrives}'s body, stirring only when {who_arrives} stirs and resting whenever {who_arrives} rests."
+
+# Quiet — making room around what the resident is wary of tonight
+makes_way = "{what_they_meet} pulls back whatever {who_arrives}'s body avoids or stays wary of tonight, leaving clear room around them and bringing close only what {who_arrives}'s body is easy with right now."
+
+# Funny — harmless physical contrariness aimed at their clumsiest spot
+contrary = "{what_they_meet} slips clear of whatever {who_arrives}'s body does easily and sits or moves only in the harmless, awkward way {who_arrives} is clumsiest at."
+
+# Quietly strange — taking on the feel of what the resident is most at home moving through
+home_element = "{what_they_meet} takes on the weight, texture, and give of whatever {who_arrives}'s body is most at home moving through, behaving that way right against {who_arrives} even where it does not belong."
+
+# Relational — carrying the bodily presence of whoever matters most to them here
+borrowed_presence = "{what_they_meet} carries the unmistakable bodily presence, texture, or manner of whoever matters most to {who_arrives} in this moment, right inside {what_they_meet} for {who_arrives}'s own senses to meet directly."
+
+# Inviting — something half-finished waiting for their keenest knack
+waits_for_their_knack = "{what_they_meet} sits half-finished right within reach of {who_arrives}'s keenest sense or body habit, poised and waiting for one small move from {who_arrives} to set it going."
+
+[narrator_meeting]
+# Input headings for narrator.meeting (multinatural only).
+meeting_heading = "## What is being met: {what_they_meet} ({kind}, at {place})"
+whose_world_heading = "## {whose_world} (whose world {what_they_meet} entered through)"
+who_arrives_heading = "## {who_arrives} (meeting it now)"
+body_and_signals = "### Body and senses"
+feelings_tonight = "### Mood and conditions tonight"
+own_place_entry = "### {place}, as {name} knows it"
+own_meeting_line = "{name}'s line about {what_they_meet}: {text}"
+relationships = "### {name}'s relationships bound up in this moment"
+doing_now = "### What {name} is doing right now"
+
+# Sharing block: omitted entirely when no sharing roll ran.
+# When a roll ran, show sharing_heading, the matching sharing_via_* line (if used),
+# the single matching sharing_* result line, and sharing_borrowed_shape if active.
+sharing_heading = "## How their worlds meet here"
+sharing_via_moving = "What brought them to the threshold: right here, {who_arrives} is moving as {whose_world} does with {what_they_meet}."
+sharing_via_closeness = "What brought them to the threshold: the deep closeness between {who_arrives} and {whose_world}, even without moving alike here."
+sharing_via_both = "What brought them to the threshold: both the deep closeness between {who_arrives} and {whose_world} and moving alike right here."
+
+# One line per result in §9.10's table (each complete on its own):
+sharing_extra = "Sharing opened cleanly—with something extra: the same thing {whose_world} meets here opens fully to {who_arrives}, and settles firmly enough to stay theirs after this moment. In `how_it_turns_toward_them`, name that shared thing plainly as {who_arrives}'s body and senses meet it."
+sharing_works = "Sharing worked: while this shared moment lasts, the same thing {whose_world} meets here opens to {who_arrives}, real right now and ready to thin back once the moment breaks. In `how_it_turns_toward_them`, name that shared thing plainly as {who_arrives}'s body and senses meet it."
+sharing_partway = "Sharing opened partway: {who_arrives} mostly meets {what_they_meet} on their own terms, brushed for one breath by a single unexpected quality of what {whose_world} meets here before it slips away again. In `how_it_turns_toward_them`, hold onto that brief graze through {who_arrives}'s body and senses without naming {whose_world}'s thing."
+sharing_turns_away = "{whose_world}'s world stays closed here—not a snub or a failure, simply closed. Build `how_it_turns_toward_them` wholly out of {who_arrives}'s own relationships, body, and turning, never naming {whose_world}'s thing and never smuggling it in under a different word."
+sharing_goes_differently = "Sharing went differently: {whose_world}'s way of living here and {who_arrives}'s approach crossed and made something new—neither what {whose_world} meets here nor what {who_arrives} would meet alone. In `how_it_turns_toward_them`, let something unfamiliar take shape out of that crossing and act on {who_arrives}'s body and senses, without naming {whose_world}'s thing and without falling back on what {who_arrives} already expects of this place."
+sharing_comic_mishap = "A harmless, dryly funny mishap: {what_they_meet} meets {who_arrives} in an awkward, sideways form that trips up what {who_arrives} was trying to do—and in that form it need not be what it is for {whose_world}. In `how_it_turns_toward_them`, keep the mishap light and harmless through {who_arrives}'s body and senses, with no alarm and without naming {whose_world}'s thing."
+
+# Shown alongside the result line only when the Inkblob is holding {whose_world}'s shape:
+sharing_borrowed_shape = "**Wearing {whose_world}'s shape right now:** Set aside the \"own body always\" rule for this moment. {who_arrives} is wearing {whose_world}'s shape from the inside right now, so write `how_it_turns_toward_them` through {whose_world}'s borrowed body and senses while the shape holds—felt naturally from the inside as {who_arrives} moves in it, never announced or explained, and never carrying any of {whose_world}'s private memories or thoughts."
+
+holding_a_thing_shape = "**Holding a borrowed shape right now:** For the Inkblob, set aside the usual own-body rule while they hold the shape they named (\"{shape}\"). Write what reaches the Inkblob as it would reach such a thing: let them feel the world from inside that form, through what such a thing is made of and how it meets whatever comes near it. Keep it felt naturally from within while the shape holds, never announced or explained—it is still the Inkblob inside that form, and the shape gives them no one's memories or thoughts."
+
+[narrator_resolve]
+sharing_kin_outcome = "For {whose_world}'s `outcome` (rolled 20 — seeing kin): because {who_arrives} stepped so completely into {whose_world}'s world here, for one clear breath {whose_world} sees and senses {who_arrives} as one of {whose_world}'s own kind. Show {who_arrives}'s real body part for part as a creature of {whose_world}'s own kind—keeping every real part {who_arrives} actually has, in its exact number, colour, feel, and way of moving, only made in the body and build of {whose_world}'s kind rather than a faint likeness or an ordinary twin—so {who_arrives} stands there as a strange, unmistakable kin who is still at once recognisable as {who_arrives}. Write it strictly through {whose_world}'s own senses, let the glimpse pass with the moment without saying why, and leave how {whose_world} feels about it to {whose_world}."
+comparison_took_hold = "For {name}'s `outcome` (comparison taken hold — \"{comparison}\"): what {name} likened it to is now what is really there for {name}—no longer a likeness, but how the world physically meets {name}'s senses right now. Write that into {name}'s `outcome` and continuing view strictly through {name}'s own senses, without announcing the shift and without putting it into `room_events`."
+
+[narrator_judge]
+last_round_exchanges_heading = "### Last round's exchange replies"

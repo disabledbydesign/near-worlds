@@ -1,0 +1,12 @@
+- `spot_meetings`: array (empty `[]` if none—and `[]` is usual for most rounds) listing any resident whose action or movement this round **physically reaches, touches, crosses, or settles onto** a numbered corner listed for that place (whether from earlier nights or earlier tonight) that carries another creature's name. Merely being in the same place—or a resident returning to a corner that belongs only to their own world—is **not** a spot meeting:
+  - `resident`: resident slug of the creature reaching the spot.
+  - `place`: exact place name.
+  - `spot_number`: the 1-based number of that corner in the place's list.
+  - `whose_world`: resident slug of the creature named on that corner whose world they are meeting.
+  - `what_reaches_it`: short phrase from the resident's action naming how their body physically touches, crosses, or settles onto that spot.
+  - `moves_alike`: `true` only if, right at that spot, this resident's body is moving, settling, or taking shape as the other creature does there (such as swaying as they sway, settling as they settle, matching their rhythm, or holding their shape)—otherwise `false` (being close to them, watching nearby, or simply crossing the spot is `false`).
+- `inkblob_holds_shape`: `true` only if the Inkblob's own action and movement this round genuinely show their body holding the shape they named ("{shape}")—truly taking on the form of another resident or some other thing rather than merely lingering nearby, looking on, letting the outline dissolve right away, or staying in their own ink; otherwise `false`.
+- `comparisons_acted_on`: array (empty `[]` if none—and `[]` is usual for most rounds). Read the residents' replies from this round and `### Last round's exchange replies` above, and list only similes or comparisons a resident either physically acted on as though they were really so, or came back to again. Leave out any a resident used once and moved past. Each object has the fields in exact order:
+  - `resident`: resident slug (copied exactly).
+  - `what_they_did`: short plain phrase saying how they physically acted on the comparison as though it were so, or where they came back to it.
+  - `comparison`: a few plain words naming what they likened it to—fresh and plain, not a quotation from their reply.

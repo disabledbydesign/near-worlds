@@ -1,0 +1,2 @@
+  - `why`: how you stand with what reached you right now—what it stirs in your body, mood, and relationship to this place or company, and what in you turns toward it, shrugs it off, or pulls back. One or two sentences.
+  - `how_i_read_it`: from how you stand with it, what it is to you here, this time—filtered through your nature, mood, and blind spots (a faint or strange impression can still be misread or shift on another night; meeting it once here says nothing about how such things always are). A few sentences.

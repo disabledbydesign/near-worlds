@@ -1,0 +1,2 @@
+- `my_shape`: whatever shape your dark ink is holding right now—your own loose ink, or anything the moment draws you into. One short phrase.
+- `mimicking`: if you are genuinely wearing another resident's shape right now, that resident's name; if you are genuinely wearing the shape of something else—not simply your own ink—`something_else`; when you are only in your own ink, `no_one`.
