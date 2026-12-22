@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import venus_context as vctx
 import venus_navigation as navigation
 import venus_wandering as wandering
 
@@ -56,7 +57,7 @@ def known_labels(character: dict, places: dict) -> dict[str, str]:
 
 def label_for(character: dict, places: dict, place: str | None) -> str | None:
     """The resident's own name for a canonical place, or None when it does not know it."""
-    return known_labels(character, places).get(place or "")
+    return vctx.place_label(character, place) if (place or "") in known_labels(character, places) else None
 
 
 def plan_toward(place: str, *, character: dict, places: dict, current_place: str | None) -> dict[str, Any]:

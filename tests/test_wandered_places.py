@@ -59,7 +59,12 @@ def test_the_link_never_reaches_the_resident_and_the_unmapped_note_does():
         "resident.round", resident_id="cat", characters_override=characters, divination=DIVINATION,
         round_data={"place": FOUND, "previous_outcome": "", "notices": []}).verbatim
     where = vctx.load_block_text()["round"]["where"]
-    assert where.replace("{place}", WORDS) in round_prompt and FOUND not in round_prompt
+    stretch = vctx.load_block_text()["round"]["where_wandered"].replace("{words}", WORDS)
+    assert where.replace("{place}", stretch) in round_prompt and FOUND not in round_prompt
+    # Once the growth Chronicler names it, the name stands alone.
+    entry = characters["cat"]["world"]["known_places"][-1]
+    entry.pop("newly_wandered"), entry.update(place="the cold root room")
+    assert vctx.place_label(characters["cat"], FOUND) == "the cold root room"
 
 
 def test_the_note_goes_once_the_place_has_lived_impressions():

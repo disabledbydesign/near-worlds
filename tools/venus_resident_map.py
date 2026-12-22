@@ -139,6 +139,12 @@ def is_newly_wandered(entry: Any) -> bool:
     return isinstance(entry, dict) and bool(entry.get(NEWLY_WANDERED_KEY))
 
 
+def newly_wandered_words(character: dict[str, Any], place: str | None) -> str | None:
+    """The setting-out words a wandered place still goes by, or None once it is named (or was never one)."""
+    return next((str(item.get("place") or "") for item in (character.get("world") or {}).get("known_places") or []
+                 if is_newly_wandered(item) and place and item.get(CANONICAL_KEY) == place), None)
+
+
 def model_view(value: Any) -> Any:
     """A copy with the private canonical link removed everywhere, for anything a model reads."""
     if isinstance(value, list):

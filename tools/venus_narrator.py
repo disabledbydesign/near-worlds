@@ -706,7 +706,7 @@ def _eligible_places_for(res_id: str, characters: dict, cast: dict, all_places: 
 
 
 def _subjective_place(character: dict, physical: str) -> str:
-    return resident_map.label_for(character, physical) or "an unfamiliar place"
+    return vctx.place_label(character, physical) or "an unfamiliar place"
 
 
 def _engrossed(rules: dict, mood: str, conditions: list[dict]) -> bool:

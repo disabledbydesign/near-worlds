@@ -1518,9 +1518,19 @@ def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) ->
     return _t({"block_text": load_block_text(prompts_dir), "block_text_used": set()}, key, **values)
 
 
+def place_label(character: dict, place: str | None, prompts_dir: Path | None = None) -> str | None:
+    """How a resident's own prompt names a place it knows, or None when its map does not hold it. A place
+    found by wandering and not yet named is an unnamed stretch, with the words that led there: those words
+    alone are a direction, and would read as still being on the way."""
+    words = resident_map.newly_wandered_words(character, place)
+    if words is not None:
+        return block_text_line("round.where_wandered", prompts_dir, words=words.strip().rstrip("."))
+    return resident_map.label_for(character, place)
+
+
 def _resident_place_label(ctx: dict, place: str) -> str:
     """Do not expose a canonical location the resident has not named in their own map."""
-    return resident_map.label_for(ctx["characters"][ctx["resident_id"]], place) or "an unfamiliar place"
+    return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
 def _round_place_label(ctx: dict, rd: dict) -> str:
