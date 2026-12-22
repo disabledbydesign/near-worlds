@@ -248,6 +248,32 @@ journal_paused_on_the_way = "You had been on your way toward **{destination}** w
 # PENDING-GEMINI wording: the retry note to the Narrator's Resolve call when a resident with an unblocked step came back at their current place.
 missed_move_retry = "PENDING-GEMINI: retry message added after the Narrator's Resolve reply when {name} (`{resident}`) had an unblocked step toward {step_target} this round (on the way toward {destination}) and yet came back at {place}; asks Resolve to return their outcome again, naming {step_target}. Fires at most once per resident per round."
 
+[slip]
+# Shown to the Narrator (Judge and Resolve) when a story step genuinely could not resolve.
+narrator_no_place = "**A small lakeside slip (`no_place`):** {name} set out ({tried}), and the dusk could not set them down on any mapped spot—they are in `no_place` for now. In a lake world where a shed's back door opens onto the same shed and frost-ferns trace unmapped shores, what does `no_place` feel like to {name}'s body and senses? Keep it damp, dusk-lit, quiet, and mildly curious rather than frightening—a small misplaced corner of the evening. Never explain it away or trap them there; whenever they next head toward somewhere they know, let them step cleanly back onto familiar ground."
+narrator_nowhere = "**A small lakeside slip (`nowhere_in_particular`):** {name}'s direction ({tried}) met no path their body could follow, drifting instead toward `nowhere_in_particular`. In a world like this, what does setting out toward `nowhere_in_particular` feel like to {name}'s senses—a gentle turn-around in the mist, a tug that curved back on itself, or a dusk corner that quietly shrugged? Keep it light, tactile, and open, without alarm or lecture."
+narrator_same_spot = "**A small lakeside slip (`same_spot_again`):** {name} set out from {place} ({tried}), and yet came out right back at {place}—`same_spot_again`. In a world where a creek watch runs backward and a shed's tools hang one hook to the left, what does taking a real step and arriving back at {place} feel like to {name}'s senses? Let the oddness sit lightly in the wood, water, or mist—quietly strange or dryly funny, never menacing—and leave why it happened unanswered."
+
+# Shown to the resident in round_situation and journal_situation.
+resident_where_no_place = "a misplaced corner of the dusk (`no_place`) that does not quite match any spot you know"
+resident_note_no_place = "**Something slightly misplaced about where you are:** You set out ({tried}), and yet where you came out is `no_place`—real enough under your body, damp and dusk-lit, only somehow slipped sideways off the rest of the lake. Take it in through your own senses and mood—curious, amused, puzzled, or unbothered—and whenever you feel like moving on, name any place you know or any direction to step back toward familiar ground."
+resident_note_nowhere = "**A small twist in the dark (`nowhere_in_particular`):** You set out ({tried}), yet the drift curved gently into `nowhere_in_particular`, leaving you right here at {place} with only the damp air and your own curiosity to make of it."
+resident_note_same_spot = "**A small fold in the path (`same_spot_again`):** You set out from {place} ({tried}), took the steps, and somehow came out right back here at {place}—`same_spot_again`."
+post_resolve_same_spot = "You set out toward {tried}, yet after all that stepping, here you still are at {place} (`same_spot_again`)—as though the dusk quietly folded the path back on itself."
+journal_where_no_place = "a misplaced corner of the dusk (`no_place`)"
+
+# Shown in evening_situation on the night after a resident ended in no_place.
+evening_after_no_place = "**After last night's slip:** Last night ended in a misplaced corner of the dusk (`no_place`), and tonight the familiar house, woods, and shore sit squarely around you again—go wherever your mood pulls you."
+
+# Shown in _gen_chronicler_world_episode (World Record & World Growth Chroniclers).
+world_episode_heading = "### Small lakeside slips tonight"
+world_episode_note = "- **`{kind}`:** {name} set out ({tried}) and met `{kind}` ({outward_note})."
+
+# Shown in diviner.system (optional block `diviner_recent_slips`) for 1-2 nights after a slip.
+diviner_heading = "### A small slip still lingering in the lakeside's edges"
+diviner_intro = "On a recent dusk, the lakeside briefly miscounted one of its own paths or corners. Only if it fits naturally beside tonight's currents and rolled places, you may let a light, playful echo of it surface in the dusk—a plank that feels a pace longer, a reflection arriving a beat late, a breeze carrying the scent of the wrong bend of shore—or leave it quietly to rest:"
+diviner_item = "- **Episode {episode} (`{kind}`):** {outward_note}"
+
 [exchange]
 where = "**Where you are:** {place}."
 who = "**Who turned to you:** {who}."

@@ -67,6 +67,7 @@ import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_resident_map as vrmap  # noqa: E402
+import venus_slips as slips  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
@@ -234,6 +235,7 @@ def default_ledger() -> dict[str, Any]:
         "pending_deep_reply": None,
         "live_happenings": [],
         "last_returning_thread": None,
+        slips.RECENT_KEY: [],
         "world_state": default_world_state(),
         "residents": {},
     }
@@ -933,7 +935,7 @@ def build_resident_chronicler_slice(
     accessible_places: set[str] = set(vrmap.names(characters[res_id]))
     if opening.get("where_i_go"):
         accessible_places.add(opening["where_i_go"])
-    if res_info.get("ending_place_perceived"):
+    if res_info.get("ending_place_perceived") and slips.on_map(res_info.get("ending_place")):
         accessible_places.add(res_info["ending_place_perceived"])
 
     rounds_out: list[dict[str, Any]] = []
@@ -1216,6 +1218,10 @@ def build_world_chronicler_slice(
         "caught_happenings": sorted(caught_happenings),
         **({"lingering_happenings": lingering} if lingering else {}),
         "resident_trajectories": resident_trajectories,
+        # Outward only: the resident's own words (`tried`) stay sealed.
+        **({"slips": [{"kind": slip["kind"], "round": slip["round"], "outward_note": slip["outward_note"],
+                       "name": cast[slip["resident"]]["name"] if slip["resident"] in cast else slip["resident"]}
+                      for slip in ep["slips"]]} if ep.get("slips") else {}),
         "prior_deep_signal": ledger.get("active_deep_signal"),
     }
 
@@ -1657,6 +1663,7 @@ def validate_and_prepare_updates(
     next_ledger["last_episode"] = max(int(prior_ledger.get("last_episode", 0)), episode_num)
     next_ledger.setdefault("residents", {})
     next_ledger.setdefault("world_state", default_world_state())
+    next_ledger[slips.RECENT_KEY] = slips.next_recent(prior_ledger.get(slips.RECENT_KEY), ep)
 
     new_resident_states: dict[str, str] = {}
     resident_change_notes: dict[str, list[str]] = {}
@@ -1668,6 +1675,10 @@ def validate_and_prepare_updates(
             row["id"]: list(row["sheet_changes"])
             for row in reused_residents["summary"]["resident_overview"]
         })
+    else:
+        # Told at tonight's Opening (even by a resident that then stayed away), so never again.
+        for res_id in ep.get(slips.AFTER_NO_PLACE_TOLD_KEY) or []:
+            (next_ledger["residents"].get(res_id) or {}).pop(slips.AFTER_NO_PLACE_KEY, None)
     # ---- 1. Validate & apply each active resident's reply ----
     for res_id in active_ids if reused_residents is None else ():
         rep = resident_replies.get(res_id)
@@ -1751,13 +1762,19 @@ def validate_and_prepare_updates(
 
         # Canonical position is private bookkeeping, never resident-facing knowledge.
         physical_place = (ep.get("residents") or {}).get(res_id, {}).get("ending_place")
-        if physical_place:
+        if physical_place == slips.NO_PLACE:
+            # Never stranded between nights: no starting place, and one gentle cue at the next Opening.
+            res_led["last_physical_place"] = None
+            res_led[slips.AFTER_NO_PLACE_KEY] = True
+        elif physical_place:
             res_led["last_physical_place"] = physical_place
 
         # Resident map edits are subjective, not validated against the world map.
         world_tbl = ch.setdefault("world", {})
         try:
             current_map = vrmap.entries(ch, res_id)
+            if off_map := vrmap.without_slip_places(rep.get("known_places"), current_map)[1]:
+                soft_adjustments.append(f"{res_id}.known_places: {off_map} slip value(s) kept off the map")
             updated_map, map_changes = vrmap.apply_edits(
                 current_map, rep.get("known_places") or {"append": [], "revise": []},
                 resident=res_id, episode=episode_num, allowed=set(rep.get("_map_allowed") or []),

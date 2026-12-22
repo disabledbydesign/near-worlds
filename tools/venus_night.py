@@ -38,6 +38,7 @@ import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
+import venus_slips as slips  # noqa: E402
 from venus_resident_map import normalize_place as _normalize_place  # noqa: E402
 
 REPO = config.REPO
@@ -717,6 +718,7 @@ def cmd_try(args) -> int:
     eve_prompt = vctx.assemble_context(
         "resident.opening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve,
         opening_origin=origin, opening_dice=dice, episode_num=int(ledger.get("last_episode", 0)) + 1,
+        after_no_place=bool(previous.get(slips.AFTER_NO_PLACE_KEY)),
     )
 
     model_tag = "dry-run" if args.dry_run else args.model.replace(":", "-").replace("/", "-")

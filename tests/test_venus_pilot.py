@@ -224,3 +224,14 @@ def test_live_pilot_is_blocked_before_opening_the_pilot(tmp_path, monkeypatch):
     monkeypatch.setattr(pilot, "_pilot", lambda name: pytest.fail("pilot opened before prompt guard"))
     with pytest.raises(RuntimeError, match="PENDING-GEMINI.*block-text.toml"):
         pilot.run("saved", "2026-01-01")
+
+
+def test_slips_are_counted_in_the_run_and_status(setup_pilot, monkeypatch, capsys):
+    _, root = setup_pilot
+    stub_steps(monkeypatch, root)
+    slip = {'kind': 'no_place', 'resident': 'cat', 'round': 1}
+    monkeypatch.setattr(pilot.narrator, 'run_episode', lambda **kwargs: {'episode': 1, 'slips': [slip]})
+    pilot.run('test', '2026-01-01')
+    assert 'Small lakeside slips: 1 (no_place: cat, round 1)' in capsys.readouterr().out
+    pilot.status('test')
+    assert 'Small lakeside slips in episode 1: 1 (no_place: cat, round 1)' in capsys.readouterr().out

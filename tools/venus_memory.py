@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
+import venus_slips as slips
+
 STOPWORDS = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has", "have",
     "he", "her", "him", "his", "i", "in", "into", "is", "it", "its", "me", "my", "no", "not",
@@ -413,6 +415,11 @@ def append_records(story_dir: Path, records: Sequence[dict], embedder: OllamaEmb
     return [r["id"] for r in records]
 
 
+def _places_kept(place: str) -> list[str]:
+    """A record's `places`: none for a moment spent in `no_place`, which is not a place on any map."""
+    return [place] if slips.on_map(place) else []
+
+
 def journal_record(episode: int, resident_id: str, reply: dict, *, place: str, characters: Iterable[str] = ()) -> dict:
     """A resident's journal reply as its own memory. The entry is kept verbatim; the other fields ride along."""
     return {
@@ -421,7 +428,7 @@ def journal_record(episode: int, resident_id: str, reply: dict, *, place: str, c
         "kind": "journal",
         "perspective": resident_id,
         "visible_to": [resident_id],
-        "places": [place],
+        "places": _places_kept(place),
         "characters": sorted({resident_id, *characters}),
         "tags": [],
         "text": reply["entry"],
@@ -510,7 +517,7 @@ def exchange_record(
         "kind": "exchange",
         "perspective": resident_id,
         "visible_to": [resident_id],
-        "places": [place],
+        "places": _places_kept(place),
         "characters": sorted({resident_id, *others}),
         "tags": [],
         "source": exchange_id,

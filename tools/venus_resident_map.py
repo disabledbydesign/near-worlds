@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import venus_numbered_targets as vtargets
+import venus_slips as slips
 
 
 # Names from before the seed §5 map was renamed.
@@ -109,7 +110,7 @@ def labelled_places(character: dict[str, Any], valid_places: set[str]) -> list[t
 
 def label_for(character: dict[str, Any], place: str | None, valid_places: set[str] | None = None) -> str | None:
     """The resident's own name for a canonical place, or None when its map does not hold it."""
-    if not place:
+    if not place or place == slips.NO_PLACE:
         return None
     valid = set(valid_places or ()) | {place}
     for label, canonical in labelled_places(character, valid):
@@ -126,8 +127,11 @@ def wandered_entry(resident: str, *, episode: int, where_i_go: str, canonical: s
 
 
 def add_wandered(character: dict[str, Any], resident: str, entry: dict[str, Any]) -> bool:
-    """Add a wandered entry to this resident's own map, unless the map already holds that place."""
+    """Add a wandered entry to this resident's own map, unless the map already holds that place.
+    A slip value (`no_place` and its kin) never goes on a map, as the place or as its name."""
     canonical = entry[CANONICAL_KEY]
+    if canonical in slips.KINDS or entry["place"] in slips.KINDS:
+        return False
     if label_for(character, canonical, {canonical}) is not None:
         return False
     current = entries(character, resident)
@@ -235,11 +239,68 @@ def _item(item: Any, *, spatial: bool, allowed: set[str], known_residents: set[s
     return {key: copy.deepcopy(item[key]) for key in ("kind", "description", "episode_id", "experiences", "other_place", "heard_from") if key in item and item[key] is not None}
 
 
+def without_slip_places(edits: dict[str, Any], current: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    """known_places edits with every exact slip value taken off the map, and how many were taken off.
+
+    The values are `slips.KINDS` and the two whole `[slip]` labels code shows a resident for `no_place`,
+    compared exactly. A new entry so named is dropped, a rename to one keeps the old name, a spatial
+    relationship to one is dropped, and an edit left with nothing in it goes too. Anything malformed is left for `apply_edits` to refuse."""
+    if not isinstance(edits, dict) or not isinstance(edits.get("append"), list) or not isinstance(edits.get("revise"), list):
+        return edits, 0
+    from venus_context import block_text_line  # it imports this module
+    off_map = {*slips.KINDS, block_text_line("slip.resident_where_no_place"), block_text_line("slip.journal_where_no_place")}
+    out, dropped = copy.deepcopy(edits), 0
+
+    def is_slip(value: Any) -> bool:
+        return isinstance(value, str) and value.strip() in off_map
+
+    def keep(items: Any) -> Any:
+        nonlocal dropped
+        if not isinstance(items, list):
+            return items
+        kept = [item for item in items if not (isinstance(item, dict) and is_slip(item.get("other_place")))]
+        dropped += len(items) - len(kept)
+        return kept
+
+    for change in [*out["append"], *out["revise"]]:
+        related = change.get("spatial_relationships") if isinstance(change, dict) else None
+        if isinstance(related, list):
+            change["spatial_relationships"] = keep(related)
+        elif isinstance(related, dict):
+            related.update({key: keep(related[key]) for key in ("append", "revise") if key in related})
+
+    def empty(nested: Any) -> bool:
+        return not any(nested.values()) if isinstance(nested, dict) else not nested
+
+    def emptied(change: Any, sent: Any) -> bool:
+        return change != sent and empty(change.get("knowledge")) and empty(change.get("spatial_relationships"))
+
+    appended = []
+    for change, sent in zip(out["append"], edits["append"]):
+        if isinstance(change, dict) and is_slip(change.get("place")):
+            dropped += 1
+        elif not emptied(change, sent):
+            appended.append(change)
+    revised = []
+    for change, sent in zip(out["revise"], edits["revise"]):
+        targets = [n for n in (change.get("replace") if isinstance(change, dict) else None) or []
+                   if type(n) is int and 1 <= n <= len(current)]
+        old_name = current[min(targets) - 1]["place"] if targets else None
+        if targets and is_slip(change.get("place")):
+            change["place"] = old_name
+            dropped += 1
+        if not (len(targets) == 1 and emptied(change, sent) and change.get("place") in (None, old_name)):
+            revised.append(change)
+    out.update(append=appended, revise=revised)
+    return out, dropped
+
+
 def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, resident: str,
                 episode: int, allowed: set[str], known_residents: set[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Apply edits atomically; append/revise indexes always refer to original lists."""
     if not isinstance(edits, dict) or not isinstance(edits.get("append"), list) or not isinstance(edits.get("revise"), list):
         raise ValueError("known_places requires append and revise arrays")
+    edits, _ = without_slip_places(edits, current)
     original = copy.deepcopy(current)
     slots: list[dict[str, Any] | None] = copy.deepcopy(current)
     history: list[dict[str, Any]] = []
