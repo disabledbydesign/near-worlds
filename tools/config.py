@@ -122,8 +122,9 @@ def world_entries_settings() -> dict:
     phenomenon fade span for one run, so replays can compare spans from one commit."""
     settings = {
         "phenomenon_fade_after_unseen": 2,
-        "near_duplicate_threshold": 0.88,
-        "near_duplicate_note_threshold": 0.82,
+        "near_duplicate_same_place_threshold": 0.80,
+        "near_duplicate_different_place_threshold": 0.88,
+        "near_duplicate_note_threshold": 0.75,
         "returning_thread_match_threshold": 0.75,
         **_merged_section("world_entries"),
     }
@@ -136,12 +137,15 @@ def world_entries_settings() -> dict:
     span = settings["phenomenon_fade_after_unseen"]
     if not isinstance(span, int) or isinstance(span, bool) or span < 1:
         raise ValueError("[world_entries].phenomenon_fade_after_unseen must be a positive integer")
-    for key in ("near_duplicate_threshold", "near_duplicate_note_threshold", "returning_thread_match_threshold"):
+    for key in ("near_duplicate_same_place_threshold", "near_duplicate_different_place_threshold",
+                "near_duplicate_note_threshold", "returning_thread_match_threshold"):
         value = settings[key]
         if type(value) not in (int, float) or not 0 < value <= 1:
             raise ValueError(f"[world_entries].{key} must be greater than 0 and at most 1")
-    if settings["near_duplicate_note_threshold"] >= settings["near_duplicate_threshold"]:
-        raise ValueError("[world_entries].near_duplicate_note_threshold must be below near_duplicate_threshold")
+    note, same, different = (settings[f"near_duplicate_{key}_threshold"] for key in ("note", "same_place", "different_place"))
+    if not note < same <= different:
+        raise ValueError("[world_entries] needs near_duplicate_note_threshold below near_duplicate_same_place_threshold, "
+                         "and that at most near_duplicate_different_place_threshold")
     return settings
 
 

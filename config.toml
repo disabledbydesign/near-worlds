@@ -80,9 +80,18 @@ narrator_conflict_policy = "log_only"
 # The environment variable VENUS_PHENOMENON_FADE overrides this for one run.
 [world_entries]
 phenomenon_fade_after_unseen = 2
-# Provisional cosine thresholds. Log the lower band for close reading before tuning the retry threshold.
-near_duplicate_threshold = 0.88
-near_duplicate_note_threshold = 0.82
+# Near-duplicate check on World Pass 1 appends (Pilot 7, A1): cosine similarity between a
+# proposed append and a standing entry, from the CPU embedder. Values from the Pilot 6 dedup
+# sweep (25 records, 130 labelled pairs). Two entries are in the same place when they share a
+# place or reach anchor, or share a resident (each entry anchors it or names it in its text).
+# Shared objects are not matched yet (the sweep's terracotta pot sat under two places).
+# Retry when an active or faded entry in the same place is this close (faded entries are
+# compared only in the same place, and the retry offers `revive`):
+near_duplicate_same_place_threshold = 0.80
+# Retry when an active entry anchored elsewhere is this close:
+near_duplicate_different_place_threshold = 0.88
+# Log the pair for close reading, without a retry, from this score up:
+near_duplicate_note_threshold = 0.75
 # Minimum cosine similarity for tying a returning mystery to a standing entry. A question is
 # worded unlike its entry: Pilot 6's two true pairs scored 0.82 and 0.85, and the nearest wrong one 0.62.
 returning_thread_match_threshold = 0.75

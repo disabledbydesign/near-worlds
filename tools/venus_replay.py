@@ -825,6 +825,8 @@ def _loop_reading(number, setup, episode, before, after, result, injection=None)
             into = entry.get('merged_into')
             change = f"Woven into {into}" if into else "Faded"
             lines.append(f"- {change} ({entry['id']}): {old['text']}")
+        elif not old.get('active', True) and entry.get('active', True):
+            lines.append(f"- Woke {entry['id']} (revived): {old['text']} → {entry['text']}")
         elif (old.get('text'), old.get('where'), old.get('kind')) != (
                 entry.get('text'), entry.get('where'), entry.get('kind')):
             lines.append(f"- Revised {entry['id']}: {old['text']} → {entry['text']}")

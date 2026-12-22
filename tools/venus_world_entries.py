@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from typing import Any
 
 import venus_context as vctx
 from venus_memory import OllamaEmbedder, cosine_similarity
@@ -27,24 +28,88 @@ PASSING_DURATIONS = ("seconds_or_minutes", "by_dawn")
 MAX_DISTINCTION_CHARS = 240
 
 
+def _fill(template: str, **values) -> str:
+    """Fill named placeholders in block-text wording; wording without them is left as it is."""
+    for name, value in values.items():
+        template = template.replace("{" + name + "}", str(value))
+    return template
+
+
 def active_world_entries(entries: list[dict]) -> list[dict]:
     return [entry for entry in entries if entry.get("active", True)]
 
 
-class NearDuplicateEntries:
-    """Compare appended text against the original numbered list for this pass."""
+def faded_world_entries(entries: list[dict]) -> list[dict]:
+    """Inactive entries that faded (by the model, the presence check or code) and can be revived.
 
-    def __init__(self, active: list[dict], embedder: OllamaEmbedder | None, threshold: float,
-                 note_threshold: float, retry_text: str) -> None:
-        self.active = [(index, entry.get("text", "")) for index, entry in enumerate(active, 1) if entry.get("text")]
+    An entry woven into another by a revise (``merged_into``) did not fade: its text lives on
+    in the entry it joined, so it is neither compared nor revivable.
+    """
+    return [entry for entry in entries
+            if not entry.get("active", True) and not entry.get("merged_into") and entry.get("id") and entry.get("text")]
+
+
+def _resident_name_patterns(residents: dict[str, str] | None) -> dict[str, re.Pattern]:
+    """A resident is named in prose by its display name, with or without its leading "The"
+    ("The Cat", "the Cat's", "Cat"). Matched case-sensitively, so the common noun does not count."""
+    patterns = {}
+    for slug, name in (residents or {}).items():
+        core = re.sub(r"^the\s+", "", str(name or slug).strip(), flags=re.IGNORECASE)
+        if core:
+            patterns[slug] = re.compile(rf"\b{re.escape(core)}\b")
+    return patterns
+
+
+class NearDuplicateEntries:
+    """A1: compare each proposed append with the standing entries, before Pass 1 confirms.
+
+    Two entries are *in the same place* when they share a ``place`` or ``reach`` anchor, or
+    share a resident: each entry anchors it or carries its name in its text. Shared objects
+    are not matched (a shared noun phrase is too loose a signal; an open question for Pilot 7).
+
+    - An active entry retries at ``same_place_threshold`` in the same place and at
+      ``different_place_threshold`` elsewhere (``retry_text``, by its list number).
+    - A faded entry joins the same-place check only; a close one retries with
+      ``faded_retry_text``, which offers ``world_entries.revive`` by the entry's ID.
+    - Any compared pair at or above ``note_threshold`` is logged without a retry.
+
+    Each retry is kept in ``report["retries"]``; ``resolve`` records what the confirmed
+    reply did about it.
+    """
+
+    def __init__(self, entries: list[dict], embedder: OllamaEmbedder | None, *, same_place_threshold: float,
+                 different_place_threshold: float, note_threshold: float, retry_text: str, faded_retry_text: str,
+                 residents: dict[str, str] | None = None) -> None:
+        self.active = [(index, entry) for index, entry in enumerate(active_world_entries(entries), 1)
+                       if entry.get("text")]
+        self.faded = faded_world_entries(entries)
         self.embedder = embedder
         self.retry_text = retry_text
+        self.faded_retry_text = faded_retry_text
+        self.names = _resident_name_patterns(residents)
         self.vectors: dict[str, list[float]] = {}
         self.report = {
-            "status": "not_needed", "threshold": threshold, "note_threshold": note_threshold, "comparisons": [],
+            "status": "not_needed", "same_place_threshold": same_place_threshold,
+            "different_place_threshold": different_place_threshold, "note_threshold": note_threshold,
+            "comparisons": [], "retries": [],
         }
-        self.threshold = threshold
+        self.same_place_threshold = same_place_threshold
+        self.different_place_threshold = different_place_threshold
         self.note_threshold = note_threshold
+
+    def _marks(self, entry: dict) -> set[str]:
+        """What an entry is tied to, for the same-place test: shared places, reaches and residents."""
+        marks = set()
+        for anchor in entry.get("where") or []:
+            if isinstance(anchor, dict) and anchor.get("type") in ("place", "reach", "resident"):
+                marks.add(f"{anchor['type']}:{anchor.get('id')}")
+        text = str(entry.get("text") or "")
+        marks.update(f"resident:{slug}" for slug, pattern in self.names.items() if pattern.search(text))
+        return marks
+
+    def shared(self, first: dict, second: dict) -> list[str]:
+        """The places, reaches and residents two entries share (empty when they are in different places)."""
+        return sorted(self._marks(first) & self._marks(second))
 
     def _embed_missing(self, texts: list[str], embedder: OllamaEmbedder) -> None:
         missing = [text for text in dict.fromkeys(texts) if text not in self.vectors]
@@ -61,41 +126,116 @@ class NearDuplicateEntries:
             raise ValueError("Embedding model returned invalid vectors")
         self.vectors.update(zip(missing, vectors))
 
+    def _candidates(self, item: dict) -> list[dict]:
+        """Standing entries this append is compared with: every active entry, and faded ones in the same place."""
+        out = []
+        for index, entry in self.active:
+            shared = self.shared(item, entry)
+            out.append({"index": index, "entry": entry, "shared": shared,
+                        "threshold": self.same_place_threshold if shared else self.different_place_threshold})
+        for entry in self.faded:
+            if shared := self.shared(item, entry):
+                out.append({"faded_id": entry["id"], "entry": entry, "shared": shared,
+                            "threshold": self.same_place_threshold})
+        return out
+
+    @staticmethod
+    def _target(candidate: dict) -> int | str:
+        """A candidate's list number, or a faded entry's ID."""
+        return candidate["index"] if "index" in candidate else candidate["faded_id"]
+
+    @staticmethod
+    def _named(distinction: Any) -> int | str | None:
+        """What ``differs_from`` names: ``index`` (an active entry's number) or ``id`` (a faded entry's ID)."""
+        if not isinstance(distinction, dict):
+            return None
+        return distinction["index"] if "index" in distinction else distinction.get("id")
+
     def check(self, appends: list[dict]) -> list[str]:
-        if not self.active or not appends or self.report["status"] == "skipped":
+        if not appends or self.report["status"] == "skipped":
+            return []
+        pairs = [(item, self._candidates(item)) for item in appends]
+        if not any(candidates for _, candidates in pairs):
             return []
         if self.embedder is None:
             self.report.update(status="skipped", reason="Embeddings disabled for this run")
             return []
         try:
-            self._embed_missing([text for _, text in self.active] + [item["text"] for item in appends], self.embedder)
+            self._embed_missing([item["text"] for item, candidates in pairs if candidates]
+                                + [c["entry"]["text"] for _, candidates in pairs for c in candidates], self.embedder)
         except Exception as exc:
             self.report.update(status="skipped", reason=str(exc) or type(exc).__name__)
             return []
         self.report["status"] = "checked"
         errors = []
-        for item in appends:
+        for item, candidates in pairs:
+            if not candidates:
+                continue
             new = item["text"]
-            comparisons = [(cosine_similarity(self.vectors[new], self.vectors[text]), index, text)
-                           for index, text in self.active]
-            best_score, best_index, best_text = max(comparisons, key=lambda comparison: comparison[0])
+            for candidate in candidates:
+                candidate["cosine"] = cosine_similarity(self.vectors[new], self.vectors[candidate["entry"]["text"]])
+            triggered = [c for c in candidates if c["cosine"] >= c["threshold"]]
+            best = max(triggered, key=lambda c: c["cosine"]) if triggered else None
             proposed = item.get("differs_from") or {}
-            distinguished = proposed.get("index") == best_index and bool(proposed.get("difference", "").strip())
-            for score, index, text in comparisons:
-                if score < self.note_threshold:
+            distinguished = (best is not None and self._named(proposed) == self._target(best)
+                             and bool(str(proposed.get("difference") or "").strip()))
+            for candidate in candidates:
+                if candidate["cosine"] < self.note_threshold:
                     continue
-                attempt = {"new": new, "index": index, "close": text, "cosine": score,
-                           "outcome": "noted"}
-                if index == best_index and score >= self.threshold:
+                key = {"index": candidate["index"]} if "index" in candidate else {"faded_id": candidate["faded_id"]}
+                attempt = {"new": new, **key, "close": candidate["entry"]["text"], "cosine": candidate["cosine"],
+                           "same_place": bool(candidate["shared"]), "shared": candidate["shared"], "outcome": "noted"}
+                if candidate is best:
                     attempt["outcome"] = "distinguished" if distinguished else "retry_required"
                     if distinguished:
                         attempt["difference"] = proposed["difference"]
                 if attempt not in self.report["comparisons"]:
                     self.report["comparisons"].append(attempt)
-            if best_score >= self.threshold and not distinguished:
-                close = f"{best_index}. {best_text}"
-                errors.append(self.retry_text.format(new=new, close=close))
+            if best is None or distinguished:
+                continue
+            if "faded_id" in best:
+                errors.append(self.faded_retry_text.format(new=new, close=best["entry"]["text"],
+                                                           faded_id=best["faded_id"]))
+                retry = {"new": new, "faded_id": best["faded_id"]}
+            else:
+                errors.append(self.retry_text.format(new=new, close=f"{best['index']}. {best['entry']['text']}"))
+                retry = {"new": new, "index": best["index"]}
+            if not any(all(old.get(k) == v for k, v in retry.items()) for old in self.report["retries"]):
+                self.report["retries"].append({**retry, "close": best["entry"]["text"], "cosine": best["cosine"],
+                                               "same_place": bool(best["shared"]), "shared": best["shared"],
+                                               "outcome": "unresolved"})
         return errors
+
+    def resolve(self, ops: dict) -> None:
+        """Record what the confirmed Pass 1 reply did about each retry (A1 diagnostics).
+
+        ``revived``: it woke the faded entry; ``revised``: it revised the active entry;
+        ``distinguished``: an append names the entry in ``differs_from``; ``appended_anyway``:
+        an append still sits at or above the note threshold beside the entry, reworded under
+        its retry threshold; ``dropped``: none of these, so the append was left out.
+        A pass that never confirmed leaves its retries ``unresolved``.
+        """
+        appends = [item for item in ops.get("append") or [] if isinstance(item, dict)]
+        revived = {item.get("id") for item in ops.get("revive") or [] if isinstance(item, dict)}
+        revised = {index for item in ops.get("revise") or [] if isinstance(item, dict)
+                   for index in item.get("replace") or []}
+        for retry in self.report["retries"]:
+            target = retry.get("index", retry.get("faded_id"))
+            close = self.vectors.get(retry["close"])
+            if "faded_id" in retry and target in revived:
+                outcome = "revived"
+            elif "index" in retry and target in revised:
+                outcome = "revised"
+            elif any(self._named(item.get("differs_from")) == target for item in appends):
+                outcome = "distinguished"
+            elif close is not None and any(
+                    item.get("text") in self.vectors and
+                    cosine_similarity(self.vectors[item["text"]], close) >= self.note_threshold
+                    for item in appends):
+                outcome = "appended_anyway"
+            else:
+                outcome = "dropped"
+            retry["outcome"] = outcome
 
 
 _EPISODE_NUMBER = re.compile(r"(\d+)$")
@@ -153,9 +293,20 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
     used = dict(reserved_targets or {})
     active_texts = [str(entry.get("text") or "") for entry in active_world_entries(world_entries)]
     count = len(active_texts)
+    faded_ids = {entry["id"] for entry in faded_world_entries(world_entries)}
+    numbers = {entry.get("id"): number for number, entry in enumerate(active_world_entries(world_entries), 1)}
+    merged_ids = {entry.get("id") for entry in world_entries if not entry.get("active", True) and entry.get("merged_into")}
+    known_ids = {entry.get("id") for entry in world_entries if entry.get("id")}
+    revived_ids: set[str] = set()
     labels = labels if labels is not None else vctx.load_block_text()["world_passes"]
-    for operation in ("append", "revise", "fade"):
-        items = ops.get(operation)
+
+    def revive_says(key: str, ident, **values) -> str:
+        """A revive retry line (Gemini brief 20 §4) naming the entry the reply tried to wake."""
+        return _fill(labels[key], id=ident, **values)
+
+    for operation in ("append", "revise", "revive", "fade"):
+        # A reply saved before `revive` existed carries no revive list; the schema requires it live.
+        items = ops.get(operation, [] if operation == "revive" else None)
         if not isinstance(items, list):
             errors.append(f"world_entries.{operation}: expected a list")
             continue
@@ -164,6 +315,21 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
             if not isinstance(item, dict):
                 errors.append(f"{label}: expected an object")
                 continue
+            revive = operation == "revive"
+            revive_id = item.get("id") if revive else None
+            if revive:
+                if not isinstance(revive_id, str) or revive_id not in known_ids:
+                    errors.append(f"{label}: {revive_says('revive_unknown_id', revive_id)}")
+                elif revive_id in merged_ids:
+                    errors.append(f"{label}: {revive_says('revive_merged', revive_id)}")
+                elif revive_id in numbers:
+                    errors.append(f"{label}: {revive_says('revive_not_faded_numbered', revive_id, index=numbers[revive_id])}")
+                elif revive_id not in faded_ids:
+                    errors.append(f"{label}: {revive_says('revive_not_faded', revive_id)}")
+                elif revive_id in revived_ids:
+                    errors.append(f"{label}: {revive_says('revive_duplicate_id', revive_id)}")
+                if isinstance(revive_id, str):
+                    revived_ids.add(revive_id)
             if operation == "revise":
                 target_errors = vtargets.check_targets(label, "replace", item.get("replace"), count, used,
                                                        list_name="The numbered `world_entries` list")
@@ -178,9 +344,12 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
             texts = []
             distinction = item.get("differs_from")
             if operation == "append" and distinction is not None:
-                if not isinstance(distinction, dict) or not (
-                    type(distinction.get("index")) is int and 1 <= distinction["index"] <= count
-                ):
+                # Exactly one of `index` (an active entry's list number) or `id` (a faded entry's
+                # ID, which the faded near-duplicate retry offers).
+                shape = distinction if isinstance(distinction, dict) else {}
+                index, faded = shape.get("index"), shape.get("id")
+                if not (("index" in shape) != ("id" in shape)
+                        and ((type(index) is int and 1 <= index <= count) or (isinstance(faded, str) and faded in faded_ids))):
                     errors.append(f"{label}: differs_from.index must name an active numbered world entry")
                 else:
                     difference = distinction.get("difference")
@@ -189,20 +358,25 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         errors.append(f"{label}: differs_from.difference must be a short, nonempty phrase")
                     else:
                         texts.append(phrase)
-            if operation in ("append", "revise"):
+            if operation in ("append", "revise", "revive"):
                 gone_in = item.get("gone_in")
-                if not isinstance(gone_in, str) or gone_in not in DURATION_KINDS:
-                    errors.append(f"{label}: gone_in must be one of {list(DURATION_KINDS)}")
+                if revive and gone_in in PASSING_DURATIONS:
+                    errors.append(f"{label}: {revive_says('revive_passing_duration', revive_id)}")
+                elif not isinstance(gone_in, str) or gone_in not in DURATION_KINDS:
+                    errors.append(f"{label}: {revive_says('revive_missing_gone_in', revive_id)}" if revive
+                                  else f"{label}: gone_in must be one of {list(DURATION_KINDS)}")
                 elif operation == "revise" and gone_in in PASSING_DURATIONS:
                     errors.append(f"{label}: {PASSING_REVISE}")
                 value = item.get("text")
                 if not isinstance(value, str) or not value.strip():
-                    errors.append(f"{label}: text must be nonempty")
+                    errors.append(f"{label}: {revive_says('revive_missing_text', revive_id)}" if revive
+                                  else f"{label}: text must be nonempty")
                 else:
                     texts.append(value)
                 anchors = item.get("where")
                 if not isinstance(anchors, list):
-                    errors.append(f"{label}: where must be a list")
+                    errors.append(f"{label}: {revive_says('revive_missing_where', revive_id)}" if revive
+                                  else f"{label}: where must be a list")
                 else:
                     seen = set()
                     for anchor in anchors:
@@ -220,7 +394,8 @@ def validate_world_entries_reply(reply: dict, world_entries: list[dict], places,
                         errors.append(f"{label}: {labels['sky_only_phenomenon'].format(text=value)}")
             experiences = item.get("experiences")
             if not isinstance(experiences, list) or not experiences:
-                errors.append(f"{label}: experiences must be a nonempty list")
+                errors.append(f"{label}: {revive_says('revive_missing_experiences', revive_id)}" if revive
+                              else f"{label}: experiences must be a nonempty list")
             else:
                 for exp in experiences:
                     if not isinstance(exp, dict):
@@ -286,6 +461,24 @@ def apply_world_entries_ops(world_entries: list[dict], ops: dict, *, episode_id:
             experiences = target.setdefault("experiences", [])
             if experience not in experiences:
                 experiences.append(experience)
+    by_id = {entry.get("id"): entry for entry in result}
+    for item in ops.get("revive") or []:
+        # A faded entry wakes as it was before, by ID: its old wording and sources go to
+        # history the way a revise keeps them, and tonight's text, place and sources take over.
+        target = by_id[item["id"]]
+        snapshot = {key: copy.deepcopy(target.get(key, [] if key != "text" else "")) for key in ENTRY_FIELDS}
+        snapshot.update({key: target[key] for key in ("kind", "fade_after_unseen") if key in target})
+        snapshot["revived"] = True
+        if episode_id is not None:
+            snapshot["episode_id"] = episode_id
+        target.setdefault("history", []).append(snapshot)
+        for key in ENTRY_FIELDS:
+            target[key] = copy.deepcopy(item[key])
+        target["kind"] = DURATION_KINDS[item["gone_in"]]
+        target["active"] = True
+        for key in ("fade_after_unseen", "linger_grace_nights", "linger_grace_used_since"):
+            target.pop(key, None)
+        confirmed.append(target)
     max_id = max((int(m.group(1)) for entry in result if (m := re.fullmatch(r"we-(\d+)", entry.get("id", "")))), default=0)
     for item in ops["append"]:
         max_id += 1
