@@ -1520,6 +1520,19 @@ def _round_place_label(ctx: dict, rd: dict) -> str:
     return label
 
 
+def _on_the_way_line(ctx: dict, rd: dict) -> str | None:
+    """Brief 24 §3: while a journey is under way, where the traveller is on the way. The next step is
+    named (in the resident's own words) only when it is a place they know and not the destination;
+    otherwise `on_the_way_next`, so a canonical name the resident has not learned never shows."""
+    journey = rd.get("journey")
+    if not journey:
+        return None
+    values = {"place": _round_place_label(ctx, rd), "destination": journey["destination_label"]}
+    if journey.get("next_step_label"):
+        return _t(ctx, "round.on_the_way", next_step=journey["next_step_label"], **values)
+    return _t(ctx, "round.on_the_way_next", **values)
+
+
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     rd = ctx["round_data"]
     place = rd["place"]
@@ -1531,6 +1544,9 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     notices = rd.get("notices") or []
 
     lines = [_t(ctx, "round.where", place=_round_place_label(ctx, rd))]
+    journey_line = _on_the_way_line(ctx, rd)
+    if journey_line:
+        lines.append(journey_line)
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -1581,6 +1597,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "neighbours": neighbours,
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
+        "on_the_way": bool(journey_line),
     }
 
 
@@ -1636,6 +1653,9 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     place = _resident_place_label(ctx, jd["ending_place"]) if jd.get("ending_place") else _t(ctx, "journal.place_default")
     conditions = jd.get("conditions") or ctx.get("conditions") or []
     lines = [_t(ctx, "journal.place", place=place)]
+    if (jd.get("journey") or {}).get("destination_label"):
+        # Brief 24 §3: the night settled while this resident was still partway to somewhere.
+        lines.append(_t(ctx, "journey.journal_paused_on_the_way", destination=jd["journey"]["destination_label"], place=place))
     if conditions:
         lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
     if jd.get("last_outcome"):
@@ -1679,6 +1699,8 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
         parts.append(f"Place: {_resident_place_label(ctx, rd['place'])}")
         others = [o["who"] for o in rd.get("others_here") or []]
         parts.append("Also here: " + (", ".join(others) if others else "nobody visibly here"))
+        if rd.get("journey"):
+            parts.append(_t(ctx, "journey.recap_part", destination=rd["journey"]["destination_label"]))
     elif ex:
         parts.append(f"Place: {_resident_place_label(ctx, ex['place'])}")
         parts.append(f"With: {ex['with_who']}")
@@ -1876,6 +1898,9 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
         lines.append(
             f"- **`{res_id}`** at **{state['place']}** (mood: {state['mood']}; conditions: {conds})"
         )
+        if state.get("movement"):
+            # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
+            lines.append(f"  - {state['movement']}")
         lines.append("  ```json\n  " + json.dumps(state["reply"], ensure_ascii=False) + "\n  ```")
     return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
 
@@ -1911,6 +1936,9 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     for res_id, state in (nd.get("residents") or {}).items():
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
+        if state.get("movement"):
+            # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
+            lines.append(f"  - {state['movement']}")
         established = state.get("established") or {}
         for key in (("memories", "knowledge", "views") if ctx["perspective_mode"] == "multinatural" else ("memories", "knowledge")):
             items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]

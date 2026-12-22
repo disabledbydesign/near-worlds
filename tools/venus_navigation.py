@@ -112,3 +112,36 @@ def first_step(places: dict, origin: str | None, destination: str | None) -> str
                 nxt.append(nb)
         frontier = nxt
     return None
+
+
+def route(places: dict, origin: str | None, destination: str | None,
+          allowed: Callable[[str], bool] | None = None) -> list[str] | None:
+    """The places stepped into, in order, on a shortest route from `origin` to `destination`
+    through `neighbours` (brief 24 §3 journeys): `[S1, S2, ..., destination]`.
+
+    Breadth-first, in the order neighbours are listed, like `first_step`, so the same world always
+    gives the same route. `allowed(place)` keeps the route to places a body can enter (the origin
+    itself is never checked). None when there is no route (unknown places, the same place, or every
+    way blocked).
+    """
+    if not origin or not destination or origin == destination or origin not in places or destination not in places:
+        return None
+    came_from: dict[str, str] = {}
+    frontier = [origin]
+    seen = {origin}
+    while frontier:
+        nxt: list[str] = []
+        for place in frontier:
+            for nb in neighbours_of(places, place):
+                if nb in seen or nb.startswith("_") or nb not in places or (allowed is not None and not allowed(nb)):
+                    continue
+                seen.add(nb)
+                came_from[nb] = place
+                if nb == destination:
+                    steps = [nb]
+                    while came_from[steps[-1]] != origin:
+                        steps.append(came_from[steps[-1]])
+                    return steps[::-1]
+                nxt.append(nb)
+        frontier = nxt
+    return None
