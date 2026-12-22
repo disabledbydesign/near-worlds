@@ -2,7 +2,9 @@
 
 Empirical lessons from our live pilots, controlled replays, and close readings of `gemma4:26b` in this engine. **Read this before proposing prompt edits, schema changes, or pipeline tweaks for Gemma.**
 
-Related docs: [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [pilot6-tuning-plan.md](pilot6-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md)
+Related docs: [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [pilot6-tuning-plan.md](pilot6-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md) · [pilot6-build-decisions.md](pilot6-build-decisions.md)
+
+**Stance before tuning anything (the Human's):** turning the PC's activity (building, troubleshooting, tidying) into moods, themes and dynamics is an **interpretive move, not a neutral one**. The currents, the Diviner's strands and the seed's themes are signs; the day is their referent. A building picture can pull hard without being natural to the activity, so intervene where each interpretation is made, never by changing or hiding the day, and never describe a register as what the day "really was". See [pilot6-build-decisions.md §5.1](pilot6-build-decisions.md).
 
 ---
 

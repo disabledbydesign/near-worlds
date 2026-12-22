@@ -2,7 +2,7 @@
 
 Living decision record for turning Pilot 6 test findings into the Pilot 7 build. Future agents should read this alongside [pilot6-tuning-plan.md](pilot6-tuning-plan.md) and [gemma-tuning-guide.md](gemma-tuning-guide.md).
 
-**Status:** **Finalized** — all 6 decision topics locked in and ready for staged test & build handoff (Claude/Codex/Gemini).
+**Status:** **Finalized** — all 6 decision topics locked in and ready for staged test & build handoff (Claude/Codex/Gemini). **Revised 2026-12-21 by Claude's review (§5), agreed with the Human; the Diviner reply-order question (§5.2) is still under discussion.** Where §5 and the sections above disagree, §5 governs.
 
 ---
 
@@ -47,6 +47,8 @@ All Diviner trials below (except `p6-divvar4`) sent the entire Step-2 JSON in th
 | `p6-c` | `25a416d` | **Stage C:** Isolated Resident Growth replay over Pilot 6 Episodes 1–5. | **5/5 episodes applied with 0 dropped replies** (before part-level containment even landed). Watch items: 0 developing-note promotions despite 8 resident notes at 2–4 distinct episodes; one near-duplicate `ways` pair (`octopus` with `cat`). |
 
 ---
+
+> **Claude's reading of `p6-divvar4` (added 2026-12-21, from `private/readings/variety-trials-reading.md`):** taking out Layer 1 removed the one literal `work[]` leak but did **not** change the shape (things still arrange, settle, layer, sync and pulse), and the machine still arrived through the currents themselves (*"a larger, invisible machine"*, *"like a failing connection"*, *"electrical charge"*). Nothing was lost, so cutting Layer 1 stands. The shed-skin telling came through just as vividly under the old prompt, so it is not evidence for Brief 19. Brief 19's one consistent signal is The Study: 0 of 10 happenings against 2 of 10 (and 0 against 1 in round 1), which is small.
 
 ## 2. Already Resolved & Dropped from Decision Queue
 
@@ -138,18 +140,19 @@ Verified in recent replays/commits and no longer needing build decisions:
 2. **Run upstream comparison (5 nights each, Diviner-only):**
    - **Path B (`felt-only`, ~25–30 min):** Step 2 emits stripped felt-shape currents (emotional temper/texture, turning-point arc, how currents meet, optional `unresolved`; no object metaphors, shuffled order, no `intensity`).
    - **Path C (`control`, ~10 min):** Lightweight control with no detailed `work[]`/`venus_currents` (just `late_night` + rolled sky/place).
-   - Compare against `p6-divvar4/currents-only-feeling` (Path A baseline) to pick Path A, Path B, Path C, or a combo (note: if Path C or a much lighter Step 2 wins, Layer 1 code can be archived for Controlled Drift).
+   - *(Revised, §5.4: run Path C first; re-run Path A with the cleaned settings rather than reusing `p6-divvar4`; B and C share identical world-side rolls; pin places to the original saved history.)*
+   - Compare against a fresh Path A run to pick Path A, Path B, Path C, or a combo (note: if Path C or a much lighter Step 2 wins, Layer 1 code can be archived for Controlled Drift).
 3. **Test elevated, schema-first Diviner rolls (~10 min per arm):**
    - Give `sensory_doorway`, `temper`, `approach` (fixing the conflicting free-choice approaches line in `diviner-job.md`), and `world`/`begins_from` core task instructions and early JSON schema fields.
-   - Test individually first (evaluating the concrete-vs-abstract hypothesis fairly on `approach`), then test a **2-cue orthogonal combination** (live-play target).
-   - Keep an eye on `episode_weave` (first field in Diviner schema) in case it still locks in heavy/structural tone before happenings are drafted.
+   - *(Revised, §5.3 and §5.5: the rolled temper becomes the `kind`; the individual `approach` arm may be skipped if the approaches list is made concrete first.)* Test individually first (evaluating the concrete-vs-abstract hypothesis fairly on `approach`), then test a **2-cue orthogonal combination** (live-play target).
+   - Keep an eye on `episode_weave` (first field in Diviner schema) in case it still locks in heavy/structural tone before happenings are drafted. *(Revised, §5.2: no longer only a watch item; it gets a trial arm with the strand fixes.)*
 
 ### Stage 2 — Agreed Code, Prompt & Sheet Changes Before Pilot 7
 1. **Adopt Brief 19 (`diviner-job.md`)** into live `prompts/roles/diviner-job.md` (with `"rhythm"` completely removed, including line 52) + wire the winning Topic 2/3 Diviner input boundary and schema-first roll(s).
 2. **Fix `tools/venus_carry.py` `link_entries()` bug (`p6-a2b` Ep 4):** Exclude entries already linked to carried/returning happenings, prefer newly created current-episode entries for new happenings, and include `what_begins` alongside `sensed_text` for embedding tie-breaks. *(Also clean up the minor Ep-1-only parting-gesture quirk if cheap.)*
-3. **Tune world-entry dedup (`config.toml` / `tools/venus_world_passes.py`):** Keep active entries only; lower log-only `note_threshold` to `0.72` for ongoing monitoring; set same-place retry threshold to `0.83` (keep different-place retry at `0.88`).
+3. **Tune world-entry dedup (`config.toml` / `tools/venus_world_passes.py`):** *(Revised, §5.9: calibrate the thresholds on earlier runs first, and log what each retry produced.)* Keep active entries only; lower log-only `note_threshold` to `0.72` for ongoing monitoring; set same-place retry threshold to `0.83` (keep different-place retry at `0.88`).
 4. **Update developing-note promotion (Option B + C):** Reorder `promote` ahead of `append_experience` in both resident and world developing-note schemas (safe: code already executes `append_experience` before `promote`), and show a calm review cue at `promote` *only* when an already-ready note exists. Leave `relationship_updates` notes as-is.
-5. **Add wandering to Openings (Options A + B):** Keep 2 known-place glimpses, add an explicit "wander past the edge" option (Narrator resolves destination), and occasionally roll an unnamed sensory hint from a neighbouring unknown place.
+5. **Add wandering to Openings (Options A + B):** Keep 2 known-place glimpses, add an explicit "wander past the edge" option (Narrator resolves destination), and occasionally roll an unnamed sensory hint from a neighbouring unknown place. *(Revised, §5.8: then an openings-only replay, as in `p6-b2g`, before Pilot 7.)*
 6. **Add log-only embedding novelty diagnostic** for new happenings across recent nights.
 7. **Apply staged character-sheet polishes** from `world/worldbuilding/pilot6-sheet-drafts.md` (Inkblob dark-ink baseline out of TOML comment, Cat solid shadow coat, Jellyfish/Anglerfish voice polishes). Leave Octopus sheet untouched for now.
 
@@ -162,3 +165,173 @@ Verified in recent replays/commits and no longer needing build decisions:
 - **Fallback F6b (Developing-note promotion stall):** Add a separate, narrow promotion call triggered *only* when a resident or world has a ready note.
 - **Fallback F4 (`ways` near-duplication):** Add an `already_covered_way` sink in `set_aside` if near-duplicate `ways` recur outside The Study.
 - **Watch items:** `episode_weave` tone lock-in; Octopus `"intervals"` pull; Pass 1 present-perfect tense (`has/have`).
+
+---
+
+## 5. Claude's Review and Agreed Revisions (2026-12-21)
+
+Claude read this plan against the trial replays (all 75 saved divinations in `p6-divvar`–`p6-divvar4`, 150 happenings) and the reading sheet. The Human agreed to every point below except §5.2, which is still being discussed. Prompt wording for any item here is Gemini's to write; quoted phrases are illustrations only.
+
+### 5.1 Stance: the currents are an interpretation, not the day
+
+*(The Human's point, written down so it does not have to be made again.)* Turning building, troubleshooting or tidying into moods, themes and dynamics is an **interpretive move, not a neutral one**. The currents are signs; the day's activity is their referent. A building picture can be a real source of gravitational pull without being natural to the activity itself, since the same afternoon could be read as a chore, a game, a shedding or a simmer. Keeping sign and referent apart shows where we can intervene: at each place where an interpretation is made (the currents' wording, the Diviner's strands, the seed's themes), not by changing or hiding the day. Never describe a register as what the day "really was".
+
+### 5.2 The Diviner's reply order and the woven strands (under discussion)
+
+**Why the order is what it is.** `episode_weave` comes first, and each happening's four strands come before `what_begins`, **on purpose**: "so the day and the world shape the happening rather than sitting as one line among many" (`story-machinery.md`, the Diviner). Moving the strands after the scene would turn them into after-the-fact justification, which is close to deleting them. Claude's first suggestion to do that is withdrawn.
+
+**What the strands actually do (150 happenings).** They are not equally to blame:
+
+| Field | What it writes | Root of the pull | Proposed fix (order unchanged) |
+|---|---|---|---|
+| `episode_weave` | 16 of 75 weaves open with the prompt's own *"press together"*; it frames the currents as forces (*"drawn tight over a frame"*, *"a slow-moving gear"*). | The question asks where the currents "press together, rub, pull apart". These are force verbs, and Gemma answers in pressure, tension and structure. | Ask what kind of evening this day makes at the lakeside, with the currents meeting as the evening's own textures and moods, not as forces on each other. |
+| `kind` | 34 of 150 kinds say "rhythm", 24 "structural", 22 "settling". | A free label written first commits to the shape. | The rolled temper becomes the `kind` (§5.3). |
+| `woven_into_the_currents` | Restates the current's picture (*"the heavy, methodical pull of the foundation… a more permanent arrangement"*). | The prompt says "in the language of the currents", which asks Gemma to repeat the sign, not to interpret it (§5.1). | Ask for a translation: what this current's feel (tempo, warmth, ease, arc) becomes **in this place's own living things**. With felt-only input (Path B) there is also less picture to repeat. |
+| `woven_into_the_soul` | Cites *Cataloguing Small Strangeness* in 51 of 150 happenings; *Companionship in Parallel* in 4. | Gemma picks the seed theme closest to sorting and anomalies, the one that sits nearest a building day. | Code rolls one or two seed themes for each happening to live in (the same structure as a rolled cue). Separately, for the Human: the seed's *Distance & Reflection* line names "window and screen". |
+| `woven_into_the_cosmology` | Mostly says the happening stays small and earthly; a signal or pulse appears in 10 of 150. | Minor. | Leave as is. |
+| `woven_into_places_and_residents` | Names the Octopus in 68 of 150 (*"who appreciates the methodical, tactile nature of the settling"*). | The Octopus sheet's counting and method (already a watch item). | Leave as is; keep watching. |
+
+**Division of labour this proposes:** the world gives the noun, and the current gives the feel. The rolled world-side cue (temper as `kind`, a sensory doorway or seed corner after `where`) enters the reply before the strands, and the strands then weave the current's feel and a rolled theme into that seed before `what_begins` is written. The currents still steer and the happening is still woven into the world's themes; what changes is which interpretations Gemma reaches for. If the strand fixes do not move the shape, the next step to propose is merging the four strands into one shorter weave, not cutting weaving.
+
+**Trial arm:** the strand fixes plus temper-as-`kind`, on the Path A inputs (~10 min), read beside a fresh Path A run.
+
+**Agreed with the Human (2026-12-21): try all of it.** Running as `private/replays/p6-order/` (harness `private/trials/order/run_order.py`; wording drafted by Claude in the world's voice, flagged for Gemini review). Every arm uses the `p6-a1-lens` currents cut to `venus_currents` (shuffled, no `from_work`, `intensity` or `item_ids`), the Brief 19 job file told it receives only the currents, the rhythm-free `edge` example, and Pilot 6's original earlier divinations as history, so places and returning threads match across arms. Arms:
+- `a0`: that cleaned baseline (the Path A re-run).
+- `roll`: the bundle (the §5.2 weave, temper as `kind`, the currents strand as translation, §5.6 strangeness, §5.7 leaves-open, "window and screen" left out of the seed) plus one seed theme rolled per happening for the soul strand.
+- `shuffle`: the bundle, with the seed's theme bullets shuffled each night and the soul strand unchanged.
+- `far`: the bundle, with the soul strand leaning into the theme farthest from tonight's currents.
+
+The bundle changes several things at once, so it can show whether the strands move the shape at all, not which fix did it. If it moves, unbundle next.
+
+**Read (2026-12-21, `private/readings/order-trial-notes.md`).** The temper written first as `kind` shapes about 8 of 10 happenings, but the ordering shape recruits it (*a dry, understated absurdity* became pebbles in a row "placed by a very small, very serious architect"). Clear arranging or settling fell from about 7 of 10 (a0) to about 4–5 of 10 in each bundle arm: a real shift, not a cure. The weave lost "press together" but still carries the currents' building pictures. Only the rolled theme spreads the soul strand (*Cataloguing* in 4 of 10 for a0, shuffle and far; 1 for roll). The either/or endings are gone, replaced by a new groove ("A single, tiny X…" in about half). **Keep:** temper as `kind` (paired with a second, orthogonal roll, since range matters more than obedience), the weave question, the rolled theme, the walking-home framing (reworded so it does not always offer an object), and dropping "window and screen". **Next:** Path C, then a rolled **motion** arm (the ordering is a motion, and no roll touches motion yet), then Path B.
+
+### 5.3 The rolled temper becomes the `kind`
+
+The `kind` bullet currently quotes a menu of labels, which the guide warns turns into a label rotation with unchanged events (D1a). The rolled temper replaces the free `kind` rather than sitting beside it.
+
+### 5.4 Trial order and confounds (Stage 1)
+
+1. **Path C first.** It is the cheapest arm and the most informative: if a world-led night still settles and aligns, the shape lives in Gemma plus the prompt, and Path B alone will not fix it.
+2. **Re-run Path A** with the cleaned prompt, shuffled currents, and no `from_work` or `intensity`. The old `currents-only-feeling` run had none of these changes.
+3. **B and C get identical world-side rolls and seeds**, so they differ only in whether the felt-only currents are present.
+4. **Pin the places**: give every arm the original saved history, because from night 2 onward each run's own history changed its place roll.
+5. One sample per night: trust only large differences that repeat across nights.
+6. **If Path C "wins", that is the Human's call**, not a cleanup step: dropping the PC's day from the Diviner changes what the pet is for. Add a second test beside variety, a **blind matching read**: the Human reads the Path B nights shuffled and tries to match each one to its day.
+
+### 5.5 Felt-only fields and rolled lists
+
+- Keep Path B's felt fields to small fixed choices (tempo, warmth, ease or snag, shape of the arc), because free text drifts to "steady, deliberate, methodical", which is the ordering shape in adjective form. Option to test: the feel weights which temper or sensory doorway the dice roll, so the day steers the dice. With current names gone, `carries` needs IDs, and the job file must stop promising three input parts.
+- Concrete rolls land and abstract manoeuvres do not, and that is probably a real Gemma limit. **Human's choice pending:** either test `approach` individually, or (Claude's recommendation) have Gemini rewrite the approaches list now so each entry carries a concrete physical thing or state, and test it only within the rolls arms.
+
+### 5.6 Strangeness without the pull toward order
+
+`what_begins` defines strangeness as "organic things doing what they do not usually do". Nature's normal state is messy, so the easiest inversion is order (*"not a chaotic fall, but a structured accumulation"*). Gemini rewrites this so strangeness comes from the lakeside's own things going **further** into their nature, or turning up in the wrong place, time or company: excess, spill, overgrowth, wandering, ripening, too much of something, a thing answering from where it should not be. The strangeness stays; it no longer points at its opposite. Do not quote order or neatness to ban them.
+
+### 5.7 `what_it_leaves_open`
+
+The bullet quotes the fork it bans (*"Whether it is X or Y"*), and about 12 of the 20 happenings in `p6-divvar4` end in exactly that fork, mostly about settling (*"Will the light stabilize… or"*). Gemini rewrites it with the elicitation that cured `open_mysteries` (someone walking home along the shore, turning over one small thing they touched), with no quoted negative form.
+
+### 5.8 Smaller items
+
+- Adopt Brief 19 for its tone, not as a lever on the shape.
+- Wandering Openings (Stage 2 item 5) gets an openings-only replay before Pilot 7.
+
+### 5.9 Dedup thresholds: calibrate on earlier runs first
+
+The 0.83 same-place retry threshold rests on three pairs. Before setting it, sweep the saved world records of earlier runs (Pilot 5, Pilot 6, and the world replays `s18-world`, `s22-world`, `s24-accept`, `test4-g6-*`, `p6-b`, `p6-a2b`). Embed every pair of active entries within each episode on the CPU (no GPU time), then read and label each pair above about 0.70 as same thing, related, or distinct, keeping same-place and cross-place pairs apart. Pick the log and retry thresholds from where the labels separate. Once the retry is live, log what each retry produced, in case Gemma starts merging distinct entries to satisfy it.
+
+**Sweep done (2026-12-21).** 25 saved world records gave 1,104 pairs: each new entry against every entry created on an earlier night of the same record, including entries that had already faded. The 130 pairs at or above 0.70 were read and labelled (a Claude subagent labelled them; Claude spot-checked the edge calls). Script: `private/trials/dedup/sweep.py`. Pairs and labels: `private/trials/dedup/pairs.json` and `labels.json`.
+
+- **Same place.** Every pair from 0.80 up is `same` or `related`, never `distinct`. The first distinct pair is at 0.792: the Study light strand against the silvered Study window, a pairing that recurs about a dozen times between 0.74 and 0.79. Plain restatements run down to about 0.80. Evolutions of one thing (the silt thrum becoming a stutter, then a hum swaying the reeds) run on below 0.70, and no threshold catches them.
+- **Different places.** No pair at any score is `same`. The highest is 0.781, and it is distinct.
+- **Faded entries come back.** 4 of the 5 restatements of a faded entry are plain re-appends (0.80–0.90). The live check compares only against active entries, so it can never see them.
+
+**Recommended:**
+- **Same-place retry: 0.80, not 0.83.** At 0.80 it catches 19 of the 27 `same` pairs and pushes 4 `related` ones to a retry, all traces sitting beside their cause, such as sparks left by the strand. A retry only asks the Chronicler to say how the new line differs (`differs_from`), so that cost is small. 0.83 misses four restatements between 0.79 and 0.83, and two pairs sit right on 0.831.
+- **Different-place retry: 0.88**, as proposed. This sample contains no different-place duplicate to tune against.
+- **Log-only note: 0.75, not 0.72.** 0.72 roughly doubles the log with distinct pairs and gains a single borderline restatement.
+- **Faded entries: decided by the Human (2026-12-21): a return is a revival.** Include faded entries in the same-place check. When a new line comes close to a faded entry, the retry offers to wake that entry rather than add a second one, so a return is told as a return. (Retry wording for Gemini.)
+- **Evolutions are not a threshold problem.** The silt thrum family produced 15 of the 27 `same` pairs. These are one phenomenon changing, which is the entry-revision path's job. Watch whether revision is offered when a same-place pair lands between 0.70 and 0.80.
+- **The place anchor is unreliable for objects.** Two entries about the same terracotta pot were anchored to different places. Same-place should count shared objects or residents, not just the map place, before it decides which threshold applies.
+
+### 5.10 Revised GPU queue (Stage 1)
+
+| Order | Arm | Time |
+|---|---|---|
+| 1 | Path C (world-led control, same rolls as B) | ~10 min |
+| 2 | Path A re-run (cleaned settings) | ~10 min |
+| 3 | Strand fixes + temper as `kind` on Path A (§5.2) | ~10 min |
+| 4 | Path B (felt-only; Step 2 re-run) | ~30 min |
+| 5 | Sensory doorway, temper (and `approach` only if not made concrete first) | ~20–30 min |
+| 6 | Two-cue combination on the winning input | ~10 min |
+
+About 1.5 hours, plus the CPU-only dedup sweep. Wording for 3, 4, 5, 6 and §5.6–5.7 comes from Gemini first.
+
+**As run (2026-12-21, the Human's go-ahead to run without checking in; Gemini reads the results and edits the Gemma-facing wording afterward).** Claude drafted the trial wording in the world's voice for Gemini to revise. The ordering trial (`p6-order`, §5.2) covered items 2–3. Stage 1 (`private/trials/stage1/run_stage1.py` → `private/replays/p6-stage1`) runs four arms. All of them keep the ordering trial's keepers (evening weave, temper as `kind`, translating currents strand, rolled theme, "window and screen" removed, walking-home ending reworded so it no longer offers only an object). The tempers and themes are the same draws as `p6-order/roll`:
+- `a-door`: Path A currents plus temper, a rolled sensory doorway (a new `first_sensed` field, third after `where`) and theme.
+- `c-door`: no currents, same rolls.
+- `b-door`: felt-only currents (six fixed choices per current, read from the day's plain account), same rolls.
+- `a-motion`: Path A plus temper, a rolled motion (a new `how_it_moves` field; 24 drafted motions that loosen rather than arrange), and theme.
+
+**Stage 1 read (2026-12-21, Claude; full reading in `private/readings/stage1-trial-notes.md`, for Gemini to read too):**
+- **The rolls and the place decide the happening; the currents only colour it.** Each night's happenings are nearly the same with currents, without them, and with felt-only ones.
+- **Neat order persists without currents** (Path C: about 5–6 of 10, against about 6 for Path A). It is Gemma's way of rendering strangeness on the stony places' materials, but the currents still put building into the weave.
+- **The rolled motion is the strongest lever so far.** Neat order fell to about 2 of 10, and the endings turned concrete. The doorway barely registered.
+- **Path B adds nothing over Path C.** The felt input is flat, and the Diviner quotes it.
+- **The walking-home ending brought back either/or forks** as "the question of whether…".
+- **The world record itself carries the machinery** (the Study monitor entries).
+
+**Recommended:** temper plus motion as the two cues, with the rolled theme kept; drop Path B and the doorway; reword the ending towards findable traces (Gemini). Still open: how the currents can reach *what happens*, not just its colour.
+
+### 5.11 Wider days, and the metaphor made in steps (added 2026-12-21)
+
+**Why.** The ordering trial showed the weave keeping the currents' building pictures. The Pilot 6 days were nearly all building and troubleshooting, so it is still open whether the pull comes from the days, from how step 2 reads them, or from Gemma. Rolled tellings were already tried (`p6-a1-lens`, the source of Path A). Told "as a tide turning" or "as cloth being mended", the currents still came out as *"The Deepening Foundation"* and *"The slow, structural mend"*: the telling changed the frame, not the material.
+
+**The Human's idea (2026-12-21):** break the making of a good, less literal metaphor into steps, so the call that finds the picture never sees the work. Gemma conserves whatever material is in front of it. A picture-finding call that only receives how the day felt has no building nouns to conserve.
+
+**Trial** (`private/trials/widedays/run_widedays.py` → `private/replays/p6-widedays`):
+- **Days.** Five contrasting days, from a step-1 record of mid-November to mid-December with Drift read from SQLite on the remote server:
+  1. theming a file manager and a clock
+  2. a broken display cable, the PC hibernating, choosing a cursor
+  3. application paperwork and security notes
+  4. a wifi extender and a Windows port
+  5. a Drift build day, for reference
+- **Ways of making the currents**, each tried on every day:
+  - `plain`: the live currents prompt.
+  - `tell`: the live prompt plus rolled tellings.
+  - (`staged`, a "how it felt" call first, was withdrawn before it ran: a model can hardly know how a day felt, so it would guess from the kind of work, which is the pull itself.)
+- **Metaphor in steps (separate trial, the Human's idea):** the making of the metaphor is broken into calls: relations from the day, then a far vehicle chosen by a call that never sees the day, then the telling. Research, citations and the breakdown, for Gemini to extend and redesign: `docs/metaphor-craft-research.md`. Trial: `private/trials/metaphor/run_metaphor.py` → `private/replays/p6-metaphor`, arms `rel-roll` (rolled far domains) and `rel-free` (Gemma's own), on the same five days and through the same Diviner.
+- **Diviner.** Each set goes to the Stage 1 `a-door` Diviner in Pilot 6's world, with places pinned, so only the day and the way its currents were made change.
+
+**What to read for:**
+- Do theming, hardware and paperwork days still come out as building?
+- Do the step-by-step metaphors leave the work's domain while keeping the day's actual shape?
+- Does the Diviner's shape follow?
+
+**Wide days read (2026-12-21, Claude; `private/readings/widedays-trial-notes.md`):**
+- **The pull is step 2's.** Machine pictures (*"well-oiled machine"*, *"ghost in the machine"*, *"electric hum"*), sewing (*"a needle catching on fine silk"*) and tidying (*"a settling of the dust"*) appear on theming, hardware and paperwork days alike.
+- **The days change the colour, not the material.** The theming day brings neon colour and light.
+- **Rolled tellings don't change the material:** *"Mending the digital seams"*, *"thickening of the foundations"*.
+- **Step 2 also narrates the work outright:** *"a command wouldn't run"*, *"frayed edges of code"*, *"a confirmed IP address"*. Generic work words pass the no-names rule.
+- **Downstream:** the weave takes the day's colour, and the happenings follow the rolls.
+
+**Recommended:** stop step 2's currents narrating the work, whatever else changes (wording for Gemini); find the picture in a step that never sees the work (metaphor trial).
+
+**Metaphor trial read (2026-12-21, Claude; `private/readings/metaphor-trial-notes.md`):**
+- **`rel-roll` is the first change that moves the material.** The currents leave the work's domain, each day has its own pictures, and the Diviner's happenings take their substance from those pictures (the open question from Stage 1). Neat order falls to about 3 of 10.
+- **`rel-free` collapses** onto the prompt's own words and onto a professional kitchen.
+- **Fix before live use:**
+  - the harness let the shape's ending line, with the Human's name, reach the telling directly
+  - the shape call's patterns still carry work words
+  - the register runs heavy
+- **Next test:** metaphor currents with the rolled motion. The breakdown and wording go to Gemini (`docs/metaphor-craft-research.md`).
+
+**Combined run (2026-12-21):**
+- Metaphor currents (with the leak closed) plus the rolled motion: the two levers stack. The happenings take their material from the currents' pictures and move in the rolled direction (pebbles crumbling like dry bread, plums shedding their skins). Neat order is about 1 of 10.
+- **Still open:**
+  - endings: about half are still either/or forks
+  - the weave's stock frame: "layered", "suspended", "tension" and "heavy" every night
+- **Recommended direction, for Gemini's redesign and then a build:**
+  - metaphor-in-steps currents with rolled far domains
+  - Diviner cues: temper plus motion, plus the rolled theme
+  - wording passes on the endings and the weave
