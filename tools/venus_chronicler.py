@@ -2353,7 +2353,7 @@ def _call_with_one_retry(
             log(attempt, messages, None, str(exc), last_errors)
             if attempt == 1:
                 messages = list(base_messages) + [
-                    {"role": "user", "content": f"Your last response failed JSON parsing ({exc}). Return only valid JSON matching the schema."}
+                    {"role": "user", "content": vctx.load_block_text()["chronicler"]["retry_parse_failed"].format(exc=exc)}
                 ]
                 continue
             return None, round(total_sec, 1), last_errors
@@ -2372,7 +2372,8 @@ def _call_with_one_retry(
                 retry_reply = {key: value for key, value in parsed.items() if key != "set_aside"}
             messages = list(base_messages) + [
                 {"role": "assistant", "content": json.dumps(retry_reply, ensure_ascii=False)},
-                {"role": "user", "content": "Rule check failed:\n- " + "\n- ".join(errs) + "\nRevise and return valid JSON matching every rule."},
+                {"role": "user", "content": vctx.load_block_text()["chronicler"]["retry_check_failed"].format(
+                    issues="- " + "\n- ".join(errs))},
             ]
     return parsed if isinstance(locals().get("parsed"), dict) else None, round(total_sec, 1), last_errors
 

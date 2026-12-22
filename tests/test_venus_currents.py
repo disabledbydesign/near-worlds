@@ -578,3 +578,13 @@ def test_model_input_text_is_the_messages_verbatim():
     text = vc.model_input_text(messages)
     assert messages[0]["content"] in text and messages[1]["content"] in text
     assert "record_ref" not in text
+
+
+def test_a_project_named_like_a_prompt_verb_does_not_flag_the_prompt_s_own_word():
+    """A day term that is also one of the shape prompt's own words (here "Drift") is not a leak;
+    other day terms and desk-work words still are."""
+    stretches = [{"the_pattern": ["Drift between two looks", "settle on one"], "how_it_ended": "rested near Zephyrine"},
+                 {"the_pattern": ["loop around a commit"], "how_it_ended": "thinned out"}]
+    leaks = vc.shape_leaks(stretches, {"Drift", "Zephyrine"})
+    assert [leak["string"] for leak in leaks] == ["rested near Zephyrine", "loop around a commit"]
+    assert "drift" in vc.shape_prompt_words()

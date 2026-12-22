@@ -412,8 +412,18 @@ def _term_hits(text: str, terms) -> list:
     return sorted({t for t in terms if re.search(rf"(?<!\w){re.escape(t)}(?!\w)", text, re.I)})
 
 
+def shape_prompt_words() -> set:
+    """Lower-cased words of the shape prompt and its lead-in: the prompt's own verbs ("drift", "settle")
+    never count as a day term, even when a project shares the name."""
+    text = (ROLES / f"{ROLE_FILES[SHAPE]}.md").read_text(encoding="utf-8") + " " + str(block_text().get("shape_user_intro", ""))
+    return {w.lower() for w in re.findall(r"[A-Za-z'’\-]+", text)}
+
+
 def shape_leaks(stretches: list, terms: set) -> list:
-    """Each `the_pattern` move or `how_it_ended` line carrying a day term or a desk-work word, in full."""
+    """Each `the_pattern` move or `how_it_ended` line carrying a day term or a desk-work word, in full.
+    Day terms that are also words of the shape prompt itself are left out (see shape_prompt_words)."""
+    own = shape_prompt_words()
+    terms = {t for t in terms if t.lower() not in own}
     found, seen = [], set()
     for s in stretches:
         for line in [*s.get("the_pattern", []), s.get("how_it_ended", "")]:

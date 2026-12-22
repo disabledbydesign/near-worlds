@@ -942,7 +942,7 @@ def test_world_append_still_applies_before_promote_in_the_new_reply_order():
 def test_world_promote_review_cue_only_when_a_note_is_ready():
     labels = vctx.load_block_text()["world_passes"]
     cue = labels["promote_review_cue"]
-    assert cue.startswith("A developing note below has gathered enough dusks to become one of the world's themes")
+    assert cue.startswith("Any developing note carrying the mark below has gathered enough dusks to become one of the world's themes")
 
     def notes_section(notes):
         passes = make_passes(episode=5, world_state={"world_developing_notes": notes})

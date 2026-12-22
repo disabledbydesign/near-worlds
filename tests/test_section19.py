@@ -323,7 +323,12 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
                 if row.strip().startswith(keys) and ' = "' in row:
                     approved.update(tomllib.loads(row.strip()))
         assert approved
-        assert {k: LABELS[labels][k] for k in approved} == approved
+        # Pilot 7: Gemini's brief 20 reworded diviner_given (no "heavy pressure", no raw `reaches = []`).
+        superseded = {"diviner_given"}
+        assert {k: LABELS[labels][k] for k in approved if k not in superseded} == {
+            k: v for k, v in approved.items() if k not in superseded}
+    assert "heavy pressure" not in LABELS["episode_sky"]["diviner_given"]
+    assert "{phase_text}" in LABELS["episode_sky"]["diviner_given"] and "{weather_text}" in LABELS["episode_sky"]["diviner_given"]
     for heading, filename in (("19.1", "narrator-resolve.md"), ("19.2", "diviner-job.md")):
         draft = section.split(f"### {heading} ", 1)[1]
         replacement = re.search(r"```markdown\n(.*?)\n +```", draft, re.S)[1]

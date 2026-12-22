@@ -142,7 +142,7 @@ weather_clearing_after_rain = "Clearing after rain — damp wood, dripping eaves
 weather_mild_breeze = "Mild shore breeze — a soft, shifting breeze stirring the boughs, reeds, and surface ripples."
 
 # Role-facing headers/lines:
-diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to match this phase and starting weather—let the day's currents colour its texture without overwriting it into heavy pressure. Sheltered or enclosed zones (`reaches = []` or sky-shielded places like The Grotto) feel the weather only muffled on roofs, through drafts, or through canopy gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
+diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to stay faithful to this phase and starting weather—let the evening's currents colour its small scents, light, and drift while keeping the rolled sky itself clear and recognizable. Sheltered or enclosed corners (such as The Study, The Toolshed, The Grotto, or The Root Hollow) meet the weather only muffled on roofs, through drafts, or through narrow gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
 narrator_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
 resident_phase = "**Time of day:** {phase_text}"
 storyteller_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
@@ -265,6 +265,9 @@ checklist = "- Write in {name}'s own sentence rhythm and imagery above rather th
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]
+# Chronicler retry wrappers (Gemini brief 20): {issues} is the bulleted list of check messages, {exc} the parse error.
+retry_check_failed = "A few details in your last draft did not quite line up with the record:\n{issues}\nAdjust those pieces—keeping every line grounded in what actually happened—and return clean JSON matching the schema."
+retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
 baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
 attach_out_of_range = "To add a brand-new line, use `ways_append` (or `append`); `ways_attach_experience` (and `attach_experience`) only pins tonight's moment onto an existing numbered line (1–{count})."
 attach_baseline_home_fact = "Line {index} ({text}) is a steady starting fact of {name}'s home, not an impression picked up on a night, so it does not need tonight's moments pinned to it. Drop this `attach_experience`: if tonight stirred a fresh wondering about the lake, house, or sky, start a `world_hunch` note in `developing_notes`; if it was a passing moment, park it in `set_aside` (`passing_one_off`)."
@@ -290,7 +293,7 @@ note_ready_mark = "[eligible to review for promotion to emergent_traits — {cou
 # Shown on active resident notes tagged `world_hunch` with 2+ distinct episodes.
 note_ready_mark_world_hunch = "[eligible to review for promotion to world_knowledge as a belief — {count} episodes]"
 # Shown directly above the resident's active developing notes only when at least one carries a ready mark.
-promote_review_cue = "One of your developing notes has gathered enough nights to stand on its own (it carries the mark below). Read its whole trail first, before tonight's own moments: if the same thing truly held across those nights, let it settle onto your sheet with `promote`; if it is still shifting, leave it growing."
+promote_review_cue = "Any developing note carrying the mark below has gathered enough nights to stand on its own. Read its whole trail first, before tonight's own moments: if the same hunch or shift truly held across those nights, let it settle onto your sheet with `promote`; if it is still taking shape, leave it growing—or quiet it if the thread has wandered off."
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
@@ -430,7 +433,7 @@ themes_rule = "An `eligible to review for promotion` mark (3+ distinct episodes)
 item_episodes = "   Episodes: {citations}"
 note_ready_mark = "[eligible to review for promotion — {count} episodes]"
 # Shown directly above the active world_developing_notes only when at least one carries the ready mark.
-promote_review_cue = "A developing note below has gathered enough dusks to become one of the world's themes (it carries the mark below). Read its whole trail before tonight's own moments: if one thread truly held across those nights, give it to `promote`; if it is still drifting, let it keep growing."
+promote_review_cue = "Any developing note carrying the mark below has gathered enough dusks to become one of the world's themes. Read its whole trail first, before tonight's own moments: if one thread truly held across those nights, let it settle into `emerging_themes` with `promote`; if it is still drifting, let it keep growing—or quiet it if it has spent itself."
 signal_heading = "## Current signal values"
 signal_intro = "The values in place before this episode. Return the complete values that should remain in `deep_signal_update`:"
 turns_heading = "## Current happening turns (read-only)"

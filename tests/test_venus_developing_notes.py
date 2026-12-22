@@ -268,7 +268,7 @@ def test_promote_review_cue_only_when_a_note_carries_the_ready_mark():
     import venus_context as vctx
     labels = vctx.load_block_text()["chronicler"]
     cue = labels["promote_review_cue"]
-    assert cue.startswith("One of your developing notes has gathered enough nights to stand on its own")
+    assert cue.startswith("Any developing note carrying the mark below has gathered enough nights to stand on its own")
     marks = (labels["note_ready_mark"], labels["note_ready_mark_world_hunch"])
     ready, early = two_episode_note(1), note(2, status="active")
     hunch = two_episode_note(3, fields=("world_hunch",))

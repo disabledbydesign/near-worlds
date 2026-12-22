@@ -197,7 +197,7 @@ def test_invalid_later_map_edit_can_be_retried_without_losing_staged_change(monk
     assert len(calls) == 4
     assert result["emergent_traits"] == first["emergent_traits"]
     assert result["known_places"] == empty_reply()["known_places"]
-    assert "Rule check failed" in json.dumps(calls[2][1])
+    assert "did not quite line up with the record" in json.dumps(calls[2][1])
 
 
 def test_relationship_components_from_different_turns_are_combined(monkeypatch):
