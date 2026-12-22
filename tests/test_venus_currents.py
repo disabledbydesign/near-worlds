@@ -588,3 +588,10 @@ def test_a_project_named_like_a_prompt_verb_does_not_flag_the_prompt_s_own_word(
     leaks = vc.shape_leaks(stretches, {"Drift", "Zephyrine"})
     assert [leak["string"] for leak in leaks] == ["rested near Zephyrine", "loop around a commit"]
     assert "drift" in vc.shape_prompt_words()
+
+
+def test_acronyms_match_only_as_written_so_the_plain_word_it_does_not_count():
+    terms = {"IT", "Harbour"}
+    assert vc._term_hits("it settles on the sill", terms) == []
+    assert vc._term_hits("the IT desk hums", terms) == ["IT"]
+    assert vc._term_hits("the harbour bell", terms) == ["Harbour"]

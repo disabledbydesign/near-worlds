@@ -409,7 +409,10 @@ def name_terms(packet: dict, handle: str | None = None) -> set:
 
 
 def _term_hits(text: str, terms) -> list:
-    return sorted({t for t in terms if re.search(rf"(?<!\w){re.escape(t)}(?!\w)", text, re.I)})
+    """Day terms found in the text, whole words. Names match in any case ("Harbour" in "the harbour bell"),
+    but all-caps acronyms match only as written, so "IT" never catches the plain word "it"."""
+    return sorted({t for t in terms
+                   if re.search(rf"(?<!\w){re.escape(t)}(?!\w)", text, 0 if t.isupper() else re.I)})
 
 
 def shape_prompt_words() -> set:
