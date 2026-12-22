@@ -132,7 +132,7 @@ def test_dry_run_assembles_without_models_or_consuming_day(tmp_path, monkeypatch
     root = repo / 'private' / 'pilot' / 'preview'
     assert json.loads((root / 'pilot.json').read_text())['days'] == []
     run = next((root / 'runs').iterdir())
-    assert (run / 'currents' / 'model-input.txt').exists()
+    assert (run / 'currents' / pilot.currents.INPUT_FILE).exists()
     assert (run / 'diviner' / 'model-input.txt').exists()
     assert (run / 'episode' / 'narrator-system-verbatim.txt').exists()
     assert (run / 'episode' / 'chronicler' / 'chronicler-record-world-prompt.txt').exists()

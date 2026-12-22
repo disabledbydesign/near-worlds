@@ -526,3 +526,24 @@ request = "Review the numbered entries above, fold only genuinely overlapping it
 # The instruction on each preview check. Empty: the resident Chroniclers' preview-check instruction
 # (tools/venus_chronicler_drafts.py RESIDENT_VERIFY_INSTRUCTION) is sent.
 verify = "Look over your staged consolidations and the preview. Check that every distinct lasting detail, belief, or memory that still holds stayed intact, that only genuinely overlapping entries were folded together, and that the wording keeps the list's voice and tense without essay abstractions or invented details. Never repeat edits already listed in `staged_changes`—return only new consolidations or withdrawals, or return empty lists to confirm. Use the originally supplied 1-based numbers."
+
+# Step 2, metaphor in steps (tools/venus_currents.py; Gemini's wording, docs/pilot7-build-plan.md §9.1–§9.3).
+[currents_metaphor]
+# Call 1, the shape: the user message is this line, a blank line, then the day's items as JSON.
+shape_user_intro = "Here is the day on Venus, item by item. Trace its clearest stretches as bare movement (three to five on a full day, or fewer if the day itself only holds one or two items):"
+# Call 1 leak retry, sent once when `the_pattern` or `how_it_ended` still carries one of the day's
+# step-1 terms, the handle, or a generic desk-work word. {offending_lines}: one line per
+# offending string, `- "<the full string>"`.
+shape_leak_retry = "Some wording in your bare shapes still carries traces of the day's desk work:\n{offending_lines}\n\nRewrite those lines in plain words of motion and relation alone—so they could describe weather, water, a creature, or a quiet room—and return the full JSON again. Keep every other stretch as it was."
+# Call 2, the vehicle: lead-in before the bare patterns as JSON. The retry is sent once when a
+# pattern's `chosen` is not one of its three rolled places ({pattern} its number, {chosen} as
+# written, {offered} the three places, each in quotes).
+vehicle_user_intro = "Here are the bare patterns of movement and the three living places the dice turned up for each:"
+vehicle_chosen_retry = "For pattern {pattern}, your `chosen` place ({chosen}) does not match any of the three places the dice turned up for it ({offered}). Pick one of those three places verbatim for `chosen`, rebuild that pattern's sensory palette, beats, scene, and leftover trace inside it, and return the full JSON again. Keep every other pattern as it was."
+# Call 3, the telling: lead-in before the scenes as JSON. The retry is sent once when a card's
+# `told_as` is not its scene's place ({name} the card's name, {told_as} as written, {expected}).
+telling_user_intro = "Small living scenes drifting across from the day—turn each one into a compact current card strictly inside its own world:"
+telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({told_as}), which does not match its scene's place ({expected}). Copy ({expected}) verbatim into `told_as`, keep the card wholly inside that scene's own sensory details, and return the full JSON again. Keep every other current card as it was."
+# Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
+# output-token cap: sent once, after the reply, before giving up.
+parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."

@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "vehicles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "pattern": { "type": "integer" },
+          "candidates": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": { "type": "string" },
+                "where_it_happens": { "type": "string" }
+              },
+              "required": ["place", "where_it_happens"]
+            }
+          },
+          "chosen": { "type": "string" },
+          "sensory_palette": { "type": "array", "minItems": 3, "maxItems": 4, "items": { "type": "string" } },
+          "beats": { "type": "array", "minItems": 3, "maxItems": 4, "items": { "type": "string" } },
+          "the_scene": { "type": "string" },
+          "leftover_trace": { "type": ["string", "null"] }
+        },
+        "required": ["pattern", "candidates", "chosen", "sensory_palette", "beats", "the_scene", "leftover_trace"]
+      }
+    }
+  },
+  "required": ["vehicles"]
+}
