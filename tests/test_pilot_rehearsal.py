@@ -116,7 +116,7 @@ class RehearsalModel:
     def call(self, model, messages, num_ctx, temperature, think, *, schema=None):
         assert model == "gemma4:26b" and num_ctx == pilot.NUM_CTX and not think
         label, reply = self.reply(messages, schema)
-        errors = validate_schema(reply, schema if schema is not None else pilot.currents.SCHEMA)
+        errors = validate_schema(reply, schema)
         assert not errors, (label, errors)
         size = pilot.diviner.prompt_size(messages)["prompt_tokens_approx"]
         self.calls[self.night][label].append((deepcopy(messages), deepcopy(schema), size))
@@ -126,15 +126,23 @@ class RehearsalModel:
         props = (schema or {}).get("properties", {})
         system, user = messages[0]["content"], messages[-1]["content"]
         n = self.night
-        if schema is None:
-            return "currents", {
-                "the_life_around_the_work": SCENES[n - 1], "day_summary": "A quiet bit of work was finished.",
-                "work": [], "items_not_used": [], "venus_currents": [
-                    {"name": "Quiet taps", "description": SCENES[n - 1], "strength": "A light touch.",
-                     "intensity": "faint", "movement": "It settled under the sill.", "from_work": [],
-                     "item_ids": ["i01"], "unresolved": None if n == 1 else "The air still felt damp."}
-                ],
-            }
+        if "stretches" in props:  # step 2, the shape
+            return "currents.shape", {"stretches": [
+                {"item_ids": ["i01"], "movement_family": "handing_on_or_clearing",
+                 "the_pattern": ["gather", "pass along", "settle"], "how_it_ended": "settled", "scale": "passing"}]}
+        if "vehicles" in props:  # step 2, the vehicle
+            places = json.loads(user.split("\n\n", 1)[1])[0]["places_the_dice_turned_up"]
+            return "currents.vehicle", {"vehicles": [
+                {"pattern": 1, "candidates": [{"place": p, "where_it_happens": "It happens here."} for p in places],
+                 "chosen": places[0], "sensory_palette": ["damp boards", "a soft tap", "cool air"],
+                 "beats": ["a tap", "a pause", "it settles"], "the_scene": SCENES[n - 1],
+                 "leftover_trace": None if n == 1 else "damp air"}]}
+        if "venus_currents" in props:  # step 2, the telling
+            scene = json.loads(user.split("\n\n", 1)[1])[0]
+            return "currents", {"venus_currents": [
+                {"told_as": scene["chosen"], "name": "Quiet taps", "what_happens": SCENES[n - 1],
+                 "small_details": ["a light touch", "it settled under the sill"],
+                 "left_behind": None if n == 1 else "The air still felt damp."}]}
         if "episode_weave" in props:
             setup = read_json(self.run / "diviner/run.json")
             first = setup["rolled_places"][0]
@@ -275,8 +283,8 @@ def assert_prompt_handoffs(calls_by_night, ledgers):
     for n, calls in calls_by_night.items():
         diviner, schema, _ = calls["diviner"][0]
         reading = json.loads(diviner[-1]["content"].split("\n\n", 1)[1])
-        # Pilot 7 A2: only the card fields reach the Diviner; this older-style stub card has just its name.
-        assert reading == {"venus_currents": [{"name": "Quiet taps"}]}
+        assert reading["venus_currents"][0]["left_behind"] == (None if n == 1 else "The air still felt damp.")
+        assert '"left_behind": "None"' not in diviner[-1]["content"]
         system = diviner[0]["content"]
         story = labels["diviner_story"]
         for omitted in (story["recent"], story["open_mysteries"], MYSTERY, *SCENES[:n - 1]):

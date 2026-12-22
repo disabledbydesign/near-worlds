@@ -348,7 +348,8 @@ class PilotRun:
         upstream = []
         currents = read_json(root / "currents/day-on-venus.json")
         if currents is not None:
-            saved = read_text(root / "currents/model-input.txt")
+            # Pilot 7 on: the shape call's input (step 2's first call); older pilots: model-input.txt.
+            saved = read_text(root / "currents/1-shape-input.txt") or read_text(root / "currents/model-input.txt")
             upstream.append(self.add("currents", "Currents reading", "Currents", "Currents",
                                      currents, input_record(saved, sections=prompt_sections(saved))))
         transcript = read_text(episode_dir / "EPISODE-TRANSCRIPT.md")

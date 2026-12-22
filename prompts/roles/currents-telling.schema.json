@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "venus_currents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "told_as": { "type": "string" },
+          "name": { "type": "string" },
+          "what_happens": { "type": "string" },
+          "small_details": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string" } },
+          "left_behind": { "type": ["string", "null"] }
+        },
+        "required": ["told_as", "name", "what_happens", "small_details", "left_behind"]
+      }
+    }
+  },
+  "required": ["venus_currents"]
+}

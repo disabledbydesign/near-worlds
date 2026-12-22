@@ -134,19 +134,19 @@ def collect_day(day: dt.date, out: Path, strict: bool = True) -> dict:
 
 def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
     packet = currents.build_packet(record, day)
-    messages = currents.build_messages(packet)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "model-input.txt").write_text(currents.model_input_text(messages), encoding="utf-8")
+    (out / currents.INPUT_FILE).write_text(currents.model_input_text(currents.shape_messages(packet)), encoding="utf-8")
     _write(out / "input.json", packet)
     if dry_run or not packet["items"]:
         return dict(diviner.QUIET_DAY)
-    response = currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.7, False)
-    _write(out / "raw-response.json", response)
-    result = json.loads(response.get("message", {}).get("content", ""))
-    _write(out / "checks.json", currents.check(packet, result, response, NUM_CTX))
-    handoff = currents.handoff(result)
-    _write(out / currents.HANDOFF_FILE, handoff)
-    return handoff
+
+    def caller(messages, schema):
+        return currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.7, False, schema=schema)
+
+    # The domain cooldown reads this pilot's earlier nights (runs/*/currents/currents-metadata.json).
+    result = currents.run_steps(packet, caller=caller, out=out, diag=out, history_roots=[out.parent.parent],
+                                num_ctx=NUM_CTX)
+    return result["handoff"]
 
 
 def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, dry_run: bool, *,

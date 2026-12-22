@@ -1,0 +1,614 @@
+# Curated far-domain pool for Step 2 (Metaphor in Steps) — 100 eye-level domains.
+# Realms (20 each): creature | plant_fungi | water_air | domestic_everyday | sound_light
+# Registers: light_playful (22) | quiet_homely (22) | lush_strange (22) | slow_change (18) | weather_tide (16)
+# Seasons: ["any"] or subsets of ["spring", "summer", "autumn", "winter"]
+
+# ---- creature (20: 5 LP, 4 QH, 4 LS, 4 SC, 3 WT) ----
+
+[[domains]]
+text = "a sparrow bathing in a shallow dust hollow"
+realm = "creature"
+register = "light_playful"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "a young otter sliding down a muddy riverbank for the sheer fun of it"
+realm = "creature"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "two crows arguing politely over a shiny walnut"
+realm = "creature"
+register = "light_playful"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a squirrel hiding an acorn in loose grass and forgetting which fencepost it picked"
+realm = "creature"
+register = "light_playful"
+seasons = ["autumn"]
+
+[[domains]]
+text = "two beetles stubbornly pushing the same pebble from opposite sides"
+realm = "creature"
+register = "light_playful"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "an old dog turning three circles before curling up on a braided rug"
+realm = "creature"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "a dormouse tucking dry wool and grass into a stone wall chink"
+realm = "creature"
+register = "quiet_homely"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a hedgehog snuffling slowly along the edge of a brick garden wall"
+realm = "creature"
+register = "quiet_homely"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "a bumblebee napping inside a drooping foxglove bell"
+realm = "creature"
+register = "quiet_homely"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "a fox trotting quietly along a snowy hedgerow at twilight"
+realm = "creature"
+register = "lush_strange"
+seasons = ["winter"]
+
+[[domains]]
+text = "a sea anemone slowly opening its fringes in clear salt water"
+realm = "creature"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "a tree frog clinging motionless to a cool broad banana leaf after sunset"
+realm = "creature"
+register = "lush_strange"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "a barn owl ruffling its feathers dry under a high hayloft beam"
+realm = "creature"
+register = "lush_strange"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a cicada slipping out of its papery summer shell on a fencepost"
+realm = "creature"
+register = "slow_change"
+seasons = ["summer"]
+
+[[domains]]
+text = "a caterpillar curling into a quiet leaf-fold at the end of summer"
+realm = "creature"
+register = "slow_change"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "barnacles opening their tiny shells as cold salt tide washes back over a pier"
+realm = "creature"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "a hermit crab testing an empty shell twice before moving in"
+realm = "creature"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "starlings wheeling and banking across a cooling autumn sky"
+realm = "creature"
+register = "weather_tide"
+seasons = ["autumn"]
+
+[[domains]]
+text = "geese lifting off a salt marsh together as a cold front rolls in"
+realm = "creature"
+register = "weather_tide"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "sandpipers skittering back and forth just ahead of curling ocean foam"
+realm = "creature"
+register = "weather_tide"
+seasons = ["any"]
+
+# ---- plant_fungi (20: 4 LP, 5 QH, 4 LS, 4 SC, 3 WT) ----
+
+[[domains]]
+text = "poppy pods rattling their dry seeds in a passing breeze"
+realm = "plant_fungi"
+register = "light_playful"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "touch-me-not seedpods snapping open at the slightest brush of a knee"
+realm = "plant_fungi"
+register = "light_playful"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "milkweed silk drifting sideways across a sunlit country lane"
+realm = "plant_fungi"
+register = "light_playful"
+seasons = ["autumn"]
+
+[[domains]]
+text = "sycamore helicopters spinning lazily down onto a gravel courtyard"
+realm = "plant_fungi"
+register = "light_playful"
+seasons = ["autumn"]
+
+[[domains]]
+text = "basil and sage warming in a clay windowbox above a cobbled street"
+realm = "plant_fungi"
+register = "quiet_homely"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "sunflowers slowly turning their heavy heads to follow an afternoon sky"
+realm = "plant_fungi"
+register = "quiet_homely"
+seasons = ["summer"]
+
+[[domains]]
+text = "lavender stalks releasing their dry sweet scent when brushed by a passing coat"
+realm = "plant_fungi"
+register = "quiet_homely"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "pea tendrils reaching sideways to hook around a bamboo cane"
+realm = "plant_fungi"
+register = "quiet_homely"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "dried rose petals curling crisp inside a shallow porcelain bowl"
+realm = "plant_fungi"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "fiddlehead ferns uncurling slowly in cool mountain shade"
+realm = "plant_fungi"
+register = "lush_strange"
+seasons = ["spring"]
+
+[[domains]]
+text = "a night-blooming jasmine opening slowly in cool dark desert air"
+realm = "plant_fungi"
+register = "lush_strange"
+seasons = ["summer"]
+
+[[domains]]
+text = "mushrooms pushing up quietly overnight through the toe of a forgotten garden boot"
+realm = "plant_fungi"
+register = "lush_strange"
+seasons = ["spring", "autumn"]
+
+[[domains]]
+text = "a pale cactus bloom opening wide for a single cool desert night"
+realm = "plant_fungi"
+register = "lush_strange"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "wild blackberries darkening along a tangled roadside hedgerow"
+realm = "plant_fungi"
+register = "slow_change"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "autumn maple leaves letting go one by one in still air"
+realm = "plant_fungi"
+register = "slow_change"
+seasons = ["autumn"]
+
+[[domains]]
+text = "a fig ripening soft and heavy on a sun-baked courtyard wall"
+realm = "plant_fungi"
+register = "slow_change"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "dry seed-heads bleaching pale gold in a late-winter field"
+realm = "plant_fungi"
+register = "slow_change"
+seasons = ["winter"]
+
+[[domains]]
+text = "a willow bough bowing under rain and springing light when the water slips off"
+realm = "plant_fungi"
+register = "weather_tide"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "tall wheat and meadow grasses bending in pale silver waves under a passing wind"
+realm = "plant_fungi"
+register = "weather_tide"
+seasons = ["summer"]
+
+[[domains]]
+text = "dry cypress boughs creaking and swaying together on a windy ridge"
+realm = "plant_fungi"
+register = "weather_tide"
+seasons = ["any"]
+
+# ---- water_air (20: 4 LP, 4 QH, 5 LS, 3 SC, 4 WT) ----
+
+[[domains]]
+text = "soap bubbles drifting out an upstairs window over a walled garden"
+realm = "water_air"
+register = "light_playful"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "raindrops racing down a slanted canvas awning and merging into one fat drop"
+realm = "water_air"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "small eddies spinning fallen linden petals beneath a stone footbridge"
+realm = "water_air"
+register = "light_playful"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "flat pebbles skipping three crooked hops across a shallow river bend"
+realm = "water_air"
+register = "light_playful"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "dew beading slowly along a garden fencewire at dawn"
+realm = "water_air"
+register = "quiet_homely"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "summer rain steaming softly off a sun-warmed brick wall"
+realm = "water_air"
+register = "quiet_homely"
+seasons = ["summer"]
+
+[[domains]]
+text = "a puddle shrinking slowly at its edges on a warm courtyard stone"
+realm = "water_air"
+register = "quiet_homely"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "fresh snow sliding cleanly in one soft sheet off a steep roof gable"
+realm = "water_air"
+register = "quiet_homely"
+seasons = ["winter"]
+
+[[domains]]
+text = "fog lifting off a high mountain valley in slow, trailing wisps"
+realm = "water_air"
+register = "lush_strange"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "sea foam lingering in lacy crescents along wet dark sand"
+realm = "water_air"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "silver frost riming dry pasture grass before sunrise"
+realm = "water_air"
+register = "lush_strange"
+seasons = ["winter"]
+
+[[domains]]
+text = "cold mist spilling silently over a low dry-stone hillside wall"
+realm = "water_air"
+register = "lush_strange"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "heat shimmer wavering gently over a quiet gravel road at dusk"
+realm = "water_air"
+register = "lush_strange"
+seasons = ["summer"]
+
+[[domains]]
+text = "a shallow farm pond glazing over with thin ice and thawing in noon sun"
+realm = "water_air"
+register = "slow_change"
+seasons = ["winter", "spring"]
+
+[[domains]]
+text = "snowmelt trickling under dry oak leaves to find a downhill ditch"
+realm = "water_air"
+register = "slow_change"
+seasons = ["winter", "spring"]
+
+[[domains]]
+text = "spring floodwater retreating from a riverside pasture and leaving ribbons of silt"
+realm = "water_air"
+register = "slow_change"
+seasons = ["spring"]
+
+[[domains]]
+text = "an ocean rock pool settling between the outgoing and returning tide"
+realm = "water_air"
+register = "weather_tide"
+seasons = ["any"]
+
+[[domains]]
+text = "a summer shower drumming on wide fig leaves and dripping long after"
+realm = "water_air"
+register = "weather_tide"
+seasons = ["summer"]
+
+[[domains]]
+text = "a mild draft wandering through an old empty house from room to room"
+realm = "water_air"
+register = "weather_tide"
+seasons = ["any"]
+
+[[domains]]
+text = "a sudden cool mountain breeze slipping down a terraced slope at twilight"
+realm = "water_air"
+register = "weather_tide"
+seasons = ["summer", "autumn"]
+
+# ---- domestic_everyday (20: 5 LP, 5 QH, 4 LS, 3 SC, 3 WT) ----
+
+[[domains]]
+text = "a loose wooden button rolling across kitchen tile and tucking under a rug"
+realm = "domestic_everyday"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "a paper kite tugging lightly on its string above a breezy hill"
+realm = "domestic_everyday"
+register = "light_playful"
+seasons = ["spring", "autumn"]
+
+[[domains]]
+text = "a knitted scarf snagging a single loose loop on a coat button"
+realm = "domestic_everyday"
+register = "light_playful"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a child blowing across the mouth of an empty glass bottle to find a note"
+realm = "domestic_everyday"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "marbles clinking and rolling to rest in the corner of a tin box"
+realm = "domestic_everyday"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "tea steeping in a stoneware pot on a quiet kitchen table"
+realm = "domestic_everyday"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "a household settling room by room into sleep"
+realm = "domestic_everyday"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "a wool quilt airing over an upstairs windowsill in mild sun"
+realm = "domestic_everyday"
+register = "quiet_homely"
+seasons = ["spring", "autumn"]
+
+[[domains]]
+text = "cinnamon and orange peel simmering gently in a small copper pot"
+realm = "domestic_everyday"
+register = "quiet_homely"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "rummaging through an old coat pocket and turning up a forgotten ticket and a smooth coin"
+realm = "domestic_everyday"
+register = "quiet_homely"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "jam cooling in glass jars with soft unexpected pops of the lids"
+realm = "domestic_everyday"
+register = "lush_strange"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "a tall beeswax candle guttering and pooling warm wax down its saucer"
+realm = "domestic_everyday"
+register = "lush_strange"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a drop of blackberry juice feathering slowly into a damp linen napkin"
+realm = "domestic_everyday"
+register = "lush_strange"
+seasons = ["summer", "autumn"]
+
+[[domains]]
+text = "an old stitched book falling open on its own to a favourite well-worn page"
+realm = "domestic_everyday"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "bread dough rising undisturbed in a covered bowl on a cool afternoon"
+realm = "domestic_everyday"
+register = "slow_change"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a copper kettle tarnishing softly in damp salt air"
+realm = "domestic_everyday"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "butter softening slowly on a cool ceramic dish beside a warm loaf"
+realm = "domestic_everyday"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "curtains billowing inward through an open upstairs window in a cool breeze"
+realm = "domestic_everyday"
+register = "weather_tide"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "laundry on a hillside garden line puffing out and flapping in shifting gusts"
+realm = "domestic_everyday"
+register = "weather_tide"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "an old wooden front door swelling slightly in wet weather and easing when the dry wind returns"
+realm = "domestic_everyday"
+register = "weather_tide"
+seasons = ["any"]
+
+# ---- sound_light (20: 4 LP, 4 QH, 5 LS, 4 SC, 3 WT) ----
+
+[[domains]]
+text = "a child learning to whistle on a low brick wall"
+realm = "sound_light"
+register = "light_playful"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "sunlight through a water glass throwing a dancing bright patch on a plaster wall"
+realm = "sound_light"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "a bicycle bell ringing once by accident in a quiet hallway"
+realm = "sound_light"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "a hung glass prism scattering tiny wobbling rainbows across a ceiling"
+realm = "sound_light"
+register = "light_playful"
+seasons = ["any"]
+
+[[domains]]
+text = "a choir warming up until stray hums meet on one warm note"
+realm = "sound_light"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "embers settling and softly popping in a cooling hearth"
+realm = "sound_light"
+register = "quiet_homely"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "distant church bells thinning out across wide evening fields"
+realm = "sound_light"
+register = "quiet_homely"
+seasons = ["any"]
+
+[[domains]]
+text = "firelight flickering warm and uneven across a low plaster ceiling"
+realm = "sound_light"
+register = "quiet_homely"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "a low woodwind note lingering in an empty timber hall after the player stops"
+realm = "sound_light"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "moonlight creeping across a bare stone hall floor one flag at a time"
+realm = "sound_light"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "a music box winding down until its last two notes stretch slow and crooked"
+realm = "sound_light"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "a voice echoing faintly back down a long vaulted stone archway"
+realm = "sound_light"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "shadows stretching twice as long as their walkers across a pale gravel lane"
+realm = "sound_light"
+register = "lush_strange"
+seasons = ["any"]
+
+[[domains]]
+text = "eyes slowly adjusting to a dim cellar until small shapes appear"
+realm = "sound_light"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "a porch swing slowing down on its own, arc by smaller arc, until it rests"
+realm = "sound_light"
+register = "slow_change"
+seasons = ["spring", "summer", "autumn"]
+
+[[domains]]
+text = "a streetlamp warming slowly from pale peach to steady amber after sundown"
+realm = "sound_light"
+register = "slow_change"
+seasons = ["any"]
+
+[[domains]]
+text = "a wet chalk drawing on a brick courtyard softening and fading in fine mist"
+realm = "sound_light"
+register = "slow_change"
+seasons = ["spring", "autumn"]
+
+[[domains]]
+text = "distant thunder softening into a low, harmless rumble past the hills"
+realm = "sound_light"
+register = "weather_tide"
+seasons = ["spring", "summer"]
+
+[[domains]]
+text = "wind humming softly across the top of a tall stone chimney"
+realm = "sound_light"
+register = "weather_tide"
+seasons = ["autumn", "winter"]
+
+[[domains]]
+text = "brass wind chimes nudging unevenly against one another in a shifting draft"
+realm = "sound_light"
+register = "weather_tide"
+seasons = ["any"]

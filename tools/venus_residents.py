@@ -299,7 +299,8 @@ def day_context(divination_run: Path) -> tuple[dict, bool]:
         return {}, False
     currents_run = REPO / source
     reading = json.loads((currents_run / vc.HANDOFF_FILE).read_text(encoding="utf-8"))
-    intensity = {c.get("name"): c.get("intensity") for c in reading.get("venus_currents", [])}
+    # Pilot 7's current cards carry no intensity: they count as steady (no arrival modifier).
+    intensity = {c.get("name"): c.get("intensity") or "steady" for c in reading.get("venus_currents", [])}
     packet_file = vc.DIAGNOSTICS / currents_run.name / "input.json"
     late = json.loads(packet_file.read_text(encoding="utf-8")).get("late_night", False) if packet_file.exists() else False
     return intensity, bool(late)

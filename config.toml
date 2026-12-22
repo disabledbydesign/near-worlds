@@ -124,3 +124,24 @@ first_contact_sensing_only = false
 hint_chance = 0.5
 underwater_reach = "deep_water"
 open_water_reach = "lake_surface"
+
+# Step 2, metaphor in steps (tools/venus_currents.py; docs/pilot7-build-plan.md §2 A4 and §9.4).
+# Each stretch of the day gets three far places rolled from prompts/metaphor-domains.toml.
+[currents]
+# A place chosen on any of the last this-many nights is not rolled again; when a needed bucket
+# runs dry, the least recently used places come back first.
+domain_cooldown_nights = 6
+# Seasonal weights inside each realm/register bucket. The season comes from the day packet's
+# date, in memory only: it is never written into the world folder.
+season_boost = 2.0
+any_season_weight = 1.0
+off_season_weight = 0.2
+hemisphere = "north"          # "north" or "south"
+season_override = ""          # "", or "spring", "summer", "autumn", "winter" to pin the season
+# Optional guard (off for the first Wave C1 pass): embed each rolled place on the CPU with the
+# [embeddings] model, compare it with the day's step-1 item texts and the previous night's chosen
+# places, and re-roll a slot (same realm and register limits) whose closest cosine similarity is
+# above the ceiling, up to max_tries times. Distances are logged. The ceiling is provisional.
+domain_distance_guard = false
+domain_distance_ceiling = 0.75
+domain_distance_max_tries = 3

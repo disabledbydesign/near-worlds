@@ -415,8 +415,9 @@ def _currents_comparison(original, reading):
         else:
             for current in version['venus_currents']:
                 lines.extend((f"### {current.get('name')}", ''))
-                fields = diviner.CARD_FIELDS if any(k in current for k in diviner.CARD_FIELDS[2:]) else (
-                    'intensity', 'description', 'movement', 'unresolved')  # an older handoff's currents
+                # Pilot 7's current cards, or an older handoff's currents.
+                fields = currents.CARD_FIELDS if 'what_happens' in current else (
+                    'intensity', 'description', 'movement', 'unresolved')
                 for key in fields:
                     if key != 'name':
                         value = current.get(key)
@@ -467,19 +468,17 @@ def replay_currents(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, se
                     original = _read_json(saved)
                 shutil.copyfile(source / 'input.json', ep_out / 'input.json')
                 packet = _read_json(ep_out / 'input.json')
-                messages = currents.build_messages(packet)
+                messages = currents.shape_messages(packet)
                 (ep_out / currents.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
                 if not dry_run:
                     if packet['items']:
                         if caller is None:
                             caller = caller_factory()
-                        response = caller(messages, currents.SCHEMA)
-                        _write_json(ep_out / 'raw-response.json', response)
-                        result = json.loads(response.get('message', {}).get('content', ''))
-                        checks = currents.check(packet, result, response, settings['num_ctx'])
-                        _write_json(ep_out / 'checks.json', checks)
-                        currents.print_checks(checks)
-                        reading = currents.handoff(result)
+                        # Domain cooldown: the nights this replay has already read.
+                        result = currents.run_steps(packet, caller=caller, out=ep_out, diag=ep_out,
+                                                    history_roots=[out_dir / 'runs'], num_ctx=settings['num_ctx'])
+                        currents.print_checks(result['checks'])
+                        reading = result['handoff']
                     else:
                         reading = diviner.QUIET_DAY
                     _write_json(ep_out / currents.HANDOFF_FILE, reading)

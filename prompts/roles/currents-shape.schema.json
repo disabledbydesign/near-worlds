@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "stretches": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "properties": {
+          "item_ids": { "type": "array", "items": { "type": "string" } },
+          "movement_family": {
+            "type": "string",
+            "enum": [
+              "gathering_or_sorting",
+              "wandering_or_browsing",
+              "tuning_or_tinkering",
+              "waiting_or_simmering",
+              "snag_and_detour",
+              "handing_on_or_clearing",
+              "sudden_shift"
+            ]
+          },
+          "the_pattern": { "type": "array", "minItems": 3, "maxItems": 5, "items": { "type": "string" } },
+          "how_it_ended": { "type": "string" },
+          "scale": { "type": "string", "enum": ["passing", "steady", "wide"] }
+        },
+        "required": ["item_ids", "movement_family", "the_pattern", "how_it_ended", "scale"]
+      }
+    }
+  },
+  "required": ["stretches"]
+}
