@@ -54,13 +54,6 @@ visibility = ["diviner"]
 description = "Rolled time of day and sky weather"
 optional = true
 
-[blocks.diviner_starting_places]
-kind = "generator"
-source = "diviner_starting_places"
-heading = "## This episode's rolled starting place"
-visibility = ["diviner"]
-optional = true
-
 [blocks.diviner_carried]
 kind = "generator"
 source = "diviner_carried"
@@ -82,8 +75,24 @@ optional = true
 [blocks.diviner_job]
 kind = "file"
 source = "roles/diviner-job.md"
+stop_before = "Write in English. Return only the JSON that matches the schema."
 visibility = ["diviner"]
-description = "Diviner instructions, hooks-not-plots guardrails, and JSON output specification"
+description = "Diviner instructions, hooks-not-plots guardrails, and JSON output specification (up to its closing line)"
+
+# The dice block sits inside the job, just before its closing line, where the Pilot 6 trials put it.
+[blocks.diviner_rolls]
+kind = "generator"
+source = "diviner_rolls"
+visibility = ["diviner"]
+description = "Code-rolled place, temper, motion and theme for each fresh beginning, and the returning thread's theme"
+optional = true
+
+[blocks.diviner_job_closing]
+kind = "file"
+source = "roles/diviner-job.md"
+start_at = "Write in English. Return only the JSON that matches the schema."
+visibility = ["diviner"]
+description = "The job file's closing line, after the dice block"
 
 [blocks.diviner_multinatural]
 kind = "file"
@@ -595,10 +604,11 @@ blocks = [
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "diviner_episode_sky" },
   { id = "diviner_carried" },
-  { id = "diviner_starting_places" },
   { id = "diviner_returning_thread" },
   { id = "diviner_deep_signal" },
   { id = "diviner_job" },
+  { id = "diviner_rolls" },
+  { id = "diviner_job_closing" },
   { id = "diviner_multinatural", mode = "multinatural" },
 ]
 

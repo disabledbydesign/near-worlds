@@ -94,18 +94,28 @@ venusian_bands = 2
 clearing_after_rain = 2
 mild_breeze = 2
 
-# ---- Starting place rolled before the Diviner writes (plan §4.12) ----
-# Rolls `count` distinct eligible places from places.toml so at least one happening begins
-# outside the Diviner's habitual spots; remaining happenings stay free for the episode weave.
-# Set count = 0 to disable (e.g. for map-only A/B replays).
+# ---- Starting places rolled before the Diviner writes (plan §4.12; Pilot 7 A3) ----
+# Rolls `count` distinct eligible places from places.toml, one for each fresh beginning (H1, H2),
+# from the off-cooldown open pool; places with live threads are left out, and the returning
+# thread is rolled afterwards away from them. Set count = 0 to disable (e.g. for map-only A/B replays).
 [starting_places]
-count = 1
+count = 2
 cooldown_episodes = 2    # skip places that centered a happening in the last N world episodes
 exclude = []             # place names never rolled as forced starting spots
 default_weight = 1
 
 [starting_places.weights]
 # Optional per-place weight overrides; omitted places use default_weight.
+
+# ---- Rolled cues for each fresh beginning (Pilot 7 A3) ----
+# A temper (prompts/diviner-tempers.toml) and a motion (prompts/diviner-motions.toml) per fresh
+# beginning, each from a different `group` than the other fresh beginning's, skipping any rolled
+# in the last N world episodes (lifted if it would empty the pool). Each happening, the returning
+# thread included, also gets a theme from the seed's Narrative Themes plus active emerging themes.
+[diviner_cues]
+cooldown_episodes = 6
+seed_theme_section = "### Narrative Themes"   # the seed heading whose "* **Name:** ..." bullets are rolled
+seed_theme_skip = ["Themes Are Open-Ended"]    # bullets there that are a note on themes, not a theme
 
 [carry_over]
 second_night_chance = 0.5

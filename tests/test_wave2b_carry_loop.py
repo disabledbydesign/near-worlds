@@ -169,7 +169,7 @@ def test_loop_chains_the_world_and_uses_the_saved_signal(tmp_path, monkeypatch):
         setup = replay._read_json(out / "runs" / f"episode-{n:03d}-day/diviner/run.json")
         div_calls.append((messages[0]["content"], setup))
         assert setup["dice_seed"] == 1
-        first, = setup["rolled_places"]
+        first = setup["rolled_places"][0]
         second = next(p for p in places if not p.startswith("_") and p != first and p not in setup["live_places"])
         result = {"episode_weave": "Wood met the cool of the evening.", "venus_message": "Green light rested on a ripple.",
                   "sky_and_weather": "Cold mist.", "happenings": [

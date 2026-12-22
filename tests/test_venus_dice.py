@@ -56,7 +56,9 @@ def test_starting_places_count_and_roll_log(count):
     assert all((roll["kind"], roll["who"]) == ("starting_place", "diviner") for roll in dice.log)
     if count == 2:
         assert rolled[0] not in dice.log[1]["inputs"]["weights"]
-    assert len(vdice.Dice(seed=7).starting_places(["a", "b"])) == 1
+    # Pilot 7 A3: by default both fresh beginnings get a place; a one-place pool caps the roll.
+    assert len(vdice.Dice(seed=7).starting_places(["a", "b", "c"])) == 2
+    assert vdice.Dice(seed=7).starting_places(["a"]) == ["a"]
 
 
 def test_starting_places_weights_exclusion_and_cooldown():

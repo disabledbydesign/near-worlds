@@ -414,12 +414,16 @@ def _currents_comparison(original, reading):
             lines.append('(No currents.)')
         else:
             for current in version['venus_currents']:
-                unresolved = current.get('unresolved')
-                lines.extend((f"### {current['name']}", '',
-                              f"- Intensity: {current['intensity']}",
-                              f"- Description: {current['description']}",
-                              f"- Movement: {current['movement']}",
-                              f"- Unresolved: {'(null)' if unresolved is None else unresolved}", ''))
+                lines.extend((f"### {current.get('name')}", ''))
+                fields = diviner.CARD_FIELDS if any(k in current for k in diviner.CARD_FIELDS[2:]) else (
+                    'intensity', 'description', 'movement', 'unresolved')  # an older handoff's currents
+                for key in fields:
+                    if key != 'name':
+                        value = current.get(key)
+                        if isinstance(value, list):
+                            value = '; '.join(map(str, value))
+                        lines.append(f"- {key.replace('_', ' ').capitalize()}: {'(null)' if value is None else value}")
+                lines.append('')
     return '\n'.join(lines).rstrip() + '\n'
 
 
@@ -1024,18 +1028,17 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         mode = chronicler.check_mode_change(story, confirm_mode_change=False)
         seed = diviner.seed_text(wb / 'seed.md')
         places_data = vctx.load_places(wb)
-        night = carry.prepare_night(chronicler.load_ledger(story), places_data, seed=dice_seed,
-                                    late_night=bool((packet or {}).get('late_night')),
-                                    previous_sky=replayed.get(before_episode - 1),
-                                    rolled_place_count=rolled_place_count, episode=before_episode,
-                                    embedder=embedder)
+        ledger = chronicler.load_ledger(story)
+        night, model_reading = diviner.prepare_night(
+            ledger, places_data, reading, world_seed=seed, seed=dice_seed,
+            late_night=bool((packet or {}).get('late_night')), previous_sky=replayed.get(before_episode - 1),
+            rolled_place_count=rolled_place_count, episode=before_episode, embedder=embedder)
         dice, sky = night.dice, night.sky
         assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=mode,
                                                     night=night)
         diviner.save_diviner_records(assembled, worldbuilding=wb, story_dir=story, out_dir=ep_out, mode=mode)
         manifest = assembled.manifest
-    messages = [{'role': 'system', 'content': assembled.verbatim.strip()},
-                {'role': 'user', 'content': 'The day on Venus:\n\n' + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    messages = diviner.night_messages(assembled, model_reading)
     (ep_out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding='utf-8')
     _write_json(ep_out / 'manifest.json', manifest)
     dice.save(ep_out / 'dice-rolls.json', sky=night.audit())
@@ -1046,6 +1049,7 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
     if dry_run:
         result, _ = diviner.add_episode_sky(_dry_run_divination(label), sky)
         result['dice_seed'] = dice.seed
+        result['rolled_cues'] = diviner.handoff_cues(night.cues)
         _write_json(ep_out / 'dry-run-stub-divination.json', result)
         return result, episode_dice
     response = caller(messages, diviner.night_schema(places_data, night))
@@ -1054,13 +1058,15 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
-    terms = diviner.reading_terms(reading, packet, seed, diviner.va.load_settings()['handle'])
+    terms = diviner.reading_terms(packet, seed, diviner.va.load_settings()['handle'])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check_night(reading, result, response, settings['num_ctx'], terms, night)
+    checks = diviner.check_night(model_reading, result, response, settings['num_ctx'], terms, night)
     result['dice_seed'] = dice.seed
+    result['rolled_cues'] = diviner.handoff_cues(night.cues)
     _write_json(ep_out / 'checks.json', {**checks, **sensing_checks, **diviner.prompt_size(messages),
-                                       'episode_sky_normalizations': normalizations})
+                                       'episode_sky_normalizations': normalizations,
+                                       'novelty': diviner.novelty_log(result, ledger, embedder)})
     _write_json(ep_out / diviner.HANDOFF_FILE, result)
     return result, episode_dice
 

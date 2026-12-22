@@ -1,6 +1,8 @@
 """Step 3 of the episode pipeline: the diviner.
 
-Reads one day's reading from step 2 (`day-on-venus.json`) and the world seed, and sets
+Reads the current cards from step 2 (`day-on-venus.json`; only `venus_currents`, each card cut
+to CARD_FIELDS and shuffled with the episode dice) and the world seed, rolls a place, temper,
+motion and theme for each fresh beginning (and a theme for a returning thread), and sets
 things in motion in the world: Venus's message as images, the sky and weather, and a few
 happenings that begin. It resolves nothing. One local model call.
 
@@ -22,6 +24,7 @@ import json
 import re
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,7 +35,9 @@ import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
 import venus_chronicler as chronicler  # noqa: E402
 import venus_continuity_checks as continuity_checks  # noqa: E402
-from venus_memory import OllamaEmbedder  # noqa: E402
+import venus_dice as vdice  # noqa: E402
+import venus_world_passes as vworld  # noqa: E402
+from venus_memory import OllamaEmbedder, cosine_similarity  # noqa: E402
 import venus_reach
 
 REPO = va.REPO
@@ -45,13 +50,19 @@ SEED_STOP = "## 8."  # the visual spec starts here; the diviner gets everything 
 # Until a chronicler keeps the story's state, the story stands at its agreed start
 # (docs/story-machinery.md, "Direction the owner has agreed"); the wording is in prompts/block-text.toml.
 STORY_START = vctx.load_block_text()["story_start"]["diviner"]
-QUIET_DAY = {"note": "Nothing happened on Venus today: the PC was not used, or nothing was recorded. "
-                     "Venus sensed no currents.", "venus_currents": []}
+# A day with nothing on Venus: no cards. Its lead-in is [diviner_currents] quiet_day.
+QUIET_DAY = {"venus_currents": []}
+# The only fields of a step-2 Scenario Card the Diviner sees (Pilot 7 A2). Item IDs, scale and
+# every other key stay in code and saved metadata.
+CARD_FIELDS = ("told_as", "name", "what_happens", "small_details", "left_behind")
+TEMPERS_FILE, MOTIONS_FILE = REPO / "prompts" / "diviner-tempers.toml", REPO / "prompts" / "diviner-motions.toml"
+FRESH_LABELS = ("fresh_label_1", "fresh_label_2")  # [diviner_rolls] keys, one per fresh beginning
 
 WOVEN = ("woven_into_the_currents", "woven_into_the_soul", "woven_into_the_cosmology", "woven_into_places_and_residents")
-# Choose the kind and place before naming or drafting the happening, as in diviner-job.md.
+# The rolled temper, the place and the rolled motion come before naming or drafting the happening,
+# as in diviner-job.md.
 HAPPENING_FIELDS = (
-    ("kind", "where", "name", "carries")
+    ("kind", "where", "how_it_moves", "name", "carries")
     + WOVEN
     + ("what_begins", "how_it_can_be_sensed", "what_it_leaves_open")
 )
@@ -77,6 +88,7 @@ def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None,
     return {
         "type": "object",
         "properties": {
+            "first_noticed": {"type": "string"},
             "episode_weave": {"type": "string"},
             "venus_message": venus_message,
             "sky_and_weather": {"type": "string"},
@@ -84,7 +96,7 @@ def build_schema(places: list, *, reaches=(), venus_visible: bool | None = None,
                            "items": {"type": "object", "properties": {
                 f: field(f) for f in HAPPENING_FIELDS}, "required": list(HAPPENING_FIELDS)}},
         },
-        "required": ["episode_weave", "venus_message", "sky_and_weather", "happenings"],
+        "required": ["first_noticed", "episode_weave", "venus_message", "sky_and_weather", "happenings"],
     }
 
 
@@ -112,6 +124,179 @@ def roll_episode_sky(story_dir: Path, *, seed: int | None = None, late_night: bo
 def thread_embedder() -> OllamaEmbedder:
     settings = config.embedding_settings()
     return OllamaEmbedder(model=settings["model"], url=settings["url"], num_gpu=0)
+
+
+# ---------- the Diviner's input (A2) and rolled cues (A3) ----------
+
+def diviner_reading(reading: dict | None) -> dict:
+    """Only the step-2 cards, each cut to CARD_FIELDS. Every other key of the handoff (an older
+    handoff's day_summary, work, the_life_around_the_work, a note) and every other card field
+    (from_work, intensity, scale, item_ids, ...) is dropped here, so no call site can pass it on."""
+    cards = (reading or {}).get("venus_currents") or []
+    return {"venus_currents": [{k: card[k] for k in CARD_FIELDS if k in card} for card in cards if isinstance(card, dict)]}
+
+
+def shuffle_currents(cards: list[dict], dice: vdice.Dice) -> list[dict]:
+    """Shuffle the cards with the episode's dice, so the loudest card is not always first. Logged."""
+    received = [card.get("name") for card in cards]
+    shuffled = list(cards)
+    dice.rng.shuffle(shuffled)
+    dice._record(vdice.Roll(kind="currents_order", who="diviner", stat=None, natural=None,
+                            outcome=" | ".join(str(card.get("name")) for card in shuffled),
+                            inputs={"received_order": received}))
+    return shuffled
+
+
+def user_message(model_reading: dict) -> str:
+    """The Diviner's user turn: the [diviner_currents] lead-in, then the cards as JSON."""
+    labels = vctx.load_block_text()["diviner_currents"]
+    intro = labels["user_intro"] if model_reading.get("venus_currents") else labels["quiet_day"]
+    return intro + "\n\n" + json.dumps(model_reading, ensure_ascii=False, indent=1)
+
+
+def night_messages(assembled, model_reading: dict) -> list[dict]:
+    return [{"role": "system", "content": assembled.verbatim.strip()},
+            {"role": "user", "content": user_message(model_reading)}]
+
+
+def load_cue_list(path: Path, key: str) -> list[dict]:
+    """A rolled list from its prompt file: [[<key>]] tables with `text` and `group`."""
+    entries = tomllib.loads(Path(path).read_text(encoding="utf-8"))[key]
+    for entry in entries:
+        if not isinstance(entry.get("text"), str) or not entry["text"].strip() or not isinstance(entry.get("group"), str):
+            raise ValueError(f"{path}: every [[{key}]] needs a nonempty text and a group")
+    return entries
+
+
+def seed_themes(seed: str, rules: dict | None = None) -> list[str]:
+    """The seed's Narrative Themes bullets ("**Name:** what it is"), as the Pilot 6 trials rolled them."""
+    rules = rules if rules is not None else vdice.load_rules()
+    heading = vdice.rule(rules, "diviner_cues.seed_theme_section")
+    skip = set(rules.get("diviner_cues", {}).get("seed_theme_skip", []))
+    if heading not in seed:
+        raise ValueError(f"The seed has no {heading!r} section to roll themes from")
+    section = re.split(r"\n#{1,3} |\n---", seed.split(heading, 1)[1], maxsplit=1)[0]
+    themes = [(m.group(1), m.group(0)[2:].strip()) for m in re.finditer(r"^\* \*\*([^*]+?):\*\*.*$", section, re.M)]
+    return [text for name, text in themes if name.strip() not in skip]
+
+
+def emerging_themes(ledger: dict) -> list[str]:
+    """Active emerging themes that World Pass 2 has promoted into the world state."""
+    items = vworld.active_items((ledger.get("world_state") or {}).get("emerging_themes"))
+    return [text for text in (vworld.item_text(item).strip() for item in items) if text]
+
+
+def recent_cues(episodes: list[dict], window: int) -> dict[str, list[str]]:
+    """Tempers and motions rolled in the last `window` world episodes (kept in each record's divination)."""
+    recent = {"tempers": [], "motions": []}
+    for record in episodes[-window:] if window > 0 else []:
+        cues = ((record.get("details") or {}).get("divination") or {}).get("rolled_cues") or {}
+        for item in cues.get("fresh") or []:
+            for kind, key in (("tempers", "temper"), ("motions", "motion")):
+                if isinstance(item.get(key), str) and item[key] not in recent[kind]:
+                    recent[kind].append(item[key])
+    return recent
+
+
+def _roll_cue(dice: vdice.Dice, kind: str, who: str, pool: list[dict], recent: list[str],
+              avoid_groups: set[str]) -> dict:
+    """One temper or motion: a group the other fresh beginning does not have, off cooldown.
+    The cooldown is lifted, and then the group rule, only if it would leave nothing to roll."""
+    other_groups = [entry for entry in pool if entry["group"] not in avoid_groups] or pool
+    eligible = [entry for entry in other_groups if entry["text"] not in recent] or other_groups
+    text = dice._pick(kind, who, {entry["text"]: 1 for entry in eligible},
+                      inputs={"cooling_down": [t for t in recent if any(e["text"] == t for e in pool)],
+                              "avoided_groups": sorted(avoid_groups)})
+    return next(entry for entry in eligible if entry["text"] == text)
+
+
+def roll_cues(night: carry.NightSetup, ledger: dict, seed: str, *, tempers_file: Path | None = None,
+              motions_file: Path | None = None) -> dict:
+    """Each fresh beginning's rolled place, temper, motion and theme, and the returning thread's theme.
+    Every roll goes into the night's dice log; the lists live in prompt files."""
+    dice = night.dice
+    tempers = load_cue_list(tempers_file or TEMPERS_FILE, "tempers")
+    motions = load_cue_list(motions_file or MOTIONS_FILE, "motions")
+    window = vdice.rule(dice.rules, "diviner_cues.cooldown_episodes")
+    recent = recent_cues(carry.world_episodes(ledger), window)
+    themes = list(dict.fromkeys(seed_themes(seed, dice.rules) + emerging_themes(ledger)))
+    if not themes:
+        raise ValueError("No themes to roll: the seed's theme section is empty and no emerging theme is active")
+    fresh, used_themes = [], []
+    for index, label_key in enumerate(FRESH_LABELS):
+        who = f"fresh_{index + 1}"
+        temper = _roll_cue(dice, "temper", who, tempers, recent["tempers"], {i["temper_group"] for i in fresh})
+        motion = _roll_cue(dice, "motion", who, motions, recent["motions"], {i["motion_group"] for i in fresh})
+        theme = dice._pick("theme", who, dict.fromkeys([t for t in themes if t not in used_themes] or themes, 1))
+        used_themes.append(theme)
+        fresh.append({"label_key": label_key,
+                      "place": night.rolled_places[index] if index < len(night.rolled_places) else None,
+                      "temper": temper["text"], "temper_group": temper["group"],
+                      "motion": motion["text"], "motion_group": motion["group"], "theme": theme})
+    returning = None
+    if night.returning_thread:
+        returning = {"place": night.returning_thread["place"],
+                     "theme": dice._pick("theme", "returning_thread", dict.fromkeys(themes, 1))}
+    return {"fresh": fresh, "returning": returning}
+
+
+def assign_currents(cues: dict, cards: list[dict], dice: vdice.Dice) -> None:
+    """Toggle `assign_currents_to_happenings`: hand each fresh beginning one or two of the shuffled
+    cards in turn (first card to the first beginning, second to the second, and so on), so the
+    quieter cards also drive a happening. With a single card, both carry it."""
+    names = [card["name"] for card in cards if isinstance(card.get("name"), str) and card["name"].strip()]
+    fresh = cues["fresh"]
+    for index, item in enumerate(fresh):
+        item["currents"] = names[index::len(fresh)][:2] or names[:1]
+    dice._record(vdice.Roll(kind="currents_assignment", who="diviner", stat=None, natural=None,
+                            outcome=" / ".join(", ".join(item["currents"]) for item in fresh),
+                            inputs={"shuffled_order": names}))
+
+
+def prepare_night(ledger: dict, places_data: dict, reading: dict | None, *, world_seed: str,
+                  assign: bool | None = None, **night_args) -> tuple[carry.NightSetup, dict]:
+    """The night's dice for the Diviner: sky, starting places and returning thread (venus_carry,
+    which takes `night_args` such as the dice `seed`), then the rolled cues, then the shuffled
+    cards. Returns the night and the model's reading. `world_seed` is the seed text (themes)."""
+    night = carry.prepare_night(ledger, places_data, **night_args)
+    night.cues = roll_cues(night, ledger, world_seed)
+    cards = shuffle_currents(diviner_reading(reading)["venus_currents"], night.dice)
+    if assign if assign is not None else config.diviner_settings()["assign_currents_to_happenings"]:
+        assign_currents(night.cues, cards, night.dice)
+    return night, {"venus_currents": cards}
+
+
+def handoff_cues(cues: dict | None) -> dict | None:
+    """The rolled cues kept with the divination (and so in the world record) for the cooldowns."""
+    return None if cues is None else json.loads(json.dumps(cues))
+
+
+def novelty_log(output: dict, ledger: dict, embedder, *, window: int | None = None) -> dict:
+    """A5, log only: each new happening's closest match (kind + what_begins) among the happenings
+    of the last few world episodes. Never a retry or a block; a failure is written down, not raised."""
+    window = config.diviner_settings()["novelty_recent_episodes"] if window is None else window
+    if embedder is None or window <= 0:
+        return {"skipped": "no embedder (dry run or embedding off)" if embedder is None else "window is 0"}
+    text = lambda h: " ".join(str(h.get(k) or "").strip() for k in ("kind", "what_begins")).strip()
+    try:
+        past = []
+        for record in carry.world_episodes(ledger)[-window:]:
+            for h in ((record.get("details") or {}).get("divination") or {}).get("happenings") or []:
+                if isinstance(h, dict) and not h.get("carried_from") and text(h):
+                    past.append({"episode": record.get("episode") or record.get("id"), "name": h.get("name"), "text": text(h)})
+        new = [h for h in output.get("happenings") or [] if isinstance(h, dict) and text(h)]
+        result = {"window_episodes": window, "compared_with": len(past), "happenings": []}
+        if not new:
+            return result
+        vectors = embedder.embed([text(h) for h in new] + [p["text"] for p in past], use_cache=True)
+        for h, vector in zip(new, vectors):
+            scored = [(cosine_similarity(vector, other), p) for other, p in zip(vectors[len(new):], past)]
+            best = max(scored, key=lambda pair: pair[0], default=None)
+            result["happenings"].append({"name": h.get("name"), "closest": None if best is None else {
+                "episode": best[1]["episode"], "name": best[1]["name"], "score": round(best[0], 4)}})
+        return result
+    except Exception as exc:  # the night goes on without its novelty note
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def night_schema(places: dict, night: carry.NightSetup) -> dict:
@@ -188,7 +373,6 @@ def assemble_diviner_system(
     worldbuilding: Path | None = None,
     perspective_mode: str | None = None,
     sky: dict | None = None,
-    rolled_places: list[str] | None = None,
     night: carry.NightSetup | None = None,
 ) -> vctx.AssembledPrompt:
     """Assemble the diviner system prompt from prompts/context-map.toml (single source of truth).
@@ -205,7 +389,7 @@ def assemble_diviner_system(
         seed_override=seed_override,
         perspective_mode=perspective_mode,
         divination=night.sky if night else sky,
-        rolled_places=night.rolled_places if night else rolled_places,
+        rolled_places=night.rolled_places if night else None,
         night_setup=night.audit() if night else None,
     )
 
@@ -240,12 +424,11 @@ def check_divination(assembled, divination, *, worldbuilding, story_dir, out_dir
 
 
 def build_messages(reading: dict, seed: str | None = None, story_so_far: str | None = None, *,
-                   worldbuilding: Path | None = None, story_dir: Path | None = None,
-                   rolled_places: list[str] | None = None) -> list:
+                   worldbuilding: Path | None = None, story_dir: Path | None = None) -> list:
+    """The messages without a night's dice (no dice block); the cards are cut but not shuffled."""
     assembled = assemble_diviner_system(story_so_far=story_so_far, seed_override=seed,
-                                        worldbuilding=worldbuilding, story_dir=story_dir, rolled_places=rolled_places)
-    return [{"role": "system", "content": assembled.verbatim.strip()},
-            {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+                                        worldbuilding=worldbuilding, story_dir=story_dir)
+    return night_messages(assembled, diviner_reading(reading))
 
 
 def prompt_size(messages: list[dict]) -> dict:
@@ -255,17 +438,10 @@ def prompt_size(messages: list[dict]) -> dict:
 
 # ---------- checks ----------
 
-def reading_terms(reading: dict, step2_packet: dict | None, seed: str, handle: str) -> set:
+def reading_terms(step1_packet: dict | None, seed: str, handle: str) -> set:
     """Names from the day that must not enter the world: capitalised words and acronyms from
-    the step-1 items and the plain account, minus words the seed itself uses."""
-    terms = vc.record_terms(step2_packet) if step2_packet else set()
-    plain = [reading.get("the_life_around_the_work") or "", reading.get("day_summary") or ""]
-    for piece in reading.get("work", []):
-        plain += [str(v) for v in piece.values()]
-    for text in plain:
-        for word in re.findall(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b", text):
-            if word.lower() not in vc.COMMON:
-                terms.add(word)
+    the whole day's step-1 items, and the handle, minus words the seed itself uses."""
+    terms = vc.record_terms(step1_packet) if step1_packet and step1_packet.get("items") else set()
     if handle and not handle.lower().startswith("the "):
         terms.add(handle)
     seed_words = {w.lower() for w in re.findall(r"[A-Za-z'’\-]+", seed)}
@@ -276,7 +452,7 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
           rolled_places: list[str] = (), *, expected_count: int = 2, live_places=(), returning_thread=None) -> dict:
     currents = {c.get("name") for c in reading.get("venus_currents", [])}
     happenings = output.get("happenings", [])
-    texts = {k: output.get(k) or "" for k in ("episode_weave", "venus_message", "sky_and_weather")}
+    texts = {k: output.get(k) or "" for k in ("first_noticed", "episode_weave", "venus_message", "sky_and_weather")}
     for h in happenings:
         sensed = [s.get(k, "") for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) for k in ("what", "edge")]
         texts[f"happening: {h.get('name')}"] = " ".join([str(h.get(k, "")) for k in TEXT_FIELDS
@@ -393,15 +569,15 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
 
     seed = seed_text(worldbuilding / "seed.md")
     places_data = vctx.load_places(worldbuilding)
-    night = carry.prepare_night(chronicler.load_ledger(story_dir), places_data, seed=args.seed,
-                                late_night=bool((step2_packet or {}).get("late_night")),
-                                rolled_place_count=args.rolled_places,
-                                embedder=None if args.dry_run else thread_embedder())
+    ledger = chronicler.load_ledger(story_dir)
+    embedder = None if args.dry_run else thread_embedder()
+    night, model_reading = prepare_night(ledger, places_data, reading, world_seed=seed, rolled_place_count=args.rolled_places,
+                                         seed=args.seed, late_night=bool((step2_packet or {}).get("late_night")),
+                                         embedder=embedder)
     dice, sky = night.dice, night.sky
     assembled = assemble_diviner_system(worldbuilding=worldbuilding, story_dir=story_dir, perspective_mode=perspective_mode,
                                         night=night)
-    messages = [{"role": "system", "content": assembled.verbatim.strip()},
-                {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    messages = night_messages(assembled, model_reading)
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
     base_name = f"{label}_{tag}"
     name = f"{base_name}_{time.strftime('%H%M%S')}" if args.snapshot else base_name
@@ -423,7 +599,7 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
                   **night.audit(), **prompt_size(messages)}
     (run_dir / "run.json").write_text(json.dumps(run_record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (data / "run.json").write_text(json.dumps({**run_record, "messages": messages}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"reading: {source_name}; {len(reading.get('venus_currents', []))} currents -> {run_dir}")
+    print(f"reading: {source_name}; {len(model_reading['venus_currents'])} currents -> {run_dir}")
     if args.dry_run:
         check_divination(assembled, {}, worldbuilding=worldbuilding, story_dir=story_dir, out_dir=run_dir, mode=perspective_mode, dry_run=True)
         return 0
@@ -437,13 +613,14 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     except ValueError:
         print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
         return 1
-    terms = reading_terms(reading, step2_packet, seed, va.load_settings()["handle"])
+    terms = reading_terms(step2_packet, seed, va.load_settings()["handle"])
     sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)
-    checks = check_night(reading, output, response, args.num_ctx, terms, night)
-    checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations)
+    checks = check_night(model_reading, output, response, args.num_ctx, terms, night)
+    checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations,
+                  novelty=novelty_log(output, ledger, embedder))
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
-    handoff = {**output, "dice_seed": dice.seed}
+    handoff = {**output, "dice_seed": dice.seed, "rolled_cues": handoff_cues(night.cues)}
     if night.returning_thread:
         handoff["returning_thread"] = night.returning_thread
     (run_dir / HANDOFF_FILE).write_text(json.dumps(handoff, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

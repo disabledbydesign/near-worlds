@@ -27,6 +27,10 @@ READING = {"the_life_around_the_work": "Alex is applying to Harbour College.",
            "day_summary": "A day of drafting with Obsidian.",
            "work": [{"label": "Letters", "what_happened": "Fixed the CV margins."}],
            "venus_currents": [{"name": "A careful weight"}, {"name": "Scattered gathering"}]}
+# The step-1 packet (diagnostics input.json): the leak check reads the day's names from its items.
+PACKET = {"items": [{"id": "i01", "where": "Harbour College", "text": "Drafted a letter in Obsidian."},
+                    {"id": "i02", "where": "letters", "text": "Fixed the CV margins."}]}
+SEED_LINE = "The Cat naps by the lake under Venus."
 
 
 def good_output():
@@ -48,18 +52,20 @@ def test_model_input_holds_seed_reading_and_no_placeholders():
     system, user = messages[0]["content"], messages[1]["content"]
     assert "THE SEED TEXT" in system and vd.STORY_START in system
     assert "{seed}" not in system and "{handle}" not in system and "{story_so_far}" not in system
-    assert "Harbour College" in user
+    assert user.startswith(vd.vctx.load_block_text()["diviner_currents"]["user_intro"] + "\n\n")
+    assert json.loads(user.split("\n\n", 1)[1]) == {"venus_currents": [{"name": "A careful weight"}, {"name": "Scattered gathering"}]}
+    assert "Harbour College" not in user and "The day on Venus" not in user
 
 
 def test_checks_pass_on_a_clean_output():
-    terms = vd.reading_terms(READING, None, "The Cat naps by the lake under Venus.", "Alex")
+    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
     checks = vd.check(READING, good_output(), {"prompt_eval_count": 100, "done_reason": "stop"}, 32768, terms)
     assert checks["problems"] == []
     assert checks["currents_not_carried"] == ["Scattered gathering"]
 
 
 def test_checks_catch_leaks_numbers_and_unknown_currents():
-    terms = vd.reading_terms(READING, None, "The Cat naps by the lake under Venus.", "Alex")
+    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
     assert {"Harbour", "College", "Obsidian", "CV", "Alex"} <= terms and "Venus" not in terms
     out = good_output()
     out["venus_message"] = "Alex's Obsidian light at 11:30."
@@ -79,7 +85,7 @@ def test_too_few_happenings_is_a_problem():
 
 
 def test_woven_strands_are_checked_for_leaks():
-    terms = vd.reading_terms(READING, None, "The Cat naps by the lake under Venus.", "Alex")
+    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
     out = good_output()
     out["happenings"] = [dict(out["happenings"][0], name="y", woven_into_the_currents="The weight of the CV margins.")] + out["happenings"][1:]
     checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768, terms)
@@ -90,7 +96,8 @@ def test_happening_fields_put_the_day_and_the_world_before_the_scene():
     schema = vd.build_schema(["Porch"])
     order = list(schema["properties"]["happenings"]["items"]["properties"])
     assert all(order.index(f) < order.index("what_begins") for f in vd.WOVEN)
-    assert list(schema["properties"])[0] == "episode_weave"
+    assert list(schema["properties"])[:2] == ["first_noticed", "episode_weave"]
+    assert schema["required"] == list(schema["properties"])
 
 
 def test_places_come_from_the_seed_and_bound_the_senses():
@@ -170,8 +177,9 @@ def test_diviner_mode_blocks_and_job_text(tmp_path):
         job = ids.index('diviner_job')
         assert ids[job - 1] == 'ontology_' + mode
         assert ('diviner_multinatural' in ids) == (mode == 'multinatural')
+        assert ids[job + 1] == 'diviner_job_closing'  # no dice block without a night's rolls
         if mode == 'multinatural':
-            assert ids[job + 1] == 'diviner_multinatural'
+            assert ids[job + 2] == 'diviner_multinatural'
     job_text = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
     assert "two fresh beginnings" in job_text
 
@@ -236,18 +244,12 @@ def test_section_6_wording_is_in_place_verbatim():
     blocks, quotes = _section_6()
     assert len(blocks) == 2 and len(quotes) == 2
     job = (vd.REPO / 'prompts/roles/diviner-job.md').read_text(encoding='utf-8')
-    kind_line = blocks[0].rstrip('\n')
-    assert job.count(kind_line) == 1
-    drafts = (vd.REPO / 'docs/post-pilot-prompt-drafts.md').read_text(encoding='utf-8')
-    section20 = drafts.split('### 20.1 ', 1)[1].split('### 20.2 ', 1)[0]
-    where_line = next(line.lstrip() for line in section20.splitlines() if '- `where`: choose this' in line)
-    assert job.count(kind_line + '\n  ' + where_line + '\n  - `name`: a short phrase.\n  - `carries`:') == 1
+    # Pilot 7 §9.5 replaced the whole job file, the D1a `kind` and `where` lines with it
+    # (test_job_file_is_the_section_9_5_drop_in); the old tie-ins stay out.
     old_tie, new_tie = quotes
-    plan = (vd.REPO / 'docs/pilot6-tuning-plan.md').read_text(encoding='utf-8')
-    what_begins = next(line.strip() for line in plan.splitlines() if line.strip().startswith('- `what_begins`:'))
-    assert job.count(what_begins) == 1
     assert new_tie not in job
     assert old_tie not in job
+    drafts = (vd.REPO / 'docs/post-pilot-prompt-drafts.md').read_text(encoding='utf-8')
     section21_2 = drafts.split('### 21.2 ', 1)[1].split('### 21.3 ', 1)[0]
     budget = re.search(r'^```markdown\n([^\n]+)\n```', section21_2, re.M)[1]
     assert budget not in job  # Superseded by the shared-reach instructions in §23.1.
@@ -265,19 +267,14 @@ def test_kind_is_a_required_string_before_name():
     assert happening['properties']['where'] == {'type': 'string', 'enum': places}
     order = list(happening['properties'])
     assert happening['required'] == order
-    assert order[:9] == ['kind', 'where', 'name', 'carries', *vd.WOVEN, 'what_begins']
+    assert order[:10] == ['kind', 'where', 'how_it_moves', 'name', 'carries', *vd.WOVEN, 'what_begins']
+    assert happening['properties']['how_it_moves'] == {'type': 'string'}
 
 
-def test_starting_places_prompt_is_optional_and_precedes_the_job(tmp_path):
-    labels = vd.vctx.load_block_text()['diviner_starting_places']
-    empty = vd.assemble_diviner_system(story_dir=tmp_path, rolled_places=[])
-    assert 'diviner_starting_places' not in [block.block_id for block in empty.blocks]
-    heading = "## This episode's rolled starting place\n\n"
-    one = vd.assemble_diviner_system(story_dir=tmp_path, rolled_places=['First'])
-    job = next(i for i, block in enumerate(one.blocks) if block.block_id == 'diviner_job')
-    assert one.blocks[job - 1].text == heading + labels['one'].format(place='First')
-    message, _ = vd.build_messages({}, story_dir=tmp_path, rolled_places=['First', 'Second'])
-    assert heading + labels['many'].format(places='**First**, **Second**') in message['content']
+def test_old_starting_place_block_is_retired():
+    assert 'diviner_starting_places' not in vd.vctx.load_block_text()
+    context_map = (vd.REPO / 'prompts/context-map.toml').read_text(encoding='utf-8')
+    assert 'diviner_starting_places' not in context_map and "This episode's rolled starting place" not in context_map
 
 
 def test_sensing_schema_and_placeholder_stripping_leave_compact_reaches():
@@ -349,12 +346,16 @@ def test_cli_dry_run_logs_sky_and_starting_places(tmp_path, monkeypatch):
     dice = json.loads((diagnostics / "dice-rolls.json").read_text(encoding="utf-8"))
     assert run["dice_seed"] == dice["seed"] == 7
     assert run["dice_rolls"] == dice["rolls"]
-    assert [roll["kind"] for roll in dice["rolls"]] == ["time_of_day", "sky_weather", "starting_place"]
-    assert run["rolled_places"] == [dice["rolls"][-1]["outcome"]]
+    kinds = [roll["kind"] for roll in dice["rolls"]]
+    assert kinds[kinds.index("starting_place"):] == ["starting_place", *["temper", "motion", "theme"] * 2, "currents_order"]
+    assert run["rolled_places"] == [next(r["outcome"] for r in dice["rolls"] if r["kind"] == "starting_place")]
+    assert [item["place"] for item in run["cues"]["fresh"]] == [run["rolled_places"][0], None]
+    model_input = (diagnostics / "run.json").read_text(encoding="utf-8")
+    assert vd.vctx.load_block_text()["diviner_rolls"]["heading"] in model_input
 
 
 def test_kind_is_checked_for_leaks_like_the_other_text_fields():
-    terms = vd.reading_terms(READING, None, 'The Cat naps by the lake under Venus.', 'Alex')
+    terms = vd.reading_terms(PACKET, SEED_LINE, 'Alex')
     out = good_output()
     out['happenings'] = [dict(out['happenings'][0], name='k', kind='Obsidian-ish')] + out['happenings'][1:]
     checks = vd.check(READING, out, {'prompt_eval_count': 1, 'done_reason': 'stop'}, 32768, terms)

@@ -1,0 +1,182 @@
+# Rolled tempers (`kind`) for the Diviner's fresh beginnings — 44 entries.
+# Groups (11 each): warm_homely | playful_wry | quiet_lush | strange_sensory
+
+# ---- Warm, homely & companionable (11) ----
+[[tempers]]
+text = "an ordinary homely quirk: something that belongs to the place slipping slightly out of its usual habit"
+group = "warm_homely"
+
+[[tempers]]
+text = "a pocket of warmth or comfort: an unexpected patch of ease, softness, or lingering warmth to sink into"
+group = "warm_homely"
+
+[[tempers]]
+text = "a tender small shelter: a tucked-in nook or soft cover that feels briefly private, safe, and made for curling up"
+group = "warm_homely"
+
+[[tempers]]
+text = "a wistful leftover: a weathered, half-forgotten trace of an earlier season or passerby, gentle and slightly bittersweet"
+group = "warm_homely"
+
+[[tempers]]
+text = "an easy-company draw: something gentle and roomy enough that creatures meeting beside it naturally fall into quiet parallel noticing"
+group = "warm_homely"
+
+[[tempers]]
+text = "a soft, lived-in mess: harmless scatter—shed bits, drifted scraps, stirred silt, or tumbled odds and ends—making the place feel warmly untidy"
+group = "warm_homely"
+
+[[tempers]]
+text = "a clean, solitary breather: a wide, uncluttered stretch where nothing asks for attention and being alone feels easy"
+group = "warm_homely"
+
+[[tempers]]
+text = "a small windfall: something pleasant, useful, or faintly sweet drifting right into reach by sheer luck"
+group = "warm_homely"
+
+[[tempers]]
+text = "a quiet tenderness: something small looking briefly fragile, sheltering, or gently leaned against another thing, inviting soft handling"
+group = "warm_homely"
+
+[[tempers]]
+text = "a small generous abundance: slightly too much of one ordinary local good thing—softness, drift, scent, or shelter—spilling gently over"
+group = "warm_homely"
+
+[[tempers]]
+text = "an accidental little hospitality: water, warmth, shade, or moss arranging an unexpectedly welcoming perch where none usually sits"
+group = "warm_homely"
+
+# ---- Playful, wry & lively (11) ----
+[[tempers]]
+text = "a small comic snag: a harmless, faintly ridiculous tangle or hitch with no real stakes"
+group = "playful_wry"
+
+[[tempers]]
+text = "a mild nuisance: something slightly stubborn, in the way, or fidgety—annoying enough to notice, harmless enough to laugh at"
+group = "playful_wry"
+
+[[tempers]]
+text = "a playful invitation: something bobbing, skittering, or answering back as if daring a passing creature to poke at it"
+group = "playful_wry"
+
+[[tempers]]
+text = "a harmless bluff: something that looks grand or dramatic for half a breath before turning out to be tiny and completely ordinary"
+group = "playful_wry"
+
+[[tempers]]
+text = "a dry, understated absurdity: one small local thing behaving with deadpan seriousness while making no practical sense at all"
+group = "playful_wry"
+
+[[tempers]]
+text = "a stray, accidental tune: a soft unintentional melody or gentle clatter made by ordinary local things dripping, rustling, or knocking together"
+group = "playful_wry"
+
+[[tempers]]
+text = "a small everyday mix-up: a tiny, low-stakes oddity—something nudged out of place, half-done, or swapped with no grand meaning behind it"
+group = "playful_wry"
+
+[[tempers]]
+text = "a stubborn little knot: something wedged, oddly balanced, or tucked just out of easy reach that rewards patience or sideways cleverness"
+group = "playful_wry"
+
+[[tempers]]
+text = "a sudden buoyancy: a bright, lifting lightness—float, scatter, rising bubbles, or sudden breeze—that makes the spot feel briefly weightless"
+group = "playful_wry"
+
+[[tempers]]
+text = "a bashful retreat: a small glint, ripple, or half-seen stir slipping politely out of sight the moment attention turns its way, leaving a funny little trace"
+group = "playful_wry"
+
+[[tempers]]
+text = "a mild bit of showing off: an ordinary plant, puddle, or dusk sheen flashing unexpectedly bright or vivid for no audience in particular"
+group = "playful_wry"
+
+# ---- Quiet, lush & dusk-lit (11) ----
+[[tempers]]
+text = "a quiet bit of growing life: moss, shoot, fungus, or bud quietly up to something unhurried and alive on its own schedule"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a brief, unasked-for beauty: a small passing loveliness of colour, sheen, or stillness that expects nothing back"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a drowsy lull: a heavy-lidded hush where everything slows down and invites resting rather than investigating"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a brisk refreshment: a clean wash of coolness, crisp scent, or fresh movement that wakes the senses without startling them"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a gothy dusk flourish: something darkly lush, velvety, or faintly uncanny—beautiful in a shadowy, nocturnal way without malice"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a slow, patient unfolding: something unhurriedly shifting right in front of anyone willing to stay still long enough to watch"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a deep, unhurried hush: a cool, roomy quiet—old and wide as deep water or weathered stone—without any edge of threat"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a quiet weariness: something drooping, spent, or settling down after its own long stretch, asking only gentle company or none"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a velvety nocturnal gleam: rich colour, dark wet sheen, or muted twilight shimmer waking up only once the light drops low"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a lingering afterglow: the warm echo of something that already finished—scent, heat, or soft sheen holding on long after the cause moved on"
+group = "quiet_lush"
+
+[[tempers]]
+text = "a half-remembered familiarity: a scent, temperature, or hush that feels oddly like another season or an earlier dusk without saying why"
+group = "quiet_lush"
+
+# ---- Strange, tactile & off-kilter (11) ----
+[[tempers]]
+text = "a found curio: a small, unfamiliar thing turned up where it was not before, ready to be nudged, sniffed, or kept"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a quiet strangeness: something subtly off-kilter and dusk-lit that asks no alarm and offers no explanation"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a tactile curiosity: an unusual texture—velvety, slick, springy, crumbly, or cool—begging to be touched or tested"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a quietly alien lushness: a brief organic oddness—colour, bloom, vapour, or drift—that feels as though it wandered in from a stranger sky or deep, calm and untroubled"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a crooked near-echo: two local things answering one another slightly off-angle or out of step, charmingly askew"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a stray souvenir from the wrong hour: a touch of dawn dew at dusk, noon warmth at midnight, or autumn scent in green leaves"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a sudden sideways stillness: one small patch of air, water, or leaves going curiously calm while everything beside it keeps moving"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a secret warmth inside something cool: an ordinary cold surface—stone, silt, bark, or water—hiding a surprising mild pocket underneath"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a faint mischievous echo: a small sound, scent, or ripple turning up a few paces away from where it ought to have started"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a double-take detail: something that looks completely ordinary on first glance and only reveals its odd little twist if you linger"
+group = "strange_sensory"
+
+[[tempers]]
+text = "a gentle refusal of habit: one small local thing quietly doing the opposite of its usual trick—floating when it sinks, cooling when it warms, staying dry in damp air"
+group = "strange_sensory"

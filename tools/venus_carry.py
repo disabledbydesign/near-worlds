@@ -50,6 +50,7 @@ class NightSetup:
     returning_thread: dict | None
     deep_signal: str | None
     allowed_places: list[str]
+    cues: dict | None = None  # temper, motion and theme per happening (venus_diviner.roll_cues)
 
     @property
     def expected_count(self) -> int:
@@ -59,7 +60,8 @@ class NightSetup:
         return {**self.sky, "dice_seed": self.dice.seed, "carried": self.carried,
                 "live_places": self.live_places, "rolled_places": self.rolled_places,
                 "returning_thread": self.returning_thread, "deep_signal": self.deep_signal,
-                "allowed_places": self.allowed_places, "expected_count": self.expected_count}
+                "allowed_places": self.allowed_places, "expected_count": self.expected_count,
+                **({"cues": self.cues} if self.cues is not None else {})}
 
 
 def _entry_places(entry: dict, places: dict) -> list[str]:

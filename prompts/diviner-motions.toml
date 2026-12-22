@@ -1,0 +1,199 @@
+# Rolled motions (`how_it_moves`) for the Diviner's fresh beginnings.
+# Grounded in plants, water, weather, light, wood, stone, silt, mist, and lakeside materials.
+# Groups: loosen_spill (14) | drift_scatter (12) | grow_open (10) | elastic_acoustic (12)
+
+# ---- Loosening, spilling & softening (14) ----
+[[motions]]
+text = "spills over: brims past its edge and runs off somewhere it was never meant to go"
+group = "loosen_spill"
+
+[[motions]]
+text = "sags: droops, slumps, or goes comfortably soft under its own weight"
+group = "loosen_spill"
+
+[[motions]]
+text = "drips away: thins out and slips off one slow drop at a time"
+group = "loosen_spill"
+
+[[motions]]
+text = "leaks: seeps quietly through a small seam or crack it did not know it had"
+group = "loosen_spill"
+
+[[motions]]
+text = "fogs over: clouds, blurs, or mists itself soft around the edges"
+group = "loosen_spill"
+
+[[motions]]
+text = "crumbles: breaks apart into dry crumbs, pale flakes, or soft grit"
+group = "loosen_spill"
+
+[[motions]]
+text = "unravels: comes loose thread by thread or strand by strand"
+group = "loosen_spill"
+
+[[motions]]
+text = "sheds: drops a dry husk, thin rind, papery skin, or outer flake"
+group = "loosen_spill"
+
+[[motions]]
+text = "rots sweetly: softens, bruises, and smells richer and cider-sweet by the hour"
+group = "loosen_spill"
+
+[[motions]]
+text = "sinks in: eases slowly downward into mud, moss, soft silt, or water"
+group = "loosen_spill"
+
+[[motions]]
+text = "puddles: loses its upright shape and spreads flat into a quiet pool"
+group = "loosen_spill"
+
+[[motions]]
+text = "thins out: fades, stretches sheer, or leaves only a faint pale ghost of itself"
+group = "loosen_spill"
+
+[[motions]]
+text = "tips over: leans a hair too far and topples gently onto its side"
+group = "loosen_spill"
+
+[[motions]]
+text = "gets stuck halfway: starts somewhere earnestly and stops partway, lopsided"
+group = "loosen_spill"
+
+# ---- Scattering, drifting & wandering (12) ----
+[[motions]]
+text = "wanders off: drifts away from where it usually sits, a little at a time"
+group = "drift_scatter"
+
+[[motions]]
+text = "scatters: breaks apart and goes off every which way without a plan"
+group = "drift_scatter"
+
+[[motions]]
+text = "drifts loose: slips its anchor and floats off wherever the draft or water takes it"
+group = "drift_scatter"
+
+[[motions]]
+text = "goes missing: was sitting right here at dusk and is not now, leaving only its faint hollow"
+group = "drift_scatter"
+
+[[motions]]
+text = "rolls sideways: sets off downhill or across a tilt and keeps rolling past where it ought to stop"
+group = "drift_scatter"
+
+[[motions]]
+text = "gets swept sideways: lifted by an unexpected draft or eddy and set down a few paces off"
+group = "drift_scatter"
+
+[[motions]]
+text = "tangles: knots itself casually up with whatever twigs, grass, or loose threads sit nearby"
+group = "drift_scatter"
+
+[[motions]]
+text = "clings and rides: catches lightly on a drifting leaf, floating petal, or passing ripple"
+group = "drift_scatter"
+
+[[motions]]
+text = "blows inside out: flips open backwards in a mild gust or eddy"
+group = "drift_scatter"
+
+[[motions]]
+text = "splits in two: parts down the middle into two smaller, slightly crooked halves"
+group = "drift_scatter"
+
+[[motions]]
+text = "strays across a sill: crosses a threshold, lip, or bank onto ground it never usually visits"
+group = "drift_scatter"
+
+[[motions]]
+text = "trades places: swaps spots with an ordinary neighbour while nobody is watching"
+group = "drift_scatter"
+
+# ---- Growing, plumping & opening (10) ----
+[[motions]]
+text = "blooms open: unfolds, splits its bud, or opens wider than the hour usually allows"
+group = "grow_open"
+
+[[motions]]
+text = "swells: plumps, puffs up, or rises noticeably bigger than it ought to be"
+group = "grow_open"
+
+[[motions]]
+text = "sprouts: pushes up a fresh green shoot or pale cap where nothing grew at noon"
+group = "grow_open"
+
+[[motions]]
+text = "uncurls: loosens out of a tight spiral or fold, stretch by unhurried stretch"
+group = "grow_open"
+
+[[motions]]
+text = "bubbles up: sends small, irregular pockets of air or warmth rising from underneath"
+group = "grow_open"
+
+[[motions]]
+text = "puffs out: fills briefly with air, fluff, or spore-mist and loosens softly back down"
+group = "grow_open"
+
+[[motions]]
+text = "creeps across: inches slowly over stone, bark, or boards like warm shade or ivy"
+group = "grow_open"
+
+[[motions]]
+text = "warms from inside: radiates a cozy, unexpected pocket of heat into the cool air around it"
+group = "grow_open"
+
+[[motions]]
+text = "curls inward: rolls its edges gently shut like a damp fern frond or drying petal"
+group = "grow_open"
+
+[[motions]]
+text = "peels back: curls up a corner or dry rind to show something fresher underneath"
+group = "grow_open"
+
+# ---- Playful, elastic, tilting & acoustic (12) ----
+[[motions]]
+text = "hushes the air: cushions nearby sound until the space right around it feels wrapped in moss"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "skips: bounces in short, uneven little jumps across stone, ripples, or boards"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "bobs and dips: rides buoyant on water or air, dipping briefly under and popping straight back up"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "wobbles: rocks lazily on an uneven base, refusing to settle flat"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "springs back: bends out of the way when nudged and snaps lightly upright again"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "scuds: slides swiftly across a damp or smooth surface in brief gusts and comes to rest"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "winks in and out: shows a brief edge, sheen, or bead of light, then slips back under shadow or water"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "spins lazily: turns slow, crooked circles in one spot without going anywhere"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "warbles off-beat: knocks, patters, or hums in a crooked, stop-and-start little cadence that never quite keeps time"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "answers late: echoes back a soft sound or warm ripple a beat or two behind what nudged it"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "leans back: pushes softly against whatever brushed it—a bough, ripple, or cushion of air returning the touch"
+group = "elastic_acoustic"
+
+[[motions]]
+text = "shivers loose: gives one brief tremble that shakes off dust, drops, petals, or dew"
+group = "elastic_acoustic"

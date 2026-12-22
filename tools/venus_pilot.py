@@ -155,14 +155,14 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
                 match_threads: bool = True) -> dict:
     seed = diviner.seed_text(wb / "seed.md")
     places_data = vctx.load_places(wb)
-    night = carry.prepare_night(chronicler.load_ledger(story), places_data, seed=dice_seed,
-                                late_night=bool(packet.get("late_night")),
-                                embedder=diviner.thread_embedder() if not dry_run and match_threads else None)
+    ledger = chronicler.load_ledger(story)
+    embedder = diviner.thread_embedder() if not dry_run and match_threads else None
+    night, model_reading = diviner.prepare_night(ledger, places_data, reading, world_seed=seed, seed=dice_seed,
+                                                 late_night=bool(packet.get("late_night")), embedder=embedder)
     dice, sky = night.dice, night.sky
     assembled = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=story, perspective_mode=perspective_mode,
                                                 night=night)
-    messages = [{"role": "system", "content": assembled.verbatim.strip()},
-                {"role": "user", "content": "The day on Venus:\n\n" + json.dumps(reading, ensure_ascii=False, indent=1)}]
+    messages = diviner.night_messages(assembled, model_reading)
     out.mkdir(parents=True, exist_ok=True)
     (out / diviner.INPUT_FILE).write_text(currents.model_input_text(messages), encoding="utf-8")
     (out / diviner.ANNOTATED_FILE).write_text(assembled.render_annotated(base_dir=out), encoding="utf-8")
@@ -172,7 +172,7 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
                               **night.audit(), "dice_rolls": dice.log})
     if dry_run:
         result = {"episode_weave": "", "venus_message": None, "sky_and_weather": "Dry-run placeholder; no divination was generated.",
-                  "happenings": [], "dice_seed": dice.seed, **sky}
+                  "happenings": [], "dice_seed": dice.seed, "rolled_cues": diviner.handoff_cues(night.cues), **sky}
         diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out, mode=perspective_mode, dry_run=True, diagnostics_root=diagnostics_root)
         return result
     schema = diviner.night_schema(places_data, night)
@@ -180,14 +180,16 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
                 currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False, schema=schema))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
-    terms = diviner.reading_terms(reading, packet, seed, activity.load_settings()["handle"])
+    terms = diviner.reading_terms(packet, seed, activity.load_settings()["handle"])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check_night(reading, result, response, NUM_CTX, terms, night)
+    checks = diviner.check_night(model_reading, result, response, NUM_CTX, terms, night)
     result["dice_seed"] = dice.seed
+    result["rolled_cues"] = diviner.handoff_cues(night.cues)
     if night.returning_thread:
         result["returning_thread"] = night.returning_thread
-    _write(out / "checks.json", {**checks, **sensing_checks, **diviner.prompt_size(messages), "episode_sky_normalizations": normalizations})
+    _write(out / "checks.json", {**checks, **sensing_checks, **diviner.prompt_size(messages), "episode_sky_normalizations": normalizations,
+                                 "novelty": diviner.novelty_log(result, ledger, embedder)})
     _write(out / diviner.HANDOFF_FILE, result)
     diviner.check_divination(assembled, result, worldbuilding=wb, story_dir=story, out_dir=out,
                              mode=perspective_mode, diagnostics_root=diagnostics_root,

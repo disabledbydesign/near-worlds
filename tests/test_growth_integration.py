@@ -575,7 +575,8 @@ def test_section_10_examples_remain_after_promotion_review_update():
     first = next(line for line in world if '"open_mysteries":{"append":[{"question":' in line)
     assert '"world_developing_notes":{"promote":[],"append_experience":[' in first and '"start":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
-    assert blocks[10] in diviner.splitlines() and "silt drifting down naturally" not in diviner
+    # Pilot 7 §9.5 replaced the whole Diviner job file, this bullet with it; the silt example stays out.
+    assert "silt drifting down naturally" not in diviner
 
 
 def test_section_22_2_mystery_retry_and_example_remain_verbatim():
