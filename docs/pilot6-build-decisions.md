@@ -335,3 +335,5 @@ About 1.5 hours, plus the CPU-only dedup sweep. Wording for 3, 4, 5, 6 and §5.6
   - metaphor-in-steps currents with rolled far domains
   - Diviner cues: temper plus motion, plus the rolled theme
   - wording passes on the endings and the weave
+
+**Next: `docs/pilot7-build-plan.md`** (Claude's draft, 2026-12-21, for Gemini to react to). It carries every result above into build waves, with a ledger of what was tested and its fate, so nothing found to work is left unbuilt.
