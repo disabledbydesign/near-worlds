@@ -434,10 +434,10 @@ def test_seasonal_weights():
         rolls, _ = roll([{"movement_family": "waiting_or_simmering", "scale": "steady"}], seed, pool=pool, season="summer")
         picked = next(d for d in rolls[0]["domains"] if d["realm"] == "a")
         counts[picked["text"]] += 1
-        assert picked["weight"] == {"summer one": 2.0, "any one": 1.0, "winter one": 0.2}[picked["text"]]
+        assert picked["weight"] == {"summer one": 1.5, "any one": 1.0, "winter one": 0.2}[picked["text"]]
     assert counts["summer one"] > counts["any one"] > counts["winter one"] > 0
-    assert 0.55 < counts["summer one"] / 3000 < 0.70  # 2.0 / 3.2
-    assert 0.03 < counts["winter one"] / 3000 < 0.10  # 0.2 / 3.2
+    assert 0.49 < counts["summer one"] / 3000 < 0.62  # 1.5 / 2.7
+    assert 0.04 < counts["winter one"] / 3000 < 0.11  # 0.2 / 2.7
 
 
 def test_season_comes_from_the_day_with_hemisphere_and_override():

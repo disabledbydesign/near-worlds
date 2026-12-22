@@ -104,7 +104,7 @@ class StepTwoError(RuntimeError):
 
 CURRENTS_DEFAULTS = {
     "domain_cooldown_nights": 6,
-    "season_boost": 2.0,
+    "season_boost": 1.5,
     "any_season_weight": 1.0,
     "off_season_weight": 0.2,
     "hemisphere": "north",

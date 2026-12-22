@@ -133,7 +133,7 @@ open_water_reach = "lake_surface"
 domain_cooldown_nights = 6
 # Seasonal weights inside each realm/register bucket. The season comes from the day packet's
 # date, in memory only: it is never written into the world folder.
-season_boost = 2.0
+season_boost = 1.5           # lowered from 2.0 after C1: in winter the 20 winter places took half the rolls
 any_season_weight = 1.0
 off_season_weight = 0.2
 hemisphere = "north"          # "north" or "south"
