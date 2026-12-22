@@ -229,8 +229,24 @@ views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
-wander_arrival = "Following your wander past the edge ({direction}), you came out into a quiet stretch altogether new to {name}—unnamed still, with only whatever textures, scents, sounds, light, or movement reach your senses first."
+wander_arrival = "Following your drift past the edge ({direction}), you came out into an unnamed stretch altogether new to you—meeting it fresh through whatever damp air, light, sound, scent, or ground reaches your body first."
 where_unfamiliar = "an unnamed stretch past the edges you know"
+on_the_way = "**On your way:** You are passing through {place} on your way toward {destination} (with {next_step} next along the way). You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
+on_the_way_next = "**On your way:** You are passing through {place} on your way toward {destination}, just one stretch farther ahead. You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
+
+[journey]
+# Shown in turn_recap status strip while on a journey.
+recap_part = "Heading toward: {destination}"
+# Shown in narrator_round_input (Judge) and narrator_resolve_input (Resolve).
+narrator_setting_out = "Setting out from {origin} toward {destination} (this round's step reaches {step_target})."
+narrator_passing_through = "Passing through {place} on the way toward {destination} — continuing on (this round's step reaches {step_target})."
+narrator_arriving = "Passing through {place} on the way toward {destination} — continuing on (this round's step arrives at {step_target})."
+narrator_lingering = "Paused their journey toward {destination} to linger at {place}."
+narrator_turning_aside = "Turned aside from {destination} at {place}, aiming instead for {new_aim}."
+# Shown in journal_situation if the night settled while a resident was still partway to a destination.
+journal_paused_on_the_way = "You had been on your way toward **{destination}** when the night settled here at **{place}**."
+# GEMINI-PENDING wording: the retry note to the Narrator's Resolve call when a resident with an unblocked step came back at their current place.
+missed_move_retry = "GEMINI-PENDING: retry message added after the Narrator's Resolve reply when {name} (`{resident}`) had an unblocked step toward {step_target} this round (on the way toward {destination}) and yet came back at {place}; asks Resolve to return their outcome again, naming {step_target}. Fires at most once per resident per round."
 
 [exchange]
 where = "**Where you are:** {place}."
@@ -264,7 +280,7 @@ other = "- **{who}:** {doing}"
 status_line = "**Right now as {name}:** {parts}"
 voice_line = "**Your voice & sentence style:** {voice}"
 checklist_heading = "**Before you answer:**"
-checklist = "- Write in {name}'s own sentence rhythm and imagery above rather than echoing the weather's phrasing.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."
+checklist = "- Write in {name}'s own sentence rhythm and imagery above rather than echoing the weather's phrasing.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Write straight into the movement of {name}'s body without assuming the outcome, and leave what another creature thinks or does to them.\n- Return only valid JSON matching the fields below."
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]

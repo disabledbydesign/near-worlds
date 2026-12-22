@@ -479,7 +479,11 @@ def test_section_14_prompt_text_is_in_place_verbatim():
     assert b[4] in block_text
     heading = vctx.load_block_text()["narrator_resolve"]["standing_conditions"]
     assert heading == "### Standing conditions you may draw on" and f"`{heading}`" in b[5]
-    assert b[5] in resolve[add]
+    # Brief 24 (Gemini) replaced narrator-resolve.md whole and warmed this sentence's "code fills in" phrasing.
+    assert b[5] not in resolve[add]
+    assert ("You may draw on any name listed under `### Standing conditions you may draw on` (any `frame`, `good_at`, "
+            "or `poor_at` left empty takes that condition's standing wording, or you may customize `frame` to name a "
+            "specific companion or place) or create a fitting condition of your own.") in resolve[add]
     # 14.6: the header opens conditions.toml, and the three tables are there as written (with set_by).
     assert conditions.startswith(b[6] + "\n")
     for table in b[7].split("\n\n"):

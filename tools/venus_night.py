@@ -81,7 +81,9 @@ def evening_schema(eligible_places: list[str]) -> dict:
     }
 
 
-def round_schema(notice_count: int, neighbouring_places: list[str]) -> dict:
+def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False) -> dict:
+    """A round's reply. While a journey is under way (brief 24 §3) `journey_choice` sits after
+    `notices` and before `what_i_do`, so the resident reacts to what met it, then commits."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
             "type": "array",
@@ -101,15 +103,18 @@ def round_schema(notice_count: int, neighbouring_places: list[str]) -> dict:
         notices_prop = {"type": "array", "maxItems": 0}
 
     move_prop: dict[str, Any] = {"type": ["string", "null"]}
+    properties: dict[str, Any] = {"notices": notices_prop}
+    if journey:
+        properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
+    properties.update({
+        "what_i_do": {"type": "string"},
+        "move_to": move_prop,
+        "meanwhile": {"type": "string"},
+    })
     return {
         "type": "object",
-        "properties": {
-            "notices": notices_prop,
-            "what_i_do": {"type": "string"},
-            "move_to": move_prop,
-            "meanwhile": {"type": "string"},
-        },
-        "required": ["notices", "what_i_do", "move_to", "meanwhile"],
+        "properties": properties,
+        "required": list(properties),
     }
 
 
