@@ -54,7 +54,9 @@ def test_sky_tables_late_night_tilt_and_weather_anti_repeat(tmp_path):
     normal = dict(zip(PHASES, (2, 3, 3, 1, 1, 1)))
     late = dict(zip(PHASES, (1, 1, 2, 3, 3, 1)))
     weather = dict.fromkeys(("clear_crisp", "soft_mist", "gentle_rain", "venusian_bands",
-                             "clearing_after_rain", "mild_breeze"), 2)
+                             "clearing_after_rain", "mild_breeze", "thin_high_haze", "fine_drizzle",
+                             "still_mild_air", "drifting_cloud_ribbons", "silver_dew_chill",
+                             "warm_woodland_draft", "brisk_gusts", "low_water_fog"), 2)
     assert rules["time_of_day"] == {"normal": normal, "late_night": late}
     assert rules["sky_weather"] == weather
     previous = None
@@ -72,6 +74,23 @@ def test_sky_tables_late_night_tilt_and_weather_anti_repeat(tmp_path):
     d = dice.Dice(0)
     d.roll_episode_sky()
     assert d.log[0]["inputs"]["weights"] == normal
+
+
+def test_weather_skips_the_last_two_nights():
+    for seed in range(30):
+        d = dice.Dice(seed)
+        sky = d.roll_episode_sky(previous_weather="soft_mist", recent_weathers=["soft_mist", "gentle_rain"])
+        assert sky["sky_weather"] not in ("soft_mist", "gentle_rain")
+        assert "soft_mist" not in d.log[1]["inputs"]["weights"]
+        assert "gentle_rain" not in d.log[1]["inputs"]["weights"]
+
+    d = dice.Dice(0)
+    all_weathers = list(dice.load_rules()["sky_weather"].keys())
+    sky = d.roll_episode_sky(previous_weather=all_weathers[0], recent_weathers=all_weathers[1:])
+    assert sky["sky_weather"] != all_weathers[0]
+    assert set(d.log[1]["inputs"]["weights"]) == set(all_weathers[1:])
+
+    assert dice.load_rules()["sky_weather_memory"]["nights"] == 2
 
 
 @pytest.mark.parametrize("phase", PHASES)
@@ -368,3 +387,14 @@ def test_hides_caps_next_round_and_fades_ends_happening(tmp_path, monkeypatch):
     assert third["notices"]["cat"] == [] and third["happening_turns"] == {}
     rolls = json.loads((tmp_path / "episode" / "dice-rolls.json").read_text(encoding="utf-8"))
     assert dice.episode_sky(ep) == dice.episode_sky(rolls) == sky_for("deep_night")
+
+
+def test_roll_sky_skips_the_weathers_of_the_last_two_nights():
+    import venus_carry as carry
+    history = [{"details": {"divination": {"sky_weather": w}}} for w in ("mild_breeze", "gentle_rain", "soft_mist")]
+    for seed in range(20):
+        d, sky = carry.roll_sky(history, seed=seed)
+        assert sky["sky_weather"] not in ("gentle_rain", "soft_mist")
+        assert d.log[1]["inputs"] == {"previous_weather": "soft_mist", "recent_weathers": ["gentle_rain", "soft_mist"]}
+    d, _ = carry.roll_sky(history, seed=1, previous_sky={"sky_weather": "soft_mist"})
+    assert d.log[1]["inputs"]["recent_weathers"] == []

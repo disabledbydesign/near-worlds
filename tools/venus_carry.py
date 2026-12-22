@@ -31,11 +31,27 @@ def recent_starting_places(episodes: list[dict], window: int) -> list[str]:
     return list(centers)
 
 
+def weather_memory_nights() -> int:
+    try:
+        return int(vdice.rule(vdice.load_rules(), "sky_weather_memory.nights"))
+    except vdice.DiceRuleMissing:
+        return 2
+
+
 def roll_sky(episodes: list[dict], *, seed=None, late_night=False, previous_sky=None):
+    """Roll tonight's sky, skipping last night's weather and, when the history is read here,
+    the weathers of the last few nights too (rules/dice.toml [sky_weather_memory])."""
+    recent = []
     if previous_sky is None:
         previous_sky = ((episodes[-1].get("details") or {}).get("divination") or {}) if episodes else {}
+        nights = weather_memory_nights()
+        for record in (episodes[-nights:] if nights > 0 else []):
+            weather = ((record.get("details") or {}).get("divination") or {}).get("sky_weather")
+            if weather:
+                recent.append(weather)
     dice = vdice.Dice(seed=seed)
-    return dice, dice.roll_episode_sky(late_night=late_night, previous_weather=previous_sky.get("sky_weather"))
+    return dice, dice.roll_episode_sky(late_night=late_night, previous_weather=previous_sky.get("sky_weather"),
+                                       recent_weathers=recent)
 
 
 @dataclass

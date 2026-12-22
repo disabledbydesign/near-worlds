@@ -355,12 +355,19 @@ class Dice:
         return self._pick("turn", happening, weights,
                           inputs={"excluded": sorted(excluded), "round": round_num})
 
-    def roll_episode_sky(self, *, late_night: bool = False, previous_weather: str | None = None) -> dict:
+    def roll_episode_sky(self, *, late_night: bool = False, previous_weather: str | None = None,
+                         recent_weathers: tuple | list = ()) -> dict:
         tilt = "late_night" if late_night else "normal"
         phase = self._pick("time_of_day", "episode", rule(self.rules, f"time_of_day.{tilt}"),
                            inputs={"late_night": late_night})
-        weights = {k: v for k, v in rule(self.rules, "sky_weather").items() if k != previous_weather}
-        weather = self._pick("sky_weather", "episode", weights, inputs={"previous_weather": previous_weather})
+        excluded = set(recent_weathers)
+        if previous_weather is not None:
+            excluded.add(previous_weather)
+        weights = {k: v for k, v in rule(self.rules, "sky_weather").items() if k not in excluded}
+        if not weights and previous_weather is not None:
+            weights = {k: v for k, v in rule(self.rules, "sky_weather").items() if k != previous_weather}
+        weather = self._pick("sky_weather", "episode", weights,
+                             inputs={"previous_weather": previous_weather, "recent_weathers": list(recent_weathers)})
         return episode_sky({"time_of_day": phase, "sky_weather": weather})
 
     def starting_places(self, places: list[str], *, recent_places: list[str] = (),

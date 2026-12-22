@@ -153,6 +153,14 @@ phase_deep_late_evening = "Late evening — the ceiling above lies nearly black,
 phase_deep_deep_night = "Deep night — complete darkness settles across the water; Venus has gone from the ceiling above, leaving only faint, scattered starlight breaking down through the dark."
 phase_deep_predawn = "Predawn — the stillest dark of the water shifts as Venus returns low beyond the shimmering ceiling, sending its first rising morning-star thread downward."
 phase_deep_dawn = "Dawn — a pale, diffuse wash gathers across the shimmering ceiling far above, and Venus's morning-star refraction begins to pale into the brightening water."
+weather_thin_high_haze = "Thin high haze — a pale, sheer veil high overhead that rings the brightest stars and horizon light in soft haloes, while the air down by the water stays dry and still."
+weather_fine_drizzle = "Fine, silent drizzle — rain too light to patter loudly, hanging as a cool silver dampness on moss, fur, eaves, and dark water."
+weather_still_mild_air = "Still, mild air — hushed, unhurried air holding lingering warmth along the flagstones, clover, and sheltered walls, with barely a ripple on the lake."
+weather_drifting_cloud_ribbons = "Drifting cloud ribbons — loose, ragged wisps of pale cloud sliding past the stars, letting bright patches and soft shadows trade places across the water."
+weather_silver_dew_chill = "Cool silver dew — sharp, windless chill beading clear drops onto grass blades, rail wood, and cobwebs, making every sheltered nook feel twice as warm."
+weather_warm_woodland_draft = "Warm woodland draft — slow, uneven puffs of pine- and earth-scented air wandering out from the trees across the porch and shore."
+weather_brisk_gusts = "Brisk, shifting gusts — lively, harmless puffs of wind combing the pines, tossing dry leaves and cones across stone, and slapping quick chop against the pilings."
+weather_low_water_fog = "Low lake fog — a thick, pale blanket hugging the water's surface, dock, and reeds while the headland bluff and upper canopy sit clear under sharp stars."
 
 [evening]
 venus = "**Venus (the evening star):** {venus_message}"

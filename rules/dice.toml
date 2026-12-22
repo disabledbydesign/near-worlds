@@ -93,6 +93,18 @@ gentle_rain = 2
 venusian_bands = 2
 clearing_after_rain = 2
 mild_breeze = 2
+thin_high_haze = 2
+fine_drizzle = 2
+still_mild_air = 2
+drifting_cloud_ribbons = 2
+silver_dew_chill = 2
+warm_woodland_draft = 2
+brisk_gusts = 2
+low_water_fog = 2
+
+# ---- Weather memory: how many earlier nights' weathers are skipped by the next roll ----
+[sky_weather_memory]
+nights = 2
 
 # ---- Starting place rolled before the Diviner writes (plan §4.12) ----
 # Rolls `count` distinct eligible places from places.toml so at least one happening begins
