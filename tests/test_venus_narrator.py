@@ -1345,5 +1345,9 @@ def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere
     assert [(w["place"], w["canonical_place"]) for w in cat["wandered_places"]] == [(WANDER_WORDS, landing)]
     assert labels["where"].replace("{place}", WANDER_WORDS) not in prompts["cat.round1"]
     nav_input = prompts["narrator.navigation.opening.cat"]
+    # Brief 32: the Narrator is told where the others are, and no resident ever is.
+    others = {r["resident"]: r for r in json.loads(nav_input[nav_input.index("\n\n{") + 2:])["others_tonight"]}
+    assert {"octopus", "inkblob"} <= set(others) and "cat" not in others
+    assert not any("actual_place" in text for label, text in prompts.items() if not label.startswith("narrator.navigation"))
     assert '"body_and_habitat": "' in nav_input and '"wandering_hint": ' in nav_input
     assert "wandering_hints" not in nav_input

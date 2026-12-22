@@ -979,14 +979,14 @@ def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
 
 def _navigate_move(*, resident_id: str, resident_name: str | None, character: dict, places: dict,
                    descriptions: dict[str, str], current_place: str | None, move_to: str, what_i_do: str | None,
-                   round_num: int, caller: "ModelCaller", dice: vdice.Dice) -> dict[str, Any]:
+                   round_num: int, others: list[dict], caller: "ModelCaller", dice: vdice.Dice) -> dict[str, Any]:
     """Where a round's `move_to` heads: the Narrator reads the resident's words against the places it
     could reach (where it is, its neighbours and its known places, within the body) and dice pick
     among those that fit. A neighbour is then a one-step move; a known place farther away, a journey."""
     return navigation.interpret_wander(
         caller, dice, resident_id=resident_id, resident_name=resident_name, character=character, places=places,
         current_place=current_place, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=None,
-        may_be_away=False, label=f"narrator.navigation.round{round_num}.{resident_id}",
+        may_be_away=False, others=others, label=f"narrator.navigation.round{round_num}.{resident_id}",
         candidates=navigation.reachable_places(character, places, current_place, descriptions=descriptions, mode="round"))
 
 
@@ -1218,6 +1218,16 @@ def run_episode(
             }
         return result
 
+    def others_for(res_id: str) -> list[dict]:
+        """Where everyone else awake tonight is, and where this resident last saw them (brief 32). Before
+        someone has chosen where to go, they are still where last night left them."""
+        st = resident_state[res_id]
+        seen = {d["leaver"]: d["place"] for d in st.get("departures_seen") or [] if d.get("shown")}
+        seen.update(st.get("last_seen") or {})
+        rows = [{"resident": o, "name": other["name"], "place": other.get("place") or origin_for(o),
+                 "last_seen": seen.get(o)} for o, other in resident_state.items() if o != res_id]
+        return [row for row in rows if row["place"] and row["place"] != "away"]
+
     def keep_wandered_place(res_id: str, words: str) -> None:
         """Decision 5: a place found by wandering joins this resident's own map, under its own words."""
         st = resident_state[res_id]
@@ -1245,7 +1255,8 @@ def run_episode(
                 return {"kind": "stay"}
             nav = _navigate_move(resident_id=res_id, resident_name=st["name"], character=character, places=places_toml,
                                  descriptions=place_descriptions, current_place=here, move_to=words,
-                                 what_i_do=reply.get("what_i_do"), round_num=round_num, caller=caller, dice=dice)
+                                 what_i_do=reply.get("what_i_do"), round_num=round_num, others=others_for(res_id),
+                                 caller=caller, dice=dice)
             return {**journeys.plan_toward(nav["resolved_place"], character=character, places=places_toml,
                                            current_place=here), "navigation": nav}
 
@@ -1434,6 +1445,7 @@ def run_episode(
             current_place=origin, where_i_go=reply["where_i_go"], opening_or_action=reply.get("my_opening"),
             wandering_hint=navigation.navigation_hint(st["wandering_hint"]), may_be_away=allow_away,
             descriptions=place_descriptions, drawn_toward=drawn_toward, resident_name=st["name"],
+            others=others_for(res_id),
         )
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
@@ -1515,6 +1527,9 @@ def run_episode(
                 for o, r in sorted((characters[res_id].get("relationships") or {}).items())
                 if int(r.get("closeness", 0)) >= 1 and o in core_leavers
             ]
+            resident_state[res_id]["last_seen"] = {  # what the Opening tells it of its friends' ways out
+                o: core_leavers[o] for o, r in (characters[res_id].get("relationships") or {}).items()
+                if int(r.get("closeness", 0)) >= 1 and o in core_leavers}
             chosen_pl = run_opening(res_id, leavers=known_friends, allow_away=True,
                                     departures_unnoticed=bool(core_leavers) and not known_friends,
                                     drawn_toward=start_place)
@@ -1626,6 +1641,7 @@ def run_episode(
             place = st["place"]
             neighbours = []
             others_here_ids = [o for o in active_ids if o != res_id and resident_state[o]["place"] == place]
+            st.setdefault("last_seen", {}).update(dict.fromkeys(others_here_ids, place))
             others_here = [
                 {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
                 for o in others_here_ids
