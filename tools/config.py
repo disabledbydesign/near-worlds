@@ -127,6 +127,17 @@ def continuity_settings() -> dict:
     return settings
 
 
+def diviner_settings() -> dict:
+    """Merged [diviner] config (Pilot 7 A2, A5)."""
+    settings = {"assign_currents_to_happenings": False, "novelty_recent_episodes": 5, **_merged_section("diviner")}
+    if not isinstance(settings["assign_currents_to_happenings"], bool):
+        raise ValueError("[diviner].assign_currents_to_happenings must be true or false")
+    window = settings["novelty_recent_episodes"]
+    if type(window) is not int or window < 0:
+        raise ValueError("[diviner].novelty_recent_episodes must be a nonnegative integer")
+    return settings
+
+
 PHENOMENON_FADE_ENV = "VENUS_PHENOMENON_FADE"
 
 

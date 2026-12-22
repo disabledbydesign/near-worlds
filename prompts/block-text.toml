@@ -340,9 +340,20 @@ heading = "### Still live around the lakeside tonight (lingering from earlier ni
 intro = "These happenings are already stirring in their places tonight and continue moving through the dusk on their own, so they do not count toward your two fresh beginnings. Set your fresh happenings in other corners of the map and give them their own distinct feel, scale, and sensory texture:"
 item = "- **{name}** ({where}): {summary}"
 
-[diviner_starting_places]
-one = "This episode's dice rolled **{place}** as a starting place. Begin exactly one of your two fresh happenings at **{place}**—growing what starts out of what actually lives and sits there (its damp wood, stone, water, warmth, scents, small creatures, and quiet habits), and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Begin your second fresh happening in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
-many = "This episode's dice rolled these starting places: {places}. Begin one fresh happening in each—growing what starts out of what actually lives and sits there, and letting `how_it_can_be_sensed` reach only the places that would genuinely catch it. Any remaining fresh happening begins in a different corner of the map where nothing from an earlier night is already lingering, wherever the weave leads."
+[diviner_currents]
+user_intro = "Tonight's sensory current cards drifting in from Venus (shuffled):"
+quiet_day = "Venus hung quiet over the water today and brought no currents from afar (`venus_currents` is empty). Let the lakeside have the evening wholly to itself—grow tonight's dusk and happenings straight out of the rolled sky, the places and cues the dice turned up, and what already sits around the shore, leaving `carries` empty (`[]`)."
+
+[diviner_rolls]
+heading = "### What the dice turned up for tonight's happenings"
+intro = "Build each fresh beginning out of its rolled place, let its rolled temper shape `kind`, let its rolled motion shape `how_it_moves`, and let its rolled theme colour `woven_into_the_soul`:"
+fresh_item = "- **{label} (at {place}):** its temper — {temper}; how it moves — {motion}; the theme it lives in — {theme}"
+returning_item = "- **Returning thread (at {place}):** the theme it lives in — {theme}"
+# Appended to fresh_item (or fresh_item_no_place) when config.toml [diviner] assign_currents_to_happenings is on (§9.5 note).
+carried_currents_suffix = "; carried currents — {currents}"
+fresh_label_1 = "First fresh beginning"
+fresh_label_2 = "Second fresh beginning"
+fresh_item_no_place = "- **{label} (at an open corner of the map where nothing from an earlier night is already lingering):** its temper — {temper}; how it moves — {motion}; the theme it lives in — {theme}"
 
 [world_passes]
 # Labels around the generated inputs of the two world Chronicler passes

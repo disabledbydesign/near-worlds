@@ -1151,15 +1151,27 @@ def _gen_diviner_episode_sky(ctx: dict) -> tuple[str, str, dict]:
     return _episode_sky_line(ctx, ctx["divination"], "diviner_given"), "episode dice", {}
 
 
-def _gen_diviner_starting_places(ctx: dict) -> tuple[str, str, dict]:
-    places = ctx.get("rolled_places") or []
-    if len(places) == 1:
-        text = _t(ctx, "diviner_starting_places.one", place=places[0])
-    elif places:
-        text = _t(ctx, "diviner_starting_places.many", places=", ".join(f"**{place}**" for place in places))
-    else:
-        text = ""
-    return text, "episode dice", {}
+def _gen_diviner_rolls(ctx: dict) -> tuple[str, str, dict]:
+    """What the dice turned up for each happening (rolled in venus_diviner.roll_cues)."""
+    cues = ctx["night_setup"].get("cues")
+    if not cues:
+        return "", "episode dice", {}
+    lines = []
+    for item in cues.get("fresh") or []:
+        values = {"label": _t(ctx, "diviner_rolls." + item["label_key"]), "temper": item["temper"],
+                  "motion": item["motion"], "theme": item["theme"]}
+        if item.get("place"):
+            line = _t(ctx, "diviner_rolls.fresh_item", place=item["place"], **values)
+        else:
+            line = _t(ctx, "diviner_rolls.fresh_item_no_place", **values)
+        if item.get("currents"):  # only with config [diviner] assign_currents_to_happenings, and cards to hand
+            line += _t(ctx, "diviner_rolls.carried_currents_suffix", currents=", ".join(item["currents"]))
+        lines.append(line)
+    returning = cues.get("returning")
+    if returning:
+        lines.append(_t(ctx, "diviner_rolls.returning_item", place=returning["place"], theme=returning["theme"]))
+    text = "\n\n".join((_t(ctx, "diviner_rolls.heading"), _t(ctx, "diviner_rolls.intro"), "\n".join(lines)))
+    return text, "episode dice (rolled cues)", {}
 
 
 def _gen_diviner_carried(ctx: dict) -> tuple[str, str, dict]:
@@ -2387,7 +2399,7 @@ GENERATORS = {
     "diviner_story_so_far": _gen_diviner_story_so_far,
     "diviner_full_record": _gen_diviner_full_record,
     "diviner_episode_sky": _gen_diviner_episode_sky,
-    "diviner_starting_places": _gen_diviner_starting_places,
+    "diviner_rolls": _gen_diviner_rolls,
     "diviner_carried": _gen_diviner_carried,
     "diviner_returning_thread": _gen_diviner_returning_thread,
     "diviner_deep_signal": _gen_diviner_deep_signal,
@@ -2634,11 +2646,23 @@ def assemble_context(
         if kind == "file":
             fpath = pdir / bdef["source"]
             raw = fpath.read_text(encoding="utf-8").strip()
-            line_count = len(raw.splitlines())
+            first, last = 1, len(raw.splitlines())
+            # `stop_before` / `start_at` take one part of a file, split at a line, so a
+            # generated block can sit inside it (the Diviner's dice block before its closing line).
+            for key in ("stop_before", "start_at"):
+                if key in bdef:
+                    lines = raw.splitlines()
+                    at = [i for i, line in enumerate(lines) if line.strip() == bdef[key]]
+                    if len(at) != 1:
+                        raise ValueError(f"Block {block_id!r}: {bdef['source']} needs exactly one line {bdef[key]!r} for {key}")
+                    lines = lines[:at[0]] if key == "stop_before" else lines[at[0]:]
+                    first, last = (1, at[0]) if key == "stop_before" else (at[0] + 1, len(raw.splitlines()))
+                    raw = "\n".join(lines).strip()
+            line_count = last
             body = fill_placeholders(raw, fills)
-            source_detail = f"machinery/prompts/{bdef['source']} (L1-L{line_count})"
-            source_links = [_link_spec(f"{bdef['source']} (L1-L{line_count})", fpath)]
-            meta["lines"] = [1, line_count]
+            source_detail = f"machinery/prompts/{bdef['source']} (L{first}-L{line_count})"
+            source_links = [_link_spec(f"{bdef['source']} (L{first}-L{line_count})", fpath)]
+            meta["lines"] = [first, line_count]
         elif kind == "seed_section":
             strip_h = bool(heading)
             start_l, end_l, body = extract_seed_section(seed_text, bdef["source"], strip_heading=strip_h)

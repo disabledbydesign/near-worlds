@@ -381,7 +381,7 @@ def test_currents_cli_writes_reading_and_comparison(currents_pilot, tmp_path, mo
     assert checks['problems'] == [] and checks['context_size'] == expected[1]
     reading = replay._read_json(out / day / 'day-on-venus.json')
     assert reading == replay.currents.handoff(json.loads(currents_reply()['message']['content']))
-    assert 'None' not in replay.diviner.reading_terms(reading, None, '', '')
+    assert 'None' not in replay.diviner.reading_terms(replay._read_json(out / day / 'input.json'), '', '')
     comparison = (out / day / 'comparison.md').read_text(encoding='utf-8')
     assert comparison.index('## Original') < comparison.index('Old mist') < comparison.index('## New')
     assert all(text in comparison for text in ('New mist', 'Intensity: faint', 'Cool mist by the shore.',
@@ -636,6 +636,11 @@ KIND_SEED = """# The World Seed
 ## 1. Premise
 A lake under Venus.
 
+### Narrative Themes
+
+* **Slow Light:** light that takes its time.
+* **Small Company:** quiet company kept.
+
 ## 5. The Map
 1. **The Dock:** planks over water.
 2. **The Shore:** wet sand.
@@ -679,7 +684,10 @@ def kinds_pilot(tmp_path):
                                                     'files': [{'root': 'story', 'rel_path': 'state/ledger.json', 'existed_before': True}]}))
         write(before / 'story' / 'state' / 'ledger.json', kinds_ledger(n - 1))
         run = root / 'runs' / f'episode-{n:03d}-day'
-        write(run / 'currents' / 'day-on-venus.json', json.dumps({'note': f'READING_{n}', 'venus_currents': []}))
+        # An older handoff's Layer 1 keys and card fields, which the Diviner never sees (Pilot 7 A2).
+        write(run / 'currents' / 'day-on-venus.json', json.dumps({'note': 'LAYER_ONE_NOTE', 'day_summary': 'LAYER_ONE_SUMMARY', 'venus_currents': [
+            {'told_as': 'drift', 'name': f'READING_{n}', 'what_happens': 'Mist pools.', 'small_details': ['a reed'],
+             'left_behind': None, 'intensity': 'faint', 'item_ids': ['i01'], 'scale': 'passing'}]}))
         write(run / 'currents' / 'input.json', json.dumps({'items': []}))
         write(run / 'diviner' / 'model-input.txt', f'original input {n}\n')
         write(run / 'diviner' / 'divination.json', json.dumps({'original': n}))
@@ -729,7 +737,10 @@ def test_divine_chains_replay_kinds_into_later_inputs(kinds_pilot, tmp_path, rea
     assert 'Pilot digest 1.' not in systems[1] and 'Pilot digest 2.' not in systems[2]
     assert 'Pilot digest 1.' in (out / 'ep002-diviner/diviner-record-full.txt').read_text(encoding='utf-8')
     assert 'Pilot digest 2.' in (out / 'ep003-diviner/diviner-record-full.txt').read_text(encoding='utf-8')
-    assert [json.loads(m[1]['content'].split('\n\n', 1)[1])['note'] for m in calls] == ['READING_1', 'READING_2', 'READING_3']
+    readings = [json.loads(m[1]['content'].split('\n\n', 1)[1]) for m in calls]
+    assert [[card['name'] for card in r['venus_currents']] for r in readings] == [['READING_1'], ['READING_2'], ['READING_3']]
+    assert all(list(r) == ['venus_currents'] and list(r['venus_currents'][0]) == list(replay.diviner.CARD_FIELDS) for r in readings)
+    assert not any('LAYER_ONE' in m[1]['content'] or 'faint' in m[1]['content'] for m in calls)
     ep2 = out / 'ep002-diviner'
     handoff = json.loads((ep2 / 'divination.json').read_text(encoding='utf-8'))
     assert {key: handoff[key] for key in replies[1] if key != 'venus_message'} == {
@@ -775,7 +786,7 @@ def test_injected_record_matches_what_the_chronicler_keeps(kinds_pilot, tmp_path
 def test_divine_stops_chain_on_failure_and_runs_unchained_days(kinds_pilot, tmp_path, real_assembly):
     labels = replay.vctx.load_block_text()['diviner_story']
     old = tmp_path / 'old' / 'currents' / 'day-on-venus.json'
-    write(old, json.dumps({'note': 'OLD_READING', 'venus_currents': []}))
+    write(old, json.dumps({'note': 'OLD_NOTE', 'venus_currents': [{'name': 'OLD_READING', 'intensity': 'faint'}]}))
     write(tmp_path / 'old' / 'diviner' / 'divination.json', json.dumps({'old': True}))
     calls = []
     replies = [replay_divination(1, ['tender']), 'not json', replay_divination(9, ['wondrous'])]
@@ -790,7 +801,7 @@ def test_divine_stops_chain_on_failure_and_runs_unchained_days(kinds_pilot, tmp_
     older = out / 'unchained' / 'older-a-diviner'
     # Unchained: the world before Episode 1, so the agreed start and no kinds from the chain.
     assert labels['recent_kinds'] not in calls[2][0]['content'] and 'Pilot digest' not in calls[2][0]['content']
-    assert 'OLD_READING' in calls[2][1]['content']
+    assert 'OLD_READING' in calls[2][1]['content'] and 'OLD_NOTE' not in calls[2][1]['content']
     assert json.loads((older / 'run.json').read_text(encoding='utf-8'))['world_before_episode'] == 1
     assert json.loads((older / 'original-divination.json').read_text(encoding='utf-8')) == {'old': True}
 
@@ -877,7 +888,9 @@ def test_cli_diviner_keeps_sky_fixed_across_maps_and_place_counts(kinds_pilot, t
                 system = (episode_dir / 'model-input.txt').read_text(encoding='utf-8')
                 assert ('overlay test planks' in system) == bool(worldbuilding)
                 assert ('The Bank' in system) == bool(worldbuilding)
-                assert ("This episode's rolled starting place" in system) == bool(count)
+                rolls = replay.vctx.load_block_text()['diviner_rolls']
+                no_place = rolls['fresh_item_no_place'].split('{label}', 1)[1].split('{temper}', 1)[0]
+                assert rolls['heading'] in system and system.count(no_place) == 2 - count
     assert skies[0] == skies[1] == skies[2] == skies[3]
     assert (tree(pilot), tree(overlay)) == original
 

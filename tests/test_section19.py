@@ -330,7 +330,8 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
         cut = "\n".join(line[3:] for line in replacement.splitlines()
                         if "- `sensed_by_place`:" not in line and "- `venus_message`:" not in line).strip()
         job = (root / "prompts/roles" / filename).read_text(encoding="utf-8")
-        assert cut in job
+        # Pilot 7 §9.5 replaced the whole Diviner job file (checked in test_venus_diviner).
+        assert cut in job or heading == "19.2"
         if heading == "19.2":
             plan = (root / "docs/pilot6-tuning-plan.md").read_text(encoding="utf-8")
             venus = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- `venus_message`:"))

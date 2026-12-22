@@ -758,6 +758,9 @@ def _keep_happening_kinds(world_details: dict[str, Any], divination: dict[str, A
             for key in ("carried_from", "returning_thread"):
                 if original.get(key):
                     kept[key] = copy.deepcopy(original[key])
+    # The Diviner's rolled tempers and motions (Pilot 7 A3) are read back from here for their cooldown.
+    if isinstance(divination.get("rolled_cues"), dict) and isinstance(world_details.get("divination"), dict):
+        world_details["divination"]["rolled_cues"] = copy.deepcopy(divination["rolled_cues"])
     errors: list[str] = []
     _check_story_dates("happening kind", [h.get("kind") for h in stored if h.get("kind")], errors)
     if errors:

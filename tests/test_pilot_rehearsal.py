@@ -82,7 +82,7 @@ def embed(self, texts):
 
 
 def happening(name, cue, place):
-    return {"name": name, "kind": name.removeprefix("The "), "where": place, "carries": [],
+    return {"name": name, "kind": name.removeprefix("The "), "where": place, "how_it_moves": "drifting slowly", "carries": [],
             "what_begins": cue, "how_it_can_be_sensed": [{"from": place, "what": cue, "edge": cue}],
             "what_it_leaves_open": "Something small has shifted.",
             **dict.fromkeys(pilot.diviner.WOVEN, "Dusk gathered on the wet ground.")}
@@ -137,7 +137,7 @@ class RehearsalModel:
             }
         if "episode_weave" in props:
             setup = read_json(self.run / "diviner/run.json")
-            first, = setup["rolled_places"]
+            first = setup["rolled_places"][0]
             self.thread = setup["returning_thread"]
             available = props["happenings"]["items"]["properties"]["where"]["enum"]
             excluded = {first, RETURN_PLACE, (self.thread or {}).get("place")}
@@ -146,7 +146,7 @@ class RehearsalModel:
             if n == 1:
                 assert second == "The Study"
             returned = [happening(RETURN_NAME, RETURN_REVISED, self.thread["place"])] if self.thread else []
-            return "diviner", {"episode_weave": SCENES[n - 1], "sky_and_weather": "Low clouds broke over the water.",
+            return "diviner", {"first_noticed": "Wet boards underfoot.", "episode_weave": SCENES[n - 1], "sky_and_weather": "Low clouds broke over the water.",
                                "venus_message": (ANSWER if n == 2 else "Pale light touched the boards.")
                                if props["venus_message"]["type"] == "string" else None,
                                "happenings": self.fresh + returned}
@@ -275,8 +275,8 @@ def assert_prompt_handoffs(calls_by_night, ledgers):
     for n, calls in calls_by_night.items():
         diviner, schema, _ = calls["diviner"][0]
         reading = json.loads(diviner[-1]["content"].split("\n\n", 1)[1])
-        assert reading["venus_currents"][0]["unresolved"] == (None if n == 1 else "The air still felt damp.")
-        assert '"unresolved": "None"' not in diviner[-1]["content"]
+        # Pilot 7 A2: only the card fields reach the Diviner; this older-style stub card has just its name.
+        assert reading == {"venus_currents": [{"name": "Quiet taps"}]}
         system = diviner[0]["content"]
         story = labels["diviner_story"]
         for omitted in (story["recent"], story["open_mysteries"], MYSTERY, *SCENES[:n - 1]):
@@ -428,6 +428,11 @@ def test_three_night_pilot_rehearsal(tmp_path, monkeypatch, capsys):
     # Supply only the initial entropy. Every roll still uses the engine's seeded generator.
     monkeypatch.setattr(replay.vdice, "random", SimpleNamespace(Random=replay.vdice.random.Random,
                                                               randrange=lambda stop: next(seeds)))
+    # The seeds were chosen when one starting place was rolled; keep that count so the returning
+    # thread and later rolls land as the assertions expect (two places are covered in test_venus_diviner).
+    rules = replay.vdice.load_rules()
+    rules["starting_places"]["count"] = 1
+    monkeypatch.setattr(replay.vdice, "load_rules", lambda: rules)
     model = RehearsalModel()
     monkeypatch.setattr(pilot.currents, "call_ollama", model.call)
 

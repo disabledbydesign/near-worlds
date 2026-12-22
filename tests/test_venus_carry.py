@@ -243,10 +243,11 @@ def test_prompt_additions_in_order_and_signal_only_when_visible(tmp_path, phase,
                              signal, [there, third])
     prompt = diviner.assemble_diviner_system(worldbuilding=wb, story_dir=tmp_path, night=night, handle="the Human")
     blocks = [b.block_id for b in prompt.blocks]
-    after_sky = ["diviner_carried", "diviner_starting_places", "diviner_returning_thread"]
+    after_sky = ["diviner_carried", "diviner_returning_thread"]
     if shown:
         after_sky.append("diviner_deep_signal")
     assert blocks[blocks.index("diviner_episode_sky") + 1:blocks.index("diviner_job")] == after_sky
+    assert "diviner_rolls" not in blocks  # a night without rolled cues has no dice block
     carried = next(b.text for b in prompt.blocks if b.block_id == "diviner_carried")
     thread = next(b.text for b in prompt.blocks if b.block_id == "diviner_returning_thread")
     assert f"({here}): warm grit" in carried
