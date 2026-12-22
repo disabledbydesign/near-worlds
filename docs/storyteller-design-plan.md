@@ -488,6 +488,7 @@ All raw prompts, Passage Banks, schemas, and per-pass JSON replies stay in `<run
    - Ep 4: Installment 2 (Octopus, Eps 1–4 revisiting Cat's shared Study moments).
    - Ep 5: Installment 3 (Jellyfish, Eps 2 & 5 — testing `min_untold = 2` rare-window scheduling + multinatural revisits).
 5. **A/B replay (`--no-polish`) & close reading in `review_pilot.py`:** Compare Pass 2 alone vs. Pass 2 + Pass 3 for voice preservation, seam smoothness, non-flattening copy-edits, and pacing depth before wiring into Pilot 7 / canon.
+6. **Places enriched through play (`chronicler.places`, §9.10):** its own small build, before or beside the Storyteller. Tests: the layout keeps every word of the seed's descriptions apart from the listed touch-ups; `append`/`revise` validation; no thoughts or journals in its input; near-duplicates of seed bullets caught. A resident and Pass 2 receive that resident's own lines only; each Narrator call receives only the places and residents in the table; both modes choose the right explanation. Then the tuning rounds in §9.10.
 
 ---
 
@@ -571,34 +572,198 @@ A second arm (`--second`) tests the last three points together: no opening slot 
 - **The arrival is the one place Gemma had to invent,** because the record gives only "You settled in at The Study". It added small unrecorded details (circling, sinking into the rug, the heat of the machine). The Human allows these (2026-12-22); see §9.10.
 - **Still untested:** other voices (the Inkblob, the Jellyfish), a failed attempt, a journal scene, a night-to-night crossing, a two-vantage moment, and Pass 1 choosing the passages.
 
-### 9.10 Small invented details (the Human, 2026-12-22)
-**Gemma may invent small physical details** where the record is thin, such as how a creature settles, or the warmth, texture or sound of where they are. It may not invent events, what companions did, or feelings and decisions the resident did not record. Words such as "machine" are fine as they are; the same thing may also take another form in the multinatural mode. Neither needs steering.
+### 9.10 Small invented details, and places enriched through play (the Human, 2026-12-22)
+**In its connecting lines, the Storyteller may invent small physical details** where the record is thin, such as how a creature settles, or the warmth, texture or sound of where they are. It may not make up something happening that nobody recorded, what companions did, or feelings and decisions the resident did not record. Words such as "machine" are fine as they are; the same thing may also take another form in the multinatural mode. This limit is on the Storyteller only. The Chroniclers' job is unchanged: they record whatever happened, from the Narrator's, residents' and other agents' output.
 
-There are two kinds of detail:
-- **Passing ones** (circling twice, sinking down) belong to that moment. Nothing tracks them.
-- **Ones that would still be there tomorrow** (a rug in The Study) need to stay consistent, ideally as part of what is known of that place.
+Passing details (circling twice, sinking down) belong to that moment and nothing tracks them. A detail of the place itself (a rug in The Study) enriches that place, and is kept as follows.
 
-**What happens today:** the world Chronicler can attach a lasting thing to a place (`world_entries`, `until_changed`), but only things it is shown. It reads the Narrator's outward account, not the residents' own words. In `pilot6` night 2 the Cat dug their claws into a rug in The Study; the seed mentions no rug, the word was gone from everything the world Chronicler read, and nothing kept it. The Storyteller also runs after the Chronicler (9.3), so nothing it adds is seen that night.
+**Why this is needed.** In `pilot6` night 2 the Cat dug their claws into a rug in The Study. The seed mentions no rug, the word was gone from everything the world Chronicler read, and nothing kept it. The descriptions in seed §5 reach only the Diviner (in full) and, one clause at a time, residents choosing where to go. Neither the Narrator nor the world Chronicler sees them, so neither can tell what a place already holds.
 
-**Proposed route (the Human asked for the outcome; this mechanism is not yet agreed):**
-1. Pass 2 sees what the resident already knows of the place, including lasting entries there, so it draws on those first.
-2. A small separate call reads the finished woven lines and the residents' visible actions (`what_i_do`, never their thoughts) beside that description, and names any lasting feature of the place that is new. An empty list is the usual answer. Because Gemma tends to fill every box, test this on scenes that add nothing.
-3. Code keeps those in `storyteller.json`, and the next night's world-record Chronicler is offered them to keep, as a place-attached `until_changed` entry, or leave. Withdrawing an installment withdraws any still waiting.
-4. The world Chronicler's prompt needs a line for these offers, since it now asks only what changed that night.
+**The mechanism: each place gathers detail through play.**
+- **Purpose, as the Chronicler should understand it:** places grow richer because creatures live in them. When something of a place's landscape is mentioned that its description does not yet hold, it is added, so that later nights can return to it. The question is "does this enrich what we know of this place, and is it not here yet?", not "what changed?" or "will it still be there tomorrow?".
+- **One layout for every place:** a general line, then one bullet per particular thing, then the additions in the same form. The existing descriptions become the model for new lines:
+  ```
+  The Study: An indoor, small, sheltered, slightly cluttered room overlooking the lake.
+    - A telescope and a potted seedling sit on the windowsill, and an old computer monitor warms the desk with an ambient glow.
+    - Shelves hold jars, papers, and small gathered oddities.
+    - Floorboards settle and creak, drafts slip under the door, ...
+    Gathered through play:
+    1. The Cat: a rug on the floor, thick enough to dig claws into.
+  ```
+  **The seed is not edited.** `_opening_place_glimpses` already cuts a description this way (first sentence, then sentences and semicolon clauses). Move that into one shared function and use it for both. All 18 places split cleanly; the only touch-ups are a capital letter and dropping a leading "and". Bullets written into the seed itself would break `seed_place_entries`, which reads one line per place.
+- **A small Chronicler call of its own, `chronicler.places`,** after the world passes and before the resident Chroniclers, so each resident's Chronicler sees any new line of theirs the same night. It reads the places visited that night in the layout above, the standing `world_entries` there (read-only), the Narrator's account, the residents' visible actions (`what_i_do`, never thoughts or journals), and the connecting lines from any installment written since its last run (the Storyteller runs later, so its lines wait one night).
+- **It returns only `append` and `revise`, both flat** (Gemma skips deeply nested edits). `append` gives `place`, `resident` and `as_met` (what that resident met there). `revise` gives `place`, the number of an addition, `resident` and `as_met`: a resident already named there has their line updated, and a new one gains a line of their own. The seed's bullets are never revised. Code records the night and the source. No limit on how many (the Human, 2026-12-22: a cap is arbitrary and would not stop Gemma filling the space with the wrong things). No lookups, staging or removal in the first version.
+- **State:** `story/state/place-details.json`, keyed by place. Code runs the existing near-duplicate check on new lines, against the seed's bullets too. When a list grows long, reuse the resident maps' consolidation cue and its guide of 15 per place, which is a prompt to weave lines together and never a limit.
+- **Who reads the additions:** the Diviner, with the descriptions; the Narrator (below). A resident gets **their own lines only**: code copies each new one into that place in their own map (see *Residents' own maps*). Pass 2 gets only the lines of the resident whose story it is.
 
-Test it first on `pilot6` night 2, where the rug should be found. The Storyteller can be built without this route, which can follow.
+**Beside what exists already:** `world_entries` stays for what happened to a place and what lingers (a crack, a hum, a mist). `place_details` is what the place is made of. A thing goes in one, not both.
+
+**What the Narrator receives, call by call.** It decides what happens in a place without being told what is there: it has the general lakeside section, the map of openings and neighbours, and `world_entries`.
+
+| Call | Place layout | Residents' own entries |
+|---|---|---|
+| Opening navigation | no change | that resident's whole map (already so) |
+| Judge | additions for places where residents are, so it can notice a meeting | none |
+| First contact | none | none |
+| Meeting (new, below) | that one spot | the residents involved, for that place |
+| Exchange, parting gesture | the place it happens in | speaker and listener, for that place |
+| Resolve (one call for everyone) | each place a resident is in, plus a place someone is trying to reach (non-null `move_to`) | each active resident, for those places only |
+
+- **Neighbouring places: no,** except one a resident is heading for, since the same call writes their arrival. If `move_to` matches no neighbour's name, give the neighbours' general lines. Residents changed place within a night only four times in ten `pilot5` and `pilot6` nights.
+- **Places holding only a happening: no.** The Diviner wrote the happening with the descriptions in view, and the Narrator writes what reaches each place. If a resident is there or goes there, its layout is already included.
+- Descriptions average about 90 words, beside resolve inputs of 12,000–14,000. The Narrator should draw on what a moment touches, not recite the room.
+
+**How the Narrator sees them.** Two kinds of block, never merged into one description:
+- **By place:** "what this place holds": the seed's lines, then the additions, each line under the name of the resident who meets it so.
+- **By resident,** inside the block it already gets for each: "this place as {name} knows it", from their map (`knowledge`, `spatial_relationships`). It sits beside their knowledge, memories and continuing encounters, which the Narrator already keeps apart.
+- **An explanation of what the differences are and how to work with them,** one version per mode, chosen by the existing toggle. Each version stands on its own and never mentions the other mode. Gemini writes both (brief 22). Each must cover:
+
+| | Situated knowledge | Multinatural |
+|---|---|---|
+| What a difference between residents is | Several understandings of one shared place, each shaped by a body, a history and what has reached them so far | Several worlds, each materially real for the one who lives it, meeting in one place |
+| The place block and a resident's map disagree | The place holds what is there. The map says what this resident expects, looks for, misses or gets wrong, until something they meet changes it | Routes and distances follow the authoritative map. What a thing *is* for this resident follows their own lines and established reality; the place's other lines are other residents' |
+| Two residents disagree | Both are dealing with the same thing. Each acts on their own understanding, and the thing answers both in the same way | Each acts within their own world. The act crosses between them, and arrives as something in the other's world |
+| What has to agree | The thing itself, and who did what | Who is where, whose body did what, in what order, and what it moved, warmed, wet or broke. Not what the thing is |
+| How it changes | They learn, are shown, or are surprised | Something happens: an event, a relationship, or sharing in another's way of being |
+
+- **Back and forth between two worlds.** An exchange passes from one resident to the other and back. At each step: take the act as the first resident's body made it; keep what physically crosses (movement, weight, sound, warmth, scent); let it land as it would in the other's world; let their answer come from there; then carry that answer back the same way. Neither is told what the thing is for the other. A consequence is real on both sides: if the Cat drags the rug aside, something shifts under the Octopus too.
+
+**How this works in the multinatural mode.** There is no neutral room underneath that each resident sees a version of. An addition entered the world through somebody's encounter, and says whose.
+
+**What a rug for the Cat appears as for the others.** Something *may* be met there; nothing has to be.
+1. **Nobody else comes near it:** nothing is said, in either direction.
+2. **Another resident's body or action reaches that spot:** something meets them, worked out in the steps below.
+3. **A resident shares the Cat's way of being there:** they may meet the rug itself, as a rug (*Sharing in*, below).
+4. **It can change,** for one or for all, through something that happens.
+
+**The steps** are set out below under *The steps run whenever something first meets a resident*. For the rug, one step comes before them: how it lives for the Cat, since it came into the world through them.
+
+**Build the steps, test them, and remove them if they do not help (the Human, 2026-12-22).** Compare on the same saved moments, three samples each: (A) all the steps, each its own field; (B) the same call and inputs, writing only the last step; (C) no separate steps, only the general prompt. Keep the simplest one that reads as well. Save every field each time, so a weak result can be traced to the step that went wrong.
+
+**The steps run whenever something first meets a resident (the Human's direction, 2026-12-22).** A place, a thing, a happening or another resident: if the scaffolding helps, it helps when a reality is first built, not only when two collide. The rug is one case of it, where somebody else's world is also in play.
+- **Relationship comes first.** It is the process that drives how a reality appears. Proposed steps: (1) *the relationship:* what this resident has felt, sensed and lived with this place, thing or creature, and with whoever else is bound up in it; (2) *the turning:* how they turn toward it now, and how it turns toward them, or away; (3) *what it does as it turns toward them:* something definite that happens to or around this body, through whichever senses it reaches, not sight first. The Narrator does not name what it is. When it came through another resident's world, a step before these says how it lives for that resident.
+- **Names, not roles.** Code fills in "the Cat" and "the Octopus"; "first creature" and "arriving creature" go.
+- **Built once, then carried.** The result is saved with the resident (their map, continuing encounter or relationship) and later rounds start from it. It is built again only when something changes it.
+- **Where it runs:** happenings, as added fields in the existing first-contact call; places, the first time a resident is in one with no notes of their own; other residents, at the opening of an exchange; things from another's world, `narrator.meeting`.
+- **No roll is needed to build a reality.** The sharing roll is separate, and happens only when the judge finds someone reaching into another's world.
+- **Other residents:** to be tested, subtly. A body stays recognisable; what differs is how the two turn toward each other and what a gesture does.
+- **Who says what a thing is: each does half (agreed 2026-12-22).** The Narrator writes how it turns toward this resident, from their relationship. The resident says how they stand with it, then what it is to them. `resolve` makes that material. The resident-written side is where the variety comes from and must be kept. Compare in tests with today's version (sensations only) and with the Narrator deciding outright.
+- **Comparisons become real on the Narrator's side (agreed).** Residents go on comparing freely ("like teeth on stone"); nothing asks them to stop. In `resolve` the Narrator may let one become a thing in that resident's world, when they act on it as real, come back to it, or the moment is strong. Not every time.
+- **One meeting is not a law (agreed aim).** `resident-round.md` asks what a resident "guesses or believes", which keeps them from declaring how the world works but suggests one true answer. In multinatural mode, ask instead what it is to them here, this time, and keep the limit: one impression says nothing about how such things always are. Situated knowledge keeps the present wording.
+- **Sharing results (agreed 2026-12-22).** Only the line for the actual result is shown, and none when there was no roll. Against 16:
+
+| Total | Result | What happens |
+|---|---|---|
+| 21 or more | *with something extra* | They meet it as the other does, and it stays theirs too |
+| 16 to 20 | *works* | They meet it as the other does, while it lasts |
+| 11 to 15 | *partway* | An edge of it, there and gone |
+| 10 or less | *turns away* or *goes differently*; code picks one at random, evenly | The other's world stays closed and they meet the spot in their own way; or something neither had appears, made by their two ways of being meeting |
+| A rolled 1 | *comic mishap* | The thing turns toward them in a form that makes the mishap, and in that form need not be what it is for the other |
+| A rolled 20 | *with something extra*, and the other sees kin | For a moment the resident whose world it is perceives the one sharing it as one of their own kind (the Octopus as a cat with many legs), still plainly recognisable to them and to readers |
+
+The Inkblob's mimicry never falls below *partway*. It is explained here, not in the general prompt.
+- **The check between rounds needs its own call.** The rug of `pilot6` night 2 came from the Cat's own reply inside an exchange. The judge runs before exchanges and would miss it. The first test is whether the check finds that rug. Once numbered, it is part of the place for the rest of the night: the judge can notice anyone reaching it, and the Narrator writes how it turns toward them. `chronicler.places` decides whether it stays after that night.
+- **Revised drafts: `private/gemini-brief-25-reply.md`** (targeted pass on brief 25, 2026-12-22; replaces the matching pieces of briefs 22 and 23; read by the Human, who found parts unclear). Agreed changes:
+  - The shared steps say never to label what the thing is, while *works* and *with something extra* say to name it. Add "unless a sharing note says to".
+  - "What shifts, presses, settles, catches, gives way, or answers" is a list Gemma may copy. Cut it.
+  - On a rolled 20, seeing kin belongs to the *other* resident's outcome, so code passes it to `resolve` for them; it does not go in the meeting's last step.
+  - First contact needs the resident's notes on the place and any continuing encounter as input. Without them the relationship step would be filled with generalities.
+  - Exchanges start with the short block only, without the steps, to keep residents' views of each other subtle.
+  - Watch for the turning step and the last step saying the same thing. If they do, try two steps.
+- **Exchange wording:** the general prompt already reaches this call, so the added block keeps only what this one beat needs.
+
+**What the steps must produce (agreed 2026-12-22; brief 26).** The question the Narrator answers: *what is there for this resident now, and what does it do with them, because of how they stand with each other?*
+1. **The relationships that matter here:** each one that bears on this moment, with the place, the thing, and whoever else is part of it, as *felt* and not only as fact. Often more than one.
+2. **How the resident turns toward it:** with what feeling, as well as with what part of the body.
+3. **How it turns toward them.** Its own field, last, and the only one passed on. A few sentences that say what is there and what it does with this resident. It should come so plainly from the relationships that it would not fit another resident if the names were swapped. That swap is also the reading test.
+- **One process for places, things and happenings,** with code naming what is being met and supplying the notes that go with it. "Spot" goes. Other residents wait until these work.
+- **The call has no memory of the night and does not see the general prompt,** so its wording and inputs must stand alone: both residents' names, bodies, notes, relationships and what each is doing.
+- **Placeholders are filled by code** and Gemma sees names only. In our drafts use `{whose_world}` and `{who_arrives}`, not `{first}` and `{other}`.
+- **Senses:** the one arriving always meets it with their own body, whatever the roll. The exception is the Inkblob in another's shape.
+- **What it physically is must vary (the Human).** Across nights and residents it should not always arrive as the same sort of thing (always something soft underfoot).
+- **Reversals, built into code (the Human's idea; to be tested).** Perspectivism's own move: what the resident does to the world, it does to them (the Octopus catalogues finds, and here something catalogues the Octopus). Code draws one way of turning per encounter from a small deck, reversal among them, and gives it to the Narrator as part of the task with its own early field. One draw per encounter, never two competing. A resident does not get the same draw twice running. Test with and without the deck.
+- **The Inkblob's shape: both ways (agreed).** The Inkblob's own replies gain a field for the shape they hold, which they always have, so it is safe to fill, and whose it is, if it is another resident's. Code reads it for the +7. The judge confirms from what they did that the shape is really being held.
+- **Seeing kin (a rolled 20)** goes to the resident whose world it is, as its own cue for their outcome: the other's real body, part for part, as a body of their own kind, still countable as who they are.
+- **Cold check before anything is adopted (the Human).** Each new prompt goes to Gemma with only the inputs code will supply and no other context, three samples each. Read whether it understood the task and wrote the kind of thing meant, including an eight-legged cat for the rolled 20. If not, the wording changes, not the reading of it. Gemini is told this is the bar.
+- **No lists of example verbs or senses** (`gemma-tuning-guide.md`, "Examples act as templates and menus").
+- **Making comparisons real moves out of `resolve`'s free choice (proposed).** No word search: in the saved `pilot5` and `pilot6` replies most uses of "like" are comparisons, but they are in so many replies that finding them narrows nothing, and it misses comparisons without the word ("a soft, steady anchor"). The judge reads this round's replies, and last round's exchange replies (which come after it has judged), and names any comparison a resident acted on or came back to, and what they did about it; code rolls whether it takes hold; `resolve` is told which one and that it is now so. Say "what they likened it to is what is there for them now", not "a material thing": saved comparisons include a house breathing and a lake holding its breath, which are not things. The chance is tuned from tests.
+
+**Watch for worlds that repeat themselves.** Likely ruts: a resident always given the same kind of thing (the Octopus always meeting silt), every difference made in the same way, or the last step always leading with the same sense. No code for it yet. Collect the last-step texts by resident across nights and read them together in every test and pilot reading. If a rut shows, borrow from the Diviner's variety tools.
+
+**Its own small call, `narrator.meeting`,** rather than a field in `resolve`, which already reads 12,000–14,000 words and covers everyone at once. The judge notes when a resident reaches a spot that belongs to someone else's world; code rolls if they are sharing in; the meeting call works through the steps for those residents alone; `resolve` receives only the last step. When nobody reaches such a spot it does not run, so there is no box to fill. In situated-knowledge mode it does not run either: the thing is shared, and only understandings differ.
+
+**Sharing in: a Rapport roll (the Human's direction, 2026-12-22; built from the existing roll).**
+- **What opens it:** the resident reaches the spot, **and either** moves as the other does there (kneading beside the Cat, settling as they settle, taking their shape), **or** is very close to them: closeness 3, the maximum. Housemates start at 2, so this has to grow a little. (The Human is equally happy for housemates to roll from the start; lower it to 2 if sharing turns out too rare.) A similar relationship to the place is not judged separately; closeness stands in for it.
+- **How it is noticed:** the judge lists who reached whose spot and whether they move alike (true/false). Code does the rest, as it already does for communication rolls between residents.
+- **The roll is the existing one:** d20 plus bonuses, against 16 ("hard"), through the existing `attempt` steps. General Rapport is left out (agreed 2026-12-22): it is ease with others, not a gift for entering their worlds, and it already counts indirectly by building closeness. Each sheet instead holds a small sharing value, 0 unless given.
+
+| From the sheet | Sharing value |
+|---|---|
+| Inkblob | +3; **+7** in the other's shape (`very_good_at`: taking another creature's shape from the inside) |
+| Anglerfish | **−2** toward those above (`poor_at`: understanding those above) |
+| Everyone else | 0 |
+
+| From the moment | Bonus |
+|---|---|
+| Closeness to the other resident | −2 to +3, already added by code (housemates start at +2) |
+| Moving as the other does there | +2 |
+| Reaching into the Anglerfish's world from above | −4 |
+
+- **The Anglerfish, both ways (the Human, 2026-12-22).** They are poor at understanding those above (−2) and very poor at being understood by them (−4, now `very_poor_at` in place of `poor_at`). This also reaches other residents' rolls: signalling *to* the Anglerfish takes −2, and sharing in *their* world takes −4. Give the sheet a small field for what others meet when they roll toward this resident, and pass it through the `extra` modifiers `_stat_roll` already has. Apply each penalty once per roll.
+- **Found while checking:** communication rolls between residents pass no `applies`, so the Anglerfish's "being understood" penalty and the Inkblob's "mirroring others" never count there. Fix this with the above, for the sheet lines that plainly concern communication.
+- **Exchanges need the action rolls too (agreed 2026-12-22).** Exchanges run after the dice but are not told the results, so one could describe a touch that the roll says never landed. Pass each speaker's own roll results from this round into the exchange call.
+- **Illustrations:** the Cat kneading beside a housemate, 0 +2 +2 = **+4**, needs a 12: 45%. The Octopus at closeness 3 without moving alike, **+3**, needs a 13: 40%. The Inkblob moving alike beside a housemate, +3 +2 +2 = **+7**, needs a 9: 60%; in the housemate's shape, **+11**, needs a 5: 80%. The Cat, a stranger to the Anglerfish, moving alike, 0 +2 −4 = **−2**, needs an 18: 15%. A miss by up to 5 is still partway.
+
+- **What it gives:** see *Sharing results* above.
+- **The Inkblob in another's shape:** the sheet names the skill only; what it opens is found through play. It lasts as long as the shape does. The other's memories and thoughts stay theirs.
+- **Whose it is afterwards:** a reality made together is held by each resident involved, in their own records, naming the other (`diviner-continuity-and-multinaturalism-plan.md` §1.0). No third record declares it shared.
+- *Situated knowledge:* no such roll. Learning how another understands a thing goes through ordinary exchanges.
+
+**After Gemini's draft (`private/gemini-brief-22-reply.md`, 2026-12-22; Claude's review, wording not yet approved).**
+- **Order in a round:** judge, sharing roll, `narrator.meeting`, exchanges, `resolve`. Exchanges run before `resolve`, so a meeting's last step goes to both; otherwise each would invent its own version.
+- **The judge** says what physically reaches the spot before anything else, and judges likeness only from bodies and what both are doing now, since it does not see the maps. How each lives in the place is weighed in the meeting call.
+- **Whether a shared thing stays:** code passes the roll's result to `chronicler.places`, so *with something extra* earns a line of the resident's own without depending on how the prose reads.
+- **Sharing something on the night it first appears.** Two ways to test, the first preferred:
+  - *A small check between rounds.* After each round but the last, wherever two or more residents are together, a short call reads only what they did there and names any new thing of the place that one of them met, and who. Code numbers these for the rest of the night, so the judge can use them like the others, and `chronicler.places` later decides which to keep. Similar small Narrator calls took about 17–32 seconds in `pilot6`, so this adds a minute or so to a night.
+  - *No new call:* the judge is shown the earlier rounds' actions in that place and may name a thing instead of a number. Cheaper, but adds to a call that already does five jobs.
+  - *Fallback:* sharing starts the next night.
+- **Test the steps before adding the sharing roll.**
+- **`narrator-multinatural.md`:** Gemini's replacement condenses the Human's own block. A second version keeps that block whole and adds only what is new; the Human will choose between them (brief 23).
+- **Revised drafts:** `private/gemini-brief-23-reply.md`. Before testing: remove the `<!-- ADDED -->` markers, and replace the "digging claws into it" and "kneading as they knead" examples in `narrator-spots.md` and `narrator-judge-multinatural.md`, which would hand Gemma the answer on the rug night.
+
+What a thing *means* to a resident stays private, in their own sheet. `chronicler.places` reads actions and outward accounts only. It puts a second resident on an existing number only when the account ties the two encounters together; otherwise it starts a new line. The seed's descriptions carry no name: they are the shared ground the Human wrote, which each resident still meets in their own way.
+
+**Residents' own maps: what is happening now.** In `pilot6`, every saved growth reply left `known_places` empty.
+- **Mostly this is the design working.** `resident-map-and-conditions-design.md` says an ordinary repeat visit needs no entry. In `pilot6` residents stayed almost entirely in familiar places. In replays of `pilot5`, where they moved about more, one to four replies per run of about 21 did add to it.
+- **Continuity mostly reaches residents another way:** recent journals, recalled memories, `world_knowledge` (where the monitor's hum and the grinding went), relationships and continuing encounters. The Cat's rug came back to them as a recalled memory on nights 3 and 4. That depends on recall choosing it again.
+
+**Two gaps, both to be built:**
+1. **What a resident knows about a place has no home that fills.** The append and revise for this already exist: each place in `known_places` has numbered `knowledge` and `spatial_relationships` with their own `append` and `revise`. Keep them, and give them something to work on. Code copies each new line of a resident's from `chronicler.places` into that place's `knowledge`, linked to the addition. That resident's Chronicler, which knows their thoughts and journal, may then `revise` it in their own words, or leave it.
+   - **Two records, two jobs.** The place's line says how the thing *appears* to the resident, from outward actions only, and is what the Diviner and Narrator's place block use. The map's entry says what the resident *knows and makes of it*, is private, and reaches only them and the Narrator. The Narrator holds neither between nights; it reads both.
+   - Later changes to the place's line do not overwrite the resident's entry; their Chronicler is shown the new line and decides.
+2. **A place found by wandering can be lost (needed for Pilot 7; does not depend on the rest of 9.10).** *(Being built with the Pilot 7 wandering work, not here.)* Nothing in code saves it. If the growth Chronicler leaves the map empty, it stays "an unfamiliar place" and is never offered as somewhere to return to. After a held wander, code adds the place to the resident's map, with a private link to the real place so it is recognised later under whatever name they use. Until the growth Chronicler names it, it carries the resident's own `where_i_go` wording. The growth Chronicler is shown the entry and invited to name and describe it.
+
+**Tune it from results,** following `gemma-tuning-guide.md`: one change at a time, three samples each, judged by reading.
+- **Nights:** first one sample on each of the ten `pilot5` and `pilot6` nights, for range. Then three samples on the most telling, among them `pilot6` night 2 (the rug, beside cushions and blankets that are probably only comparisons), `pilot6` night 3 (the silver light, which differs between residents), `pilot5` night 3 (the most movement) and a night where little should be added. Keep two or three nights unread until the wording has settled, to check it is not tuned to its own examples.
+- **Start plain:** the layout, a job prompt, `append` and `revise`. Read for: details that enrich a place; repeats of the seed's bullets; weather, moods and one-off events passed off as landscape; a comparison ("like a blanket") recorded as a thing; a private reading written as the place's; the right resident named.
+- **If it overfills or strays, in this order:** a `set_aside` list first in the schema, so passing things have somewhere to go; a short field before `text` naming the nearest thing the place already holds; then the wording of the field definitions and the example (fictional, since examples get copied).
+- **Then the Narrator, before Pilot use.** Single calls on saved rounds, with additions, map entries and roll results written by hand, so each case is known: (a) the Octopus reaches the Cat's rug; (b) the Inkblob takes the Cat's shape there; (c) nobody goes near it; (d) the Cat returns to it; (e) two residents already have different lines for one spot; (f) a back-and-forth across it, several beats long; (g) someone kneads alongside the Cat, at each roll result; (h) a resident's map is wrong about a place; and (a), (f) and (h) again in situated-knowledge mode. Compare versions A, B and C above, three samples each. Read for the word "rug" reaching the wrong resident, something manifesting when nobody touched it, both residents given the same thing under two names, consequences that reach only one side, and furniture being recited.
+- **Last, a short fresh run,** since replays cannot show whether additions build on themselves over several nights.
+
+**Build order:** it does not depend on the Storyteller, so it can be built and tested first, reading only the night's account. (1) Shared layout function. (2) `chronicler.places`, tuned as above. (3) Descriptions and additions reach the Narrator, and additions the Diviner. (4) Storyteller lines join its input once the Storyteller exists.
 
 ### 9.11 Next step: brief for Gemini
 Gemini writes the wording; this lists what each prompt must now do. Revise the drafts in §6.4 in place. Read §9 first, then `private/replays/story-weave/reading-sheet-2.md` for how the current weave draft behaves.
 
 1. **`storyteller-weave.md` and `storyteller-coda.md`, slots (9.1).** Slots now exist only at real gaps and are named (`lead_in`, `after_Q6`), replacing `after_quotes`. Each comes with the few things that happened there and are missing from the page. Every slot is there to be written, so the lines about returning `null` go. Many scenes have no `lead_in`, so crossing into a new dusk can fall to whichever slot sits at that change.
 2. **Same prompts, whose passages (9.1).** Some placed passages are now the Narrator's, showing what a companion visibly did, so "{name}'s own passages" is no longer true of all of them.
-3. **Same prompts, invention (9.10).** Leave room for small physical details, within the limits above.
+3. **Same prompts, invention (9.10).** Leave room for small physical details, within the Storyteller's limits above.
 4. **`storyteller-curate.md` and its labels (9.2).** Pass 1 no longer sees another resident's wording: change `{prior_view}` in `signal_revisit_hinge` and `{summary}` in `what_readers_saw_item`. It learns only that readers have met the moment, whether the two accounts differ, and which of {name}'s own passages show it. `weave_notes` becomes `fold_in_ids`.
 5. **New: `storyteller.compare` (9.2).** A short prompt that reads two creatures' accounts of one moment, answers `differs` or `much_the_same`, and points to the current resident's passages where it shows. It writes no prose.
 6. **`storyteller-polish.md` (9.1, 9.5).** Titles leave this pass. Its seam check should also catch a jump inside the resident's own words, such as a posture that changes with nothing between, and mend it in a neighbouring surrounding passage. If there is none, leave the jump.
 7. **New: the title step (9.5).** After the prose is finished, offer the names of happenings on the page as possible seeds, to take, bend or ignore.
 8. **The small labels in `block-text.toml`.** `skeleton_lead_in_hint`, `skeleton_after_hint` and `retry_weave_invalid` still describe `after_quotes` and `null`; bring them in line with item 1.
-9. **Only once the Human agrees the route in 9.10:** the place-detail call, and the line in `chronicler-record-world.md` for what it offers.
+9. **New: `chronicler.places` (9.10).** A short job prompt that presents the work as places growing richer through play, with the place layout as its model and each line belonging to the resident who met it so. Also the "Gathered through play" label, the near-duplicate retry, the weave-together note, and a line for the resident growth Chronicler about new lines of theirs that code has added. (The line about a place reached by wandering is written with the Pilot 7 wandering work, in brief 24.) In `chronicler-record-world.md`, one line saying that what a place is made of is tended separately. Keep the first version plain: §9.10 lists what to try if it overfills.
+10. **New: the Narrator's side (9.10).** Its two headings (by place, by resident), the two explanations, the back-and-forth for exchanges, `narrator.meeting`, the judge's additions, and how `resolve` uses a meeting. Briefed first, as brief 22 (`private/gemini-brief-22-maps-and-meetings.md`).
 
 All of it keeps the world's voice (`AGENTS.md`, *Align all model-facing language*).
