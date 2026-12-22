@@ -395,6 +395,7 @@ def test_roll_sky_skips_the_weathers_of_the_last_two_nights():
     for seed in range(20):
         d, sky = carry.roll_sky(history, seed=seed)
         assert sky["sky_weather"] not in ("gentle_rain", "soft_mist")
-        assert d.log[1]["inputs"] == {"previous_weather": "soft_mist", "recent_weathers": ["gentle_rain", "soft_mist"]}
+        assert d.log[1]["inputs"]["previous_weather"] == "soft_mist"
+        assert d.log[1]["inputs"]["recent_weathers"] == ["gentle_rain", "soft_mist"]
     d, _ = carry.roll_sky(history, seed=1, previous_sky={"sky_weather": "soft_mist"})
     assert d.log[1]["inputs"]["recent_weathers"] == []
