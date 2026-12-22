@@ -400,8 +400,11 @@ NAME_RE = re.compile(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b")
 
 
 def _opens_a_sentence(text: str, start: int) -> bool:
-    before = text[:start].rstrip()
-    return not before or before[-1] in ".!?:;\n-*#>\"“‘'([•"
+    raw = text[:start]
+    before = raw.rstrip()
+    if "\n" in raw[len(before):]:  # the word starts a new line or paragraph
+        return True
+    return not before or before[-1] in ".!?:;-*#>\"“‘'([•"
 
 
 def record_terms(packet: dict) -> set:

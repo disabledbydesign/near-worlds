@@ -601,10 +601,11 @@ def test_a_capitalised_word_that_only_opens_a_sentence_is_not_a_name():
     packet = {"items": [
         {"where": "Keyboard pet", "text": "Mark the old rows. Still waiting on the Harbour build. Decided to move the IT notes."},
         {"where": "", "text": "Harbour: tidy. Looked into it again."},
+        {"where": "", "text": "Stand-up notes\n\nSeveral sessions' work\n  Under the old plan"},
     ]}
     terms = vc.record_terms(packet)
     assert {"Harbour", "IT", "Keyboard"} <= terms
-    assert not terms & {"Mark", "Still", "Decided", "Looked"}
+    assert not terms & {"Mark", "Still", "Decided", "Looked", "Several", "Under"}
 
 
 def _night(day, *domains):
