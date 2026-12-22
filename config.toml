@@ -136,6 +136,11 @@ domain_cooldown_nights = 6
 season_boost = 1.5           # lowered from 2.0 after C1: in winter the 20 winter places took half the rolls
 any_season_weight = 1.0
 off_season_weight = 0.2
+# Recent use (the Human's decision after the deck run, shaped by Gemini in brief 21): a place chosen
+# on one of the last this-many activity nights rolls less often, recovering smoothly as those nights
+# age. Chosen once 7 nights ago: 0.35x; 15 nights ago: 0.5x; twice in a month: about 0.17x.
+recent_use_window = 30        # activity nights; 0 turns it off
+recent_use_factor = 0.25      # weight for a full-strength use, above 0 and at most 1
 hemisphere = "north"          # "north" or "south"
 season_override = ""          # "", or "spring", "summer", "autumn", "winter" to pin the season
 # Optional guard (off for the first Wave C1 pass): embed each rolled place on the CPU with the

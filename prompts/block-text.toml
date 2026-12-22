@@ -142,7 +142,7 @@ weather_clearing_after_rain = "Clearing after rain — damp wood, dripping eaves
 weather_mild_breeze = "Mild shore breeze — a soft, shifting breeze stirring the boughs, reeds, and surface ripples."
 
 # Role-facing headers/lines:
-diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to stay faithful to this phase and starting weather—let the evening's currents colour its small scents, light, and drift while keeping the rolled sky itself clear and recognizable. Sheltered or enclosed corners (such as The Study, The Toolshed, The Grotto, or The Root Hollow) meet the weather only muffled on roofs, through drafts, or through narrow gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
+diviner_given = "## Time of day and starting sky (rolled — treat as given)\n- **Phase:** {phase_text}\n- **Starting weather:** {weather_text}\nWrite `sky_and_weather` to stay faithfully inside this phase and starting weather—keeping its own cloud cover or clarity, temperature, and native woodland or freshwater scents recognizable, and letting tonight's currents nudge only the pace of its drift or the slant of its light. Sheltered or enclosed corners (such as The Study, The Toolshed, The Grotto, or The Root Hollow) meet the weather only muffled on roofs, through drafts, or through narrow gaps. When Venus is below the horizon (`deep_night`), set `venus_message` to `null` and let the Milky Way and dark sky belong to themselves."
 narrator_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
 resident_phase = "**Time of day:** {phase_text}"
 storyteller_line = "**Time of day & starting sky:** {phase_text} ({weather_text})"
@@ -344,7 +344,7 @@ intro = "These happenings are already stirring in their places tonight and conti
 item = "- **{name}** ({where}): {summary}"
 
 [diviner_currents]
-user_intro = "Tonight's sensory current cards drifting in from Venus (shuffled):"
+user_intro = "Tonight's current cards drifting in from Venus—small patterns of movement and pace to re-enact in the lakeside's own materials (shuffled):"
 quiet_day = "Venus hung quiet over the water today and brought no currents from afar (`venus_currents` is empty). Let the lakeside have the evening wholly to itself—grow tonight's dusk and happenings straight out of the rolled sky, the places and cues the dice turned up, and what already sits around the shore, leaving `carries` empty (`[]`)."
 
 [diviner_rolls]

@@ -605,3 +605,70 @@ def test_a_capitalised_word_that_only_opens_a_sentence_is_not_a_name():
     terms = vc.record_terms(packet)
     assert {"Harbour", "IT", "Keyboard"} <= terms
     assert not terms & {"Mark", "Still", "Decided", "Looked"}
+
+
+def _night(day, *domains):
+    return {"day": day, "domains": list(domains)}
+
+
+def test_recent_use_weight_follows_activity_nights_and_recovers():
+    pool = [{"text": "magnet", "realm": "a", "register": "quiet_homely", "seasons": ["any"]},
+            {"text": "fresh", "realm": "a", "register": "quiet_homely", "seasons": ["any"]},
+            *({"text": f"filler {r}", "realm": r, "register": "lush_strange", "seasons": ["any"]} for r in ("b", "c"))]
+    # Seven earlier activity nights (calendar gaps do not count): "magnet" chosen on the oldest, age 7.
+    days = ["2026-03-01", "2026-03-02", "2026-03-04", "2026-03-05", "2026-03-07", "2026-03-08", "2026-03-09"]
+    history = [_night(days[0], "magnet")] + [_night(d) for d in days[1:]]
+    stretch = [{"movement_family": "waiting_or_simmering", "scale": "steady"}]
+    picks = collections.Counter()
+    for seed in range(2000):
+        rolls, log = roll(stretch, seed, history=history, pool=pool, season="spring")
+        picked = next(d for d in rolls[0]["domains"] if d["realm"] == "a")
+        picks[picked["text"]] += 1
+        if picked["text"] == "magnet":
+            assert picked["recent_use_ages"] == [7]
+            assert picked["recency_weight"] == round(0.25 ** (23 / 30), 4)
+            assert picked["weight"] == round(1.0 * 0.25 ** (23 / 30), 4)
+        else:
+            assert picked["recency_weight"] == 1.0 and picked["recent_use_ages"] == []
+    assert log["recent_use"] == {"window": 30, "factor": 0.25}
+    share = picks["magnet"] / 2000
+    assert 0.20 < share < 0.32  # 0.35 / 1.35
+
+
+def test_recent_use_counts_only_chosen_places_and_stacks():
+    pool = [{"text": "twice", "realm": "a", "register": "quiet_homely", "seasons": ["spring"]},
+            {"text": "other", "realm": "a", "register": "quiet_homely", "seasons": ["any"]},
+            *({"text": f"filler {r}", "realm": r, "register": "lush_strange", "seasons": ["any"]} for r in ("b", "c"))]
+    days = [f"2026-02-{n:02d}" for n in range(1, 16)]
+    history = [_night(d) for d in days]
+    history[-7]["domains"] = ["twice"]    # age 7
+    history[-15]["domains"] = ["twice"]   # age 15
+    rolls, _ = roll([{"movement_family": "waiting_or_simmering", "scale": "steady"}], 0, history=history,
+                    pool=pool, season="spring", day="2026-03-01")
+    for seed in range(200):
+        rolls, _ = roll([{"movement_family": "waiting_or_simmering", "scale": "steady"}], seed, history=history,
+                        pool=pool, season="spring", day="2026-03-01")
+        d = next(d for d in rolls[0]["domains"] if d["realm"] == "a")
+        if d["text"] == "twice":
+            assert d["recent_use_ages"] == [7, 15]
+            assert d["recency_weight"] == round(0.25 ** (23 / 30 + 15 / 30), 4)
+            assert d["weight"] == round(1.5 * 0.25 ** (23 / 30 + 15 / 30), 4)
+            break
+    else:
+        pytest.fail("the twice-used place never came up")
+
+
+def test_recent_use_window_zero_turns_it_off_and_bad_values_are_refused(monkeypatch):
+    settings = {**SETTINGS, "recent_use_window": 0}
+    history = [_night("2026-03-09", "x")]
+    pool = [{"text": "x", "realm": "a", "register": "quiet_homely", "seasons": ["any"]},
+            *({"text": f"filler {r}", "realm": r, "register": "lush_strange", "seasons": ["any"]} for r in ("b", "c"))]
+    settings["domain_cooldown_nights"] = 0
+    rolls, _ = roll([{"movement_family": "waiting_or_simmering", "scale": "steady"}], 1, history=history,
+                    pool=pool, settings=settings)
+    x = next(d for d in rolls[0]["domains"] if d["text"] == "x")
+    assert x["recency_weight"] == 1.0
+    for bad in ({"recent_use_window": -1}, {"recent_use_factor": 0}, {"recent_use_factor": 1.5}):
+        monkeypatch.setattr(vc.config, "_merged_section", lambda name, bad=bad: bad)
+        with pytest.raises(ValueError):
+            vc.currents_settings()

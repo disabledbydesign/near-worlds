@@ -258,18 +258,16 @@ def test_single_card_goes_to_both_and_a_quiet_day_adds_no_suffix():
     assert [item["currents"] for item in cues["fresh"]] == [[], []]
 
 
-def test_job_file_is_the_section_9_5_drop_in_with_the_sky_bullet_replaced():
-    plan = (vd.REPO / "docs/pilot7-build-plan.md").read_text(encoding="utf-8")
-    section = plan.split("### 9.5. ", 1)[1].split("\n### 9.6. ", 1)[0]
-    drop_in = re.search(r"```markdown\n(.*?)\n```", section, re.S)[1]
+def test_job_file_is_gemini_s_brief_21_text():
+    # Gemini brief 21 replaced the §9.5 drop-in: the cards carry a manner of moving, and every object
+    # placed at the lakeside is native to it. Only {handle} is filled in.
     job = (vd.REPO / "prompts/roles/diviner-job.md").read_text(encoding="utf-8")
-    old = next(line for line in drop_in.splitlines() if line.startswith("- `sky_and_weather`:"))
-    new = next(line for line in job.splitlines() if line.startswith("- `sky_and_weather`:"))
-    assert "heavy pressure" in old and "heavy pressure" not in new
-    assert job.strip() == drop_in.replace(old, new).strip()
+    assert "Treat each card as a **manner of moving** overheard from afar" in job
+    assert "let those details cross into the lakeside" not in job and "heavy pressure" not in job
+    assert "`left_behind`" not in job and "`told_as`" not in job
     assert re.findall(r"\{[a-z_]+\}", job) == ["{handle}"]
     opening = (vd.REPO / "prompts/roles/diviner-opening.md").read_text(encoding="utf-8")
-    assert "as small sensory currents, weathers, and turns, never as the work itself." in opening
+    assert "as small patterns of movement, weathers, and turns, never as the work itself." in opening
     assert "moods and pressures" not in opening
 
 

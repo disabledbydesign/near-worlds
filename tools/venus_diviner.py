@@ -54,7 +54,9 @@ STORY_START = vctx.load_block_text()["story_start"]["diviner"]
 QUIET_DAY = {"venus_currents": []}
 # The only fields of a step-2 Scenario Card the Diviner sees (Pilot 7 A2). Item IDs, scale and
 # every other key stay in code and saved metadata.
-CARD_FIELDS = ("told_as", "name", "what_happens", "small_details", "left_behind")
+# Gemini brief 21: the Diviner sees only the movement; `told_as` (the far setting) and `left_behind`
+# (which it copied into `what_it_leaves_open`) stay in step 2's own files.
+CARD_FIELDS = ("name", "what_happens", "small_details")
 TEMPERS_FILE, MOTIONS_FILE = REPO / "prompts" / "diviner-tempers.toml", REPO / "prompts" / "diviner-motions.toml"
 FRESH_LABELS = ("fresh_label_1", "fresh_label_2")  # [diviner_rolls] keys, one per fresh beginning
 

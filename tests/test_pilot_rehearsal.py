@@ -283,8 +283,9 @@ def assert_prompt_handoffs(calls_by_night, ledgers):
     for n, calls in calls_by_night.items():
         diviner, schema, _ = calls["diviner"][0]
         reading = json.loads(diviner[-1]["content"].split("\n\n", 1)[1])
-        assert reading["venus_currents"][0]["left_behind"] == (None if n == 1 else "The air still felt damp.")
-        assert '"left_behind": "None"' not in diviner[-1]["content"]
+        # Gemini brief 21: the Diviner sees only the movement, never the far setting or its leftover trace.
+        assert set(reading["venus_currents"][0]) <= {"name", "what_happens", "small_details"}
+        assert "left_behind" not in diviner[-1]["content"] and "told_as" not in diviner[-1]["content"]
         system = diviner[0]["content"]
         story = labels["diviner_story"]
         for omitted in (story["recent"], story["open_mysteries"], MYSTERY, *SCENES[:n - 1]):

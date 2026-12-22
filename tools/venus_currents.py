@@ -64,7 +64,7 @@ CARD_FIELDS = ("told_as", "name", "what_happens", "small_details", "left_behind"
 # Generic desk-work words for the Call 1 leak check (§2 A4), matched whole-word, any case.
 TECH_WORDS = ("codebase", "commit", "file", "files", "os", "hardware", "system", "automated", "regression",
               "security", "override", "session", "command", "build", "queue", "script", "code", "server",
-              "database", "api", "bug", "test", "testing", "fix")
+              "database", "api", "bug", "test", "testing", "fix", "task", "tasks", "workspace", "setting", "settings")
 TECH_RE = re.compile(r"\b(?:" + "|".join(TECH_WORDS) + r")\b", re.I)
 
 LIGHT = ("light_playful", "quiet_homely", "lush_strange")
@@ -107,6 +107,8 @@ CURRENTS_DEFAULTS = {
     "season_boost": 1.5,
     "any_season_weight": 1.0,
     "off_season_weight": 0.2,
+    "recent_use_window": 30,
+    "recent_use_factor": 0.25,
     "hemisphere": "north",
     "season_override": "",
     "domain_distance_guard": False,
@@ -124,6 +126,12 @@ def currents_settings() -> dict:
     for key in ("season_boost", "any_season_weight", "off_season_weight"):
         if type(settings[key]) not in (int, float) or settings[key] <= 0:
             raise ValueError(f"[currents].{key} must be a positive number")
+    window = settings["recent_use_window"]
+    if type(window) is not int or window < 0:
+        raise ValueError("[currents].recent_use_window must be a nonnegative integer")
+    factor = settings["recent_use_factor"]
+    if type(factor) not in (int, float) or not 0 < factor <= 1:
+        raise ValueError("[currents].recent_use_factor must be a number above 0 and at most 1")
     if settings["hemisphere"] not in ("north", "south"):
         raise ValueError('[currents].hemisphere must be "north" or "south"')
     if settings["season_override"] not in ("", *SEASONS):
@@ -517,9 +525,20 @@ class DistanceGuard:
 
 def roll_domains(stretches: list, pool: list, *, rng: random.Random, day: str, history: list, settings: dict,
                  season: str, guard: DistanceGuard | None = None) -> tuple[list, dict]:
-    """Three far places per stretch, by rules 1-5 of §9.4 (and 6 when the guard is on)."""
+    """Three far places per stretch, by rules 1-5 of §9.4 (and 6 when the guard is on).
+    Recent use (Gemini brief 21, the Human's decision): a place chosen on one of the last
+    `recent_use_window` activity nights rolls at `recent_use_factor ** heat`, where each earlier
+    choice at age a (1 = the previous activity night) adds (window - a) / window to its heat.
+    Only chosen places count; the weight multiplies the season weight inside each bucket."""
     earlier = sorted({h["day"] for h in history if h["day"] < day}, reverse=True)
     cooldown_days = set(earlier[:settings["domain_cooldown_nights"]])
+    window, factor = settings["recent_use_window"], settings["recent_use_factor"]
+    age_of = {d: i for i, d in enumerate(earlier[:window], 1)}
+    use_ages: dict[str, list] = {}
+    for h in history:
+        if h["day"] in age_of:
+            for d in h["domains"]:
+                use_ages.setdefault(d, []).append(age_of[h["day"]])
     cooldown = {d for h in history if h["day"] in cooldown_days for d in h["domains"]}
     last_used: dict[str, str] = {}
     for h in history:
@@ -527,13 +546,21 @@ def roll_domains(stretches: list, pool: list, *, rng: random.Random, day: str, h
             for d in h["domains"]:
                 last_used[d] = max(last_used.get(d, ""), h["day"])
 
-    def weight(d):
+    def season_weight(d):
         if season in d["seasons"]:
             return settings["season_boost"]
         return settings["any_season_weight"] if "any" in d["seasons"] else settings["off_season_weight"]
 
+    def recency_weight(d):
+        ages = use_ages.get(d["text"], [])
+        return factor ** sum((window - a) / window for a in ages) if ages else 1.0
+
+    def weight(d):
+        return season_weight(d) * recency_weight(d)
+
     used_tonight: set[str] = set()
     log = {"season": season, "cooldown_days": sorted(cooldown_days), "cooled_domains": sorted(cooldown),
+           "recent_use": {"window": window, "factor": factor},
            "relaxed": [], "least_recently_used": [], "distances": []}
 
     def pick(registers, realms, exclude):
@@ -586,7 +613,10 @@ def roll_domains(stretches: list, pool: list, *, rng: random.Random, day: str, h
             if source == "least_recently_used":
                 log["least_recently_used"].append({"pattern": n, "domain": choice["text"]})
             used_tonight.add(choice["text"])
-            picked.append({**choice, "weight": weight(choice), "source": source})
+            picked.append({**choice, "season_weight": season_weight(choice),
+                           "recency_weight": round(recency_weight(choice), 4),
+                           "recent_use_ages": sorted(use_ages.get(choice["text"], [])),
+                           "weight": round(weight(choice), 4), "source": source})
         rng.shuffle(picked)  # the slot order says nothing to the vehicle call
         rolls.append({"pattern": n, "movement_family": stretch.get("movement_family"), "scale": stretch.get("scale"),
                       "domains": picked})
