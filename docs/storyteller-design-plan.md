@@ -1,6 +1,6 @@
 # Multinatural Storyteller — Design & Implementation Plan
 
-**Status:** Design agreed with the Human (2026-12-21). **Not yet built.** Written down well ahead of implementation; see **Pre-Implementation Research (exact-assembly)** below before coding begins.
+**Status:** Design agreed with the Human (2026-12-21) and reviewed against the code the same day. **Not yet built.** **§9 holds the review revisions and takes precedence over earlier sections.** The small weave test is done (§9.9). **Next: Gemini's prompt revisions (§9.11), then the build (§7).**
 
 **Related docs:** [story-machinery.md](story-machinery.md) · [storyteller-craft-research.md](storyteller-craft-research.md) · [diviner-continuity-and-multinaturalism-plan.md](diviner-continuity-and-multinaturalism-plan.md) · [gemma-tuning-guide.md](gemma-tuning-guide.md) · [pilot7-build-plan.md](pilot7-build-plan.md)
 
@@ -24,7 +24,7 @@ Redesign the Storyteller from a single-episode, omniscient third-person summary 
 ## 2. Pre-Implementation Research Required
 
 > [!IMPORTANT]
-> **Research exact-assembly before building the splicer:** Check the separate exact-assembly tooling (not yet reviewed in this workspace) for deterministic copy-pasting, passage-splicing, or light-edit verification utilities that can be adapted here (respecting `AGENTS.md`: check licences if applicable and keep unrelated project details/local paths out of this repository). See also the companion research synthesis and Semantic Scholar follow-ups in [storyteller-craft-research.md](storyteller-craft-research.md).
+> **Done 2026-12-21; see §9.7.** Original note: **Research exact-assembly before building the splicer:** Check the separate exact-assembly tooling (not yet reviewed in this workspace) for deterministic copy-pasting, passage-splicing, or light-edit verification utilities that can be adapted here (respecting `AGENTS.md`: check licences if applicable and keep unrelated project details/local paths out of this repository). See also the companion research synthesis and Semantic Scholar follow-ups in [storyteller-craft-research.md](storyteller-craft-research.md).
 
 ---
 
@@ -114,6 +114,7 @@ min_untold = 2
 core_residents = ["cat", "octopus", "inkblob"]
 coda_enabled = true
 coda_residents = ["anglerfish"]
+coda_uses_up_night = true   # open question, see 9.8
 polish_pass = true
 recent_ledger_installments = 4
 max_lookup_rounds = 2
@@ -122,6 +123,8 @@ max_quote_edit_ratio = 0.20
 ```
 
 ### 6.2 Storyteller Ledger (`ledger.json["storyteller"]`)
+
+> Revised in §9.3: this lives in its own file, `story/state/storyteller.json`.
 
 Initialized lazily when absent so existing ledgers remain valid:
 
@@ -181,7 +184,7 @@ Initialized lazily when absent so existing ledgers remain valid:
 Reads **strictly** from `continuity.residents[pov_id].episodes` (and current episode's roll outcomes for `pov_id` only), stripping all prompt boilerplate.
 
 **Where each supporting field comes from (verified against `pilot6` `ledger.json`):**
-- **Going forward (additive, backward-compatible):** `_resident_history_record` snapshots a compact structured `storyteller_facts` block on each new resident episode record in `ledger.json` (sky/phase, `departures_seen` + `parting_gestures`, per-round `place_perceived`, `holding_reaction`, roll-interrupted flags, local `room_events`, and structured exchange beats).
+- *(Revised in §9.4 and §9.5: a separate facts file with one flag, and no Diviner wording.)* **Going forward (additive, backward-compatible):** `_resident_history_record` snapshots a compact structured `storyteller_facts` block on each new resident episode record in `ledger.json` (sky/phase, `departures_seen` + `parting_gestures`, per-round `place_perceived`, `holding_reaction`, roll-interrupted flags, local `room_events`, and structured exchange beats).
 - **Backward compatibility for saved pilots (`pilot5`/`pilot6`):** When `storyteller_facts` is absent on an older archived episode, `build_passage_bank` parses the already-archived Narrator lines directly from `resident_episode_transcript` (`opening.input`, `round.input`, `exchange.input`, `outcome`, `notices`, `journal`), pulls resident-safe sky/phase fields (`time_of_day`, `sky_weather`, `venus_visible`, `venus_message`) from `continuity.world.episodes[ep].details.divination`, and reads current-episode roll flags from `episode.json` if present—so `pilot6` replays work immediately without any ledger migration.
 
 - **Other agents' blocks reused (single source of truth):**
@@ -207,7 +210,7 @@ Reads **strictly** from `continuity.residents[pov_id].episodes` (and current epi
   - Continuing multinatural views (`resident_happening_views`: `experience`, `what_remains_open`, `happening_id`)
 
 #### C. Deterministic Story-Sifting & Overlap Cross-Referencer (`sift_resident_signals`)
-Adapting James Ryan's & Max Kreminski's deterministic **story-sifting patterns** ([storyteller-craft-research.md](storyteller-craft-research.md) §2A), Python scans `pov_id`'s candidate episodes against both `pov_id`'s own archive and recent installments of *other* residents in `ledger["storyteller"]["installments"]` (zero GPU cost) to surface six concrete signals for Pass 1:
+Adapting James Ryan's & Max Kreminski's deterministic **story-sifting patterns** ([storyteller-craft-research.md](storyteller-craft-research.md) §2A), Python scans `pov_id`'s candidate episodes against both `pov_id`'s own archive and recent installments of *other* residents in `ledger["storyteller"]["installments"]` (zero GPU cost) to surface six concrete signals for Pass 1 *(hints, not a filter: see the research notes §2A.1; what crosses from another resident's installment is narrowed in §9.2)*:
 1. **Multinatural Divergence (Rashomon revisit):** `happening_id` already appeared in a prior installment's `happenings_shown` AND in `pov_id`'s `notices`/`resident_happening_views`—passes both how it appeared to the earlier resident and the **`outward_hinge`** (shared visible cue from `room_events`, `what_they_did`, or `sky_weather`) so the revisit clicks naturally on the page.
 2. **Asymmetric Exchange Callback:** Prior installment covered Episode `E` from companion `Y`'s POV and `pov_id` exchanged gestures with `Y` in Episode `E` (highlighting any `pulling_away: true`, failed Holding jolt, or distinct `how_i_read_it`).
 3. **Recurring / Echoing Thread:** A `happening_id`, `resident_happening_views`, or `what_lingers` from an earlier episode of `pov_id`'s resurfaces in a later untold episode (automatically noting when an older episode before `last_pov_episode` is worth fetching via `lookup_episodes`).
@@ -216,6 +219,9 @@ Adapting James Ryan's & Max Kreminski's deterministic **story-sifting patterns**
 6. **Deep-to-Sky Echo (Anglerfish):** Any emitted `deep_signal` or received `pending_deep_reply`.
 
 #### D. Pass 1 — Curator & Scene Planner (`storyteller.curate`) with `lookup_episodes`
+
+> Revised in §9.2: `fold_in_ids` replaces `weave_notes`, and two-vantage moments go through an isolated comparison first.
+
 - Reuses the resident-scoped lookup pattern from `tools/venus_chronicler_drafts.py` (capped at `max_lookup_rounds = 2`): Pass 1 sees full cleaned Passage Banks for `untold` episodes plus a 1-line index of `pov_id`'s older archived episodes (`1 .. last_pov_episode`). Requesting `lookup_episodes: [1]` validates that `pov_id` actually lived in Episode 1, injects its sealed Passage Bank, and loops once to finalize the plan.
 - **JSON Schema (decision & reason before scenes so schema order steers curation):**
   - `lookup_episodes`: `int[]`
@@ -224,6 +230,9 @@ Adapting James Ryan's & Max Kreminski's deterministic **story-sifting patterns**
 - **Code validation:** All `verbatim_ids` exist in `pov_id`'s loaded Passage Bank, no duplicate `verbatim_id` across scenes, `present_action` scenes do not mix past-tense journal IDs with live turns, and interrupted-attempt passages trigger a gentle warning/retry if placed in `verbatim_ids`.
 
 #### E. Pass 2 — Dedicated Per-Scene Weaver (`storyteller.weave`) + Code-Assembled Skeleton
+
+> Revised in §9.1: slots open only on real gaps, Narrator lines can be placed as passages, and each slot is a named property.
+
 - One focused call per scene, seeing ONLY: resident identity/voice/body (*Umwelt*)/horizon/mode blocks, this scene's Narrator background (including any `outward_hinge` if this scene is a revisit, and `new_episode_threshold = true` whenever the scene crosses into a later episode's sky/light/weather), the exact text of this scene's ordered `verbatim_ids` (`[Q1, Q2, ...]`) pre-placed into a visible scene skeleton, and (for scenes 2+) the closing paragraph of the previous scene.
 - **Code-assembled skeleton + optional connective slots:** Instead of asking Gemma to re-emit `passage_id`s (where local models can drop, duplicate, or fabricate IDs), Python pre-places Pass 1's ordered verbatim quotes into fixed positions and generates a tight schema with **optional `string | null` connective weave slots** around them:
   - `lead_in`: `string | null` (1–2 unhurried paragraphs crossing into the place/moment and leading smoothly into `Q1`, or `null` if `Q1` opens the scene directly)
@@ -431,7 +440,7 @@ retry_polish_invalid = "One of your small adjustments could not land cleanly:\n{
 
 ### 6.5 Pipeline, Replay, Pilot & Review Viewer Wiring
 
-- **`tools/venus_chronicler.py`:** Replace the omniscient Step C call with `venus_storyteller.run_storyteller(...)`, passing post-Step-A/B `continuity` and `episodes_dir`. Persist `ledger["storyteller"]` inside the atomic `before/` snapshot/rollback boundary. Keep full **containment**: a Storyteller failure writes `storyteller-failure.md`, leaves `ledger["storyteller"]` unchanged, and never blocks world or resident canon.
+- *(Revised in §9.3: runs after the night is saved, outside that transaction.)* **`tools/venus_chronicler.py`:** Replace the omniscient Step C call with `venus_storyteller.run_storyteller(...)`, passing post-Step-A/B `continuity` and `episodes_dir`. Persist `ledger["storyteller"]` inside the atomic `before/` snapshot/rollback boundary. Keep full **containment**: a Storyteller failure writes `storyteller-failure.md`, leaves `ledger["storyteller"]` unchanged, and never blocks world or resident canon.
 - **`tools/venus_pilot.py`:** Create `<pilot_world>/episodes/` on `new` and pass it as `episodes_dir` so pilots never touch live `world/episodes/`.
 - **`tools/venus_replay.py`:** Chain `ledger["storyteller"]` across `chronicle --passes story --reuse-pilot`, write installments to `<out_dir>/world/episodes/`, add `--no-polish` for clean A/B comparison, and preserve read-only compatibility for legacy `chronicler-story-reply.json` in `pilot5`/`pilot6`.
 - **`tools/review_pilot.py`:** Support both legacy drafts and new `storyteller-installment.json` (POV badge, episodes covered, optional Deep Coda, subtle toggleable provenance view showing verbatim quotes + any logged `quote_edits` vs. woven seams, and links to Pass 1 / Pass 2 / Pass 3 verbatim prompts).
@@ -457,7 +466,7 @@ All raw prompts, Passage Banks, schemas, and per-pass JSON replies stay in `<run
 
 ## 7. Staged Verification Plan (When Ready to Build)
 
-1. **Pre-build step:** Review exact-assembly for reusable deterministic copy-paste / edit-logging helpers.
+1. **Pre-build steps:** exact-assembly review done (§9.7); weave test done (§9.9). **Next, before any code: Gemini revises the prompt drafts in §6.4 from the brief in §9.11.** Claude checks them against §9, and the Human reads them.
 2. **Unit tests (`tests/test_venus_storyteller.py` + existing `context`/`chronicler`/`replay` suites):**
    - Passage Bank boilerplate stripping, journal paragraph splitting, interrupted-attempt flagging.
    - Strict POV visibility (`VisibilityError` on cross-resident blocks; `lookup_episodes` rejects episodes the resident didn't live in).
@@ -487,3 +496,109 @@ All raw prompts, Passage Banks, schemas, and per-pass JSON replies stay in `<run
 - **Grounded per-scene expansion pass:** If Pass 2 weaves still read thin or rushed, add a dedicated per-scene expansion pass that hands back *specific unused physical beats* from that scene's Narrator record (`what_they_did`, `notices`, `outcome`) rather than asking vaguely for "more depth" (which causes semantic padding; see [storyteller-craft-research.md](storyteller-craft-research.md) §2C).
 - **Sentence-level passage IDs:** If whole-passage IDs (`ep1-open`, `ep1-r1-read-1`) prove too coarse on long 4–5 sentence turns (e.g., where Pass 1 wants only 2 vivid sentences and not the surrounding repetition), split long passages into numbered 1–2 sentence chunks in the Passage Bank (still a single flat ID space, never nested indices).
 - **`max_wait_episodes` fallback for rare non-coda visitors:** If a rare supporting resident not in `coda_residents` (e.g., Jellyfish or a future newcomer) appears once and stays away for many episodes without reaching `min_untold`, add an optional `max_wait_episodes` setting that grants them a short 1-episode vignette or coda after that gap.
+
+---
+
+## 9. Review Revisions (Claude's review against the code and `pilot6`, agreed with the Human 2026-12-21)
+
+These revisions take precedence wherever an earlier section still reads differently. Earlier lines that changed point here.
+
+### 9.1 Slots open only on real gaps (replaces the slot after every quote in §6.3 E)
+`gemma4:26b` fills every open box, so an optional slot after every quote would probably bury the residents' words under connective prose. Code decides where a slot exists:
+
+1. **One ordered timeline per episode.** The transcript is already in order (opening, then each round's notices, reading, action, exchanges, outcome). Code keeps that order and tags each item with who wrote it (`self` or `narrator`) and, for a reading, which Narrator item it answers.
+2. **The Narrator's lines can be placed too.** `exchange.what_they_did` and `notices` join the Passage Bank as placeable passages, so an existing line closes a gap before any new prose is written. A Narrator line that names the POV resident or says "you" cannot be placed; it is weaving material only. Outcomes are always "you", so they are always material.
+3. **The rule:** between two placed passages, open a slot only if a Narrator item lies between them that is neither placed nor answered by a placed reading, or if the episode or place changes. That slot receives exactly those missing items. Skipped thoughts of the resident's own open nothing. The scene gets an opening slot only when its first passage is not the resident's own opening. Arrivals ("You settled in at The Study") are Narrator items on the timeline. *(Last two points corrected after the weave test, §9.9.)*
+
+No list of gap types is needed: the rule asks only who wrote the skipped item and whether the page already covers it. New kinds of turn need only an author tag. The rule can still miss a jump *inside* the resident's own words (a posture that changes between two quotes with nothing recorded between); the seam check in Pass 3 is the place to catch that, and close reading decides whether it is enough.
+
+On the Cat's second night in `pilot6`, nine resident passages gave 10 slots under the first design and 4 under this rule, with one Narrator gesture placed.
+
+Use one named schema property per open slot (`lead_in`, `after_Q6`) instead of an `after_quotes` array, so alignment needs no check.
+
+### 9.2 The same scene from two vantages: an isolated comparison
+Pass 1 must not see how a moment appeared to another resident: its free text (`weave_notes`, `scene_focus`) would carry that view into Pass 2.
+
+- **Code** finds the overlap (`happening_id`, shared exchanges).
+- **A separate small call, `storyteller.compare`,** runs only when there is an overlap. It alone sees both accounts of that one moment. It returns no prose: a choice (`differs` / `much_the_same`) and the IDs of the *current POV's own* passages where the difference shows. Both are limited to fixed values in the schema.
+- **Pass 1** sees only that choice, those IDs, and that readers have met the moment before. It does not see the other resident's wording, `how_it_appeared` or `reader_summary`.
+- **The shared hinge** comes from the current POV's own record, ideally the other creature's visible gesture (the Octopus saw the Cat tap the wood; readers were inside that paw last time). `outward_hinge` in the Storyteller's state is for the comparison call and the review page only.
+- **`weave_notes` becomes `fold_in_ids`:** IDs of the POV's own Narrator items for Pass 2 to fold in.
+
+### 9.3 Runs after the night is saved, with its own state
+The Storyteller runs after `_apply_to_world` succeeds, as a step that can also be run alone. Its state lives in `story/state/storyteller.json`, not in `ledger.json["storyteller"]` (read every such mention above as this file).
+
+**Why:** re-applying a saved episode is disabled, so a story written inside that step could never be redone; the `before/` snapshot covers only the `story` and `worldbuilding` roots, not `episodes/`; and replays that restore a saved ledger would overwrite Storyteller state. Apart from the night's save, a failure cannot touch canon.
+
+- Write the installment folder first, then the state file. Keep the previous state beside each installment so the latest one can be redone or withdrawn. A redo keeps the earlier version.
+- If an episode is rolled back, withdraw any installment that covers it.
+- `episode_digest` currently comes from the old story reply. Check its readers (`venus_narrator.py`, `venus_replay.py`, the transcript) when the old call is removed.
+
+### 9.4 Whether an attempt landed: one hidden flag, no dice in the prose
+The Human does not want dice facts in the story. The only need is to avoid quoting an action that did not happen as written. Save one flag per round (`landed_as_written`: true/false) in `archive/episode-NNN/storyteller-facts.json`. No rolls, numbers or difficulty words reach any Storyteller prompt; the Narrator's outcome already says what happened. (`_resident_history_record`, named in §6.3 B, only filters records as they are read, so facts added there would not be stored.) For `pilot6`, read the flag from each run's `episode.json`.
+
+### 9.5 Keep the Diviner's hidden wording out
+Archived `notices` carry `source_text` (the Diviner's own prose) and `happening` (its name for the event). Strip both from every prose pass. **Optional title seeds:** the names of happenings shown on the page may be offered to the title step only, after the prose is finished, as names it may take, bend or ignore. Titles then come from their own small call, not from Pass 3.
+
+### 9.6 Smaller corrections
+- Limit `verbatim_ids`, `fold_in_ids` and happening IDs to the real IDs through schema `enum`s built for each call. Code fills in which happenings were shown and where; the model writes only `how_it_appeared` and `reader_summary`.
+- Sizes measured on `pilot6`: a core resident's night is about 1,100–2,200 words of their own passages, so three nights with Narrator context come to about 6–9K tokens and five to about 15K. This fits the 65,536 context.
+- Happening IDs carry across at most one extra night, so a longer returning thread must be found through standing world entries or the resident's own continuing views.
+- Singular `they` for companions has been in `resident-part.md` since `pilot6`; expect `quote_edits` for pronouns mainly on `pilot6` text.
+- **For Gemini:** §6.4's tone revision already cleared the machinery wording. What remains is in §9.11.
+
+### 9.7 exact-assembly review: done
+Its `assemble-exact` command fills ID slots in a skeleton with verified source text and rejects unknown, missing or repeated IDs. Adapt that small pattern. The rest is built for a different kind of document and is not needed.
+
+### 9.8 Pace, and one open question
+- **Pace accepted by the Human:** repeating `pilot6`'s attendance to 30 nights, regular residents settle at one story every five nights, each covering five. Pass 1 may skip freely. More than one story on some nights, or a cap on how far back a story reaches, can be added if this reads as too thin.
+- **Open: may the Anglerfish have a full turn?** As designed, each coda marks its night as told, so two untold nights almost never build up. The Human is undecided. Build it as a setting, `coda_uses_up_night = true` (today's behaviour). When a coda resident appears for the second time, the review page asks the question again, beside the first coda. With `false`, that second appearance would earn a full story reaching back over both.
+
+### 9.9 First test, before the full build
+One Cat scene from `pilot6` (night 2), three samples each: a slot after every passage, against 9.1's rule, beside the placed passages with no weaving at all. It uses Gemini's draft weave prompt with hand-picked passages. Script: `private/trials/story-weave/run_weave.py`. Judge by reading. If the unwoven version already reads well, lean further towards placement.
+
+**First run read 2026-12-21 (Claude's reading; the Human has not read it yet).** Sheet: `private/replays/story-weave/reading-sheet.md`.
+- **Slots on real gaps read better in every sample.** With a slot after every passage Gemma filled 29 of 30, wrote nearly as much as the Cat (440–490 words beside 522), and told each beat just before the Cat did ("a heavy, rhythmic friction", then the Cat's "A grinding sound. Low. Rhythmic."). On real gaps it wrote about 270 beside 561, and the Cat's passages ran on unbroken. It still filled all 12, so `null` cannot be relied on.
+- **The middle weaves mostly turn the Narrator's "you" lines into "I".** That is the job wanted, and it keeps them faithful.
+- **Openings were the weakest part.** All six told the sky again just before the Cat's own opening did, often in the same images (a vault, dome or bowl of dark; stars pinning it in place). A scene that starts with the resident's own opening may not need one.
+- **A jump nobody bridged:** the Cat is walking through the house, then lifts their head from their paws. The Narrator had recorded the arrival ("You settled in at The Study"), but the trial's timeline left it out. Arrivals belong in the timeline.
+- **A beat told twice:** a slot was also handed a gesture that the next passage already answers. Hand a slot only what the page does not cover, as 9.1 says.
+
+A second arm (`--second`) tests the last three points together: no opening slot when the resident's opening comes first, arrivals included, answered items withheld.
+
+**Second run read 2026-12-21 (Claude's reading; the Human has not read it yet).** Sheet: `private/replays/story-weave/reading-sheet-2.md`. All three changes held in all three samples: the scene opens on the Cat's own words, the Cat now settles down before lifting their head, and the snap-back is told once, by the Cat. About 230–260 woven words beside 561. Use this version of the rule for the build.
+- **Three of the four weaves are close to the Narrator's sentences with "you" turned into "I".** This is faithful but adds little, so Pass 2 is lighter work than planned.
+- **The arrival is the one place Gemma had to invent,** because the record gives only "You settled in at The Study". It added small unrecorded details (circling, sinking into the rug, the heat of the machine). The Human allows these (2026-12-22); see §9.10.
+- **Still untested:** other voices (the Inkblob, the Jellyfish), a failed attempt, a journal scene, a night-to-night crossing, a two-vantage moment, and Pass 1 choosing the passages.
+
+### 9.10 Small invented details (the Human, 2026-12-22)
+**Gemma may invent small physical details** where the record is thin, such as how a creature settles, or the warmth, texture or sound of where they are. It may not invent events, what companions did, or feelings and decisions the resident did not record. Words such as "machine" are fine as they are; the same thing may also take another form in the multinatural mode. Neither needs steering.
+
+There are two kinds of detail:
+- **Passing ones** (circling twice, sinking down) belong to that moment. Nothing tracks them.
+- **Ones that would still be there tomorrow** (a rug in The Study) need to stay consistent, ideally as part of what is known of that place.
+
+**What happens today:** the world Chronicler can attach a lasting thing to a place (`world_entries`, `until_changed`), but only things it is shown. It reads the Narrator's outward account, not the residents' own words. In `pilot6` night 2 the Cat dug their claws into a rug in The Study; the seed mentions no rug, the word was gone from everything the world Chronicler read, and nothing kept it. The Storyteller also runs after the Chronicler (9.3), so nothing it adds is seen that night.
+
+**Proposed route (the Human asked for the outcome; this mechanism is not yet agreed):**
+1. Pass 2 sees what the resident already knows of the place, including lasting entries there, so it draws on those first.
+2. A small separate call reads the finished woven lines and the residents' visible actions (`what_i_do`, never their thoughts) beside that description, and names any lasting feature of the place that is new. An empty list is the usual answer. Because Gemma tends to fill every box, test this on scenes that add nothing.
+3. Code keeps those in `storyteller.json`, and the next night's world-record Chronicler is offered them to keep, as a place-attached `until_changed` entry, or leave. Withdrawing an installment withdraws any still waiting.
+4. The world Chronicler's prompt needs a line for these offers, since it now asks only what changed that night.
+
+Test it first on `pilot6` night 2, where the rug should be found. The Storyteller can be built without this route, which can follow.
+
+### 9.11 Next step: brief for Gemini
+Gemini writes the wording; this lists what each prompt must now do. Revise the drafts in §6.4 in place. Read §9 first, then `private/replays/story-weave/reading-sheet-2.md` for how the current weave draft behaves.
+
+1. **`storyteller-weave.md` and `storyteller-coda.md`, slots (9.1).** Slots now exist only at real gaps and are named (`lead_in`, `after_Q6`), replacing `after_quotes`. Each comes with the few things that happened there and are missing from the page. Every slot is there to be written, so the lines about returning `null` go. Many scenes have no `lead_in`, so crossing into a new dusk can fall to whichever slot sits at that change.
+2. **Same prompts, whose passages (9.1).** Some placed passages are now the Narrator's, showing what a companion visibly did, so "{name}'s own passages" is no longer true of all of them.
+3. **Same prompts, invention (9.10).** Leave room for small physical details, within the limits above.
+4. **`storyteller-curate.md` and its labels (9.2).** Pass 1 no longer sees another resident's wording: change `{prior_view}` in `signal_revisit_hinge` and `{summary}` in `what_readers_saw_item`. It learns only that readers have met the moment, whether the two accounts differ, and which of {name}'s own passages show it. `weave_notes` becomes `fold_in_ids`.
+5. **New: `storyteller.compare` (9.2).** A short prompt that reads two creatures' accounts of one moment, answers `differs` or `much_the_same`, and points to the current resident's passages where it shows. It writes no prose.
+6. **`storyteller-polish.md` (9.1, 9.5).** Titles leave this pass. Its seam check should also catch a jump inside the resident's own words, such as a posture that changes with nothing between, and mend it in a neighbouring surrounding passage. If there is none, leave the jump.
+7. **New: the title step (9.5).** After the prose is finished, offer the names of happenings on the page as possible seeds, to take, bend or ignore.
+8. **The small labels in `block-text.toml`.** `skeleton_lead_in_hint`, `skeleton_after_hint` and `retry_weave_invalid` still describe `after_quotes` and `null`; bring them in line with item 1.
+9. **Only once the Human agrees the route in 9.10:** the place-detail call, and the line in `chronicler-record-world.md` for what it offers.
+
+All of it keeps the world's voice (`AGENTS.md`, *Align all model-facing language*).

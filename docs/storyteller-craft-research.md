@@ -1,6 +1,6 @@
 # Telling a Multinatural Story from Sealed Simulation Logs: Research Notes
 
-**Status:** Started 2026-12-21 for the Human, paired with [storyteller-design-plan.md](storyteller-design-plan.md). Mirrors the research-to-mechanics approach of [metaphor-craft-research.md](metaphor-craft-research.md). **Not yet implemented**; exact-assembly copy-paste tooling and deeper Semantic Scholar paper pulls remain flagged for pre-implementation review.
+**Status:** Started 2026-12-21 for the Human, paired with [storyteller-design-plan.md](storyteller-design-plan.md). Mirrors the research-to-mechanics approach of [metaphor-craft-research.md](metaphor-craft-research.md). **Not yet implemented**; Reviewed 2026-12-21: exact-assembly is checked, one citation is corrected and two sources are added (marked below); revisions to the design are in the plan's §9.
 
 ---
 
@@ -39,6 +39,8 @@ Instead of dumping 3 episodes of raw turns at Gemma and hoping Pass 1 spots what
 | **5. Threshold Crossing / First Meeting** | First appearance of a companion not yet in `known_others`, or first arrival in a place newly discovered (e.g., via wandering) | Clear narrative milestone worth full scene pacing |
 | **6. Deep-to-Sky Echo (Anglerfish)** | `deep_signal` emitted or `pending_deep_reply` received | Anchors the Anglerfish's Deep Coda or rare POV turn |
 
+**How far to trust the patterns (added 2026-12-21):** *Narrative Gold Digging* (FDG 2026; abstract read, not the full paper) scored short stories made from six sifted event chains with 24 readers. Whether "unexpectedness" or "dramatic situations" had picked the chain made no clear difference, and the authors suggest that better telling can cope with weak material. So the signals above are hints to Pass 1, never a filter. Begin with 1, 4 and 5, and give the effort to the telling.
+
 - Ryan, J. (2018). *Curating Simulated Storyworlds*. PhD Dissertation, UC Santa Cruz.
 - Kreminski, M., Dickinson, M., & Wardrip-Fruin, N. (2019). *Felt: A Simple Story Sifter*. ICIDS 2019.
 - Kreminski, M., Dickinson, M., Mateas, M., & Wardrip-Fruin, N. (2020). *Why Are We Like This?: The AI Architecture of a Co-Creative Storytelling Game*. FDG 2020.
@@ -47,13 +49,15 @@ Instead of dumping 3 episodes of raw turns at Gemma and hoping Pass 1 spots what
 ### 2. Salience-based selection & stitching modular prose (Emily Short; Bruno Dias)
 
 In ***The Annals of the Parrigues*** (2015) and her essays on **storylets** and **salience** (and downstream tools like Bruno Dias's **Improv**), **Emily Short** showed two key principles for assembling modular text fragments without reading like mechanical collage:
-1. **Salience ("venom" / contextual specificity):** A stitched passage works when surrounding connective text actively reflects the *most specific* true facts of the current world state (exact light, weather, companion posture, lingering question) rather than generic transition filler.
+1. **Salience (contextual specificity)** *(corrected 2026-12-21: this is not what Short calls "Venom"; see below)*: A stitched passage works when surrounding connective text actively reflects the *most specific* true facts of the current world state (exact light, weather, companion posture, lingering question) rather than generic transition filler.
 2. **Form justifies the seams:** *The Annals of the Parrigues* used a travel-guide form so rhythmic breaks between modular entries felt natural. In our engine, a **close first-person chronicle across several dusks** naturally welcomes quiet white space, `* * *` dusk-thresholds between episodes, and a brief reflective shift into a closing journal fragment—provided the prose doesn't fake continuous unbroken real-time across separate nights.
 
 **How we put this into practice:**
 - Pass 2's connective weave slots (`lead_in`, `after_quotes`) are **optional (`string | null`)**: whenever two verbatim resident quotes already sit right beside each other organically, Gemma returns `null` rather than padding a generic bridge.
 - Whenever a weave *is* written, it draws directly on high-salience Narrator context (exact sky/phase, `places_perceived`, `what_they_did`, `room_events`, `outcome`, `holding_reaction`)—never generic transition phrases.
 - New-episode boundaries get an explicit `new_episode_threshold` flag and typographic dusk break (`* * *`) distinct from within-episode scene shifts.
+
+**What Short's "Principle of Venom" says (checked in the book, 2026-12-21):** put the variation into the most statistically implausible, meaning-bearing words of a sentence. She suggests at most two such elements in a sentence and three or four in a longer continuous passage, because beyond that the reader tires. For the weaves: one exact, unexpected detail from the record does more than several.
 
 - Short, E. (2015). *The Annals of the Parrigues* & post-mortem essays on salience and storylets (`emshort.blog`).
 - Dias, B. *Improv*: salience-scored procedural text generation (`Voyageur`).
@@ -140,6 +144,12 @@ In ***Art or Artifice? Large Language Models and the False Promise of Creativity
 1. **Specific mechanisms of flattening:** LLMs pass 3–10× fewer TTCW tests despite fluent syntax because statistical decoding pulls toward (a) high-frequency tropes, (b) **explicitly explaining subtext/emotions** instead of leaving physical gesture to carry them, (c) **tidy, moralistic or thematic wrap-up sentences** at scene endings, and (d) sanding off character idiosyncrasies into one smooth narrator voice.
 2. **Models fail as holistic creative-writing judges:** LLM self-assessments showed *zero positive correlation* with professional writer evaluations on TTCW. Asking a model to "grade and improve" a story holistically cannot be trusted.
 
+*(Note, 2026-12-21: the paper's abstract supports the 3–10× result and the lack of positive correlation with expert judgement. The four mechanisms (a)–(d) were not checked against it; the source below is the firmer basis.)*
+
+**Added 2026-12-21: a tested list of faults for Pass 3.** In *Can AI Writing Be Salvaged?* (Chakrabarty, Laban & Wu, 2024/2025), professional writers' edits to model-written prose gave seven categories: cliché; unnecessary or redundant exposition; purple prose; poor sentence structure; lack of specificity and detail; awkward word choice and phrasing; tense inconsistency. Readers ranked writer-edited text first, model-edited second and unedited last, so narrow model editing can help but does not match a person's. For Pass 3, exposition, specificity and tense match the checks already planned.
+
+- Chakrabarty, T., Laban, P., & Wu, C.-S. *Can AI writing be salvaged? Mitigating Idiosyncrasies and Improving Human-AI Alignment in the Writing Process through Edits*. https://arxiv.org/abs/2409.14509
+
 ### 3. Recursive stylistic drift ("LLM-on-LLM degradation") & separating expansion from editing
 
 Work on multi-pass LLM revision and creative-writing benchmarks (e.g., *Chain of Revisions* / targeted revision agents and EQ-Bench creative-writing / slop analyses, 2024–2025) highlights two twin traps when running iterative passes:
@@ -175,8 +185,8 @@ Work on multi-pass LLM revision and creative-writing benchmarks (e.g., *Chain of
 
 ## Pre-Implementation Follow-ups (For Later Research / Semantic Scholar Pass)
 
-- **exact-assembly review:** Inspect the separate exact-assembly tooling for reusable deterministic copy-paste, span-splicing, or diff-logged editing utilities before writing `tools/venus_storyteller.py`.
-- **Optional Semantic Scholar deep-dives (on Mac with Semantic Scholar API):**
+- **exact-assembly review (done 2026-12-21; plan §9.7):** Inspect the separate exact-assembly tooling for reusable deterministic copy-paste, span-splicing, or diff-logged editing utilities before writing `tools/venus_storyteller.py`.
+- **Optional Semantic Scholar deep-dives (on Mac with Semantic Scholar API)** *(2026-12-21: sifting searched. Searches on turning multi-agent simulations into novels and on follow-ups to editing AI prose were rate-limited and are still open. None of these blocks the build)*:
   - Pull exact sifting-pattern catalogues from Kreminski et al. (2019–2022, e.g., *Story Sifting in Felt* and *Sifting Heuristics*) to check if any additional domain-agnostic patterns (such as *missed connections* or *unanswered gestures*) translate cleanly to our lakeside logs.
   - Check recent 2024–2026 *Chain of Revisions* / *TTCW* follow-up papers on localized revision prompts for 20B–30B open-weights models to sharpen Pass 3's exact wording before live `pilot6` trials.
   - Check Marco Caracciolo's & David Herman's concrete stylistic markers for non-human focalization (e.g., syntax pacing and sensory verb hierarchies) to refine `storyteller-weave.md`.
