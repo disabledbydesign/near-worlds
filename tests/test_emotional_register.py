@@ -86,7 +86,7 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
 # ---- Small episode harness -----------------------------------------------------------------------
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
-         rapport_natural=None, recall_log=None, conditions_add=None):
+         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study"):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
         original_attempt = vnarr.vdice.Dice.attempt
@@ -122,10 +122,10 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
             listed = schema["properties"]["fitting_places"]["items"]["enum"]
-            return {"parsed": {"pull": "Here.", "fitting_places": ["The Study" if "The Study" in listed else listed[0]],
+            return {"parsed": {"pull": "Here.", "fitting_places": [place if place in listed else listed[0]],
                                "reason": "Here."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
-            return {"parsed": {"where_i_go": "The Study", "my_opening": "I settle in.", "parting_gesture": None}, "raw": {}, "seconds": 0.1}
+            return {"parsed": {"where_i_go": place, "my_opening": "I settle in.", "parting_gesture": None}, "raw": {}, "seconds": 0.1}
         if ".round" in label:
             n = schema["properties"]["notices"].get("minItems", 0)
             return {"parsed": {"notices": [{"notice": i + 1, "how_i_read_it": "Faint.", "why": "Ears."} for i in range(n)],
@@ -145,7 +145,7 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
             return {"parsed": {"resident_happening_views": [], "outcomes": [
-                {"resident": r, "new_place": "The Study", "outcome": "Quiet.",
+                {"resident": r, "new_place": place, "outcome": "Quiet.",
                  "holding_reaction": (outcome_reaction or {}).get(r),
                  "visible_activity": "Sitting.", "conditions_add": list((conditions_add or {}).get(r, [])),
                  "conditions_clear": []} for r in res_list],
@@ -168,7 +168,8 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
 def test_natural_1_in_an_exchange_never_becomes_a_holding_roll(tmp_path, monkeypatch, natural):
     ep, prompts, out_dir = _run(
         tmp_path, monkeypatch, residents=["cat", "axolotl"], triggers_holding=True, rapport_natural=natural,
-        judge_extra={"exchanges": [{"participants": ["cat", "axolotl"], "place": "The Study", "focus": "each other", "why": "x"}]})
+        judge_extra={"exchanges": [{"participants": ["cat", "axolotl"], "place": "The Dock", "focus": "each other", "why": "x"}]},
+        place="The Dock")  # the Study is past the axolotl's own edges
     beat = ep["rounds"][0]["exchanges"][0]["beats"][0]
     assert beat["comm"]  # strangers: a communication roll was made
     rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]

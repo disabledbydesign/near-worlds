@@ -245,8 +245,8 @@ narrator_lingering = "Paused their journey toward {destination} to linger at {pl
 narrator_turning_aside = "Turned aside from {destination} at {place}, aiming instead for {new_aim}."
 # Shown in journal_situation if the night settled while a resident was still partway to a destination.
 journal_paused_on_the_way = "You had been on your way toward **{destination}** when the night settled here at **{place}**."
-# GEMINI-PENDING wording: the retry note to the Narrator's Resolve call when a resident with an unblocked step came back at their current place.
-missed_move_retry = "GEMINI-PENDING: retry message added after the Narrator's Resolve reply when {name} (`{resident}`) had an unblocked step toward {step_target} this round (on the way toward {destination}) and yet came back at {place}; asks Resolve to return their outcome again, naming {step_target}. Fires at most once per resident per round."
+# PENDING-GEMINI wording: the retry note to the Narrator's Resolve call when a resident with an unblocked step came back at their current place.
+missed_move_retry = "PENDING-GEMINI: retry message added after the Narrator's Resolve reply when {name} (`{resident}`) had an unblocked step toward {step_target} this round (on the way toward {destination}) and yet came back at {place}; asks Resolve to return their outcome again, naming {step_target}. Fires at most once per resident per round."
 
 [exchange]
 where = "**Where you are:** {place}."

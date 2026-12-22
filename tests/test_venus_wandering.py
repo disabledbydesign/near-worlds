@@ -106,7 +106,7 @@ def test_a_wander_lands_on_a_rolled_fitting_place_and_is_logged():
         _nav_caller(["Woods"], seen), dice, resident_id="cat", character=CAT, places=WORLD,
         current_place="Porch", where_i_go="past the porch rail toward the damp draft",
         opening_or_action="I follow the draft.", wandering_hint=hint)
-    assert result["resolved_place"] == "Woods" and result["how"] == "wander"
+    assert result["resolved_place"] == "Woods" and result["how"] == "navigation call"
     assert result["wander"]["landed"] == "Woods" and result["wander"]["new_to_resident"] is True
     assert dice.log[-1]["kind"] == "wander landing" and dice.log[-1]["outcome"] == "Woods"
     _, messages, _ = seen[0]
@@ -143,9 +143,9 @@ def test_a_first_night_wander_with_no_starting_place_still_lands():
 
 def test_known_places_and_drawn_in_places_are_not_new_places():
     seen = []
-    known = navigation.resolve_opening(_nav_caller(["Woods"], seen), vdice.Dice(seed=1), resident_id="cat",
+    known = navigation.resolve_opening(_nav_caller(["Dock"], seen), vdice.Dice(seed=1), resident_id="cat",
                                        character=CAT, places=WORLD, current_place="Porch", where_i_go="the dock")
-    assert known == {"intention": "the dock", "how": "known place", "resolved_place": "Dock"} and not seen
+    assert known["resolved_place"] == "Dock" and known["wander"]["new_to_resident"] is False and len(seen) == 1
     drawn = navigation.resolve_opening(_nav_caller(["Creek"], seen), vdice.Dice(seed=1), resident_id="cat",
                                        character=CAT, places=WORLD, current_place=None, may_be_away=True,
                                        where_i_go="to my friend", drawn_toward="Creek")
@@ -303,6 +303,6 @@ def test_a_discovered_place_joins_the_map_and_stops_being_a_wander():
     after = {"world": {"known_places": updated}}
     assert wandering.is_known(after, WORLD, "Woods")
     assert ("Porch", "Woods") not in wandering.hint_candidates(after, WORLD)
-    result = navigation.resolve_opening(_nav_caller(["Cave"], []), vdice.Dice(seed=1), resident_id="cat",
+    result = navigation.resolve_opening(_nav_caller(["Woods"], []), vdice.Dice(seed=1), resident_id="cat",
                                         character=after, places=WORLD, current_place="Porch", where_i_go="Woods")
-    assert result["how"] == "known place" and result["resolved_place"] == "Woods"
+    assert result["resolved_place"] == "Woods" and result["wander"]["new_to_resident"] is False

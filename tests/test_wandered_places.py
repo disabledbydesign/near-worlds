@@ -40,9 +40,9 @@ def test_the_entry_joins_only_the_wanderers_map_and_is_recognised_through_its_li
     assert wandering.is_known(characters["cat"], places, FOUND)
     assert wandering.known_canonical(characters["cat"], places)[FOUND] == WORDS
     assert resident_map.label_for(characters["cat"], FOUND) == WORDS
-    # The next opening: its own words, or a phrase holding them, are an ordinary arrival there.
-    assert navigation.match_known_place(characters["cat"], places, WORDS) == FOUND
-    assert navigation.match_known_place(characters["cat"], places, f"back {WORDS} again") == FOUND
+    # The next opening: the call sees it as a place the resident knows, under its own words.
+    listed = {p["place"]: p for p in navigation.reachable_places(characters["cat"], places, None)}
+    assert listed[FOUND]["known_to_resident"] is True and listed[FOUND]["resident_name"] == WORDS
     assert not resident_map.add_wandered(characters["cat"], "cat", _entry(episode=5))  # known already
 
 
@@ -115,7 +115,7 @@ def test_the_entry_persists_on_the_sheet_and_is_recognised_next_night():
     wb = paths["worldbuilding"]
     original = {r: (wb / "characters" / f"{r}.toml").read_text(encoding="utf-8") for r in characters}
     ep = {"episode": 4, "active_residents": ["cat"],
-          "residents": {"cat": {"wandered_place": {"place": WORDS, "canonical_place": FOUND, "id": _entry()["id"]}}}}
+          "residents": {"cat": {"wandered_places": [{"place": WORDS, "canonical_place": FOUND, "id": _entry()["id"]}]}}}
     added = chronicler.apply_wandered_places(characters, ep)
     assert added == {"cat"}
     # A growth pass with no changes (or a dropped one) still keeps the code bookkeeping.
@@ -135,8 +135,7 @@ def test_the_entry_persists_on_the_sheet_and_is_recognised_next_night():
     assert set(prepared["rendered_char_tomls"]) == {"cat"}
     history = prepared["next_ledger"]["residents"]["cat"]["map_history"]
     assert any(h["operation"] == "wandered" and h["id"] == saved["id"] for h in history)
-    # Next night the sheet is read back from disk: its words lead straight there, with no wander.
-    assert navigation.match_known_place(sheet, places, WORDS) == FOUND
+    # Next night the sheet is read back from disk, and the place is known under those words.
     assert wandering.is_known(sheet, places, FOUND)
     assert chronicler.apply_wandered_places({"cat": sheet}, ep) == set()  # never added twice
 

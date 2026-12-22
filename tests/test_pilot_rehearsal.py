@@ -165,15 +165,14 @@ class RehearsalModel:
             who = resident_from(system)
             place = "The Porch" if n == 2 and who == "octopus" else "The Study"
             intention = place if who in HOUSEMATES else "I settle close by."
-            if who in HOUSEMATES:
-                self.positions[who] = place  # a known place: code matches it, with no navigation call
             return f"opening.{who}", {"where_i_go": intention, "my_opening": "I listen to the damp boards.",
                                      "parting_gesture": None}
         if "fitting_places" in props:
             data = json.loads(user.split("\n\n", 1)[1])
             who = data["resident"]
-            place = data["current_place"]
-            assert place in props["fitting_places"]["items"]["enum"]
+            listed = props["fitting_places"]["items"]["enum"]
+            place = data["where_i_go"] if data["where_i_go"] in listed else data["current_place"]
+            assert place in listed
             self.positions[who] = place
             return f"navigation.{who}", {"pull": "A quiet corner close by.", "fitting_places": [place],
                                          "reason": "Staying near."}

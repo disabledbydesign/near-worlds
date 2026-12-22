@@ -1583,20 +1583,20 @@ def render_resident_state_md(
 
 
 def apply_wandered_places(characters: dict[str, dict[str, Any]], ep: dict[str, Any]) -> set[str]:
-    """Add each place found by wandering tonight (episode.json `wandered_place`) to that resident's own map.
+    """Add each place found by wandering tonight (episode.json `wandered_places`) to that resident's own map.
 
     Code bookkeeping (brief 24, decision 5): it holds even when the resident's growth pass is dropped.
     Returns the residents whose sheet gained an entry, so their sheet is written out.
     """
     added: set[str] = set()
     for res_id, info in (ep.get("residents") or {}).items():
-        record = (info or {}).get("wandered_place")
-        if not isinstance(record, dict) or res_id not in characters:
+        if res_id not in characters:
             continue
-        entry = vrmap.wandered_entry(res_id, episode=int(ep["episode"]), where_i_go=record["place"],
-                                     canonical=record["canonical_place"])
-        if vrmap.add_wandered(characters[res_id], res_id, entry):
-            added.add(res_id)
+        for record in (info or {}).get("wandered_places") or []:
+            entry = vrmap.wandered_entry(res_id, episode=int(ep["episode"]), where_i_go=record["place"],
+                                         canonical=record["canonical_place"])
+            if vrmap.add_wandered(characters[res_id], res_id, entry):
+                added.add(res_id)
     return added
 
 

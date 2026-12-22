@@ -1,4 +1,4 @@
-"""Brief 24: known places resolve in code; a wander is read against the places it could reach, and dice land it."""
+"""Brief 24: every Opening and move is read by the Narrator against the places in reach, and dice land it."""
 import json
 import random
 import sys
@@ -72,34 +72,22 @@ def _payload(messages):
     return intro, json.loads(body)
 
 
-# ---- known places, matched in code ----
+# ---- a known place is read by the call too: code never matches words in a reply ----
 
-@pytest.mark.parametrize(("where", "expected"), [
-    ("The Dock", "The Dock"),                                  # exact canonical name
-    ("the dock.", "The Dock"),                                 # case and closing punctuation
-    ("the creaky boards", "The Porch"),                        # the resident's own label
-    ("The Study windowsill", "The Study"),                     # a phrase holding exactly one known name
-    ("curled up on the creaky boards by the rail", "The Porch"),
-    ("somewhere past the reeds after a cool draft", None),     # no known name
-    ("between the Study and the Dock", None),                  # two known names: not one place
-    ("from the Study down to the Dock", "The Dock"),           # the place set out from is not the destination
-    ("past the creaky boards toward a velvety echo", None),    # a border slipped past, not a destination
-    ("The Woods", None),                                       # a real place the resident does not know
-])
-def test_known_place_match(where, expected):
-    cat = _resident(["The Study", {"place": "the creaky boards", "canonical_place": "The Porch"}, "The Dock"])
-    assert navigation.match_known_place(cat, WORLD, where) == expected
+@pytest.mark.parametrize("where", ["The Dock", "the dock.", "past the Dock toward a velvety echo", "somewhere warm"])
+def test_every_opening_is_read_by_the_call_even_a_plainly_named_place(where):
+    seen = []
+    result = navigation.resolve_opening(_caller(["The Dock"], seen=seen), vdice.Dice(seed=1), resident_id="cat",
+                                        character=CAT, places=WORLD, current_place="The Study", where_i_go=where)
+    assert len(seen) == 1 and _payload(seen[0][1])[1]["where_i_go"] == where
+    assert result["resolved_place"] == "The Dock" and result["how"] == "navigation call"
+    assert result["wander"]["new_to_resident"] is False
 
 
-def test_a_known_place_is_an_arrival_with_no_model_call():
-    result = navigation.resolve_opening(_caller(), vdice.Dice(seed=1), resident_id="cat", character=CAT,
-                                        places=WORLD, current_place="The Study", where_i_go="the Dock boards")
-    assert result == {"intention": "the Dock boards", "how": "known place", "resolved_place": "The Dock"}
-
-
-def test_a_longer_known_name_wins_over_a_name_inside_it():
-    character = _resident(["The Dock", {"place": "The Dock Steps", "canonical_place": "The Surface"}])
-    assert navigation.match_known_place(character, WORLD, "down the dock steps") == "The Surface"
+def test_the_replys_words_never_overrule_the_calls_reading():
+    result = navigation.resolve_opening(_caller(["The Porch"]), vdice.Dice(seed=1), resident_id="cat", character=CAT,
+                                        places=WORLD, current_place="The Study", where_i_go="The Dock")
+    assert result["resolved_place"] == "The Porch"
 
 
 # ---- the places a wander could reach ----
@@ -139,6 +127,11 @@ def test_round_candidates_are_the_current_neighbours_and_known_places_within_the
     assert names == ["The Study", "The Porch", "The Woods", "The Dock"]
     names = [p["place"] for p in navigation.reachable_places(CAT, WORLD, "The Dock", mode="round")]
     assert "The Woods" not in names and "The Surface" not in names  # Woods is not next to the Dock
+
+
+def test_a_round_always_lists_where_the_resident_is_even_unknown_to_it():
+    entry = next(p for p in navigation.reachable_places(CAT, WORLD, "The Woods", mode="round") if p["place"] == "The Woods")
+    assert entry["known_to_resident"] is False and entry["resident_name"] is None
 
 
 def test_a_wandered_entry_counts_as_known_through_its_private_link():

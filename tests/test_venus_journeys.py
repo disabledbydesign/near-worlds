@@ -1,4 +1,4 @@
-"""Brief 24 §3: journeys during a night — matching a round's `move_to`, routes within the body, the
+"""Brief 24 §3: journeys during a night — reading a round's `move_to`, routes within the body, the
 journey record, what the traveller and the Narrator are shown, `journey_choice`, the missed-move
 catch, settling and the journal line. Model calls are stubbed."""
 import json
@@ -72,58 +72,32 @@ def test_route_keeps_to_places_the_body_allows_and_gives_none_without_a_way():
     assert navigation.route(WORLD, None, "Deep") is None
 
 
-# ---- matching a move_to ----
-
-@pytest.mark.parametrize(("words", "place"), [
-    ("Deep", "Deep"),
-    ("deep", "Deep"),
-    ("  the far end of the dock, slowly. ", "Dock"),
-    ("down into the Cave", "Cave"),
-    ("from the porch down to the dock", None),   # two places named
-    ("somewhere warm and quiet", None),
-    ("", None),
-    (None, None),
-])
-def test_match_place_is_case_insensitive_and_takes_exactly_one_named_place(words, place):
-    assert journeys.match_place(words, AMPHIBIAN, WORLD) == place
-
-
-def test_match_place_uses_the_residents_own_labels():
-    places = {"The Porch": _place(["The Dock"]), "The Dock": _place(["The Porch"])}
-    character = _resident(["Porch"])  # an older label the resident map still carries for The Porch
-    assert journeys.match_place("back to my porch", character, places) == "The Porch"
-    assert journeys.match_place("porch", character, places) == "The Porch"
-    assert journeys.match_place("porch", _resident([]), places) is None
-
-
 # ---- planning the round's step ----
 
 def test_a_neighbour_is_a_one_step_move():
-    plan = journeys.plan_move("over to the Woods", character=DRY_FOOT, places=WORLD, current_place="Porch")
+    plan = journeys.plan_toward("Woods", character=DRY_FOOT, places=WORLD, current_place="Porch")
     assert plan == {"kind": "step", "destination": "Woods", "step_target": "Woods"}
 
 
 def test_a_known_place_farther_away_starts_a_journey_along_the_body_valid_route():
-    plan = journeys.plan_move("The Deep", character=AMPHIBIAN, places=WORLD, current_place="Porch")
+    plan = journeys.plan_toward("Deep", character=AMPHIBIAN, places=WORLD, current_place="Porch")
     assert plan == {"kind": "journey", "destination": "Deep", "step_target": "Dock", "route": ["Dock", "Surface", "Deep"]}
-    dry = journeys.plan_move("Cave", character=DRY_FOOT, places=WORLD, current_place="Dock")
+    dry = journeys.plan_toward("Cave", character=DRY_FOOT, places=WORLD, current_place="Dock")
     assert dry["route"] == ["Porch", "Woods", "Cave"] and dry["step_target"] == "Porch"
     journey = journeys.new_journey(plan, character=AMPHIBIAN, places=WORLD, current_place="Porch", round_num=2)
     assert journey == {"destination": "Deep", "destination_label": "Deep", "origin": "Porch",
                        "route": ["Dock", "Surface", "Deep"], "started_round": 2, "steps_taken": []}
 
 
-def test_no_known_place_named_is_unmatched_and_a_place_past_the_body_is_an_impasse():
-    assert journeys.plan_move("toward the faint drip", character=DRY_FOOT, places=WORLD, current_place="Porch")["kind"] == "unmatched"
-    # Named, but neither known nor next door: left to the unmatched hook too.
-    assert journeys.plan_move("Creek", character=SWIMMER, places=WORLD, current_place="Surface") == {"kind": "unmatched", "named": "Creek"}
+def test_an_unknown_far_place_is_unmatched_and_a_place_past_the_body_is_an_impasse():
+    # Neither known nor next door (the call never lists such a place).
+    assert journeys.plan_toward("Creek", character=SWIMMER, places=WORLD, current_place="Surface") == {"kind": "unmatched", "named": "Creek"}
     # A neighbour the body cannot enter, and a known place with no way across.
-    assert journeys.plan_move("Dock", character=SWIMMER, places=WORLD, current_place="Surface")["kind"] == "impasse"
+    assert journeys.plan_toward("Dock", character=SWIMMER, places=WORLD, current_place="Surface")["kind"] == "impasse"
     shore = _resident(["Near Shore", "Far Shore"])
-    plan = journeys.plan_move("Far Shore", character=shore, places=ISLANDS, current_place="Near Shore")
+    plan = journeys.plan_toward("Far Shore", character=shore, places=ISLANDS, current_place="Near Shore")
     assert plan["kind"] == "impasse" and plan["destination"] == "Far Shore"
-    assert journeys.plan_move("Porch", character=DRY_FOOT, places=WORLD, current_place="Porch")["kind"] == "stay"
-    assert journeys.plan_move(None, character=DRY_FOOT, places=WORLD, current_place="Porch") == {"kind": "stay"}
+    assert journeys.plan_toward("Porch", character=DRY_FOOT, places=WORLD, current_place="Porch")["kind"] == "stay"
 
 
 def test_advance_steps_along_holds_the_next_step_and_clears_on_arrival():
@@ -223,9 +197,10 @@ def _step_target(text):
 
 
 def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place=None, judge_roll=None,
-               max_rounds=5, resident="octopus", start="The Study", holding=False):
+               max_rounds=5, resident="octopus", start="The Study", holding=False, lands=None):
     """One resident's night. `rounds[n-1]` is its round-n reply (journey_choice included as given);
-    `resolve_place(round, here, target)` is Resolve's new_place (default: the step's target, else here)."""
+    `resolve_place(round, here, target)` is Resolve's new_place (default: the step's target, else here).
+    `lands` says which place the stubbed navigation call reads in a `move_to`; other words must be a listed name."""
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     story = tmp_path / "story"
     (story / "memories").mkdir(parents=True)
@@ -242,8 +217,13 @@ def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place
         schemas[label] = schema
         if label.startswith("continuity_check."):
             reply = {"candidates": []}
-        elif label.startswith("narrator.navigation"):
-            reply = {"resolved_place": start, "pull": "Home.", "fitting_places": [start], "reason": "Here."}
+        elif label.startswith("narrator.navigation.opening"):
+            reply = {"pull": "Home.", "fitting_places": [start], "reason": "Here."}
+        elif label.startswith("narrator.navigation.round"):
+            data = json.loads(messages[-1]["content"].split("\n\n", 1)[1])
+            place = (lands or {}).get(data["where_i_go"], data["where_i_go"])
+            assert place in schema["properties"]["fitting_places"]["items"]["enum"], place
+            reply = {"pull": "That way.", "fitting_places": [place], "reason": "It fits."}
         elif label == f"{resident}.opening":
             reply = {"where_i_go": start, "my_opening": "I settle in.", "parting_gesture": None}
         elif label.startswith(f"{resident}.round"):
@@ -293,7 +273,9 @@ def _places(ep, resident="octopus"):
 
 def test_a_journey_passes_through_each_place_and_ends_on_arrival(tmp_path, monkeypatch):
     rounds = [{"move_to": "down into The Deep"}] + [{"journey_choice": "continue"}] * 4
-    ep, calls, prompts, schemas = _run_night(tmp_path, monkeypatch, rounds=rounds)
+    ep, calls, prompts, schemas = _run_night(tmp_path, monkeypatch, rounds=rounds, lands={"down into The Deep": "The Deep"})
+    # Setting out is read by the navigation call; keeping on along the way needs no call.
+    assert [c for c in calls if c.startswith("narrator.navigation.round")] == ["narrator.navigation.round1.octopus"]
     route = navigation.route(vctx.load_places(config.story_paths()["worldbuilding"]), "The Study", "The Deep",
                              journeys.body_allows(_standin()["octopus"], vctx.load_places(config.story_paths()["worldbuilding"])))
     assert route == ["The Porch", "The Forest", "The Grotto", "The Deep"]
@@ -352,7 +334,7 @@ def test_linger_clears_the_journey_and_keeps_them_here(tmp_path, monkeypatch):
 
 def test_turn_aside_ends_the_journey_and_resolves_the_new_aim(tmp_path, monkeypatch):
     rounds = [{"move_to": "The Deep"}, {"journey_choice": "turn_aside", "move_to": "back to The Study"}, {}]
-    ep, _, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=3)
+    ep, _, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=3, lands={"back to The Study": "The Study"})
     second = ep["rounds"][1]["movements"]["octopus"]
     assert second["kind"] == "step" and second["step_target"] == "The Study" and second["journey_after"] is None
     assert _places(ep)[:2] == ["The Porch", "The Study"]
@@ -436,26 +418,51 @@ def test_a_stray_landing_is_corrected_to_the_step(tmp_path, monkeypatch):
                                                         "step_blocked": False}]
 
 
-def test_an_unmatched_move_goes_through_the_hook_and_otherwise_resolves_as_before(tmp_path, monkeypatch):
-    asked = []
-    monkeypatch.setattr(vnarr, "_resolve_unmatched_move", lambda **kw: asked.append(kw) or None)
-    rounds = [{"move_to": "toward that salty breath on the air"}, {}]
-    ep, _, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
-                                   resolve_place=lambda rnd, here, target: "The Porch" if rnd == 1 else here)
-    assert asked[0]["move_to"] == "toward that salty breath on the air" and asked[0]["current_place"] == "The Study"
+def test_a_plainly_named_neighbour_still_goes_through_the_call(tmp_path, monkeypatch):
+    rounds = [{"move_to": "The Porch"}, {}]
+    ep, calls, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2)
+    assert [c for c in calls if c.startswith("narrator.navigation.round")] == ["narrator.navigation.round1.octopus"]
+    sent = json.loads(prompts["narrator.navigation.round1.octopus"].rsplit("\n\n", 1)[1])
+    assert sent["where_i_go"] == "The Porch" and sent["opening_or_action"] == "I go on."
+    assert sent["current_place"] == "The Study" and sent["wandering_hint"] is None and sent["may_be_away"] is False
+    assert all(p["description"] for p in sent["reachable_places"])
     mv = ep["rounds"][0]["movements"]["octopus"]
-    assert mv["kind"] == "unmatched" and mv["narrator_line"] is None
-    assert "this round's step" not in prompts["narrator.judge.r1"]
-    assert _places(ep)[0] == "The Porch"  # a neighbour Resolve chose is still allowed
+    assert mv["kind"] == "step" and mv["navigation"]["wander"]["roll"]["kind"] == "wander landing"
+    assert _places(ep)[0] == "The Porch"
 
 
-def test_the_unmatched_hook_can_name_a_place_to_journey_toward(tmp_path, monkeypatch):
-    monkeypatch.setattr(vnarr, "_resolve_unmatched_move", lambda **kw: "The Deep")
+def test_words_that_keep_them_here_are_a_stay_not_a_missed_move(tmp_path, monkeypatch):
+    rounds = [{"move_to": "nearer the window"}, {}]
+    ep, calls, _, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2, lands={"nearer the window": "The Study"})
+    assert ep["rounds"][0]["movements"]["octopus"]["kind"] == "stay" and _places(ep)[0] == "The Study"
+    assert not any(".missed_move." in c for c in calls)
+
+
+def test_a_vague_pull_can_start_a_journey(tmp_path, monkeypatch):
     rounds = [{"move_to": "wherever the cold water pulls"}, {"journey_choice": "continue"}]
-    ep, _, _, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2)
-    first = ep["rounds"][0]["movements"]["octopus"]
-    assert first["kind"] == "journey" and first["from_unmatched_hook"] == "The Deep"
+    ep, _, _, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
+                             lands={"wherever the cold water pulls": "The Deep"})
+    assert ep["rounds"][0]["movements"]["octopus"]["kind"] == "journey"
     assert _places(ep) == ["The Porch", "The Forest"]
+
+
+def test_a_round_wander_into_an_unknown_place_joins_the_map_but_a_place_passed_through_does_not(tmp_path, monkeypatch):
+    characters, places = _standin(), vctx.load_places(config.story_paths()["worldbuilding"])
+    octopus, here = characters["octopus"], "The Forest"
+    allowed = journeys.body_allows(octopus, places)
+    found = next(n for n in places[here]["neighbours"] if allowed(n) and not navigation.wandering.is_known(octopus, places, n))
+    words = "deeper, after the smell of cold roots"
+    ep, _, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=[{"move_to": words}, {}], start=here, max_rounds=2,
+                                   lands={words: found})
+    assert _places(ep)[0] == found
+    [kept] = ep["residents"]["octopus"]["wandered_places"]
+    assert kept["place"] == words and kept["canonical_place"] == found
+    unfamiliar = vctx.load_block_text()["round"]["where_unfamiliar"]
+    assert unfamiliar in prompts["octopus.round2"] and found not in prompts["octopus.round2"]
+    # A journey to a known place passes through The Grotto, which stays off the map.
+    rounds = [{"move_to": "The Deep"}] + [{"journey_choice": "continue"}] * 4
+    ep, _, _, _ = _run_night(tmp_path / "b", monkeypatch, rounds=rounds)
+    assert "The Grotto" in _places(ep) and "wandered_places" not in ep["residents"]["octopus"]
 
 
 def test_no_route_for_the_body_goes_to_the_impasse_hook_and_stays(tmp_path, monkeypatch):

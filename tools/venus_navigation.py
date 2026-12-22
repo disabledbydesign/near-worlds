@@ -1,20 +1,16 @@
-"""Where a resident goes: known places resolved in code, and the private Narrator's wander call.
+"""Where a resident goes: the private Narrator's navigation call, landed by dice.
 
-Brief 24 (decisions 1 and 2):
-  - An Opening that names a place the resident knows (its canonical name or the resident's own label,
-    or a phrase holding exactly one such name) is an ordinary arrival there: no route, no model call.
-  - Anything else is a wander. Code lists the places the resident could step into (`reachable_places`),
-    the Narrator names every one that fits the drift (`fitting_places`), and the episode dice pick one.
-    A resident that sets out always arrives somewhere on that list.
+Brief 24 (decisions 1 and 2), and the Human's ruling that code never matches words in a resident's reply:
+  - Every Opening, and every round's `move_to`, is read by the Narrator, plainly named places included.
+    Code lists the places the resident could step into (`reachable_places`, its known places among
+    them), the Narrator names every one that fits (`fitting_places`), and the episode dice pick one.
+    A resident that sets out always arrives somewhere on that list, or stays where it is.
   - When there is nothing to list, or the Narrator still names nothing usable after one retry, the
     night meets `navigation_impasse` (for now: the episode is held).
-
-`interpret_wander` and `reachable_places` are written to serve round moves too (journeys stream).
 """
 from __future__ import annotations
 
 import json
-import re
 import tomllib
 from pathlib import Path
 from typing import Any, Callable
@@ -32,11 +28,6 @@ BODY_AND_HABITAT_KEY = "body_and_habitat"
 REACHABLE_KEY = "reachable_places"
 AWAY = "away"
 
-# Words that, just before a known place's name, mark it as a border the resident slips past rather
-# than where it is going ("past The Dock toward the velvety echo"): such a name is not a destination.
-_BORDER_BEFORE = re.compile(r"(?:\bpast|\bbeyond|\bbehind|\boutside|\bfrom|\bleaving|\boff|\baround|\bedges? of|"
-                            r"\bout of|\baway from)(?:\s+the)?\s*$")
-
 
 def _block_text() -> dict:
     return tomllib.loads((PROMPTS / "block-text.toml").read_text(encoding="utf-8"))
@@ -47,51 +38,6 @@ def navigation_hint(evening_hint: dict | None) -> dict | None:
     if not evening_hint or not evening_hint.get("hint"):
         return None
     return {"from_place": evening_hint["from_place"], "hint": evening_hint["hint"]}
-
-
-# ---------------------------------------------------------------------------
-# Known places, matched in code
-# ---------------------------------------------------------------------------
-
-def _fold(text: str) -> str:
-    text = str(text or "").replace("\u2019", "'").replace("\u2018", "'")
-    return re.sub(r"\s+", " ", text).strip().strip(".,;:!?\"'\u201c\u201d()").strip().casefold()
-
-
-def known_names(character: dict, places: dict) -> dict[str, str]:
-    """{folded name: canonical place} for every name the resident's known places go by (canonical and own label)."""
-    valid = set(wandering._places(places))
-    out: dict[str, str] = {}
-    for label, canonical in resident_map.labelled_places(character, valid):
-        if canonical:
-            for name in (label, canonical):
-                if _fold(name):
-                    out.setdefault(_fold(name), canonical)
-    return out
-
-
-def match_known_place(character: dict, places: dict, where_i_go: str) -> str | None:
-    """The known place `where_i_go` names, or None.
-
-    Exact (case-insensitive) on a canonical name or the resident's own label; otherwise a phrase that
-    holds exactly one known place's name, such as "The Study windowsill". A name inside a longer
-    matched name counts only as the longer one, and a name presented as a border to slip past
-    ("past The Dock") is not a destination.
-    """
-    names = known_names(character, places)
-    text = _fold(where_i_go)
-    if not text:
-        return None
-    if text in names:
-        return names[text]
-    spans = []
-    for name, canonical in names.items():
-        for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text):
-            spans.append((m.start(), m.end(), canonical))
-    spans = [s for s in spans
-             if not any(o[0] <= s[0] and s[1] <= o[1] and (o[1] - o[0]) > (s[1] - s[0]) for o in spans)]
-    found = {canonical for start, _, canonical in spans if not _BORDER_BEFORE.search(text[:start])}
-    return found.pop() if len(found) == 1 else None
 
 
 # ---------------------------------------------------------------------------
@@ -109,10 +55,10 @@ def reachable_places(character: dict, places: dict, current_place: str | None, *
     """The places this resident could step into, in map order, each as the navigation call sees it.
 
     `mode="opening"`: every place next to `current_place` or to any place the resident knows, plus the
-    known places, all within the body's reachable zones; `current_place` itself is always listed (a
-    resident may stay). `mode="round"`: the neighbours of `current_place` within the body, plus the
-    known places within the body. `include` adds other places, body permitting (a drawn-in resident's
-    friend's place). `current_place` may be None (a world's first night).
+    known places, all within the body's reachable zones. `mode="round"`: the neighbours of
+    `current_place` within the body, plus the known places within the body. `current_place` itself is
+    always listed, known or not (a resident may stay, or go deeper into where it is). `include`
+    adds other places, body permitting (a drawn-in resident's friend's place). `current_place` may be None (a world's first night).
     """
     if mode not in ("opening", "round"):
         raise ValueError(f"unknown reachable_places mode {mode!r}")
@@ -134,7 +80,7 @@ def reachable_places(character: dict, places: dict, current_place: str | None, *
         add(place)
     for place in include:
         add(place)
-    if mode == "opening" and current_place in world:
+    if current_place in world:
         chosen.add(current_place)
     descriptions = descriptions or {}
     return [{"place": name,
@@ -269,25 +215,27 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                     wandering_hint: dict | None = None, may_be_away: bool = False,
                     descriptions: dict[str, str] | None = None, drawn_toward: str | None = None,
                     resident_name: str | None = None) -> dict[str, Any]:
-    """Where an Opening takes the resident: a known place directly, else a wander through the Narrator.
+    """Where an Opening takes the resident, read by the Narrator and landed by dice.
 
-    A wander's `new_to_resident` is True when it landed in a place the resident did not know (not its
+    `new_to_resident` is True when it landed in a place the resident did not know (not its
     starting place, the friend's place it is drawn toward, or one of its whereabouts): that is the
     resident's arrival somewhere unnamed, kept on its map afterwards.
     """
-    known = match_known_place(character, places, where_i_go)
-    if known is not None:
-        return {"intention": where_i_go, "how": "known place", "resolved_place": known}
     candidates = reachable_places(character, places, current_place, descriptions=descriptions, mode="opening",
                                   include=(drawn_toward,) if drawn_toward else ())
     result = interpret_wander(caller, dice, resident_id=resident_id, character=character, places=places,
                               current_place=current_place, where_i_go=where_i_go,
                               opening_or_action=opening_or_action, wandering_hint=wandering_hint,
                               may_be_away=may_be_away, candidates=candidates, resident_name=resident_name)
-    landed = result["resolved_place"]
-    ordinary = {current_place, drawn_toward, AWAY, *(character.get("whereabouts") or {})}
-    result["wander"]["new_to_resident"] = landed not in ordinary and not wandering.is_known(character, places, landed)
-    return {"intention": where_i_go, "how": "wander", **result}
+    result["wander"]["new_to_resident"] = is_new_to(character, places, result["resolved_place"], current_place, drawn_toward)
+    return {"intention": where_i_go, "how": "navigation call", **result}
+
+
+def is_new_to(character: dict, places: dict, landed: str | None, *ordinary: str | None) -> bool:
+    """Whether arriving at `landed` is arriving somewhere the resident does not know: not on its map, not
+    one of its whereabouts, not away, and not one of the `ordinary` places named by the caller."""
+    return (bool(landed) and landed not in {AWAY, *ordinary, *(character.get("whereabouts") or {})}
+            and not wandering.is_known(character, places, landed))
 
 
 def opening_for_continuation(reply: dict, origin: str | None, destination: str | None) -> dict:

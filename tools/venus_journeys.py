@@ -1,12 +1,13 @@
 """Journeys during a night (Pilot 7, brief 24 §3; the Human's decision 3).
 
-After the Opening a resident moves one place per round. A round's `move_to` that names a neighbour of
-where the resident is becomes a one-step move; one that names a known place farther away starts a
+After the Opening a resident moves one place per round. The Narrator's navigation call reads a round's
+`move_to` and lands it on a real place (`venus_navigation.interpret_wander`; code never matches words in
+a reply). A neighbour of where the resident is becomes a one-step move; a known place farther away starts a
 journey along the shortest route the resident's body can take, and the resident passes through each
 place on the way, choosing each round (`journey_choice`) to keep going, linger, or turn aside.
 
-This module holds the code-side logic only (matching a `move_to` to a place, planning the round's
-step, keeping the journey record). Every model-facing word lives in prompts/block-text.toml
+This module holds the code-side logic only (planning the round's step toward a place, keeping the
+journey record). Every model-facing word lives in prompts/block-text.toml
 (`[round] on_the_way*`, `[journey]`) and the role prompts; venus_narrator.py wires it into the night.
 
 A journey, kept on `resident_state[res_id]["journey"]` between rounds and saved in the episode record:
@@ -20,7 +21,6 @@ A journey, kept on `resident_state[res_id]["journey"]` between rounds and saved 
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import venus_navigation as navigation
@@ -59,38 +59,6 @@ def label_for(character: dict, places: dict, place: str | None) -> str | None:
     return known_labels(character, places).get(place or "")
 
 
-def _names(character: dict, places: dict) -> list[tuple[str, str]]:
-    """(name as written, canonical place) for every canonical name on the map and every label the
-    resident gives a place it knows."""
-    names = [(name, name) for name in _world(places)]
-    names += [(label, canonical) for canonical, label in known_labels(character, places).items() if label]
-    return names
-
-
-def match_place(text: Any, character: dict, places: dict) -> str | None:
-    """The one canonical place a resident's own words name, or None.
-
-    Case-insensitive. Words that are exactly a place name (canonical, or the resident's own label)
-    match it; otherwise a phrase that contains exactly one place's name (for example "the far end of
-    the dock") matches that place. Two or more different places named, or none, gives None.
-    """
-    if not isinstance(text, str) or not text.strip():
-        return None
-    folded = " ".join(text.casefold().split()).strip(" .,;:!?\"'")
-    names = [(" ".join(n.casefold().split()), c) for n, c in _names(character, places) if n.strip()]
-    exact = {c for n, c in names if n == folded}
-    if len(exact) == 1:
-        return exact.pop()
-    spans: list[tuple[int, int, str]] = []
-    for name, canonical in names:
-        for m in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", folded):
-            spans.append((m.start(), m.end(), canonical))
-    # A name found inside a longer name's match (a label inside a place name) does not count twice.
-    kept = {c for s, e, c in spans
-            if not any((s2 <= s and e <= e2) and (e2 - s2) > (e - s) for s2, e2, _ in spans)}
-    return kept.pop() if len(kept) == 1 else None
-
-
 def plan_toward(place: str, *, character: dict, places: dict, current_place: str | None) -> dict[str, Any]:
     """The round's movement toward a canonical place.
 
@@ -114,16 +82,6 @@ def plan_toward(place: str, *, character: dict, places: dict, current_place: str
         return {"kind": "impasse", "destination": place,
                 "reason": f"no route from {current_place} to {place} within a {wandering.body_kind(wandering.body_zones(character, places)) or 'unlimited'} body"}
     return {"kind": "journey", "destination": place, "step_target": steps[0], "route": steps}
-
-
-def plan_move(move_to: Any, *, character: dict, places: dict, current_place: str | None) -> dict[str, Any]:
-    """The round's movement for a resident's `move_to` words (no journey under way)."""
-    if not isinstance(move_to, str) or not move_to.strip():
-        return {"kind": "stay"}
-    place = match_place(move_to, character, places)
-    if place is None:
-        return {"kind": "unmatched", "named": None}
-    return plan_toward(place, character=character, places=places, current_place=current_place)
 
 
 def new_journey(plan: dict, *, character: dict, places: dict, current_place: str, round_num: int) -> dict[str, Any]:

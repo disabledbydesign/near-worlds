@@ -975,20 +975,19 @@ def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
     return turns, effects
 
 
-# ---- Brief 24 §3: journeys during a night. Three hooks the later streams fill in. ----
+# ---- Brief 24 §3: journeys during a night. Two hooks the mysteries stream fills in. ----
 
-def _resolve_unmatched_move(*, resident_id: str, character: dict, places: dict, current_place: str | None,
-                            move_to: str, what_i_do: str | None, round_num: int,
-                            caller: "ModelCaller | None", dice: vdice.Dice) -> str | None:
-    """A round's `move_to` that names no known place (and no neighbour) by name.
-
-    Return a canonical place to head for (a neighbour is a one-step move; a known place farther
-    away starts a journey), or None to leave it to the Narrator's Resolve call as before (a
-    neighbour or where they are). For now always None. After the brief 24 merge this is wired to
-    stream w24a's wander navigation call over the round's reachable places (the neighbours of
-    `current_place` and the known places, within the body), returning the place the dice rolled.
-    """
-    return None
+def _navigate_move(*, resident_id: str, resident_name: str | None, character: dict, places: dict,
+                   descriptions: dict[str, str], current_place: str | None, move_to: str, what_i_do: str | None,
+                   round_num: int, caller: "ModelCaller", dice: vdice.Dice) -> dict[str, Any]:
+    """Where a round's `move_to` heads: the Narrator reads the resident's words against the places it
+    could reach (where it is, its neighbours and its known places, within the body) and dice pick
+    among those that fit. A neighbour is then a one-step move; a known place farther away, a journey."""
+    return navigation.interpret_wander(
+        caller, dice, resident_id=resident_id, resident_name=resident_name, character=character, places=places,
+        current_place=current_place, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=None,
+        may_be_away=False, label=f"narrator.navigation.round{round_num}.{resident_id}",
+        candidates=navigation.reachable_places(character, places, current_place, descriptions=descriptions, mode="round"))
 
 
 def _movement_impasse(*, resident_id: str, place: str | None, tried: Any, plan: dict, round_num: int) -> dict:
@@ -1219,6 +1218,14 @@ def run_episode(
             }
         return result
 
+    def keep_wandered_place(res_id: str, words: str) -> None:
+        """Decision 5: a place found by wandering joins this resident's own map, under its own words."""
+        st = resident_state[res_id]
+        entry = resident_map.wandered_entry(res_id, episode=episode_num, where_i_go=words, canonical=st["place"])
+        if resident_map.add_wandered(characters[res_id], res_id, entry):
+            st.setdefault("wandered_places", []).append(
+                {"place": entry["place"], "canonical_place": entry["canonical_place"], "id": entry["id"]})
+
     def journey_line(key: str, **values: Any) -> str:
         return vctx.block_text_line(f"journey.{key}", **values)
 
@@ -1234,15 +1241,13 @@ def run_episode(
                                   "journey_before": copy.deepcopy(journey) if journey else None}
 
         def plan_words(words: Any) -> dict:
-            plan = journeys.plan_move(words, character=character, places=places_toml, current_place=here)
-            if plan["kind"] == "unmatched":
-                aimed = _resolve_unmatched_move(
-                    resident_id=res_id, character=character, places=places_toml, current_place=here,
-                    move_to=words, what_i_do=reply.get("what_i_do"), round_num=round_num, caller=caller, dice=dice)
-                if aimed:
-                    plan = {**journeys.plan_toward(aimed, character=character, places=places_toml, current_place=here),
-                            "from_unmatched_hook": aimed}
-            return plan
+            if not isinstance(words, str) or not words.strip():
+                return {"kind": "stay"}
+            nav = _navigate_move(resident_id=res_id, resident_name=st["name"], character=character, places=places_toml,
+                                 descriptions=place_descriptions, current_place=here, move_to=words,
+                                 what_i_do=reply.get("what_i_do"), round_num=round_num, caller=caller, dice=dice)
+            return {**journeys.plan_toward(nav["resolved_place"], character=character, places=places_toml,
+                                           current_place=here), "navigation": nav}
 
         if journey:
             choice = reply.get(journeys.CHOICE_KEY)
@@ -1441,12 +1446,8 @@ def run_episode(
         wander = nav.get("wander") or {}
         st["wander_arrival"] = bool(wander.get("new_to_resident"))
         if st["wander_arrival"]:
-            # Decision 5: a place found by wandering joins this resident's own map, under its own words.
-            entry = resident_map.wandered_entry(res_id, episode=episode_num, where_i_go=reply["where_i_go"],
-                                                canonical=st["place"])
-            if resident_map.add_wandered(characters[res_id], res_id, entry):
-                st["wandered_place"] = {"place": entry["place"], "canonical_place": entry["canonical_place"],
-                                        "id": entry["id"]}
+            st["wander_arrival_round"] = 1
+            keep_wandered_place(res_id, reply["where_i_go"])
         if st["place"] != "away":
             if st["wander_arrival"]:
                 st["last_outcome"] = vctx.block_text_line(
@@ -1457,7 +1458,7 @@ def run_episode(
         if verbose:
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
             if wander:
-                print(f"  [Wander] {st['name']} -> {wander['landed']} (rolled among {', '.join(wander['fitting_places'])})"
+                print(f"  [Way] {st['name']} -> {wander['landed']} (rolled among {', '.join(wander['fitting_places'])})"
                       + (", new to them" if wander.get("new_to_resident") else ""))
         return st["place"]
 
@@ -1487,7 +1488,7 @@ def run_episode(
                 r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
                     "opening", "opening_resolved_place", "departure_lines", "departures_seen",
                     "places_glimpsed", "places_glimpse_count", "wandering_hint", "opening_navigation",
-                    "wandered_place") if key in st}
+                    "wandered_places") if key in st}
                 for r, st in resident_state.items()
             },
         }
@@ -1636,7 +1637,7 @@ def run_episode(
                 "neighbours": neighbours,
                 "others_here": others_here,
                 "previous_outcome": st["last_outcome"],
-                "wander_arrival": round_num == 1 and bool(st.get("wander_arrival")),
+                "wander_arrival": st.get("wander_arrival_round") == round_num,
                 "room_events": place_events,
                 "holding_reaction": st["holding_reaction"],
                 "notices": [{"number": n["number"], "text": n["text"]} for n in round_notices[res_id]],
@@ -2165,7 +2166,14 @@ def run_episode(
                                                "reason": "move to an unknown or non-neighbouring place; resident stays put"})
                 destination = st["place"]
             out["new_place"] = destination
+            # A round's wander that arrives somewhere the resident did not know (not a place merely passed
+            # through on a journey) is an arrival like an Opening's: kept on its map, unnamed at first.
+            found = bool(mv.get("navigation")) and destination == mv.get("destination") and navigation.is_new_to(
+                characters[r_id], places_toml, destination, st["place"], st["opening_origin"])
             st["place"] = out["new_place"]
+            if found:
+                keep_wandered_place(r_id, mv["tried"])
+                st["wander_arrival_round"] = round_num + 1
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out.get("visible_activity") or ""
             st["holding_reaction"] = out.get("holding_reaction")
@@ -2371,7 +2379,7 @@ def run_episode(
                    if resident_state[r].get("places_glimpse_count") is not None else {}),
                 **({"wandering_hint": resident_state[r]["wandering_hint"]} if resident_state[r].get("wandering_hint") else {}),
                 **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
-                **({"wandered_place": resident_state[r]["wandered_place"]} if resident_state[r].get("wandered_place") else {}),
+                **({"wandered_places": resident_state[r]["wandered_places"]} if resident_state[r].get("wandered_places") else {}),
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],

@@ -226,9 +226,10 @@ def test_journal_recap_allows_witnessed_actions_without_changing_turn_rules():
     journal = prompts["journal"].verbatim
     assert "what you saw others do" in journal
     assert "their inner thoughts remain their own" in journal
-    assert "never write what another creature thinks or does" not in journal
+    rule = "leave what another creature thinks or does to them"  # brief 24 §6 wording
+    assert rule not in journal
     for turn in ("opening", "round", "exchange"):
-        assert "never write what another creature thinks or does" in prompts[turn].verbatim
+        assert rule in prompts[turn].verbatim
 
 
 @pytest.mark.parametrize("resident_id", sorted(CHARACTERS))

@@ -323,7 +323,7 @@ def test_openings_records_failed_call_and_continues_with_next_night(openings_pil
             if 'Saved Venus 1.' in messages[-1]['content']:
                 return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
             return {'parsed': {'where_i_go': 'The Study', 'my_opening': 'A quiet room.'}}
-        return {'parsed': {'resolved_place': 'The Study', 'reason': 'They stayed.'}}
+        return {'parsed': {'pull': 'Home.', 'fitting_places': ['The Study'], 'reason': 'They stayed.'}}
 
     output = tmp_path / 'partial'
     report = replay.openings(openings_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)

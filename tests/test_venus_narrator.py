@@ -130,7 +130,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
             resident = label.rsplit(".", 1)[-1]
-            place = "The Deep" if resident == "anglerfish" else ("The Water's Surface" if resident == "jellyfish" else "The Study")
+            place = {"anglerfish": "The Deep", "jellyfish": "The Water's Surface", "axolotl": "The Dock"}.get(resident, "The Study")
             return {"parsed": navigation_reply(schema, place), "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             assert "enum" not in schema["properties"]["where_i_go"]
@@ -1342,7 +1342,7 @@ def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere
     assert wander["landed"] == landing and wander["fitting_places"] == [landing] and wander["new_to_resident"] is True
     assert landing in wander["reachable_places"] and wander["roll"]["kind"] == "wander landing"
     # Decision 5: the place joins the cat's own map under its own words; the link stays private.
-    assert cat["wandered_place"]["place"] == WANDER_WORDS and cat["wandered_place"]["canonical_place"] == landing
+    assert [(w["place"], w["canonical_place"]) for w in cat["wandered_places"]] == [(WANDER_WORDS, landing)]
     assert labels["where"].replace("{place}", WANDER_WORDS) not in prompts["cat.round1"]
     nav_input = prompts["narrator.navigation.opening.cat"]
     assert '"body_and_habitat": "' in nav_input and '"wandering_hint": ' in nav_input
