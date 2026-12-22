@@ -106,6 +106,7 @@ Episodes must still come on days with no activity, and when this computer was of
 - Do that only when it adds to the story; skip it when it doesn't.
 - This suits multinatural mode, where residents can meet materially different worlds in the same moment, and the GIF can only show one of them at a time.
 - What it needs from the machinery now: the episode archive keeps each resident's translated notices, continuing views, outcomes and journals, linked by stable happening IDs, so a later Storyteller can revisit an earlier episode from another resident's side. See `diviner-continuity-and-multinaturalism-plan.md` §0.4.
+- **Design & research (2026-12-21, not yet built):** Expanded into [storyteller-design-plan.md](storyteller-design-plan.md) and [storyteller-craft-research.md](storyteller-craft-research.md) (close first-person rotating POV built around copy-pasted verbatim resident outputs, multi-episode catch-up with deterministic story-sifting signals, shared outward revisit hinges, exact-assembly research flagged before building).
 
 **Drawing (proposed):** the pet and places are drawn once as reusable parts. Models arrange them and add props or visitors, instead of redrawing the pet each time.
 
