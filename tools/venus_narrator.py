@@ -1288,6 +1288,7 @@ def run_episode(
         leavers: list[tuple[str, ...]] = (),
         allow_away: bool = False,
         departures_unnoticed: bool = False,
+        drawn_toward: str | None = None,
     ) -> str | None:
         st = resident_state[res_id]
         origin = origin_for(res_id, forced_place)
@@ -1313,6 +1314,7 @@ def run_episode(
         )
         st["departure_lines"] = evening_meta.get("departure_lines", [])
         st["places_glimpsed"] = evening_meta.get("places_glimpsed", [])
+        st["wandering_hint"] = evening_meta.get("wandering_hint")
         if dry_run:
             if out_dir:
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
@@ -1327,7 +1329,8 @@ def run_episode(
         nav = navigation.interpret_opening(
             caller, resident_id=res_id, intention=reply["where_i_go"],
             resident_map=resident_map.entries(characters[res_id], res_id), places=places_toml,
-            current_place=origin, allow_away=allow_away,
+            current_place=origin, allow_away=allow_away, character=characters[res_id],
+            wandering_hint=navigation.navigation_hint(st["wandering_hint"]), drawn_toward=drawn_toward,
         )
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
@@ -1337,11 +1340,20 @@ def run_episode(
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]
+        wander = nav.get("wander") or {}
+        st["wander_arrival"] = bool(wander.get("held"))
         if st["place"] != "away":
-            st["last_outcome"] = f"You settled in at {_subjective_place(characters[res_id], st['place'])}."
+            if st["wander_arrival"]:
+                st["last_outcome"] = vctx.block_text_line(
+                    "round.wander_arrival", direction=reply["where_i_go"].strip().rstrip("."), name=st["name"])
+            else:
+                st["last_outcome"] = f"You settled in at {_subjective_place(characters[res_id], st['place'])}."
             st["visible_activity"] = "Settling in."
         if verbose:
             print(f"  [Opening] {st['name']:14} ({st['mood']:13}) -> {st['place']} ({res['seconds']}s)")
+            if wander:
+                print(f"  [Wander] {st['name']} -> {wander['landed']}: "
+                      + ("landed" if wander["held"] else "did not hold, stays put (" + "; ".join(wander["problems"]) + ")"))
         return st["place"]
 
     parting_gestures: list[dict] = []
@@ -1361,13 +1373,14 @@ def run_episode(
     if replaying_openings:
         return {
             "opening_order": opening_order, "parting_gestures": parting_gestures,
-            "departure_rolls": [roll for roll in dice.log if roll["kind"] != "place glimpse"],
+            "departure_rolls": [roll for roll in dice.log if roll["kind"] not in ("place glimpse", "wandering hint")],
+            "wandering_hint_rolls": [roll for roll in dice.log if roll["kind"] == "wandering hint"],
             "place_glimpse_rolls": [roll for roll in dice.log if roll["kind"] == "place glimpse"],
             "recall": embed_status, "error": opening_error,
             "residents": {
                 r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
                     "opening", "opening_resolved_place", "departure_lines", "departures_seen",
-                    "places_glimpsed") if key in st}
+                    "places_glimpsed", "wandering_hint", "opening_navigation") if key in st}
                 for r, st in resident_state.items()
             },
         }
@@ -1395,7 +1408,8 @@ def run_episode(
                 if int(r.get("closeness", 0)) >= 1 and o in core_leavers
             ]
             chosen_pl = run_opening(res_id, leavers=known_friends, allow_away=True,
-                                    departures_unnoticed=bool(core_leavers) and not known_friends)
+                                    departures_unnoticed=bool(core_leavers) and not known_friends,
+                                    drawn_toward=start_place)
             if chosen_pl == "away":
                 away_ids.append(res_id)
                 del resident_state[res_id]
@@ -1515,6 +1529,7 @@ def run_episode(
                 "neighbours": neighbours,
                 "others_here": others_here,
                 "previous_outcome": st["last_outcome"],
+                "wander_arrival": round_num == 1 and bool(st.get("wander_arrival")),
                 "room_events": place_events,
                 "holding_reaction": st["holding_reaction"],
                 "notices": [{"number": n["number"], "text": n["text"]} for n in round_notices[res_id]],
@@ -2150,6 +2165,8 @@ def run_episode(
                 "opening_origin": resident_state[r]["opening_origin"],
                 "departure_lines": resident_state[r]["departure_lines"],
                 "places_glimpsed": resident_state[r]["places_glimpsed"],
+                **({"wandering_hint": resident_state[r]["wandering_hint"]} if resident_state[r].get("wandering_hint") else {}),
+                **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"]),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
@@ -2222,6 +2239,10 @@ def _format_code_roll(r: dict) -> str:
         picks = (r.get("inputs") or {}).get("places_glimpsed") or []
         details = " ".join(f"**{item['place']}:** {item['clause']}" for item in picks)
         return f"**#{seq} · Opening place glimpse (`{who}`):** {details or '(none)'}"
+    if kind == "wandering hint":
+        inp = r.get("inputs") or {}
+        shown = f" — from **{inp.get('place')}**, beside **{inp.get('from_place')}**: {inp.get('hint')}" if outcome == "shown" else ""
+        return f"**#{seq} · Opening wandering hint (`{who}`):** chance {inp.get('chance')} among {', '.join(inp.get('eligible') or [])} → **`{outcome}`**{shown}"
     if kind == "mood":
         tired_tag = " (tired weights applied)" if r.get("note") == "tired" else ""
         return f"**#{seq} · Mood roll (`{who}`):** weighted pick from `[moods]`{tired_tag} → **`{outcome}`**"
@@ -2875,6 +2896,8 @@ def render_transcript(
         if info.get("places_glimpsed"):
             lines += ["Places glimpsed in the opening prompt", "",
                       *(item["line"] for item in info["places_glimpsed"]), ""]
+        if info.get("wandering_hint"):
+            lines += ["Wandering hint in the opening prompt", "", info["wandering_hint"]["line"], ""]
         for pg in [p for p in ep.get("parting_gestures") or [] if p.get("watcher") == r]:
             lv = pg["leaver"]
             lv_nm = (ep["residents"].get(lv) or {}).get("name", lv)

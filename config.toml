@@ -103,3 +103,14 @@ returning_thread_match_threshold = 0.75
 # Off by default: a test approach. It leaves the Inkblob with no body lines, and reaction
 # wording still sits inside kept lines on other sheets (plan 4.8).
 first_contact_sensing_only = false
+
+# Wandering at Openings (Pilot 7 A6). When a resident has a neighbouring place it does not know
+# that carries `wandering_hints` in places.toml (and lies within its body's horizon), it is shown
+# one unnamed hint on this share of nights (0.5 = 1 in 2). The hint has its own random stream.
+# A place's body zone is read from its reaches: `underwater_reach` with quality "direct" is under
+# the water; `open_water_reach` "direct", with any view of `underwater_reach`, is open water; any
+# other place is dry. A resident's horizon is the zones of the places it knows or is placed in.
+[wandering]
+hint_chance = 0.5
+underwater_reach = "deep_water"
+open_water_reach = "lake_surface"

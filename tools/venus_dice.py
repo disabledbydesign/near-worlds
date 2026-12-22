@@ -211,6 +211,11 @@ class Dice:
             ],
         }))
 
+    def record_wandering_hint(self, who: str, episode: int, roll: dict) -> None:
+        """Record the opening's wandering-hint roll (its own generator, venus_wandering.roll_hint)."""
+        self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
+                          inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
+
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
                    toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None) -> Roll:

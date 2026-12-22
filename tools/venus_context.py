@@ -30,6 +30,7 @@ import venus_memory as vm  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
 import venus_reach  # noqa: E402
+import venus_wandering  # noqa: E402
 
 REPO = config.REPO
 PROMPTS = REPO / "prompts"
@@ -1228,6 +1229,26 @@ def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, st
     return glimpses
 
 
+def _opening_wandering_hint(ctx: dict) -> dict | None:
+    """Option B: now and then one unnamed hint from a neighbouring place the resident does not know.
+
+    Rolled on its own generator (venus_wandering.roll_hint), so the night's other dice are untouched.
+    Logged in the dice record whenever a neighbour was eligible, shown or not.
+    """
+    dice = ctx["opening_dice"]
+    if dice is None:
+        return None
+    character = ctx["characters"][ctx["resident_id"]]
+    roll = venus_wandering.roll_hint(character, ctx["places_toml"], seed=dice.seed, episode=ctx["episode_num"],
+                                     resident_id=ctx["resident_id"])
+    if roll is None:
+        return None
+    dice.record_wandering_hint(ctx["resident_id"], ctx["episode_num"], roll)
+    if not roll["shown"]:
+        return None
+    return {**roll, "line": _t(ctx, "evening.wandering_hint_item", from_place=roll["from_label"], hint=roll["hint"])}
+
+
 def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     divination = ctx["divination"]
     prior_leavers = ctx.get("prior_leavers") or []
@@ -1294,6 +1315,10 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             number, _ = entries[item["canonical_place"]]
             seed_lines.append([number, number])
         source += " + seed.md §5 (place descriptions)"
+    wandering_hint = _opening_wandering_hint(ctx)
+    if wandering_hint:
+        lines.extend(["", _t(ctx, "evening.wandering_hint_heading"), wandering_hint["line"]])
+        source += " + places.toml (wandering_hints)"
 
     if ctx["resident_id"] == "anglerfish":
         ctx["withheld"].append(
@@ -1310,6 +1335,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         "prior_leavers": prior_leavers,
         "departure_lines": departure_lines,
         "places_glimpsed": glimpses,
+        "wandering_hint": wandering_hint,
         "seed_lines": seed_lines,
     }
 
@@ -1473,6 +1499,15 @@ def _resident_place_label(ctx: dict, place: str) -> str:
     return next((name for name in known if name.casefold() == str(place or "").casefold()), "an unfamiliar place")
 
 
+def _round_place_label(ctx: dict, rd: dict) -> str:
+    """The round's place; on the first round after a wander into an unknown place, the unnamed-stretch wording."""
+    label = _resident_place_label(ctx, rd["place"])
+    known = resident_map.names(ctx["characters"][ctx["resident_id"]])
+    if rd.get("wander_arrival") and not any(name.casefold() == str(rd["place"] or "").casefold() for name in known):
+        return _t(ctx, "round.where_unfamiliar")
+    return label
+
+
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     rd = ctx["round_data"]
     place = rd["place"]
@@ -1483,7 +1518,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     conditions = rd.get("conditions") or ctx.get("conditions") or []
     notices = rd.get("notices") or []
 
-    lines = [_t(ctx, "round.where", place=_resident_place_label(ctx, place))]
+    lines = [_t(ctx, "round.where", place=_round_place_label(ctx, rd))]
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -2639,6 +2674,8 @@ def assemble_context(
             body = venus_reach.withhold_topside(body, protected)
             for item in meta.get("places_glimpsed", []):
                 item["line"] = venus_reach.withhold_topside(item["line"], protected)
+            if meta.get("wandering_hint"):
+                meta["wandering_hint"]["line"] = venus_reach.withhold_topside(meta["wandering_hint"]["line"], protected)
         full_block_text = f"{heading}\n\n{body.strip()}" if heading else body.strip()
         rendered_blocks.append(RenderedBlock(
             block_id=block_id,

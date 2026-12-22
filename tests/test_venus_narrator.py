@@ -1292,3 +1292,36 @@ def test_topside_full_sensing_never_reaches_rendered_anglerfish_turns(tmp_path, 
         assert full not in notice["source_text"] and changed not in notice["source_text"]
     saved = (tmp_path / "ep" / "memory-records.jsonl").read_text(encoding="utf-8")
     assert full not in saved and changed not in saved
+
+
+def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere_new(tmp_path, monkeypatch):
+    """Pilot 7 A6: a held wander into an unknown place opens round 1 with `wander_arrival` and
+    `where_unfamiliar`; a resident who settles somewhere it knows keeps the ordinary line."""
+    places, characters = _departure_world()
+    known = set(vnarr.resident_map.names(characters["cat"]))
+    start = next(p for p in known if p in places and any(n not in known and n in places for n in places[p]["neighbours"]))
+    zones = vnarr.navigation.wandering.reachable_zones(vnarr.navigation.wandering.body_zones(characters["cat"], places))
+    landing = next(n for n in places[start]["neighbours"] if n not in known and n in places
+                   and vnarr.navigation.wandering.place_zone(places, n) in zones)
+    ledger = vnarr.vchron.default_ledger()
+    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in vnarr.CORE_RESIDENTS}
+    ledger["residents"]["cat"] = {"last_physical_place": start}
+    ep, calls, prompts, _ = _run_parting_episode(
+        tmp_path, monkeypatch, ledger=ledger, gestures={}, destinations={"cat": landing},
+        parting_reply=lambda *args: pytest.fail("No gesture was given"),
+        divination={"sky_and_weather": "Mist.", "happenings": []},
+    )
+    labels = vctx.load_block_text()["round"]
+    arrival = labels["wander_arrival"].replace("{direction}", "The Study").replace("{name}", ep["residents"]["cat"]["name"])
+    assert arrival in prompts["cat.round1"]
+    assert labels["where"].replace("{place}", labels["where_unfamiliar"]) in prompts["cat.round1"]
+    assert "You settled in at" not in prompts["cat.round1"]
+    for other in ("octopus", "inkblob"):
+        assert "You settled in at" in prompts[f"{other}.round1"]
+        assert labels["where_unfamiliar"] not in prompts[f"{other}.round1"] and arrival not in prompts[f"{other}.round1"]
+    cat = ep["residents"]["cat"]
+    assert cat["opening_resolved_place"] == landing and cat["wander_arrival"] is True
+    assert cat["opening_navigation"]["wander"] == {"landed": landing, "held": True, "problems": []}
+    nav_input = prompts["narrator.navigation.opening.cat"]
+    assert '"body_and_habitat": "' in nav_input and '"wandering_hint": ' in nav_input
+    assert "wandering_hints" not in nav_input

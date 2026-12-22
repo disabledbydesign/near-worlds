@@ -758,7 +758,9 @@ def cmd_try(args) -> int:
     nav_result = navigation.interpret_opening(
         call_navigation, resident_id=resident_id, intention=eve_reply["where_i_go"],
         resident_map=resident_map.entries(characters[resident_id], resident_id), places=places_toml,
-        current_place=origin,
+        current_place=origin, character=characters[resident_id],
+        wandering_hint=navigation.navigation_hint(next(
+            (b.meta for b in eve_prompt.blocks if b.block_id == "evening_situation"), {}).get("wandering_hint")),
     )
     _write_json(run_dir / "1-opening-navigation.json", nav_result)
     chosen_place = nav_result["resolved_place"]

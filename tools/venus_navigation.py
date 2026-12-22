@@ -5,21 +5,45 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+import venus_wandering as wandering
+
 PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "roles" / "narrator-navigation.md"
+
+# The two navigation inputs for Wandering at Openings, as Gemini named them (brief 20 §5);
+# prompts/roles/narrator-navigation.md refers to them by these names.
+WANDERING_HINT_KEY = "wandering_hint"
+BODY_AND_HABITAT_KEY = "body_and_habitat"
+
+
+def navigation_hint(evening_hint: dict | None) -> dict | None:
+    """What the private Narrator sees of a hint shown in the opening: the hint and the known place it drifted from."""
+    if not evening_hint or not evening_hint.get("hint"):
+        return None
+    return {"from_place": evening_hint["from_place"], "hint": evening_hint["hint"]}
 
 
 def interpret_opening(caller: Callable, *, resident_id: str, intention: str,
                       resident_map: list[dict], places: dict, current_place: str | None,
-                      allow_away: bool = False) -> dict[str, Any]:
+                      allow_away: bool = False, character: dict | None = None,
+                      wandering_hint: dict | None = None, drawn_toward: str | None = None) -> dict[str, Any]:
+    """Resolve an opening intention. With `character`, a landing in a place the resident does not know
+    (a wander past the edge) is checked by code; a landing that fails stays where the resident was,
+    with the reason kept in `wander` for the record. There is no retry. A place the resident's
+    whereabouts already place it in, or the friend's place a drawn-in resident is drawn toward
+    (`drawn_toward`), is an ordinary arrival, not a wander."""
     valid_places = [name for name in places if not name.startswith("_")]
     choices: list[Any] = valid_places + (["away"] if allow_away else []) + [None]
     schema = {"type": "object", "properties": {
         "resolved_place": {"type": ["string", "null"], "enum": choices},
         "reason": {"type": "string"},
     }, "required": ["resolved_place", "reason"]}
+    world_map = {k: {key: value for key, value in v.items() if key != wandering.HINTS_KEY} if isinstance(v, dict) else v
+                 for k, v in places.items() if not k.startswith("_")}
     data = {"resident": resident_id, "intention": intention, "current_place": current_place,
-            "resident_map": resident_map, "world_map": {k: v for k, v in places.items() if not k.startswith("_")},
-            "may_be_away": allow_away}
+            "resident_map": resident_map, "world_map": world_map,
+            "may_be_away": allow_away,
+            WANDERING_HINT_KEY: wandering_hint,
+            BODY_AND_HABITAT_KEY: wandering.body_and_habitat(character, places) if character is not None else None}
     messages = [{"role": "system", "content": PROMPT.read_text(encoding="utf-8")},
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False, indent=1)}]
     response = caller(f"narrator.navigation.opening.{resident_id}", messages, schema)
@@ -30,6 +54,19 @@ def interpret_opening(caller: Callable, *, resident_id: str, intention: str,
         if current_place not in valid_places:
             raise RuntimeError(f"Narrator could not determine {resident_id}'s opening place; episode held")
         result = {**result, "resolved_place": current_place}
+    landed = result["resolved_place"]
+    ordinary = {current_place, drawn_toward, "away", *(character or {}).get("whereabouts", {})}
+    if character is not None and landed not in ordinary and not wandering.is_known(character, places, landed):
+        problems = wandering.check_landing(places, landed, origin=current_place, character=character)
+        result = {**result, "wander": {"landed": landed, "held": not problems, "problems": problems}}
+        if problems:
+            if current_place not in valid_places and allow_away:
+                result["resolved_place"] = "away"
+            elif current_place not in valid_places:
+                raise RuntimeError(f"Narrator's wander landing for {resident_id} did not hold "
+                                   f"({'; '.join(problems)}) and there is no known place to stay; episode held")
+            else:
+                result["resolved_place"] = current_place
     return {**result, "intention": intention}
 
 
