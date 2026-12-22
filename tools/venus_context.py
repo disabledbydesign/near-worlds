@@ -812,6 +812,8 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     lines = ["These are the places as you know or understand them; your impressions may change."]
     for entry in known:
         lines.append(f"\n### {entry['place']}")
+        if entry.get("source") == resident_map.WANDERED_SOURCE and not entry.get("knowledge"):
+            lines.append(f"- {_t(ctx, 'places_for_resident.wandered_unmapped_note')}")
         for item in entry.get("knowledge") or []:
             if item.get("description"):
                 lines.append(f"- {item['description']}")
@@ -1206,18 +1208,16 @@ def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
     return text, "world ledger (waiting signal)", {}
 
 
-def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, str]]:
+def _opening_place_glimpses(ctx: dict, count: int = 2) -> list[dict[str, str]]:
+    """Up to `count` known places, each with one clause of its seed §5 description, shown in the resident's own words."""
     dice = ctx["opening_dice"]
     if dice is None:
         return []
 
     descriptions = seed_place_descriptions(ctx["seed_text"])
-    canonical_names = {name.casefold(): name for name in descriptions}
     valid_places = set(descriptions)
     candidates = {}
-    for place in eligible:
-        mapped = resident_map.normalize_place(place, valid_places)
-        canonical = canonical_names.get(mapped.casefold())
+    for place, canonical in resident_map.labelled_places(ctx["characters"][ctx["resident_id"]], valid_places):
         if canonical is None or canonical == ctx["opening_origin"] or canonical in candidates:
             continue
         sentences = re.split(r"(?<=[.!?])\s+", descriptions[canonical])[1:]
@@ -1228,7 +1228,7 @@ def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, st
 
     rng = random.Random(f"place glimpse:{dice.seed}:{ctx['episode_num']}:{ctx['resident_id']}")
     glimpses = []
-    for canonical in rng.sample(list(candidates), min(2, len(candidates))):
+    for canonical in rng.sample(list(candidates), min(count, len(candidates))):
         place, clauses = candidates[canonical]
         clause = rng.choice(clauses)
         glimpse = clause[0].upper() + clause[1:] + "."
@@ -1237,25 +1237,35 @@ def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, st
             "line": _t(ctx, "evening.places_glimpse_item", place=place, glimpse=glimpse),
             "canonical_place": canonical,
         })
-    dice.record_place_glimpses(ctx["resident_id"], ctx["episode_num"], glimpses)
+    dice.record_place_glimpses(ctx["resident_id"], ctx["episode_num"], glimpses, count=count)
     return glimpses
 
 
-def _opening_wandering_hint(ctx: dict) -> dict | None:
+# Familiar places glimpsed in an opening: two on most nights, one when a wandering hint is shown
+# (brief 24 §1), so the unnamed drift is not outnumbered two to one by named spots.
+GLIMPSE_COUNT = 2
+GLIMPSE_COUNT_WITH_HINT = 1
+
+
+def _roll_opening_wandering_hint(ctx: dict) -> dict | None:
     """Option B: now and then one unnamed hint from a neighbouring place the resident does not know.
 
     Rolled on its own generator (venus_wandering.roll_hint), so the night's other dice are untouched.
-    Logged in the dice record whenever a neighbour was eligible, shown or not.
+    Recorded with `_record_opening_wandering_hint` (after the glimpses, so the log keeps its order).
     """
     dice = ctx["opening_dice"]
     if dice is None:
         return None
     character = ctx["characters"][ctx["resident_id"]]
-    roll = venus_wandering.roll_hint(character, ctx["places_toml"], seed=dice.seed, episode=ctx["episode_num"],
+    return venus_wandering.roll_hint(character, ctx["places_toml"], seed=dice.seed, episode=ctx["episode_num"],
                                      resident_id=ctx["resident_id"])
+
+
+def _record_opening_wandering_hint(ctx: dict, roll: dict | None) -> dict | None:
+    """Log the roll whenever a neighbour was eligible, shown or not; the hint to show, or None."""
     if roll is None:
         return None
-    dice.record_wandering_hint(ctx["resident_id"], ctx["episode_num"], roll)
+    ctx["opening_dice"].record_wandering_hint(ctx["resident_id"], ctx["episode_num"], roll)
     if not roll["shown"]:
         return None
     return {**roll, "line": _t(ctx, "evening.wandering_hint_item", from_place=roll["from_label"], hint=roll["hint"])}
@@ -1318,7 +1328,9 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
 
     source = "divination.json (venus_message, sky_and_weather only) + opening turn order"
-    glimpses = _opening_place_glimpses(ctx, eligible)
+    hint_roll = _roll_opening_wandering_hint(ctx)
+    glimpse_count = GLIMPSE_COUNT_WITH_HINT if hint_roll and hint_roll.get("shown") else GLIMPSE_COUNT
+    glimpses = _opening_place_glimpses(ctx, glimpse_count)
     seed_lines = []
     if glimpses:
         lines.extend(["", _t(ctx, "evening.places_glimpse_heading"), *(item["line"] for item in glimpses)])
@@ -1327,7 +1339,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             number, _ = entries[item["canonical_place"]]
             seed_lines.append([number, number])
         source += " + seed.md §5 (place descriptions)"
-    wandering_hint = _opening_wandering_hint(ctx)
+    wandering_hint = _record_opening_wandering_hint(ctx, hint_roll)
     if wandering_hint:
         lines.extend(["", _t(ctx, "evening.wandering_hint_heading"), wandering_hint["line"]])
         source += " + places.toml (wandering_hints)"
@@ -1347,6 +1359,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         "prior_leavers": prior_leavers,
         "departure_lines": departure_lines,
         "places_glimpsed": glimpses,
+        "places_glimpse_count": glimpse_count,
         "wandering_hint": wandering_hint,
         "seed_lines": seed_lines,
     }
@@ -1507,8 +1520,7 @@ def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) ->
 
 def _resident_place_label(ctx: dict, place: str) -> str:
     """Do not expose a canonical location the resident has not named in their own map."""
-    known = resident_map.names(ctx["characters"][ctx["resident_id"]])
-    return next((name for name in known if name.casefold() == str(place or "").casefold()), "an unfamiliar place")
+    return resident_map.label_for(ctx["characters"][ctx["resident_id"]], place) or "an unfamiliar place"
 
 
 def _round_place_label(ctx: dict, rd: dict) -> str:

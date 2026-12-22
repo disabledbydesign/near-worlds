@@ -361,7 +361,9 @@ def test_hides_caps_next_round_and_fades_ends_happening(tmp_path, monkeypatch):
         if label == "cat.opening":
             reply = {"where_i_go": place, "my_opening": "I sit by the window."}
         elif label == "narrator.navigation.opening.cat":
-            reply = {"resolved_place": place, "reason": "The window is here."}
+            listed = schema["properties"]["fitting_places"]["items"]["enum"]
+            reply = {"pull": "The window.", "fitting_places": [place if place in listed else listed[0]],
+                     "reason": "The window is here."}
         elif label.startswith("narrator.first_contact"):
             strength = "full" if "Strength: full" in messages[-1]["content"] else "edge"
             reply = {"translations": [{"resident": "cat", "happening": "H", "strength": strength, "text": "A sound."}]}

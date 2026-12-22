@@ -87,73 +87,77 @@ def test_check_landing(character, origin, landed, problem):
         assert any(problem in p for p in problems), problems
 
 
-def _nav_caller(resolved, seen):
+def _nav_caller(fitting, seen):
     def caller(label, messages, schema):
         seen.append((label, messages, schema))
-        return {"parsed": {"resolved_place": resolved, "reason": "Followed the drift."}}
+        return {"parsed": {"pull": "Following the drift.", "fitting_places": list(fitting), "reason": "It fits."}}
     return caller
 
 
-def test_wander_landing_that_holds_moves_the_resident_and_is_logged():
+def _payload(messages):
+    return json.loads(messages[-1]["content"].split("\n\n", 1)[1])
+
+
+def test_a_wander_lands_on_a_rolled_fitting_place_and_is_logged():
     seen = []
     hint = {"from_place": "Porch", "hint": "A damp draft."}
-    result = navigation.interpret_opening(
-        _nav_caller("Woods", seen), resident_id="cat", intention="past the porch rail toward the damp draft",
-        resident_map=resident_map.entries(CAT, "cat"), places=WORLD, current_place="Porch",
-        character=CAT, wandering_hint=hint)
-    assert result["resolved_place"] == "Woods"
-    assert result["wander"] == {"landed": "Woods", "held": True, "problems": []}
+    dice = vdice.Dice(seed=5)
+    result = navigation.resolve_opening(
+        _nav_caller(["Woods"], seen), dice, resident_id="cat", character=CAT, places=WORLD,
+        current_place="Porch", where_i_go="past the porch rail toward the damp draft",
+        opening_or_action="I follow the draft.", wandering_hint=hint)
+    assert result["resolved_place"] == "Woods" and result["how"] == "wander"
+    assert result["wander"]["landed"] == "Woods" and result["wander"]["new_to_resident"] is True
+    assert dice.log[-1]["kind"] == "wander landing" and dice.log[-1]["outcome"] == "Woods"
     _, messages, _ = seen[0]
     assert messages[0]["content"] == navigation.PROMPT.read_text(encoding="utf-8")
-    data = json.loads(messages[1]["content"])
+    data = _payload(messages)
     assert data[navigation.WANDERING_HINT_KEY] == hint
     assert data[navigation.BODY_AND_HABITAT_KEY] == "dry-footed"
-    assert all(wandering.HINTS_KEY not in info for info in data["world_map"].values())
+    assert data["opening_or_action"] == "I follow the draft."
+    assert all(wandering.HINTS_KEY not in info for info in data[navigation.REACHABLE_KEY])
 
 
-@pytest.mark.parametrize(("character", "origin", "landed"), [
-    (CAT, "Porch", "Creek"),      # not adjacent
-    (CAT, "Surface", "Deep"),     # habitat-wrong
+@pytest.mark.parametrize(("character", "origin", "outside"), [
+    (CAT, "Porch", "Creek"),      # two steps past the edge: never listed
+    (CAT, "Surface", "Deep"),     # beyond a dry-footed body: never listed
 ])
-def test_wander_landing_that_fails_leaves_the_resident_where_they_are(character, origin, landed):
+def test_places_beyond_reach_are_never_offered(character, origin, outside):
     seen = []
-    result = navigation.interpret_opening(
-        _nav_caller(landed, seen), resident_id="cat", intention="somewhere past the edge",
-        resident_map=resident_map.entries(character, "cat"), places=WORLD, current_place=origin, character=character)
-    assert result["resolved_place"] == origin
-    assert result["wander"]["landed"] == landed and result["wander"]["held"] is False and result["wander"]["problems"]
-    assert len(seen) == 1  # no retry
+    result = navigation.resolve_opening(
+        _nav_caller(["Woods"], seen), vdice.Dice(seed=1), resident_id="cat", character=character, places=WORLD,
+        current_place=origin, where_i_go="somewhere past the edge")
+    assert outside not in seen[0][2]["properties"]["fitting_places"]["items"]["enum"]
+    assert result["resolved_place"] == "Woods"
 
 
-def test_failed_wander_without_a_place_to_stay_is_away_or_held():
-    caller = _nav_caller("Creek", [])
-    common = dict(resident_id="cat", intention="past the edge", resident_map=[], places=WORLD,
-                  current_place=None, character=CAT)
-    assert navigation.interpret_opening(caller, allow_away=True, **common)["resolved_place"] == "away"
-    with pytest.raises(RuntimeError, match="episode held"):
-        navigation.interpret_opening(caller, **common)
+def test_a_first_night_wander_with_no_starting_place_still_lands():
+    dice = vdice.Dice(seed=2)
+    result = navigation.resolve_opening(_nav_caller(["Woods", "Cave"], []), dice, resident_id="cat", character=CAT,
+                                        places=WORLD, current_place=None, where_i_go="past the edge")
+    assert result["resolved_place"] in {"Woods", "Cave"}
+    assert navigation.resolve_opening(_nav_caller(["away"], []), dice, resident_id="cat", character=CAT,
+                                      places=WORLD, current_place=None, where_i_go="past the edge",
+                                      may_be_away=True)["resolved_place"] == "away"
 
 
-def test_known_places_drawn_in_places_and_legacy_callers_are_not_wanders():
+def test_known_places_and_drawn_in_places_are_not_new_places():
     seen = []
-    known = navigation.interpret_opening(_nav_caller("Dock", seen), resident_id="cat", intention="the dock",
-                                         resident_map=[], places=WORLD, current_place="Porch", character=CAT)
-    assert "wander" not in known
-    drawn = navigation.interpret_opening(_nav_caller("Creek", seen), resident_id="cat", intention="to my friend",
-                                         resident_map=[], places=WORLD, current_place=None, allow_away=True,
-                                         character=CAT, drawn_toward="Creek")
-    assert drawn["resolved_place"] == "Creek" and "wander" not in drawn
-    legacy = navigation.interpret_opening(_nav_caller("Creek", seen), resident_id="cat", intention="x",
-                                          resident_map=[], places=WORLD, current_place="Porch")
-    assert legacy["resolved_place"] == "Creek" and "wander" not in legacy
-    data = json.loads(seen[-1][1][1]["content"])
-    assert data[navigation.WANDERING_HINT_KEY] is None and data[navigation.BODY_AND_HABITAT_KEY] is None
+    known = navigation.resolve_opening(_nav_caller(["Woods"], seen), vdice.Dice(seed=1), resident_id="cat",
+                                       character=CAT, places=WORLD, current_place="Porch", where_i_go="the dock")
+    assert known == {"intention": "the dock", "how": "known place", "resolved_place": "Dock"} and not seen
+    drawn = navigation.resolve_opening(_nav_caller(["Creek"], seen), vdice.Dice(seed=1), resident_id="cat",
+                                       character=CAT, places=WORLD, current_place=None, may_be_away=True,
+                                       where_i_go="to my friend", drawn_toward="Creek")
+    assert drawn["resolved_place"] == "Creek" and drawn["wander"]["new_to_resident"] is False
+    assert "Creek" in seen[-1][2]["properties"]["fitting_places"]["items"]["enum"]
 
 
-def test_navigation_prompt_names_both_inputs_and_offers_wandering():
+def test_navigation_prompt_names_its_inputs_and_offers_wandering():
     text = navigation.PROMPT.read_text(encoding="utf-8")
-    assert f"`{navigation.WANDERING_HINT_KEY}`" in text and f"`{navigation.BODY_AND_HABITAT_KEY}`" in text
-    assert "wanders past the edge" in text
+    for key in (navigation.WANDERING_HINT_KEY, navigation.REACHABLE_KEY, "fitting_places", "pull", "may_be_away"):
+        assert f"`{key}`" in text
+    assert "wander" in text
 
 
 def test_hint_candidates_stay_inside_the_body_horizon():
@@ -231,11 +235,31 @@ def test_hint_roll_leaves_the_nights_other_dice_unchanged(monkeypatch):
     without = vdice.Dice(seed=23)
     _opening(characters, without)
     assert with_hint.rng.getstate() == without.rng.getstate()
-    strip = lambda log: [{k: v for k, v in r.items() if k != "seq"} for r in log if r["kind"] != "wandering hint"]
+    skip = ("wandering hint", "place glimpse")
+    strip = lambda log: [{k: v for k, v in r.items() if k != "seq"} for r in log if r["kind"] not in skip]
     assert strip(with_hint.log) == strip(without.log)
     hint_rolls = [r for r in with_hint.log if r["kind"] == "wandering hint"]
     if hint_rolls:
         assert hint_rolls[0]["outcome"] == "shown" and hint_rolls[0]["who"] == "cat"
+
+
+def test_a_hint_night_shows_one_familiar_glimpse_instead_of_two(monkeypatch):
+    """Brief 24 §1: with a wandering hint shown, one `places_glimpsed` entry; other nights, two."""
+    _, characters, places = _standin()
+    if not any(info.get("wandering_hints") for info in places.values() if isinstance(info, dict)):
+        pytest.skip("this world's places.toml carries no wandering_hints")
+    counts = {}
+    for chance in (1, 0):
+        monkeypatch.setattr(wandering, "settings", lambda chance=chance: {**CFG, "hint_chance": chance})
+        dice = vdice.Dice(seed=23)
+        meta = _evening_meta(_opening(characters, dice))
+        counts[chance] = (meta["places_glimpse_count"], bool(meta["wandering_hint"]))
+        assert len(meta["places_glimpsed"]) <= meta["places_glimpse_count"]
+        glimpse_roll = next(r for r in dice.log if r["kind"] == "place glimpse")
+        assert glimpse_roll["inputs"]["count"] == meta["places_glimpse_count"]
+        kinds = [r["kind"] for r in dice.log]
+        assert kinds.index("place glimpse") < kinds.index("wandering hint")
+    assert counts == {1: (1, True), 0: (2, False)}
 
 
 def test_resident_evening_prompt_is_the_one_the_opening_loads():
@@ -279,6 +303,6 @@ def test_a_discovered_place_joins_the_map_and_stops_being_a_wander():
     after = {"world": {"known_places": updated}}
     assert wandering.is_known(after, WORLD, "Woods")
     assert ("Porch", "Woods") not in wandering.hint_candidates(after, WORLD)
-    result = navigation.interpret_opening(_nav_caller("Woods", []), resident_id="cat", intention="the woods",
-                                          resident_map=updated, places=WORLD, current_place="Porch", character=after)
-    assert "wander" not in result
+    result = navigation.resolve_opening(_nav_caller(["Cave"], []), vdice.Dice(seed=1), resident_id="cat",
+                                        character=after, places=WORLD, current_place="Porch", where_i_go="Woods")
+    assert result["how"] == "known place" and result["resolved_place"] == "Woods"

@@ -755,12 +755,12 @@ def cmd_try(args) -> int:
     def call_navigation(label: str, nav_messages: list[dict], schema: dict) -> dict:
         response = vc.call_ollama(args.model, nav_messages, args.num_ctx, args.temperature, args.think, schema=schema)
         return {"parsed": json.loads(response.get("message", {}).get("content", "")), "seconds": 0}
-    nav_result = navigation.interpret_opening(
-        call_navigation, resident_id=resident_id, intention=eve_reply["where_i_go"],
-        resident_map=resident_map.entries(characters[resident_id], resident_id), places=places_toml,
-        current_place=origin, character=characters[resident_id],
+    nav_result = navigation.resolve_opening(
+        call_navigation, dice, resident_id=resident_id, character=characters[resident_id], places=places_toml,
+        current_place=origin, where_i_go=eve_reply["where_i_go"], opening_or_action=eve_reply.get("my_opening"),
         wandering_hint=navigation.navigation_hint(next(
             (b.meta for b in eve_prompt.blocks if b.block_id == "evening_situation"), {}).get("wandering_hint")),
+        descriptions=vctx.seed_place_descriptions(seed_text), resident_name=cast[resident_id]["name"],
     )
     _write_json(run_dir / "1-opening-navigation.json", nav_result)
     chosen_place = nav_result["resolved_place"]
