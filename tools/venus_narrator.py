@@ -808,7 +808,7 @@ def seen_departures(
 
 def _sensed_places(happening: dict, places: dict, *, vantage=None) -> dict:
     return {sense["from"]: sense for sense in vreach.expand_sensing(
-        happening.get("how_it_can_be_sensed") or [], places, vantage=vantage)}
+        happening.get("how_it_can_be_sensed") or [], places, vantage=vantage, home=happening.get("where"))}
 
 
 def _compact_sensing(happening: dict) -> dict:
@@ -1473,7 +1473,8 @@ def run_episode(
                 place = resident_state[rid]["place"]
                 sense = _sensed_places(h, places_toml, vantage=vantage).get(place)
                 if sense:
-                    edge_only = h.get("edge_only") or place in vreach.edge_only_places(h.get("how_it_can_be_sensed") or [], places_toml)
+                    edge_only = h.get("edge_only") or place in vreach.edge_only_places(
+                        h.get("how_it_can_be_sensed") or [], places_toml, h.get("where"))
                     sample_catches.append({"resident": rid, "place": place, "happening": h["name"],
                                            "strength": "edge" if edge_only else "full",
                                            "text": sense["edge"] if h.get("edge_only") else sense["what"]})
@@ -1715,7 +1716,7 @@ def run_episode(
             h["name"]: (
                 {place: sense for place, sense in _sensed_places(h, places_toml, vantage=vantage).items()
                  if sense.get("what") or sense.get("edge")},
-                vreach.edge_only_places(h.get("how_it_can_be_sensed") or [], places_toml),
+                vreach.edge_only_places(h.get("how_it_can_be_sensed") or [], places_toml, h.get("where")),
             )
             for h in active_happenings
         }

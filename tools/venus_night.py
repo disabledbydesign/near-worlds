@@ -632,8 +632,9 @@ def roll_catching_for_place(
         h_name = h.get("name", "unnamed happening")
         entries = [{**s, "from": s["from"] if s["from"] in reaches else _normalize_place(s["from"], valid)}
                    for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) and s.get("from")]
-        sensed_by_place = {s["from"]: s for s in vreach.expand_sensing(entries, places_toml, vantage=vantage)}
-        edge_places = vreach.edge_only_places(entries, places_toml)
+        home = _normalize_place(h["where"], valid) if h.get("where") else None
+        sensed_by_place = {s["from"]: s for s in vreach.expand_sensing(entries, places_toml, vantage=vantage, home=home)}
+        edge_places = vreach.edge_only_places(entries, places_toml, home)
         if place in sensed_by_place:
             r = dice.catch(resident_id, keen_on=keen_on, from_neighbour=False, conditions=conditions, what=h_name)
             entry = sensed_by_place[place]

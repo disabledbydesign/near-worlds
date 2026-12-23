@@ -6,11 +6,14 @@ import tomllib
 from pathlib import Path
 
 QUALITIES = frozenset({"direct", "through_window", "in_gaps", "distant", "looking_down", "from_below", "refracted"})
-EDGE_ONLY_QUALITIES = frozenset({"from_below", "refracted"})
+EDGE_ONLY_QUALITIES = frozenset({"from_below", "refracted", "carried"})
+# Scents and sounds that travel: away from the place a happening lives in, only its edge arrives, so one
+# happening does not fill every woodland place alike. What is seen (sky, lake light) still carries whole.
+CARRYING_REACHES = frozenset({"woodland_air", "freshwater"})
 
 
-def _sensing_sources(entries: list[dict], places: dict) -> dict:
-    """Choose the compact source and vantage for each place, in stable order."""
+def _sensing_sources(entries: list[dict], places: dict, home: str | None = None) -> dict:
+    """Choose the compact source and vantage for each place, in stable order. `home` is where the happening lives."""
     reaches = places.get("_reaches", {})
     sources = {}
     explicit = {}
@@ -28,6 +31,8 @@ def _sensing_sources(entries: list[dict], places: dict) -> dict:
                     if reach["id"] != origin:
                         continue
                     quality = reach["quality"]
+                    if origin in CARRYING_REACHES and home in places and place != home:
+                        quality = "carried"
                     if quality == "direct" or sources.get(place, (None, None))[1] != "direct":
                         sources[place] = (entry, quality)
         elif origin in places and not origin.startswith("_"):
@@ -36,10 +41,10 @@ def _sensing_sources(entries: list[dict], places: dict) -> dict:
 
 
 def expand_sensing(entries: list[dict], places: dict, *,
-                   vantage: dict[str, str] | None = None) -> list[dict]:
+                   vantage: dict[str, str] | None = None, home: str | None = None) -> list[dict]:
     """Resolve compact sensing to one concrete cue per place."""
     expanded = []
-    for place, (entry, quality) in _sensing_sources(entries, places).items():
+    for place, (entry, quality) in _sensing_sources(entries, places, home).items():
         edge = entry.get("edge", "")
         what = edge if quality in EDGE_ONLY_QUALITIES else entry.get("what", "")
         if quality != "direct" and vantage and quality in vantage:
@@ -48,8 +53,8 @@ def expand_sensing(entries: list[dict], places: dict, *,
     return expanded
 
 
-def edge_only_places(entries: list[dict], places: dict) -> set[str]:
-    return {place for place, (_, quality) in _sensing_sources(entries, places).items()
+def edge_only_places(entries: list[dict], places: dict, home: str | None = None) -> set[str]:
+    return {place for place, (_, quality) in _sensing_sources(entries, places, home).items()
             if quality in EDGE_ONLY_QUALITIES}
 
 
