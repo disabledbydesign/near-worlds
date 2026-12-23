@@ -698,7 +698,7 @@ def match_cards(cards: list, expected: list) -> tuple[list, list]:
 
 # ---------- the run ----------
 
-def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), num_ctx: int = 32768,
+def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), num_ctx: int = 65536,
               seed: int | None = None, settings: dict | None = None, embedder=None, domains: list | None = None,
               handle: str | None = None) -> dict:
     """The three calls for one day. `caller(messages, schema)` returns an Ollama-style response.
@@ -921,7 +921,7 @@ def main(argv=None) -> int:
     parser.add_argument("--day", help="YYYY-MM-DD")
     parser.add_argument("--record", type=Path, help="step-1 record.json (default: the latest)")
     parser.add_argument("--model", default="gemma4:26b")
-    parser.add_argument("--num-ctx", type=int, default=32768)
+    parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.7)
     parser.add_argument("--think", action="store_true", help="let the model reason before answering")
     parser.add_argument("--seed", type=int, help="seed for the domain dice (default: a fresh one, recorded)")
