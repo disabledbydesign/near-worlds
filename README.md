@@ -13,6 +13,8 @@ The residents' worlds draw on Donna Haraway's *Situated Knowledges* and Eduardo 
 
 ## Next (start here)
 
+**Include in the next build (owner, 2026-12-22):** long model runs must save each reply and continue after being stopped. Several scripts lose or delete work today. See [docs/save-and-resume-plan.md](docs/save-and-resume-plan.md).
+
 Read the [episode workflow](docs/story-machinery.md#episode-workflow) and the current seed in the private world repository. The [first writing test](docs/story-machinery.md#first-writing-test) pairs a narrator assignment with the exact world material it receives and shows the proposed opening for review.
 
 To review the saved Pilot 5 episodes, run `python tools/review_pilot.py --open` from this folder. The reader opens a local HTML file in the ignored pilot archive. It includes transcripts, filters, and links to the model inputs and excerpts that were saved. Run the same command after the archive changes. For a browser preview in Codex, run `python tools/review_pilot.py --serve` and open the local URL it prints.

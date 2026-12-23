@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import contextlib
 import datetime as dt
 import json
 import random
@@ -306,6 +307,35 @@ MAX_OUTPUT_TOKENS = 12288
 MAX_LENGTH_RETRIES = 2
 
 
+_RUN = None  # the saved-reply run while a script is inside resumable()
+
+
+@contextlib.contextmanager
+def resumable():
+    """Save each model reply as it arrives, so rerunning the same command after a halt reuses them.
+
+    Uses venus's shared test_outputs helper and does nothing on machines without it. The saved copies
+    are deleted when the block ends normally, so a finished trial is never reused."""
+    global _RUN
+    folder = Path.home() / "local-test-tools"
+    if not (folder / "test_outputs.py").is_file():
+        yield
+        return
+    sys.path.append(str(folder))
+    import test_outputs
+    with test_outputs.session("ak980-pet") as run:
+        _RUN = run
+        try:
+            yield
+        finally:
+            _RUN = None
+
+
+def keep(label: str, make):
+    """A value such as a fresh dice seed that a rerun has to get back unchanged."""
+    return make() if _RUN is None else _RUN.call({"keep": label}, make)
+
+
 def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, think: bool,
                 host: str = "http://127.0.0.1:11434", schema: dict | None = None) -> dict:
     body = {"model": model, "messages": messages, "format": schema or "json", "stream": False, "think": think,
@@ -313,6 +343,12 @@ def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, th
             "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS}}
     request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
+    if _RUN is None:
+        return _send(request)
+    return _RUN.call({"host": host, "body": body}, lambda: _send(request))
+
+
+def _send(request) -> dict:
     for attempt in range(MAX_LENGTH_RETRIES + 1):
         with urllib.request.urlopen(request, timeout=3600) as response:
             result = json.loads(response.read().decode("utf-8"))
@@ -940,7 +976,7 @@ def main(argv=None) -> int:
     (run_dir / INPUT_FILE).write_text(model_input_text(messages), encoding="utf-8")
     (data / "input.json").write_text(json.dumps({"record": str(record_path.relative_to(REPO)), **packet},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
-    seed = random.SystemRandom().randrange(1, 2**31) if args.seed is None else args.seed
+    seed = keep("dice_seed", lambda: random.SystemRandom().randrange(1, 2**31)) if args.seed is None else args.seed
     (data / "run.json").write_text(json.dumps({"model": args.model, "num_ctx": args.num_ctx, "temperature": args.temperature,
                                                "think": args.think, "seed": seed}, ensure_ascii=False, indent=1),
                                    encoding="utf-8")
@@ -963,4 +999,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with resumable():
+        sys.exit(main())
