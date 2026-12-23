@@ -331,7 +331,7 @@ def main(argv=None) -> int:
     parser.add_argument("--waiting", help="things-in-motion.json from an earlier night")
     parser.add_argument("--seed", type=int, help="seed for the dice, to repeat a set of rolls")
     parser.add_argument("--model", default="gemma4:26b")
-    parser.add_argument("--num-ctx", type=int, default=32768)
+    parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--think", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="roll and build the first inputs, call no model")
