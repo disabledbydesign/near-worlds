@@ -82,3 +82,14 @@ Two tries of the place step, then one each for the Cat and the Octopus (`probe-c
 - **Their senses do not:** both repeat the place's own phrases (the percussion of dripping and rattling, slick surfaces, geometries that fracture and dissolve), although the prompt says the senses are only what the place gives off.
 - **The short field** also copied the place's sentences for the Cat.
 - **Literalism check:** the first guess was a rainforest before and after the rewrite. The yes/no question said yes to every guess.
+
+## The rest of the wording, and the senses left out (2026-12-23)
+
+One try each (`probe-chain-3/`, `probe-night/`, `probe-nosense/`).
+- **A line asking Gemma to build what is there out of the place's sensations** did not stop the copying. Both residents still had the percussion of dripping and the fleeting geometries, and lungs came back.
+- **Leaving out `how_it_is_sensed` did.** The Octopus tasted "the metallic tang of old water, the musk of soft rot"; the Cat heard small things scuttle "with a slow, wet friction". No lungs in any of the four. Some words still come from step 1 ("vessel").
+- **The Study, for the Cat at home** (with the senses in) read as lived in: drafts, old paper, the seedling, the Octopus settling. It also described the room fairly literally.
+- **Cards on the glasshouse:** *borrowed presence* gave it the absent Octopus's weight. *Reversal* had the place sample the Octopus and take them in, which is only part of the way to a reversal.
+- **The rug and the Octopus:** the comic mishap was not comic with the senses in; without them it was "a dry, feline joke", a hollow that stalls the arms.
+- **Voice:** some replies slid into "you", so the prompt now asks for the resident's name (not tested).
+- **Acting on a comparison, only things they met:** 13 yes out of 49, over 14 inputs. All three wanted ones were there, and the pebble and the grain of sand were a no. Weak ones remain (tapping back at a click).
