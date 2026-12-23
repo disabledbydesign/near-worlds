@@ -6,7 +6,19 @@
   - `what_reaches_it`: short phrase from the resident's action naming how their body physically touches, crosses, or settles onto that spot.
   - `moves_alike`: `true` only if, right at that spot, this resident's body is moving, settling, or taking shape as the other creature does there (such as swaying as they sway, settling as they settle, matching their rhythm, or holding their shape)—otherwise `false` (being close to them, watching nearby, or simply crossing the spot is `false`).
 - `inkblob_holds_shape`: `true` only if the Inkblob's own action and movement this round genuinely show their body holding the shape they named ("{shape}")—truly taking on the form of another resident or some other thing rather than merely lingering nearby, looking on, letting the outline dissolve right away, or staying in their own ink; otherwise `false`.
-- `comparisons_acted_on`: array (empty `[]` if none—and `[]` is usual for most rounds). Read the residents' replies from this round and `### Last round's exchange replies` above, and list only similes or comparisons a resident either physically acted on as though they were really so, or came back to again. Leave out any a resident used once and moved past. Each object has the fields in exact order:
+- `comparisons_returned`: array with **one entry for every numbered pair** under `### Earlier comparisons paired with tonight's readings`, in order. Most pairs share a subject without returning to the same likeness; read the earlier comparison beside that resident's paired reading now and answer each pair with these fields in exact order:
+  - `pair_number`: the 1-based number of that pair.
+  - `resident`: resident slug (copied exactly from that pair).
+  - `new_likeness`: a few plain words naming what (if anything) the paired reading now likens the moment to, or `null` if that reading makes no likeness at all.
+  - `answer`: one of `"only_same_subject"`, `"neither"`, or `"same_likeness"`:
+    - `"only_same_subject"` — the usual case when both readings speak of the same moment, place, or happening (or share a stray word), yet use a different likeness or none at all.
+    - `"neither"` — the paired reading speaks of something else altogether and does not bring back the earlier likeness.
+    - `"same_likeness"` — only when `new_likeness` genuinely returns to the same image or likened thing as the earlier comparison (even in fresh words).
+- `passing_comparisons`: array (empty `[]` if none). Read the residents' replies from this round and `### Last round's exchange replies` above. Set aside here any simile or comparison a resident used only as a way of describing what they met, where their body simply answered the plain moment as usual—leaving out any likeness marked `"same_likeness"` in `comparisons_returned`. Exact field order:
   - `resident`: resident slug (copied exactly).
-  - `what_they_did`: short plain phrase saying how they physically acted on the comparison as though it were so, or where they came back to it.
-  - `comparison`: a few plain words naming what they likened it to—fresh and plain, not a quotation from their reply.
+  - `comparison`: a few plain words naming the likened thing or state.
+- `comparisons_kept`: array (empty `[]` if none—and `[]` is usual for most rounds). List here only a genuine likeness **not** already in `passing_comparisons` where the resident's body **physically acted on the likened thing itself** as though it were really so (a likeness marked `"same_likeness"` in `comparisons_returned` may also appear here if their body physically acted on it this round). Exact field order:
+  - `resident`: resident slug (copied exactly).
+  - `comparison`: a few plain words naming the other thing or state they likened it to—an actual likeness, not the plain thing itself.
+  - `what_they_did`: short plain phrase naming what their body physically did this round.
+  - `what_needed_the_likeness`: a few plain words naming what in that bodily act makes sense only for the likened thing itself and would not have happened the same way for the plain moment alone.
