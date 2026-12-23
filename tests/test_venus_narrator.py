@@ -13,6 +13,17 @@ import venus_narrator as vnarr  # noqa: E402
 import venus_night as vn  # noqa: E402
 
 
+def navigation_reply(schema, want):
+    """A wander reply in brief 24's shape: `want` when the call lists it, else the first listed place."""
+    enum = schema["properties"]["fitting_places"]["items"]["enum"]
+    return {"pull": "A quiet drift.", "fitting_places": [want if want in enum else enum[0]], "reason": "It fits."}
+
+
+def navigation_payload(messages):
+    """The JSON the navigation call sends after its lead-in line."""
+    return json.loads(messages[-1]["content"].split("\n\n", 1)[1])
+
+
 def first_contact_stub(messages):
     chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\nHappening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
     return {"parsed": {"translations": [{"resident": r, "happening": h, "strength": s, "text": f"TRANSLATION_{r.upper()}"} for r, h, s in chunks]}, "raw": {}, "seconds": 0.1}
@@ -119,8 +130,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
             resident = label.rsplit(".", 1)[-1]
-            place = "The Deep" if resident == "anglerfish" else ("The Water's Surface" if resident == "jellyfish" else "The Study")
-            return {"parsed": {"resolved_place": place, "reason": "The intention leads here."}, "raw": {}, "seconds": 0.1}
+            place = {"anglerfish": "The Deep", "jellyfish": "The Water's Surface", "axolotl": "The Dock"}.get(resident, "The Study")
+            return {"parsed": navigation_reply(schema, place), "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             assert "enum" not in schema["properties"]["where_i_go"]
             chosen = "The Study windowsill"
@@ -892,10 +903,15 @@ def _known_origin_ledger():
     return ledger
 
 
+WANDER_WORDS = "past the edge after a cool damp draft"
+
+
 def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, missed_by=None, ledger=None,
                          destinations=None, supporting=False, divination=None):
     """One-round core-only episode with stubbed callers. `gestures` maps resident -> parting_gesture;
-    `parting_reply(leaver, watcher)` returns the parsed parting reply; `missed_by` misses every departure."""
+    `parting_reply(leaver, watcher)` returns the parsed parting reply; `missed_by` misses every departure.
+    A resident in `destinations` wanders (WANDER_WORDS) and the navigation stub names its destination;
+    every other resident names The Study, which code matches itself when it is known."""
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if missed_by:
         original_seen = vnarr.seen_departures
@@ -929,12 +945,13 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
             return first_contact_stub(messages)
         if label.startswith("narrator.navigation.opening."):
             resident = label.rsplit(".", 1)[-1]
-            return {"parsed": {"resolved_place": (destinations or {}).get(resident, "The Study"), "reason": "Here."},
+            return {"parsed": navigation_reply(schema, (destinations or {}).get(resident, "The Study")),
                     "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             assert schema["properties"]["parting_gesture"] == {"type": ["string", "null"]}
             r = label.split(".")[0]
-            return {"parsed": {"where_i_go": "The Study", "my_opening": "I settle in.", "parting_gesture": gestures.get(r)},
+            where = WANDER_WORDS if r in (destinations or {}) else "The Study"
+            return {"parsed": {"where_i_go": where, "my_opening": "I settle in.", "parting_gesture": gestures.get(r)},
                     "raw": {}, "seconds": 0.1}
         if ".round" in label:
             n = schema["properties"]["notices"].get("minItems", 0)
@@ -1255,7 +1272,7 @@ def test_topside_full_sensing_never_reaches_rendered_anglerfish_turns(tmp_path, 
         elif label == "anglerfish.opening":
             reply = {"where_i_go": deep, "my_opening": "I settle."}
         elif label.startswith("narrator.navigation.opening"):
-            reply = {"resolved_place": deep, "reason": "Here."}
+            reply = navigation_reply(schema, deep)
         elif label.startswith("anglerfish.round"):
             reply = {"notices": [], "what_i_do": "I wait.", "move_to": None, "meanwhile": "Waiting."}
         elif label.startswith("narrator.judge"):
@@ -1312,7 +1329,7 @@ def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere
         divination={"sky_and_weather": "Mist.", "happenings": []},
     )
     labels = vctx.load_block_text()["round"]
-    arrival = labels["wander_arrival"].replace("{direction}", "The Study").replace("{name}", ep["residents"]["cat"]["name"])
+    arrival = labels["wander_arrival"].replace("{direction}", WANDER_WORDS).replace("{name}", ep["residents"]["cat"]["name"])
     assert arrival in prompts["cat.round1"]
     assert labels["where"].replace("{place}", labels["where_unfamiliar"]) in prompts["cat.round1"]
     assert "You settled in at" not in prompts["cat.round1"]
@@ -1321,7 +1338,16 @@ def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere
         assert labels["where_unfamiliar"] not in prompts[f"{other}.round1"] and arrival not in prompts[f"{other}.round1"]
     cat = ep["residents"]["cat"]
     assert cat["opening_resolved_place"] == landing and cat["wander_arrival"] is True
-    assert cat["opening_navigation"]["wander"] == {"landed": landing, "held": True, "problems": []}
+    wander = cat["opening_navigation"]["wander"]
+    assert wander["landed"] == landing and wander["fitting_places"] == [landing] and wander["new_to_resident"] is True
+    assert landing in wander["reachable_places"] and wander["roll"]["kind"] == "wander landing"
+    # Decision 5: the place joins the cat's own map under its own words; the link stays private.
+    assert [(w["place"], w["canonical_place"]) for w in cat["wandered_places"]] == [(WANDER_WORDS, landing)]
+    assert labels["where"].replace("{place}", WANDER_WORDS) not in prompts["cat.round1"]
     nav_input = prompts["narrator.navigation.opening.cat"]
+    # Brief 32: the Narrator is told where the others are, and no resident ever is.
+    others = {r["resident"]: r for r in json.loads(nav_input[nav_input.index("\n\n{") + 2:])["others_tonight"]}
+    assert {"octopus", "inkblob"} <= set(others) and "cat" not in others
+    assert not any("actual_place" in text for label, text in prompts.items() if not label.startswith("narrator.navigation"))
     assert '"body_and_habitat": "' in nav_input and '"wandering_hint": ' in nav_input
     assert "wandering_hints" not in nav_input

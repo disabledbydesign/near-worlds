@@ -58,38 +58,26 @@ def test_model_input_holds_seed_reading_and_no_placeholders():
 
 
 def test_checks_pass_on_a_clean_output():
-    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
-    checks = vd.check(READING, good_output(), {"prompt_eval_count": 100, "done_reason": "stop"}, 32768, terms)
+    checks = vd.check(READING, good_output(), {"prompt_eval_count": 100, "done_reason": "stop"}, 32768)
     assert checks["problems"] == []
     assert checks["currents_not_carried"] == ["Scattered gathering"]
 
 
-def test_checks_catch_leaks_numbers_and_unknown_currents():
-    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
-    assert {"Harbour", "College", "Obsidian", "CV", "Alex"} <= terms and "Venus" not in terms
+def test_checks_catch_numbers_and_unknown_currents():
     out = good_output()
-    out["venus_message"] = "Alex's Obsidian light at 11:30."
+    out["venus_message"] = "A light at 11:30."
     out["happenings"] = out["happenings"][:1] + [dict(out["happenings"][0], carries=["Invented current"])]
-    checks = vd.check(READING, out, {"prompt_eval_count": 100, "done_reason": "length"}, 32768, terms)
-    assert checks["possible_leaks"] == [{"in": "venus_message", "terms": ["Alex", "Obsidian"]}]
+    checks = vd.check(READING, out, {"prompt_eval_count": 100, "done_reason": "length"}, 32768)
     assert checks["times_or_numbers"] == ["venus_message"]
     assert checks["unknown_currents_carried"] == ["Invented current"]
-    assert {"possible_leaks", "times_or_numbers", "unknown_currents_carried", "did_not_finish_normally"} <= set(checks["problems"])
+    assert {"times_or_numbers", "unknown_currents_carried", "did_not_finish_normally"} <= set(checks["problems"])
 
 
 def test_too_few_happenings_is_a_problem():
     out = good_output()
     out["happenings"] = out["happenings"][:1]
-    checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768, set())
+    checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768)
     assert "happening_count" in checks["problems"]
-
-
-def test_woven_strands_are_checked_for_leaks():
-    terms = vd.reading_terms(PACKET, SEED_LINE, "Alex")
-    out = good_output()
-    out["happenings"] = [dict(out["happenings"][0], name="y", woven_into_the_currents="The weight of the CV margins.")] + out["happenings"][1:]
-    checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768, terms)
-    assert checks["possible_leaks"] == [{"in": "happening: y", "terms": ["CV"]}]
 
 
 def test_happening_fields_put_the_day_and_the_world_before_the_scene():
@@ -110,7 +98,7 @@ def test_places_come_from_the_seed_and_bound_the_senses():
 def test_a_happening_sensed_from_nowhere_is_a_problem():
     out = good_output()
     out["happenings"] = out["happenings"][:1] + [dict(out["happenings"][0], name="z", how_it_can_be_sensed=[])]
-    checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768, set())
+    checks = vd.check(READING, out, {"prompt_eval_count": 1, "done_reason": "stop"}, 32768)
     assert checks["sensed_from_nowhere"] == ["z"] and "sensed_from_nowhere" in checks["problems"]
 
 
@@ -305,7 +293,7 @@ def test_sensing_schema_and_placeholder_stripping_leave_compact_reaches():
         *({"happening": "Flash", **row} for row in [*empty_what, *empty_edge]),
         {"happening": "Empty", **both},
     ]
-    checks = vd.check({}, output, {"done_reason": "stop"}, 1000, set(), expected_count=3)
+    checks = vd.check({}, output, {"done_reason": "stop"}, 1000, expected_count=3)
     assert checks["sensed_from_nowhere"] == ["Empty"]
     assert checks["problems"] == ["sensed_from_nowhere"]
 
@@ -328,7 +316,7 @@ def test_recent_starting_places_reads_only_recent_world_episodes(tmp_path):
 
 
 def test_missed_rolled_places_are_informational():
-    checks = vd.check(READING, good_output(), {"done_reason": "stop"}, 32768, set(),
+    checks = vd.check(READING, good_output(), {"done_reason": "stop"}, 32768,
                       rolled_places=["Porch", "Shore"])
     assert checks["rolled_places"] == {"rolled": ["Porch", "Shore"], "matched": ["Shore"], "missed": ["Porch"]}
     assert checks["problems"] == []
@@ -353,13 +341,6 @@ def test_cli_dry_run_logs_sky_and_starting_places(tmp_path, monkeypatch):
     model_input = (diagnostics / "run.json").read_text(encoding="utf-8")
     assert vd.vctx.load_block_text()["diviner_rolls"]["heading"] in model_input
 
-
-def test_kind_is_checked_for_leaks_like_the_other_text_fields():
-    terms = vd.reading_terms(PACKET, SEED_LINE, 'Alex')
-    out = good_output()
-    out['happenings'] = [dict(out['happenings'][0], name='k', kind='Obsidian-ish')] + out['happenings'][1:]
-    checks = vd.check(READING, out, {'prompt_eval_count': 1, 'done_reason': 'stop'}, 32768, terms)
-    assert checks['possible_leaks'] == [{'in': 'happening: k', 'terms': ['Obsidian']}]
 
 
 def _kinds_story(tmp_path, episodes):

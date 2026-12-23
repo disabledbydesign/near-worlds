@@ -78,6 +78,92 @@ def names(character: dict[str, Any]) -> list[str]:
     return [x if isinstance(x, str) else x.get("place", "") for x in entries if isinstance(x, (str, dict))]
 
 
+# A place found by wandering (brief 24, decision 5): the resident's own setting-out words as `place`,
+# plus a private link to the real place on the map. The link is code bookkeeping only: it is never
+# rendered to the resident or written into anything a model reads (see `model_view`).
+WANDERED_SOURCE = "wandered"
+CANONICAL_KEY = "canonical_place"
+NEWLY_WANDERED_KEY = "newly_wandered"
+PRIVATE_KEYS = (CANONICAL_KEY,)
+
+
+def labelled_places(character: dict[str, Any], valid_places: set[str]) -> list[tuple[str, str | None]]:
+    """(the resident's own label, its canonical place or None) for each known place, in map order.
+
+    A wandered entry is recognised through its private link; any other label through its name
+    (case-insensitive, legacy names mapped)."""
+    by_fold = {name.casefold(): name for name in valid_places}
+    out: list[tuple[str, str | None]] = []
+    for item in (character.get("world") or {}).get("known_places") or []:
+        if isinstance(item, str):
+            label, link = item, None
+        elif isinstance(item, dict):
+            label, link = str(item.get("place") or ""), item.get(CANONICAL_KEY)
+        else:
+            continue
+        canonical = link if isinstance(link, str) and link in valid_places else by_fold.get(
+            normalize_place(label, valid_places).casefold())
+        out.append((label, canonical))
+    return out
+
+
+def label_for(character: dict[str, Any], place: str | None, valid_places: set[str] | None = None) -> str | None:
+    """The resident's own name for a canonical place, or None when its map does not hold it."""
+    if not place:
+        return None
+    valid = set(valid_places or ()) | {place}
+    for label, canonical in labelled_places(character, valid):
+        if canonical == place or label.casefold() == place.casefold():
+            return label
+    return None
+
+
+def wandered_entry(resident: str, *, episode: int, where_i_go: str, canonical: str) -> dict[str, Any]:
+    """The map entry code adds after a wander lands in a place the resident did not know."""
+    return {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"resident-map:{resident}:episode:{episode}:wandered:{canonical}")),
+            "place": where_i_go.strip(), "knowledge": [], "spatial_relationships": [],
+            "source": WANDERED_SOURCE, CANONICAL_KEY: canonical, NEWLY_WANDERED_KEY: True}
+
+
+def add_wandered(character: dict[str, Any], resident: str, entry: dict[str, Any]) -> bool:
+    """Add a wandered entry to this resident's own map, unless the map already holds that place."""
+    canonical = entry[CANONICAL_KEY]
+    if label_for(character, canonical, {canonical}) is not None:
+        return False
+    current = entries(character, resident)
+    character.setdefault("world", {})["known_places"] = current + [copy.deepcopy(entry)]
+    return True
+
+
+def is_newly_wandered(entry: Any) -> bool:
+    return isinstance(entry, dict) and bool(entry.get(NEWLY_WANDERED_KEY))
+
+
+def newly_wandered_words(character: dict[str, Any], place: str | None) -> str | None:
+    """The setting-out words a wandered place still goes by, or None once it is named (or was never one)."""
+    return next((str(item.get("place") or "") for item in (character.get("world") or {}).get("known_places") or []
+                 if is_newly_wandered(item) and place and item.get(CANONICAL_KEY) == place), None)
+
+
+def model_view(value: Any) -> Any:
+    """A copy with the private canonical link removed everywhere, for anything a model reads."""
+    if isinstance(value, list):
+        return [model_view(item) for item in value]
+    if isinstance(value, dict):
+        return {key: model_view(item) for key, item in value.items() if key not in PRIVATE_KEYS}
+    return value
+
+
+def history_baseline(place: dict[str, Any]) -> dict[str, Any] | None:
+    """The first map-history record for an entry code added itself (seed baseline or a wandered place)."""
+    source = place.get("source")
+    if source == "seed":
+        return {"id": place["id"], "operation": "baseline", "source": "seed", "episode_ids": [], "before": [], "after": copy.deepcopy(place)}
+    if source == WANDERED_SOURCE:
+        return {"id": place["id"], "operation": "wandered", "source": WANDERED_SOURCE, "episode_ids": [], "before": [], "after": copy.deepcopy(place)}
+    return None
+
+
 def entries(character: dict[str, Any], resident: str) -> list[dict[str, Any]]:
     raw = (character.get("world") or {}).get("known_places") or []
     if all(isinstance(x, str) for x in raw):
@@ -217,12 +303,21 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
                 for entry in new[key]:
                     record = next(h for h in history[start_history:] if h["id"] == entry["id"])
                     record["parents"] = parents[:]
+            # A wandered place keeps its private link through a merge (the first linked entry's).
+            link = next((p[CANONICAL_KEY] for p in before if p.get(CANONICAL_KEY)), None)
+            if link:
+                new.update({"source": WANDERED_SOURCE, CANONICAL_KEY: link})
         else:
             new = copy.deepcopy(before[0])
+            # Revising a wandered place is the Chronicler taking it up: no longer newly wandered.
+            new.pop(NEWLY_WANDERED_KEY, None)
             if "place" in change and change["place"] != new["place"]:
                 if not isinstance(change["place"], str) or not change["place"].strip():
                     raise ValueError("renaming requires a nonempty place")
-                _source_refs(change, allowed)
+                # The evidence may sit on the rename itself or on the details added with it; `refs` below
+                # still refuses a rename with neither.
+                if change.get("experiences") or change.get("episode_id"):
+                    _source_refs(change, allowed)
                 new["place"] = change["place"].strip()
             for key in ("knowledge", "spatial_relationships"):
                 if key in change:
@@ -231,7 +326,7 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
                                            f"Place {targets[0]}'s numbered `{key}` list")
         refs = _source_refs(change, allowed) if change.get("episode_id") or change.get("experiences") else sorted({r for h in history[start_history:] for r in h.get("episode_ids", [])})
         if not refs:
-            raise ValueError("place revision has no changes or supporting episode")
+            raise ValueError("place revision has no changes or supporting episode; add `experiences` on the place revision itself")
         history.append({"id": new["id"], "operation": "revise", "parents": [x["id"] for x in before], "episode_ids": refs, "before": before, "after": copy.deepcopy(new)})
         slots[targets[0]-1] = new
         for index in targets[1:]: slots[index-1] = None

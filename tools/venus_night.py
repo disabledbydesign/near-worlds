@@ -38,6 +38,7 @@ import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
+import venus_taken_up as tu  # noqa: E402
 from venus_resident_map import normalize_place as _normalize_place  # noqa: E402
 
 REPO = config.REPO
@@ -81,7 +82,11 @@ def evening_schema(eligible_places: list[str]) -> dict:
     }
 
 
-def round_schema(notice_count: int, neighbouring_places: list[str]) -> dict:
+def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False, elsewhere: bool = False) -> dict:
+    """A round's reply. While a journey is under way (brief 24 §3) `journey_choice` sits after
+    `notices` and before `what_i_do`, so the resident reacts to what met it, then commits.
+    When something came from elsewhere (never on a journey), the same place holds how it takes that and
+    whether it follows (brief 42): a line with no field to answer it was passed over."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
             "type": "array",
@@ -101,15 +106,21 @@ def round_schema(notice_count: int, neighbouring_places: list[str]) -> dict:
         notices_prop = {"type": "array", "maxItems": 0}
 
     move_prop: dict[str, Any] = {"type": ["string", "null"]}
+    properties: dict[str, Any] = {"notices": notices_prop}
+    if journey:
+        properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
+    if elsewhere:
+        properties["from_elsewhere"] = {"type": "string"}
+        properties["do_i_follow"] = {"type": "string", "enum": ["follow", "stay"]}
+    properties.update({
+        "what_i_do": {"type": "string"},
+        "move_to": move_prop,
+        "meanwhile": {"type": "string"},
+    })
     return {
         "type": "object",
-        "properties": {
-            "notices": notices_prop,
-            "what_i_do": {"type": "string"},
-            "move_to": move_prop,
-            "meanwhile": {"type": "string"},
-        },
-        "required": ["notices", "what_i_do", "move_to", "meanwhile"],
+        "properties": properties,
+        "required": list(properties),
     }
 
 
@@ -621,8 +632,9 @@ def roll_catching_for_place(
         h_name = h.get("name", "unnamed happening")
         entries = [{**s, "from": s["from"] if s["from"] in reaches else _normalize_place(s["from"], valid)}
                    for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) and s.get("from")]
-        sensed_by_place = {s["from"]: s for s in vreach.expand_sensing(entries, places_toml, vantage=vantage)}
-        edge_places = vreach.edge_only_places(entries, places_toml)
+        home = _normalize_place(h["where"], valid) if h.get("where") else None
+        sensed_by_place = {s["from"]: s for s in vreach.expand_sensing(entries, places_toml, vantage=vantage, home=home)}
+        edge_places = vreach.edge_only_places(entries, places_toml, home)
         if place in sensed_by_place:
             r = dice.catch(resident_id, keen_on=keen_on, from_neighbour=False, conditions=conditions, what=h_name)
             entry = sensed_by_place[place]
@@ -712,6 +724,7 @@ def cmd_try(args) -> int:
     eve_prompt = vctx.assemble_context(
         "resident.opening", **common, prior_leavers=[], eligible_places=eligible_places, memory_result=mem_eve,
         opening_origin=origin, opening_dice=dice, episode_num=int(ledger.get("last_episode", 0)) + 1,
+        after_somewhere=previous.get(tu.AFTER_KEY),
     )
 
     model_tag = "dry-run" if args.dry_run else args.model.replace(":", "-").replace("/", "-")
@@ -755,12 +768,12 @@ def cmd_try(args) -> int:
     def call_navigation(label: str, nav_messages: list[dict], schema: dict) -> dict:
         response = vc.call_ollama(args.model, nav_messages, args.num_ctx, args.temperature, args.think, schema=schema)
         return {"parsed": json.loads(response.get("message", {}).get("content", "")), "seconds": 0}
-    nav_result = navigation.interpret_opening(
-        call_navigation, resident_id=resident_id, intention=eve_reply["where_i_go"],
-        resident_map=resident_map.entries(characters[resident_id], resident_id), places=places_toml,
-        current_place=origin, character=characters[resident_id],
+    nav_result = navigation.resolve_opening(
+        call_navigation, dice, resident_id=resident_id, character=characters[resident_id], places=places_toml,
+        current_place=origin, where_i_go=eve_reply["where_i_go"], opening_or_action=eve_reply.get("my_opening"),
         wandering_hint=navigation.navigation_hint(next(
             (b.meta for b in eve_prompt.blocks if b.block_id == "evening_situation"), {}).get("wandering_hint")),
+        descriptions=vctx.seed_place_descriptions(seed_text), resident_name=cast[resident_id]["name"],
     )
     _write_json(run_dir / "1-opening-navigation.json", nav_result)
     chosen_place = nav_result["resolved_place"]

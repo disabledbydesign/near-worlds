@@ -413,6 +413,14 @@ def append_records(story_dir: Path, records: Sequence[dict], embedder: OllamaEmb
     return [r["id"] for r in records]
 
 
+SOMEWHERE_ELSE = "somewhere_else"  # a resident's place while it is off the map (`venus_taken_up`)
+
+
+def _places_kept(place: str) -> list[str]:
+    """A record's `places`: none for a moment spent somewhere off the map."""
+    return [] if place == SOMEWHERE_ELSE else [place]
+
+
 def journal_record(episode: int, resident_id: str, reply: dict, *, place: str, characters: Iterable[str] = ()) -> dict:
     """A resident's journal reply as its own memory. The entry is kept verbatim; the other fields ride along."""
     return {
@@ -421,7 +429,7 @@ def journal_record(episode: int, resident_id: str, reply: dict, *, place: str, c
         "kind": "journal",
         "perspective": resident_id,
         "visible_to": [resident_id],
-        "places": [place],
+        "places": _places_kept(place),
         "characters": sorted({resident_id, *characters}),
         "tags": [],
         "text": reply["entry"],
@@ -510,7 +518,7 @@ def exchange_record(
         "kind": "exchange",
         "perspective": resident_id,
         "visible_to": [resident_id],
-        "places": [place],
+        "places": _places_kept(place),
         "characters": sorted({resident_id, *others}),
         "tags": [],
         "source": exchange_id,

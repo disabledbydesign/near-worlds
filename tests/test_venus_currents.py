@@ -174,7 +174,7 @@ def test_names_never_reach_the_cards_end_to_end(tmp_path):
         for key in ("vehicles", "venus_currents"):
             assert not re.search(rf"(?<!\w){re.escape(term)}(?!\w)", contents(model.calls[key][0][0]), re.I), (key, term)
     assert result["checks"]["shape_leak_check"]["outcome"] == "clean_after_retry"
-    assert result["checks"]["possible_leaks_in_currents"] == [] and result["checks"]["problems"] == []
+    assert result["checks"]["problems"] == []
 
 
 def test_handoff_metadata_and_files(tmp_path):
@@ -523,20 +523,15 @@ def test_distance_guard_toggle_uses_the_given_embedder(tmp_path):
 
 # ---------- checks and reruns ----------
 
-def test_card_checks_flag_names_and_times_and_note_equipment(tmp_path, capsys):
+def test_card_checks_flag_times(tmp_path):
     def noisy(messages):
         reply = telling_from(messages)
         reply["venus_currents"][0]["what_happens"] = "The harbour bell rang until 11:30."
-        reply["venus_currents"][1]["small_details"] = ["Batteries and SCREENS", "a hard drive"]
         return reply
     result = run(tmp_path, Model(telling=[noisy]))
     checks = result["checks"]
-    assert checks["possible_leaks_in_currents"] == [{"current": "Card 1", "terms": ["Harbour"]}]
     assert checks["times_or_numbers_in_currents"] == ["Card 1"]
-    assert checks["equipment_words_in_currents"] == [{"current": "Card 2", "words": ["batteries", "drive", "screens"]}]
-    assert {"possible_leaks_in_currents", "times_or_numbers_in_currents"} <= set(checks["problems"])
-    vc.print_checks(checks)
-    assert "(note) equipment words in currents:" in capsys.readouterr().out
+    assert "times_or_numbers_in_currents" in checks["problems"]
 
 
 def test_rerender_rebuilds_the_handoff_without_a_model(tmp_path, monkeypatch):

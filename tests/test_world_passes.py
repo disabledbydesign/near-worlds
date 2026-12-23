@@ -1150,7 +1150,7 @@ def test_evidence_budget_apply_and_lookup_with_fifty_episodes(sandbox, monkeypat
         assert "TRAIL_001" not in prompt
         assert "TRAIL_050" in prompt and "TRAIL_048" in prompt
         assert "earlier episodes in history; request via lookup_episodes if needed" in prompt
-        assert len(prompt) < (62_000 if prompt in (cat_input, cat_verify) else 60_000)
+        assert len(prompt) < (64_000 if prompt in (cat_input, cat_verify) else 60_000)
     for prompt in (cat_input, cat_verify):
         assert "Earlier wording (revised in episode-049): You saw mist on the rail." in prompt
         assert "Earlier wording (before revision): You wondered about the rail." in prompt
@@ -1245,7 +1245,8 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     [example] = blocks(revision, "markdown", 3)
     bullet = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- **`open_mysteries`**"))
-    assert bullet in growth_job
+    # Briefs 24 and 34 add what was left open on the lakeside to the end of this bullet.
+    assert any(line.startswith(bullet) for line in growth_job)
     promotion = next(i for i, line in enumerate(growth_job) if line.startswith("- Promoting an eligible world note after review"))
     assert growth_job[promotion + 1] == example
 
@@ -1270,3 +1271,20 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
         approved = {key: later.get(key, value) for key, value in approved.items()}
         assert {key: labels["world_passes"][key] for key in approved} == approved
     assert {key: labels["world_passes"][key] for key in later} == later
+
+
+def test_both_world_passes_read_what_was_left_open_and_the_ledger_keeps_it(sandbox):
+    """Brief 34: told from outside, and carried by the applied snapshot."""
+    _, story, ep_dir, _ = sandbox
+    ep = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
+    ep["taken_up"] = [{"resident": ep["active_residents"][0], "round": 1, "label": "narrator.taken_up.round1.x", "place": "The Porch", "what_they_sent": "SEALED WORDS",
+                       "what_comes_of_it": "SEALED TOO", "open_mystery": "There is one step too many."}]
+    (ep_dir / "episode.json").write_text(json.dumps(ep), encoding="utf-8")
+    seen = {}
+    assert run(sandbox, scripted(seen=seen))["mode"] == "applied"
+    heading = vctx.load_block_text()["taken_up"]["world_heading"]
+    for label in ("chronicler.record.world", "chronicler.growth.world"):
+        text = "\n".join(m["content"] for m in seen[label])
+        assert text.count(heading) == 1 and "There is one step too many." in text and "SEALED" not in text
+    [kept] = vchron.load_ledger(story)["recent_mysteries"]
+    assert kept["open_mystery"] == "There is one step too many." and kept["episodes_left"] == 2

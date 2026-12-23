@@ -145,7 +145,9 @@ def test_opening_glimpse_uses_known_places_and_seed_clauses(glimpse_pilot, known
     ]
 
 
-def test_opening_glimpse_uses_seed_episode_and_resident_without_advancing_dice(glimpse_pilot):
+def test_opening_glimpse_uses_seed_episode_and_resident_without_advancing_dice(glimpse_pilot, monkeypatch):
+    # A shown wandering hint trims the glimpses to one (brief 24 §1); this test is about the glimpse seeding.
+    monkeypatch.setattr(replay.vctx.venus_wandering, 'roll_hint', lambda *args, **kwargs: None)
     wb = glimpse_pilot / 'world/worldbuilding'
     _, characters = replay.vctx.load_characters(wb)
     known = ['The Study', 'Porch', 'The Forest', 'The Dock']
@@ -169,6 +171,31 @@ def test_opening_glimpse_uses_seed_episode_and_resident_without_advancing_dice(g
     assert [dice.d20() for _ in range(20)] == [control.d20() for _ in range(20)]
 
 
+def test_a_shown_wandering_hint_leaves_one_glimpse_and_the_count_is_kept(glimpse_pilot, monkeypatch):
+    """Brief 24 §1: one familiar glimpse on a night a wandering hint is shown, two otherwise."""
+    wb = glimpse_pilot / 'world/worldbuilding'
+    _, characters = replay.vctx.load_characters(wb)
+    characters['cat']['world']['known_places'] = ['The Study', 'Porch', 'The Forest']
+    shown = {'chance': 1.0, 'eligible': ['The Grotto'], 'shown': True, 'place': 'The Grotto',
+             'from_place': 'The Forest', 'from_label': 'The Forest', 'hint': 'A velvety echo.'}
+
+    def evening(roll):
+        monkeypatch.setattr(replay.vctx.venus_wandering, 'roll_hint', lambda *args, **kwargs: roll)
+        dice = replay.vdice.Dice(seed=71)
+        prompt = replay.vctx.assemble_context(
+            'resident.opening', resident_id='cat', worldbuilding=wb, story_dir=glimpse_pilot / 'world/story',
+            characters_override=characters, opening_origin=None, opening_dice=dice, episode_num=2)
+        return next(b.meta for b in prompt.blocks if b.block_id == 'evening_situation'), dice
+
+    hinted, dice = evening(shown)
+    assert hinted['places_glimpse_count'] == 1 and len(hinted['places_glimpsed']) == 1 and hinted['wandering_hint']
+    assert [r['kind'] for r in dice.log] == ['place glimpse', 'wandering hint']
+    assert dice.log[0]['inputs']['count'] == 1
+    plain, _ = evening({**shown, 'shown': False})
+    assert plain['places_glimpse_count'] == 2 and len(plain['places_glimpsed']) == 2 and not plain['wandering_hint']
+    assert evening(None)[0]['places_glimpse_count'] == 2
+
+
 def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(glimpse_pilot, tmp_path, monkeypatch):
     wb = glimpse_pilot / 'world/worldbuilding'
     destination = replay.vctx.load_places(wb)['The Study']['neighbours'][0]
@@ -189,12 +216,15 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
     def caller(label, messages, schema):
         calls.append(label)
         if label.startswith('narrator.navigation.opening.'):
-            data = json.loads(messages[-1]['content'])
+            data = json.loads(messages[-1]['content'].split('\n\n', 1)[1])
+            listed = schema['properties']['fitting_places']['items']['enum']
             if data['resident'] == 'octopus' and data['current_place'] == 'The Study':
-                assert data['intention'] == 'The next room.'
-                reply = {'resolved_place': destination, 'reason': 'They went next door.'}
+                assert data['where_i_go'] == 'The next room.'
+                want = destination
             else:
-                reply = {'resolved_place': data['current_place'] or 'The Study', 'reason': 'They stayed here.'}
+                want = data['current_place'] or 'The Study'
+            reply = {'pull': 'Next door.', 'fitting_places': [want if want in listed else listed[0]],
+                     'reason': 'It fits.'}
         elif label.startswith('narrator.parting.octopus.'):
             reply = {'what_they_did': 'An arm rose briefly.'}
         elif label.endswith('.opening'):
@@ -225,6 +255,7 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
     assert [r['label'] for result in report['results'] for r in result['calls']] == calls
     reading = (output / 'reading.md').read_text(encoding='utf-8')
     assert 'Replay · Places glimpsed' in reading
+    assert 'Replay · Places glimpsed (2 to show)' in reading or 'Replay · Places glimpsed (1 to show, wandering-hint night)' in reading
     for result in report['results']:
         number, sample = result['episode'], result['sample']
         sample_dir = output / f'episode-{number:03d}' / f'sample-{sample:03d}'
@@ -234,7 +265,7 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
             input_file = next(c['input'] for c in result['calls'] if c['label'] == f'{rid}.opening')
             prompt = (sample_dir / input_file).read_text(encoding='utf-8')
             picks = row['places_glimpsed']
-            assert len(picks) == 2
+            assert len(picks) == row['places_glimpse_count'] == (1 if row.get('wandering_hint') else 2)
             assert row['opening_origin'] not in {item['canonical_place'] for item in picks}
             assert GLIMPSE_HEADING in prompt
             assert all(item['line'] in prompt and item['line'] in reading for item in picks)
@@ -283,6 +314,22 @@ def test_openings_cli_dry_run_assembles_first_chooser_on_each_night(openings_pil
     assert tree(sandbox_pilot) == original
 
 
+def test_openings_keep_a_broken_reply_and_take_it_up(openings_pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: [[1.0, 0.0]])
+
+    def caller(label, messages, schema):
+        if label.endswith('.opening'):
+            return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
+        assert label.startswith('narrator.taken_up.opening.') and '"what_they_sent": "broken JSON"' in messages[-1]['content']
+        return {'parsed': {'what_they_are_doing': 'Staying.', 'what_comes_of_it': 'You settle.', 'place': 'The Study',
+                           'somewhere': None, 'open_mystery': None}}
+
+    output = tmp_path / 'broken'
+    [row] = replay.openings(openings_pilot, output, [1], samples=1, caller_factory=lambda: caller)['results']
+    assert row['status'] == 'completed'
+    assert (output / 'episode-001/sample-001' / row['calls'][0]['reply']).read_text(encoding='utf-8') == 'broken JSON'
+
+
 def test_openings_records_failed_call_and_continues_with_next_night(openings_pilot, tmp_path, monkeypatch):
     original = tree(openings_pilot)
     monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: [[1.0, 0.0]])
@@ -290,9 +337,9 @@ def test_openings_records_failed_call_and_continues_with_next_night(openings_pil
     def caller(label, messages, schema):
         if label.endswith('.opening'):
             if 'Saved Venus 1.' in messages[-1]['content']:
-                return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
+                raise RuntimeError('the model stopped answering')
             return {'parsed': {'where_i_go': 'The Study', 'my_opening': 'A quiet room.'}}
-        return {'parsed': {'resolved_place': 'The Study', 'reason': 'They stayed.'}}
+        return {'parsed': {'pull': 'Home.', 'fitting_places': ['The Study'], 'reason': 'They stayed.'}}
 
     output = tmp_path / 'partial'
     report = replay.openings(openings_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
@@ -300,9 +347,9 @@ def test_openings_records_failed_call_and_continues_with_next_night(openings_pil
         (1, 'failed'), (2, 'completed'), (2, 'completed'),
     ]
     failed = report['results'][0]
-    assert 'usable opening intention' in failed['error']
+    assert 'the model stopped answering' in failed['error']
     assert failed['calls'][0]['error'] == failed['error']
-    assert (output / 'episode-001/sample-001' / failed['calls'][0]['reply']).read_text(encoding='utf-8') == 'broken JSON'
+    assert (output / 'episode-001/sample-001' / failed['calls'][0]['reply']).read_text(encoding='utf-8') == ''
     assert 'Failed:' in (output / 'reading.md').read_text(encoding='utf-8')
     assert tree(openings_pilot) == original
 
@@ -401,7 +448,6 @@ def test_currents_cli_writes_reading_and_comparison(currents_pilot, tmp_path, mo
     assert metadata['venus_currents'] == [{'name': 'New mist', 'item_ids': ['i01'], 'scale': 'steady',
                                            'movement_family': 'wandering_or_browsing',
                                            'domain': reading['venus_currents'][0]['told_as']}]
-    assert 'None' not in replay.diviner.reading_terms(replay._read_json(out / day / 'input.json'), '', '')
     comparison = (out / day / 'comparison.md').read_text(encoding='utf-8')
     assert comparison.index('## Original') < comparison.index('Old mist') < comparison.index('## New')
     assert all(text in comparison for text in ('New mist', 'Intensity: faint', 'Cool mist by the shore.',

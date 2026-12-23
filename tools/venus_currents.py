@@ -74,17 +74,6 @@ REGISTERS = LIGHT + HEAVY
 LIGHT_FAMILIES = ("wandering_or_browsing", "tuning_or_tinkering", "sudden_shift")
 SEASONS = ("spring", "summer", "autumn", "winter")
 
-EQUIPMENT_WORDS = (
-    r"monitors?", r"screens?", r"computers?", r"laptops?", r"keyboards?", r"cables?", r"servers?", r"dis[ck]s?",
-    # A drive only counts with a modifier that identifies the device.
-    r"(?:(?<=\bhard[ -])|(?<=\bflash[ -])|(?<=\bthumb[ -])|(?<=\bexternal[ -])|(?<=\bUSB[ -])|"
-    r"(?<=\bdisk[ -])|(?<=\bstorage[ -])|(?<=\bsolid-state[ -]))drives?",
-    r"hardware", r"software", r"machines?", r"machinery", r"engines?", r"gears?", r"motors?", r"circuits?",
-    r"circuitry", r"batter(?:y|ies)", r"cod(?:e[sd]?|ing)", r"digital(?:ly)?", r"files?", r"pixels?", r"pixelated",
-    r"motherboards?", r"processors?", r"modems?", r"routers?",
-)
-EQUIPMENT_RE = re.compile(r"\b(?:" + "|".join(EQUIPMENT_WORDS) + r")\b", re.I)
-
 # Words that may appear capitalised in the record but name nothing.
 COMMON = set("""
 title opening request final reply draft review check prepare proofread find build make update add fix
@@ -817,7 +806,7 @@ def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), 
     log[TELLING] = _stats(response)
 
     _write_json(diag / STATE_FILE, state)
-    return finish(packet, state, out, diag, num_ctx, handle=handle)
+    return finish(packet, state, out, diag, num_ctx)
 
 
 def handoff(cards: list) -> dict:
@@ -836,21 +825,14 @@ def metadata(packet: dict, state: dict) -> dict:
     return {"day": packet.get("day"), "venus_currents": rows}
 
 
-def check(packet: dict, state: dict, num_ctx: int, handle: str | None = None) -> dict:
+def check(packet: dict, state: dict, num_ctx: int) -> dict:
     ids = {i["id"] for i in packet["items"]}
     cards = state["cards"]
-    terms = name_terms(packet, handle)
     log = state["log"]
-    leaks, numbers, equipment = [], [], []
+    numbers = []
     for c in cards:
         text = " ".join([str(c.get(k) or "") for k in ("told_as", "name", "what_happens", "left_behind")]
                         + [str(x) for x in c.get("small_details") or []])
-        found = _term_hits(text, terms)
-        if found:
-            leaks.append({"current": c.get("name"), "terms": found})
-        words = sorted({word.lower() for word in EQUIPMENT_RE.findall(text)})
-        if words:
-            equipment.append({"current": c.get("name"), "words": words})
         if re.search(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(am|pm)\b|\b20\d\d\b|\b\d+\s+hours?\b", text, re.I):
             numbers.append(c.get("name"))
     names = [c.get("name") for c in cards]
@@ -866,15 +848,13 @@ def check(packet: dict, state: dict, num_ctx: int, handle: str | None = None) ->
         "told_as_check": log.get("told_as_check"),
         "parse_retries": log.get("parse_retries", []),
         "duplicate_card_names": sorted({n for n in names if names.count(n) > 1}),
-        "possible_leaks_in_currents": leaks,
         "times_or_numbers_in_currents": numbers,
-        "equipment_words_in_currents": equipment,
         "calls": calls,
         "prompt_tokens": max((c.get("prompt_tokens") or 0 for c in calls.values()), default=0),
         "context_size": num_ctx,
         "seconds": round(sum(c.get("seconds") or 0 for c in calls.values()), 1),
     }
-    problems = [k for k in ("unknown_ids_in_stretches", "possible_leaks_in_currents", "times_or_numbers_in_currents")
+    problems = [k for k in ("unknown_ids_in_stretches", "times_or_numbers_in_currents")
                 if results[k]]
     for key, check_log in (("shape_still_leaking", log.get("leak_check")), ("chosen_still_mismatched", log.get("chosen_check")),
                            ("told_as_still_mismatched", log.get("told_as_check"))):
@@ -888,9 +868,9 @@ def check(packet: dict, state: dict, num_ctx: int, handle: str | None = None) ->
     return results
 
 
-def finish(packet: dict, state: dict, out: Path, diag: Path, num_ctx: int, handle: str | None = None) -> dict:
+def finish(packet: dict, state: dict, out: Path, diag: Path, num_ctx: int) -> dict:
     reading, meta = handoff(state["cards"]), metadata(packet, state)
-    checks = check(packet, state, num_ctx, handle)
+    checks = check(packet, state, num_ctx)
     _write_json(diag / "checks.json", checks)
     _write_json(out / METADATA_FILE, meta)
     _write_json(out / HANDOFF_FILE, reading)
@@ -925,8 +905,6 @@ def print_checks(checks: dict):
         print(f"  (note) parse retries: {checks['parse_retries']}")
     if checks.get("duplicate_card_names"):
         print(f"  (note) duplicate card names: {checks['duplicate_card_names']}")
-    if checks.get("equipment_words_in_currents"):
-        print(f"  (note) equipment words in currents: {checks['equipment_words_in_currents']}")
 
 
 # ---------- command line ----------

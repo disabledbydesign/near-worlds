@@ -440,17 +440,7 @@ def prompt_size(messages: list[dict]) -> dict:
 
 # ---------- checks ----------
 
-def reading_terms(step1_packet: dict | None, seed: str, handle: str) -> set:
-    """Names from the day that must not enter the world: capitalised words and acronyms from
-    the whole day's step-1 items, and the handle, minus words the seed itself uses."""
-    terms = vc.record_terms(step1_packet) if step1_packet and step1_packet.get("items") else set()
-    if handle and not handle.lower().startswith("the "):
-        terms.add(handle)
-    seed_words = {w.lower() for w in re.findall(r"[A-Za-z'’\-]+", seed)}
-    return {t for t in terms if t.lower() not in seed_words}
-
-
-def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
+def check(reading: dict, output: dict, response: dict, num_ctx: int,
           rolled_places: list[str] = (), *, expected_count: int = 2, live_places=(), returning_thread=None) -> dict:
     currents = {c.get("name") for c in reading.get("venus_currents", [])}
     happenings = output.get("happenings", [])
@@ -459,11 +449,8 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
         sensed = [s.get(k, "") for s in h.get("how_it_can_be_sensed", []) if isinstance(s, dict) for k in ("what", "edge")]
         texts[f"happening: {h.get('name')}"] = " ".join([str(h.get(k, "")) for k in TEXT_FIELDS
                                                          if k != "how_it_can_be_sensed"] + sensed)
-    leaks, numbers = [], []
+    numbers = []
     for where, text in texts.items():
-        found = sorted({t for t in terms if re.search(rf"\b{re.escape(t)}\b", text)})
-        if found:
-            leaks.append({"in": where, "terms": found})
         if re.search(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(am|pm)\b|\b20\d\d\b|\b\d+\s+hours?\b", text, re.I):
             numbers.append(where)
     prompt_tokens = response.get("prompt_eval_count") or 0
@@ -472,7 +459,6 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
         "expected_happening_count": expected_count,
         "unknown_currents_carried": sorted({c for h in happenings for c in h.get("carries", [])} - currents),
         "currents_not_carried": sorted(currents - {c for h in happenings for c in h.get("carries", [])}),
-        "possible_leaks": leaks,
         "times_or_numbers": numbers,
         "lengths": {where: len(text.split()) for where, text in texts.items()},
         "prompt_tokens": prompt_tokens,
@@ -481,7 +467,7 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
         "finished_normally": response.get("done_reason") == "stop",
         "seconds": round((response.get("total_duration") or 0) / 1e9, 1),
     }
-    problems = [k for k in ("unknown_currents_carried", "possible_leaks", "times_or_numbers") if results[k]]
+    problems = [k for k in ("unknown_currents_carried", "times_or_numbers") if results[k]]
     results["sensed_from_nowhere"] = [h.get("name") for h in happenings if not h.get("how_it_can_be_sensed")]
     if results["sensed_from_nowhere"]:
         problems.append("sensed_from_nowhere")
@@ -509,8 +495,8 @@ def check(reading: dict, output: dict, response: dict, num_ctx: int, terms: set,
     return results
 
 
-def check_night(reading, output, response, num_ctx, terms, night):
-    checks = check(reading, output, response, num_ctx, terms, night.rolled_places,
+def check_night(reading, output, response, num_ctx, night):
+    checks = check(reading, output, response, num_ctx, night.rolled_places,
                    expected_count=night.expected_count, live_places=night.live_places,
                    returning_thread=night.returning_thread)
     diagnostics = []
@@ -615,10 +601,14 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     except ValueError:
         print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
         return 1
-    terms = reading_terms(step2_packet, seed, va.load_settings()["handle"])
+    import venus_shows_through as shows_through
+    output, _ = shows_through.read_and_reshape(
+        output, step2_packet, messages=messages, out=data,
+        reader=lambda m, s: vc.call_ollama(args.model, m, args.num_ctx, shows_through.TEMPERATURE, False, schema=s),
+        diviner=lambda m: vc.call_ollama(args.model, m, args.num_ctx, args.temperature, args.think, schema=night_schema(places_data, night)))
     sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)
-    checks = check_night(model_reading, output, response, args.num_ctx, terms, night)
+    checks = check_night(model_reading, output, response, args.num_ctx, night)
     checks.update(prompt_size(messages), sensing_checks, episode_sky_normalizations=normalizations,
                   novelty=novelty_log(output, ledger, embedder))
     (data / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")

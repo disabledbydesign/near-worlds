@@ -138,3 +138,17 @@ def test_catching_expands_full_open_cues_but_delivers_only_edges_to_shelters_and
             assert notice["caught"] == "edge" and sky["what"] not in notice["text"]
             assert sky["edge"] in notice["text"]
         assert detail["from_neighbour"] == (place in {"The Toolshed", "The Root Hollow"})
+
+
+def test_a_carried_scent_arrives_faintly_away_from_where_it_lives():
+    places = {"_reaches": {"woodland_air": "", "sky": ""},
+              **{n: {"reaches": [{"id": "woodland_air", "quality": "direct"}, {"id": "sky", "quality": "direct"}]}
+                 for n in ("Hollow", "Bluff")}}
+    scent = [{"from": "woodland_air", "what": "wet velvet and cedar", "edge": "a soft breath"}]
+    sensed = {s["from"]: s["what"] for s in reach.expand_sensing(scent, places, home="Hollow")}
+    assert sensed == {"Hollow": "wet velvet and cedar", "Bluff": "a soft breath"}
+    assert reach.edge_only_places(scent, places, "Hollow") == {"Bluff"}
+    # Named outright, or seen in the sky, or with no one place to live in: whole.
+    assert reach.edge_only_places(scent + [{"from": "Bluff", "what": "x", "edge": "y"}], places, "Hollow") == set()
+    assert reach.edge_only_places([{"from": "sky", "what": "x", "edge": "y"}], places, "Hollow") == set()
+    assert reach.edge_only_places(scent, places, "the whole shore") == set()

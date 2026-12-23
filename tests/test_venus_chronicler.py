@@ -808,7 +808,9 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
         ep2_system_prompts[label] = messages[0]["content"]
         ep2_prompts[label] = messages[-1]["content"]
         if label.startswith("narrator.navigation.opening."):
-            return {"parsed": {"resolved_place": "The Dock", "reason": "They head for the dock."}, "raw": {}, "seconds": 0.1}
+            listed = schema["properties"]["fitting_places"]["items"]["enum"]
+            return {"parsed": {"pull": "The dock.", "fitting_places": ["The Dock" if "The Dock" in listed else listed[0]],
+                               "reason": "They head for the dock."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".opening"):
             assert "enum" not in schema["properties"]["where_i_go"]
             chosen = "The Dock"

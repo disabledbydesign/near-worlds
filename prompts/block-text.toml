@@ -70,6 +70,7 @@ refracted = "Refracted down through the water from above: {edge}"
 # Natural-language layout + descriptions from seed section 5 (graph connections stay in places.toml for code).
 intro = "How the places sit in relation to one another: {layout}"
 place = "- **{place}:** {description}"
+wandered_unmapped_note = "A corner you wandered into past the edge; still mostly texture and first impression."
 
 [places_for_anglerfish]
 # Deep-only map for the Anglerfish: no topside places (house, porch, woods, dock, study).
@@ -180,10 +181,10 @@ leaver_direction_with_gesture = "- {who} headed off in the direction of {first_p
 no_leavers = "**Before you chose:** No one else has left yet."
 conditions = "**Active conditions on you:** {names}."
 places = "**Places you know of:** {places}."
-places_glimpse_heading = "**A couple of familiar spots calling faintly from elsewhere tonight (stay where you are, drift over to one of these, go anywhere else you know, or wander past the edge):**"
+places_glimpse_heading = "**A couple of familiar spots drifting through your mind tonight:**"
 places_glimpse_item = "- **{place}:** {glimpse}"
-wandering_hint_heading = "**Drifting faintly from somewhere just beyond the edges you know (unnamed—follow it if your mood pulls you to wander past the edge, or leave it be):**"
-wandering_hint_item = "- From just beyond **{from_place}**: {hint}"
+wandering_hint_heading = "**Catching faintly on the air from somewhere past the edges you know (follow it into the unnamed dark if it pulls at you, or go somewhere familiar instead):**"
+wandering_hint_item = "- {hint} — drifting from somewhere past {from_place}."
 
 [navigation]
 # The resident's body and habitat limits, sent to the private Narrator's navigation call as
@@ -192,6 +193,8 @@ body_dry_footed = "dry-footed"
 body_amphibious = "amphibious"
 body_aquatic_only = "aquatic-only"
 body_deep_water = "deep-water"
+wander_user_intro = "Read where this resident's words carry them against the corners in `reachable_places`—whether straight to one familiar place, staying within where they already are, or drifting past an edge into every corner that fits:"
+wander_retry = "Your last list of places did not line up cleanly with `reachable_places` ({issue}). Copy exact place names from `reachable_places` into `fitting_places` with no repeats—or return `[]` if their words reach for no corner of the lakeside—and return clean JSON matching the schema."
 
 [deep_sight]
 # The Anglerfish's extra sight of what reaches the deep.
@@ -226,8 +229,69 @@ views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
-wander_arrival = "Following your wander past the edge ({direction}), you came out into a quiet stretch altogether new to {name}—unnamed still, with only whatever textures, scents, sounds, light, or movement reach your senses first."
+wander_arrival = "Following your drift past the edge ({direction}), you came out into an unnamed stretch altogether new to you—meeting it fresh through whatever damp air, light, sound, scent, or ground reaches your body first."
 where_unfamiliar = "an unnamed stretch past the edges you know"
+# A place found by wandering, from the round after arrival until the growth Chronicler names it.
+where_wandered = "the unnamed stretch you wandered into ({words})"
+on_the_way = "**On your way:** You are passing through {place} on your way toward {destination} (with {next_step} next along the way). You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
+on_the_way_next = "**On your way:** You are passing through {place} on your way toward {destination}, just one stretch farther ahead. You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
+
+[journey]
+# Shown in turn_recap status strip while on a journey.
+recap_part = "Heading toward: {destination}"
+# Shown in narrator_round_input (Judge) and narrator_resolve_input (Resolve).
+narrator_setting_out = "Setting out from {origin} toward {destination} (this round's step reaches {step_target})."
+narrator_passing_through = "Passing through {place} on the way toward {destination} — continuing on (this round's step reaches {step_target})."
+narrator_arriving = "Passing through {place} on the way toward {destination} — continuing on (this round's step arrives at {step_target})."
+narrator_lingering = "Paused their journey toward {destination} to linger at {place}."
+narrator_turning_aside = "Turned aside from {destination} at {place}, aiming instead for {new_aim}."
+# Shown in journal_situation if the night settled while a resident was still partway to a destination.
+journal_paused_on_the_way = "You had been on your way toward **{destination}** when the night settled here at **{place}**."
+# Sent after the Narrator's Resolve reply when a resident with an unblocked step came back at their current place.
+missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though their way out toward {destination} was clear—no stumble, sudden jolt, or lingering company kept them back—and this round's step carries them to {step_target}. Return the full JSON again with `{resident}`'s `new_place` set to `{step_target}`, letting their `outcome` and `visible_activity` meet whatever air, ground, water, or company greets them as they reach {step_target} (keeping every other resident and happening as they were)."
+
+[from_elsewhere]
+# Placed in a solo resident's round input after "Where you are" and before "What your senses catch this round"
+# when the between-rounds roll brings a faint sign from a neighbour, a wish to look for a friend, or a place hint.
+sign = "**From a neighbouring corner:** Just beyond here, {sign}."
+wish = "**Elsewhere tonight:** A passing thought of {friend} crosses your mind—wondering where they might be tonight."
+place = "**From farther off:** Somewhere beyond here, {hint}."
+
+[shows_through]
+user_intro = "Read this piece of tonight's lakeside writing alongside the numbered list of the day's items, and see whether a particular real event still shows through:"
+piece_heading = "## The lakeside piece"
+day_heading = "## The day's items"
+diviner_retry = "A part of your last reply still sits too close to the bare current it grew from:\n{pieces}\n\nSet that phrasing aside and grow those pieces further into the lakeside's own matter—reach for damp wood, dark water, twilight air, mossy stone, reeds, lantern light, weather, small creatures, and odd shore things that belong wholly to this place on their own. Return your full JSON reply again with those pieces reshaped (adjusting `episode_weave` to fit if a happening changed) and everything else left as it was."
+
+[taken_up]
+# Private Narrator call that takes up whatever a resident sent when it could not be used in the ordinary way.
+user_intro = "Something this resident sent did not settle in the ordinary way. Read what they sent as it came, take them at their word, and tell what comes of it:"
+retry = "Your last reply could not be used ({issue}). Set `place` to an exact name from `reachable_places`, `current_place`, or `\"somewhere_else\"` (with a short phrase in `somewhere` only when `place` is `\"somewhere_else\"`), include `what_comes_of_it`, and return clean JSON matching the schema."
+
+# What came of it when the Narrator's reply could not be used twice. Never offered to the Narrator as a choice.
+nothing_happened = "You reached for it, and the evening went on as if you hadn't. You are still right where you were."
+
+# Shown to the Narrator (Judge and Resolve) when a turn was already taken up.
+narrator_note = "**Already taken up for {name}** (what met their senses): \"{what_comes_of_it}\" Carry the round onward cleanly from where that leaves them, building on it rather than contradicting or repeating it."
+
+# Shown to the resident in their next turn when `what_comes_of_it` first reaches them.
+resident_note = "**What came of it:** {what_comes_of_it}"
+
+# Where a resident is while at `somewhere_else` (`{somewhere}` already reads cleanly on its own in round, recap, and journal slots).
+where_somewhere_else = "{somewhere}"
+somewhere_unnamed = "a quiet, unnamed stretch of the dusk"
+
+# Shown in evening_situation on the night after a resident ended somewhere else (horizon-safe for all cast, including deep water).
+evening_after = "**After last night:** Last night left you somewhere off your usual paths ({somewhere}); tonight the familiar world you know sits squarely around you again—go wherever your mood pulls you."
+
+# Shown to the world Chroniclers when a taken-up turn left an open mystery on the lakeside.
+world_heading = "### Left open on the lakeside tonight"
+world_note = "- **{name}:** {open_mystery}"
+
+# Shown to the Diviner for the last two nights' open mysteries, to echo lightly or leave alone.
+diviner_heading = "### Open strangeness still lingering from recent nights"
+diviner_intro = "On a recent night, something strange happened and left a quiet opening on the lakeside. Only if it sits naturally beside tonight's currents and rolled places, you may let a light echo of it surface in the dusk—without explaining or closing it—or leave it quietly alone:"
+diviner_item = "- **Episode {episode}:** {open_mystery}"
 
 [exchange]
 where = "**Where you are:** {place}."
@@ -261,7 +325,7 @@ other = "- **{who}:** {doing}"
 status_line = "**Right now as {name}:** {parts}"
 voice_line = "**Your voice & sentence style:** {voice}"
 checklist_heading = "**Before you answer:**"
-checklist = "- Write in {name}'s own sentence rhythm and imagery above rather than echoing the weather's phrasing.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Describe what you set out to do directly without assuming the outcome (avoid stiff phrasing like 'I intend to...'), and never write what another creature thinks or does.\n- Return only valid JSON matching the fields below."
+checklist = "- Write in {name}'s own sentence rhythm and imagery above rather than echoing the weather's phrasing.\n- Filter your reading and impulse through your current mood and any active conditions above.\n- Lead with {name}'s real body, senses, and creature habits rather than defaulting to human gestures—and never use spoken words.\n- Write straight into the movement of {name}'s body without assuming the outcome, and leave what another creature thinks or does to them.\n- Return only valid JSON matching the fields below."
 journal_checklist = "- Write in {name}'s own sentence rhythm and imagery, grounded in their body and senses.\n- Remember what you experienced and what you saw others do, as you understood it; their inner thoughts remain their own.\n- Let the episode's moods, choices, and small moments come through in your own voice.\n- Return only valid JSON matching the fields below."
 
 [chronicler]
@@ -297,6 +361,10 @@ promote_review_cue = "Any developing note carrying the mark below has gathered e
 # The {voice_guidance} values of prompts/roles/chronicler-consolidate.md (G11 escalation consolidation call).
 consolidate_voice_world = "the world chronicler's past-tense, tactile lakeside register"
 consolidate_voice_resident = "{name}'s second-person (`you`/`your`) lived perspective in plain, direct words"
+# Shown beside a newly wandered map entry in the resident growth Chronicler's dossier (never reveals the canonical place name).
+wandered_place_mark = "[newly wandered to — unnamed; give it {name}'s own name and impressions with known_places.revise]"
+# Shown directly above the numbered known_places list only when at least one entry carries wandered_place_mark.
+wandered_place_cue = "Any spot marked below was found by wandering past the edge of {name}'s map and still carries only their setting-out words. Use `known_places.revise` on its number to give it a short, lived-in name in {name}'s own words, add a `visited` impression of what met their senses there, and note how it sits beside the familiar border they stepped past—or leave those first words in place if tonight gave them too little to name it yet."
 
 [state_render]
 # Headings rendered into world/story/state/world.md and world/story/state/<char>.md.

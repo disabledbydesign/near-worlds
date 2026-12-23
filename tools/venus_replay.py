@@ -681,8 +681,10 @@ def _openings_reading(results):
                 ])
                 if label == 'Replay' or row.get('places_glimpsed') is not None:
                     glimpses = row.get('places_glimpsed')
+                    count = row.get('places_glimpse_count')
+                    hinted = ', wandering-hint night' if row.get('wandering_hint') else ''
                     lines.extend([
-                        f"{label} · Places glimpsed", '',
+                        f"{label} · Places glimpsed" + (f" ({count} to show{hinted})" if count is not None else ''), '',
                         *(['(input unavailable)'] if glimpses is None else [item['line'] for item in glimpses] or ['(none)']),
                         '',
                     ])
@@ -741,6 +743,8 @@ def openings(pilot_dir, out_dir, episodes, *, samples=1, dry_run=False, caller_f
                     'opening': original.get('opening'),
                     'departure_lines': _saved_departure_lines(original, evening),
                     'places_glimpsed': original.get('places_glimpsed'),
+                    'places_glimpse_count': original.get('places_glimpse_count'),
+                    'wandering_hint': original.get('wandering_hint'),
                 }
         except Exception as exc:
             setup_error = f'{type(exc).__name__}: {exc}'
@@ -1059,10 +1063,9 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
-    terms = diviner.reading_terms(packet, seed, diviner.va.load_settings()['handle'])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check_night(model_reading, result, response, settings['num_ctx'], terms, night)
+    checks = diviner.check_night(model_reading, result, response, settings['num_ctx'], night)
     result['dice_seed'] = dice.seed
     result['rolled_cues'] = diviner.handoff_cues(night.cues)
     _write_json(ep_out / 'checks.json', {**checks, **sensing_checks, **diviner.prompt_size(messages),

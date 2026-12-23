@@ -335,8 +335,9 @@ def test_approved_model_copy_matches_drafts_byte_for_byte():
         cut = "\n".join(line[3:] for line in replacement.splitlines()
                         if "- `sensed_by_place`:" not in line and "- `venus_message`:" not in line).strip()
         job = (root / "prompts/roles" / filename).read_text(encoding="utf-8")
-        # Pilot 7 §9.5 replaced the whole Diviner job file (checked in test_venus_diviner).
-        assert cut in job or heading == "19.2"
+        # Pilot 7 §9.5 replaced the whole Diviner job file (checked in test_venus_diviner), and brief 24
+        # replaced the whole narrator-resolve.md (checked in test_venus_journeys).
+        assert cut in job or heading in ("19.1", "19.2")
         if heading == "19.2":
             plan = (root / "docs/pilot6-tuning-plan.md").read_text(encoding="utf-8")
             venus = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- `venus_message`:"))
@@ -361,7 +362,9 @@ def test_hides_caps_next_round_and_fades_ends_happening(tmp_path, monkeypatch):
         if label == "cat.opening":
             reply = {"where_i_go": place, "my_opening": "I sit by the window."}
         elif label == "narrator.navigation.opening.cat":
-            reply = {"resolved_place": place, "reason": "The window is here."}
+            listed = schema["properties"]["fitting_places"]["items"]["enum"]
+            reply = {"pull": "The window.", "fitting_places": [place if place in listed else listed[0]],
+                     "reason": "The window is here."}
         elif label.startswith("narrator.first_contact"):
             strength = "full" if "Strength: full" in messages[-1]["content"] else "edge"
             reply = {"translations": [{"resident": "cat", "happening": "H", "strength": strength, "text": "A sound."}]}

@@ -812,6 +812,8 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     lines = ["These are the places as you know or understand them; your impressions may change."]
     for entry in known:
         lines.append(f"\n### {entry['place']}")
+        if entry.get("source") == resident_map.WANDERED_SOURCE and not entry.get("knowledge"):
+            lines.append(f"- {_t(ctx, 'places_for_resident.wandered_unmapped_note')}")
         for item in entry.get("knowledge") or []:
             if item.get("description"):
                 lines.append(f"- {item['description']}")
@@ -1196,6 +1198,18 @@ def _gen_diviner_returning_thread(ctx: dict) -> tuple[str, str, dict]:
                         _t(ctx, "diviner_returning_thread." + key, thread=thread["text"]))), "episode dice", {}
 
 
+def _gen_diviner_recent_mysteries(ctx: dict) -> tuple[str, str, dict]:
+    """What was left open on the lakeside in the last two nights, for the Diviner to echo or leave be; empty,
+    so not shown, when the ledger holds none."""
+    import venus_chronicler as chronicler
+    recent = chronicler.load_ledger(ctx["story_dir"]).get("recent_mysteries") or []
+    if not recent:
+        return "", "world ledger (recent mysteries)", {}
+    items = [_t(ctx, "taken_up.diviner_item", episode=item["episode"], open_mystery=item["open_mystery"]) for item in recent]
+    return ("\n\n".join((_t(ctx, "taken_up.diviner_heading"), _t(ctx, "taken_up.diviner_intro"), "\n".join(items))),
+            "world ledger (recent mysteries)", {"count": len(items)})
+
+
 def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
     sky = vdice.episode_sky(ctx["divination"])
     signal = ctx["night_setup"].get("deep_signal")
@@ -1206,18 +1220,16 @@ def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
     return text, "world ledger (waiting signal)", {}
 
 
-def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, str]]:
+def _opening_place_glimpses(ctx: dict, count: int = 2) -> list[dict[str, str]]:
+    """Up to `count` known places, each with one clause of its seed §5 description, shown in the resident's own words."""
     dice = ctx["opening_dice"]
     if dice is None:
         return []
 
     descriptions = seed_place_descriptions(ctx["seed_text"])
-    canonical_names = {name.casefold(): name for name in descriptions}
     valid_places = set(descriptions)
     candidates = {}
-    for place in eligible:
-        mapped = resident_map.normalize_place(place, valid_places)
-        canonical = canonical_names.get(mapped.casefold())
+    for place, canonical in resident_map.labelled_places(ctx["characters"][ctx["resident_id"]], valid_places):
         if canonical is None or canonical == ctx["opening_origin"] or canonical in candidates:
             continue
         sentences = re.split(r"(?<=[.!?])\s+", descriptions[canonical])[1:]
@@ -1228,7 +1240,7 @@ def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, st
 
     rng = random.Random(f"place glimpse:{dice.seed}:{ctx['episode_num']}:{ctx['resident_id']}")
     glimpses = []
-    for canonical in rng.sample(list(candidates), min(2, len(candidates))):
+    for canonical in rng.sample(list(candidates), min(count, len(candidates))):
         place, clauses = candidates[canonical]
         clause = rng.choice(clauses)
         glimpse = clause[0].upper() + clause[1:] + "."
@@ -1237,25 +1249,35 @@ def _opening_place_glimpses(ctx: dict, eligible: list[str]) -> list[dict[str, st
             "line": _t(ctx, "evening.places_glimpse_item", place=place, glimpse=glimpse),
             "canonical_place": canonical,
         })
-    dice.record_place_glimpses(ctx["resident_id"], ctx["episode_num"], glimpses)
+    dice.record_place_glimpses(ctx["resident_id"], ctx["episode_num"], glimpses, count=count)
     return glimpses
 
 
-def _opening_wandering_hint(ctx: dict) -> dict | None:
+# Familiar places glimpsed in an opening: two on most nights, one when a wandering hint is shown
+# (brief 24 §1), so the unnamed drift is not outnumbered two to one by named spots.
+GLIMPSE_COUNT = 2
+GLIMPSE_COUNT_WITH_HINT = 1
+
+
+def _roll_opening_wandering_hint(ctx: dict) -> dict | None:
     """Option B: now and then one unnamed hint from a neighbouring place the resident does not know.
 
     Rolled on its own generator (venus_wandering.roll_hint), so the night's other dice are untouched.
-    Logged in the dice record whenever a neighbour was eligible, shown or not.
+    Recorded with `_record_opening_wandering_hint` (after the glimpses, so the log keeps its order).
     """
     dice = ctx["opening_dice"]
     if dice is None:
         return None
     character = ctx["characters"][ctx["resident_id"]]
-    roll = venus_wandering.roll_hint(character, ctx["places_toml"], seed=dice.seed, episode=ctx["episode_num"],
+    return venus_wandering.roll_hint(character, ctx["places_toml"], seed=dice.seed, episode=ctx["episode_num"],
                                      resident_id=ctx["resident_id"])
+
+
+def _record_opening_wandering_hint(ctx: dict, roll: dict | None) -> dict | None:
+    """Log the roll whenever a neighbour was eligible, shown or not; the hint to show, or None."""
     if roll is None:
         return None
-    dice.record_wandering_hint(ctx["resident_id"], ctx["episode_num"], roll)
+    ctx["opening_dice"].record_wandering_hint(ctx["resident_id"], ctx["episode_num"], roll)
     if not roll["shown"]:
         return None
     return {**roll, "line": _t(ctx, "evening.wandering_hint_item", from_place=roll["from_label"], hint=roll["hint"])}
@@ -1313,12 +1335,18 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "evening.conditions", names=", ".join(c["name"] for c in conditions)))
 
+    if ctx.get("after_somewhere"):
+        lines.append("")
+        lines.append(_t(ctx, "taken_up.evening_after", somewhere=ctx["after_somewhere"]))
+
     if eligible:
         lines.append("")
         lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
 
     source = "divination.json (venus_message, sky_and_weather only) + opening turn order"
-    glimpses = _opening_place_glimpses(ctx, eligible)
+    hint_roll = _roll_opening_wandering_hint(ctx)
+    glimpse_count = GLIMPSE_COUNT_WITH_HINT if hint_roll and hint_roll.get("shown") else GLIMPSE_COUNT
+    glimpses = _opening_place_glimpses(ctx, glimpse_count)
     seed_lines = []
     if glimpses:
         lines.extend(["", _t(ctx, "evening.places_glimpse_heading"), *(item["line"] for item in glimpses)])
@@ -1327,7 +1355,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             number, _ = entries[item["canonical_place"]]
             seed_lines.append([number, number])
         source += " + seed.md §5 (place descriptions)"
-    wandering_hint = _opening_wandering_hint(ctx)
+    wandering_hint = _record_opening_wandering_hint(ctx, hint_roll)
     if wandering_hint:
         lines.extend(["", _t(ctx, "evening.wandering_hint_heading"), wandering_hint["line"]])
         source += " + places.toml (wandering_hints)"
@@ -1347,6 +1375,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         "prior_leavers": prior_leavers,
         "departure_lines": departure_lines,
         "places_glimpsed": glimpses,
+        "places_glimpse_count": glimpse_count,
         "wandering_hint": wandering_hint,
         "seed_lines": seed_lines,
     }
@@ -1505,10 +1534,28 @@ def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) ->
     return _t({"block_text": load_block_text(prompts_dir), "block_text_used": set()}, key, **values)
 
 
+def place_label(character: dict, place: str | None, prompts_dir: Path | None = None) -> str | None:
+    """How a resident's own prompt names a place it knows, or None when its map does not hold it. A place
+    found by wandering and not yet named is an unnamed stretch, with the words that led there: those words
+    alone are a direction, and would read as still being on the way."""
+    words = resident_map.newly_wandered_words(character, place)
+    if words is not None:
+        return block_text_line("round.where_wandered", prompts_dir, words=words.strip().rstrip("."))
+    return resident_map.label_for(character, place)
+
+
+def somewhere_label(somewhere: str | None, prompts_dir: Path | None = None) -> str:
+    """Where a resident off the map is, in the phrase the Narrator gave it."""
+    return block_text_line("taken_up.where_somewhere_else", prompts_dir,
+                           somewhere=somewhere or block_text_line("taken_up.somewhere_unnamed", prompts_dir))
+
+
 def _resident_place_label(ctx: dict, place: str) -> str:
     """Do not expose a canonical location the resident has not named in their own map."""
-    known = resident_map.names(ctx["characters"][ctx["resident_id"]])
-    return next((name for name in known if name.casefold() == str(place or "").casefold()), "an unfamiliar place")
+    if place == vm.SOMEWHERE_ELSE:
+        here = ctx.get("round_data") or ctx.get("journal_data") or {}
+        return somewhere_label(here.get("somewhere"), ctx.get("prompts_dir"))
+    return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
 def _round_place_label(ctx: dict, rd: dict) -> str:
@@ -1518,6 +1565,24 @@ def _round_place_label(ctx: dict, rd: dict) -> str:
     if rd.get("wander_arrival") and not any(name.casefold() == str(rd["place"] or "").casefold() for name in known):
         return _t(ctx, "round.where_unfamiliar")
     return label
+
+
+def _taken_up_lines(ctx: dict, data: dict) -> list[str]:
+    """What came of something the resident sent, told once, when no outcome of a round tells it."""
+    return [_t(ctx, "taken_up.resident_note", what_comes_of_it=data["taken_up"])] if data.get("taken_up") else []
+
+
+def _on_the_way_line(ctx: dict, rd: dict) -> str | None:
+    """Brief 24 §3: while a journey is under way, where the traveller is on the way. The next step is
+    named (in the resident's own words) only when it is a place they know and not the destination;
+    otherwise `on_the_way_next`, so a canonical name the resident has not learned never shows."""
+    journey = rd.get("journey")
+    if not journey:
+        return None
+    values = {"place": _round_place_label(ctx, rd), "destination": journey["destination_label"]}
+    if journey.get("next_step_label"):
+        return _t(ctx, "round.on_the_way", next_step=journey["next_step_label"], **values)
+    return _t(ctx, "round.on_the_way_next", **values)
 
 
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
@@ -1531,6 +1596,15 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     notices = rd.get("notices") or []
 
     lines = [_t(ctx, "round.where", place=_round_place_label(ctx, rd))]
+    journey_line = _on_the_way_line(ctx, rd)
+    if journey_line:
+        lines.append(journey_line)
+    lines.extend(_taken_up_lines(ctx, rd))
+    elsewhere = rd.get("from_elsewhere")
+    if elsewhere:
+        lines.append("")
+        slot = {"sign": "sign", "wish": "friend", "place": "hint"}[elsewhere["kind"]]
+        lines.append(_t(ctx, f"from_elsewhere.{elsewhere['kind']}", **{slot: elsewhere["text"]}))
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -1581,6 +1655,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "neighbours": neighbours,
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
+        "on_the_way": bool(journey_line),
     }
 
 
@@ -1636,6 +1711,10 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     place = _resident_place_label(ctx, jd["ending_place"]) if jd.get("ending_place") else _t(ctx, "journal.place_default")
     conditions = jd.get("conditions") or ctx.get("conditions") or []
     lines = [_t(ctx, "journal.place", place=place)]
+    if (jd.get("journey") or {}).get("destination_label"):
+        # Brief 24 §3: the night settled while this resident was still partway to somewhere.
+        lines.append(_t(ctx, "journey.journal_paused_on_the_way", destination=jd["journey"]["destination_label"], place=place))
+    lines.extend(_taken_up_lines(ctx, jd))
     if conditions:
         lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
     if jd.get("last_outcome"):
@@ -1679,11 +1758,14 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
         parts.append(f"Place: {_resident_place_label(ctx, rd['place'])}")
         others = [o["who"] for o in rd.get("others_here") or []]
         parts.append("Also here: " + (", ".join(others) if others else "nobody visibly here"))
+        if rd.get("journey"):
+            parts.append(_t(ctx, "journey.recap_part", destination=rd["journey"]["destination_label"]))
     elif ex:
         parts.append(f"Place: {_resident_place_label(ctx, ex['place'])}")
         parts.append(f"With: {ex['with_who']}")
     elif jd and jd.get("ending_place"):
-        parts.append(f"Ending place: {_resident_place_label(ctx, jd['ending_place'])}")
+        ending = _resident_place_label(ctx, jd["ending_place"])
+        parts.append(f"Ending place: {ending}")
 
     voice = ((ctx["characters"][ctx["resident_id"]].get("personality") or {}).get("voice") or "").strip()
     lines = [
@@ -1876,6 +1958,10 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
         lines.append(
             f"- **`{res_id}`** at **{state['place']}** (mood: {state['mood']}; conditions: {conds})"
         )
+        if state.get("movement"):
+            # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
+            lines.append(f"  - {state['movement']}")
+        lines += [f"  - {note}" for note in state.get("taken_up") or []]
         lines.append("  ```json\n  " + json.dumps(state["reply"], ensure_ascii=False) + "\n  ```")
     return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
 
@@ -1911,6 +1997,10 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     for res_id, state in (nd.get("residents") or {}).items():
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(f"- **`{res_id}`** at **{state['place']}** (conditions: {conds}): {json.dumps(state['reply'], ensure_ascii=False)}")
+        if state.get("movement"):
+            # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
+            lines.append(f"  - {state['movement']}")
+        lines += [f"  - {note}" for note in state.get("taken_up") or []]
         established = state.get("established") or {}
         for key in (("memories", "knowledge", "views") if ctx["perspective_mode"] == "multinatural" else ("memories", "knowledge")):
             items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]
@@ -2286,6 +2376,9 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         lines.extend(_world_round_events(r_sum))
     if turns := _world_unattended_turns(ctx, cd):
         lines.extend(["", *turns])
+    if cd.get("left_open"):
+        lines.extend(["", _t(ctx, "taken_up.world_heading"), *(
+            _t(ctx, "taken_up.world_note", name=item["name"], open_mystery=item["open_mystery"]) for item in cd["left_open"])])
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"
@@ -2402,6 +2495,7 @@ GENERATORS = {
     "diviner_rolls": _gen_diviner_rolls,
     "diviner_carried": _gen_diviner_carried,
     "diviner_returning_thread": _gen_diviner_returning_thread,
+    "diviner_recent_mysteries": _gen_diviner_recent_mysteries,
     "diviner_deep_signal": _gen_diviner_deep_signal,
     "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
@@ -2484,6 +2578,7 @@ def assemble_context(
     departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
     opening_origin: str | None = None,
+    after_somewhere: str | None = None,
     opening_dice: vdice.Dice | None = None,
     episode_num: int = 1,
     round_data: dict | None = None,
@@ -2584,6 +2679,7 @@ def assemble_context(
         "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,
         "opening_origin": opening_origin,
+        "after_somewhere": after_somewhere,
         "opening_dice": opening_dice,
         "episode_num": episode_num,
         "round_data": round_data or {},

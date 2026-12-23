@@ -167,12 +167,18 @@ class RehearsalModel:
             intention = place if who in HOUSEMATES else "I settle close by."
             return f"opening.{who}", {"where_i_go": intention, "my_opening": "I listen to the damp boards.",
                                      "parting_gesture": None}
-        if "resolved_place" in props:
-            data = json.loads(user)
+        if "would_be_recognised" in props:
+            return "shows_through", {"what_happens": "The boards creak.", "would_be_recognised": False,
+                                     "nearest_item": None, "what_shows": None}
+        if "fitting_places" in props:
+            data = json.loads(user.split("\n\n", 1)[1])
             who = data["resident"]
-            place = data["intention"] if who in HOUSEMATES else data["current_place"]
+            listed = props["fitting_places"]["items"]["enum"]
+            place = data["where_i_go"] if data["where_i_go"] in listed else data["current_place"]
+            assert place in listed
             self.positions[who] = place
-            return f"navigation.{who}", {"resolved_place": place, "reason": "A quiet corner close by."}
+            return f"navigation.{who}", {"pull": "A quiet corner close by.", "on_the_lakeside": True, "left_behind": None, "fitting_places": [place],
+                                         "reason": "Staying near."}
         if "translations" in props:
             parsed = first_contact_stub(messages)["parsed"]
             for row in parsed["translations"]:
@@ -187,7 +193,8 @@ class RehearsalModel:
                        for i in range(props["notices"].get("minItems", 0))]
             return f"round.{resident_from(system)}", {
                 "notices": notices, "what_i_do": "I tap twice." if n == 1 else "I listen.",
-                "move_to": None, "meanwhile": "I let my breath go."}
+                "move_to": None, "meanwhile": "I let my breath go.",
+                **({"from_elsewhere": "It barely tugs at me.", "do_i_follow": "stay"} if "do_i_follow" in props else {})}
         if "action_judgments" in props:
             cast = props["action_judgments"]["items"]["properties"]["resident"]["enum"]
             exchanges = []

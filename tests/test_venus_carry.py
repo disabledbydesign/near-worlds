@@ -215,7 +215,7 @@ def test_merge_keeps_original_identity_and_checks_placement_without_changing_rep
     assert "returning_thread" not in merged[1]
     assert merged[-1]["id"] == live[0]["happening_id"] and merged[-1]["extra_night"] == 1
     assert {d["issue"] for d in diagnostics} == {"returning_thread_multiple", "carried_name_clash"}
-    checks = diviner.check({}, draft, {"done_reason": "stop"}, 1000, set(), ["The Porch"],
+    checks = diviner.check({}, draft, {"done_reason": "stop"}, 1000, ["The Porch"],
                            expected_count=3, live_places=["The Hut"], returning_thread=thread)
     assert checks["problems"] == ["happening_count"]
     assert checks["placement"] == {"shared_new_places": ["The Hut"], "returning_thread_missing": None,

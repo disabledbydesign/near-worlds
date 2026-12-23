@@ -67,6 +67,7 @@ import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_resident_map as vrmap  # noqa: E402
+import venus_taken_up as tu  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
 import venus_chronicler_drafts as vdrafts  # noqa: E402
@@ -234,6 +235,7 @@ def default_ledger() -> dict[str, Any]:
         "pending_deep_reply": None,
         "live_happenings": [],
         "last_returning_thread": None,
+        tu.RECENT_KEY: [],
         "world_state": default_world_state(),
         "residents": {},
     }
@@ -933,7 +935,7 @@ def build_resident_chronicler_slice(
     accessible_places: set[str] = set(vrmap.names(characters[res_id]))
     if opening.get("where_i_go"):
         accessible_places.add(opening["where_i_go"])
-    if res_info.get("ending_place_perceived"):
+    if res_info.get("ending_place_perceived") and tu.on_map(res_info.get("ending_place")):
         accessible_places.add(res_info["ending_place_perceived"])
 
     rounds_out: list[dict[str, Any]] = []
@@ -1216,6 +1218,10 @@ def build_world_chronicler_slice(
         "caught_happenings": sorted(caught_happenings),
         **({"lingering_happenings": lingering} if lingering else {}),
         "resident_trajectories": resident_trajectories,
+        # Told from outside: what the resident sent, and what met it there, stay sealed.
+        **({"left_open": rows} if (rows := [
+            {"open_mystery": t["open_mystery"], "name": cast[t["resident"]]["name"] if t["resident"] in cast else t["resident"]}
+            for t in ep.get("taken_up") or [] if t.get("open_mystery")]) else {}),
         "prior_deep_signal": ledger.get("active_deep_signal"),
     }
 
@@ -1582,6 +1588,46 @@ def render_resident_state_md(
     return "\n".join(lines).strip() + "\n"
 
 
+def apply_wandered_places(characters: dict[str, dict[str, Any]], ep: dict[str, Any]) -> set[str]:
+    """Add each place found by wandering tonight (episode.json `wandered_places`) to that resident's own map.
+
+    Code bookkeeping (brief 24, decision 5): it holds even when the resident's growth pass is dropped.
+    Returns the residents whose sheet gained an entry, so their sheet is written out.
+    """
+    added: set[str] = set()
+    for res_id, info in (ep.get("residents") or {}).items():
+        if res_id not in characters:
+            continue
+        for record in (info or {}).get("wandered_places") or []:
+            entry = vrmap.wandered_entry(res_id, episode=int(ep["episode"]), where_i_go=record["place"],
+                                         canonical=record["canonical_place"])
+            if vrmap.add_wandered(characters[res_id], res_id, entry):
+                added.add(res_id)
+    return added
+
+
+def wandered_map_view(numbered_map: list[dict[str, Any]], *, mark: str) -> list[dict[str, Any]]:
+    """The growth Chronicler's numbered map: the private link removed, a newly wandered entry marked."""
+    out = []
+    for item in vrmap.model_view(numbered_map):
+        if vrmap.is_newly_wandered(item):
+            item = {key: value for key, value in item.items() if key != "source"}
+            item[vrmap.NEWLY_WANDERED_KEY] = mark
+        out.append(item)
+    return out
+
+
+def numbered_map_text(numbered_map: list[dict[str, Any]], *, block_text: dict, name: str,
+                      evidence_ctx: dict) -> str:
+    """The growth Chronicler's numbered known_places as it reads them: the wandered cue above the list
+    when any entry is newly wandered, then the list with each such entry marked and no private link."""
+    labels = block_text["chronicler"]
+    view = wandered_map_view(numbered_map, mark=labels["wandered_place_mark"].replace("{name}", name))
+    cue = (labels["wandered_place_cue"].replace("{name}", name) + "\n"
+           if any(vrmap.is_newly_wandered(place) for place in numbered_map) else "")
+    return cue + json.dumps(vctx.compact_chronicler_evidence(evidence_ctx, view), ensure_ascii=False, indent=1)
+
+
 def validate_and_prepare_updates(
     *,
     ep: dict[str, Any],
@@ -1600,6 +1646,7 @@ def validate_and_prepare_updates(
     reused_residents: dict[str, Any] | None = None,
     linger_places: set[str] | None = None,
     place_map: dict | None = None,
+    force_render: set[str] | None = None,
 ) -> dict[str, Any]:
     """Run deterministic two-tier rule checks and produce validated state, TOMLs, ledger, and diffs."""
     episode_num = int(ep["episode"])
@@ -1616,6 +1663,7 @@ def validate_and_prepare_updates(
     next_ledger["last_episode"] = max(int(prior_ledger.get("last_episode", 0)), episode_num)
     next_ledger.setdefault("residents", {})
     next_ledger.setdefault("world_state", default_world_state())
+    next_ledger[tu.RECENT_KEY] = tu.next_recent(prior_ledger.get(tu.RECENT_KEY), ep)
 
     new_resident_states: dict[str, str] = {}
     resident_change_notes: dict[str, list[str]] = {}
@@ -1627,6 +1675,10 @@ def validate_and_prepare_updates(
             row["id"]: list(row["sheet_changes"])
             for row in reused_residents["summary"]["resident_overview"]
         })
+    else:
+        # The cue speaks of "last night", so it holds for the very next night only, told or not.
+        for res_led in next_ledger["residents"].values():
+            res_led.pop(tu.AFTER_KEY, None)
     # ---- 1. Validate & apply each active resident's reply ----
     for res_id in active_ids if reused_residents is None else ():
         rep = resident_replies.get(res_id)
@@ -1710,7 +1762,11 @@ def validate_and_prepare_updates(
 
         # Canonical position is private bookkeeping, never resident-facing knowledge.
         physical_place = (ep.get("residents") or {}).get(res_id, {}).get("ending_place")
-        if physical_place:
+        if physical_place == tu.SOMEWHERE_ELSE:
+            # Never stranded between nights: no starting place, and one gentle cue at the next Opening.
+            res_led["last_physical_place"] = None
+            res_led[tu.AFTER_KEY] = ep["residents"][res_id].get("somewhere")
+        elif physical_place:
             res_led["last_physical_place"] = physical_place
 
         # Resident map edits are subjective, not validated against the world map.
@@ -1727,8 +1783,9 @@ def validate_and_prepare_updates(
             map_history = res_led.setdefault("map_history", [])
             known_ids = {h.get("id") for h in map_history}
             for place in current_map:
-                if place.get("source") == "seed" and place.get("id") not in known_ids:
-                    map_history.append({"id": place["id"], "operation": "baseline", "source": "seed", "episode_ids": [], "before": [], "after": copy.deepcopy(place)})
+                baseline = vrmap.history_baseline(place)
+                if baseline is not None and place.get("id") not in known_ids:
+                    map_history.append(baseline)
             map_history.extend(map_changes)
         except ValueError as exc:
             hard_errors.append(f"chronicler.resident.{res_id}: invalid known_places: {exc}")
@@ -2054,7 +2111,8 @@ def validate_and_prepare_updates(
     # ---- 4. Serialize modified `<char>.toml` files & verify TOML round-trip ----
     rendered_char_tomls: dict[str, str] = {}
     for res_id, updated_data in next_characters.items():
-        if updated_data == characters[res_id]:
+        # `force_render`: sheets that gained a wandered place before the passes (apply_wandered_places).
+        if updated_data == characters[res_id] and res_id not in (force_render or ()):
             continue
         try:
             rendered_char_tomls[res_id] = dump_character_toml(
@@ -2676,7 +2734,7 @@ def _growth_with_history(caller: ModelCaller, label: str, messages: list[dict], 
             visible.update(ids)
             return {"episodes": [by_id[x] for x in ids],
                     "map_history": [{"id": ident, "offset": offset,
-                                     "records": history_by_id[ident][offset:offset + 10],
+                                     "records": vrmap.model_view(history_by_id[ident][offset:offset + 10]),
                                      "next_offset": offset + 10 if offset + 10 < len(history_by_id[ident]) else None}
                                     for ident, offset in pages],
                     "quiet_notes": note_results}
@@ -2917,6 +2975,8 @@ def run_chronicler(
     )
 
     shared_rules, characters = vctx.load_characters(wb)
+    # Places found by wandering tonight join each wanderer's own map before any pass reads it.
+    wandered_added = apply_wandered_places(characters, ep)
     original_char_texts = {
         res_id: (wb / "characters" / f"{res_id}.toml").read_text(encoding="utf-8")
         for res_id in characters
@@ -3205,9 +3265,10 @@ def run_chronicler(
         history_ids = {h.get("id") for h in map_history}
         for place in resident_map:
             if place.get("id") not in history_ids:
-                if place.get("source") != "seed":
+                baseline = vrmap.history_baseline(place)
+                if baseline is None:
                     raise RuntimeError(f"Resident map history is missing for {res_id}; preserve the existing state and repair its provenance")
-                map_history.append({"id": place["id"], "operation": "baseline", "source": "seed", "episode_ids": [], "before": [], "after": copy.deepcopy(place)})
+                map_history.append(baseline)
         numbered_map = []
         for number, place in enumerate(resident_map, 1):
             item = {**place, "number": number}
@@ -3216,7 +3277,8 @@ def run_chronicler(
                 if len(item[key]) > (place_knowledge_cap if key == "knowledge" else 12):
                     item[key + "_consolidation_note"] = "Above the soft guide; weave genuinely overlapping entries when helpful. Nothing is cut automatically."
             numbered_map.append(item)
-        growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + json.dumps(vctx.compact_chronicler_evidence(evidence_ctx, numbered_map), ensure_ascii=False, indent=1)
+        growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + numbered_map_text(
+            numbered_map, block_text=block_text, name=vctx.display_name(cast[res_id]["name"]), evidence_ctx=evidence_ctx)
         if len(numbered_map) > 15:
             growth_prompt += "\nThe place list is above its soft guide; combine genuinely overlapping places when helpful. Nothing is cut automatically."
         visible_ids = [r["id"] for r in recent_history(continuity["residents"][res_id].get("episodes") or [], limit=_recent_window())]
@@ -3445,6 +3507,7 @@ def run_chronicler(
         block_text=block_text,
         reused_world=reused_world,
         reused_residents=reused_residents,
+        force_render=wandered_added,
     )
     if reused_story is not None:
         prepared["episode_digest"] = reused_story["summary"]["episode_digest"]
