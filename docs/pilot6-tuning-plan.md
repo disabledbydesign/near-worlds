@@ -1,6 +1,6 @@
 # Pilot 6 Tuning Plan & Handoff
 
-**Status:** Finalized from close readings of the 5-episode Pilot 6 run (`private/pilot/pilot6`, `gemma4:26b`, commits `d2d13a3` → `c23049c`, with §24 active from Episode 2), incorporating Claude's 2026-12-19 review (`R1`–`R4`) and owner design decisions. Ready for staged implementation by Claude/Codex (code & schemas) and Gemini (Gemma-facing prompts & `world/` sheets).
+**Status:** Finalized from close readings of the 5-episode Pilot 6 run (`private/pilot/pilot6`, `gemma4:26b`, commits `d2d13a3` → `c23049c`, with §24 active from Episode 2), incorporating Claude's 2026-12-19 review (`R1`–`R4`) and owner design decisions. These workstreams are built on `main`; further work moved to [pilot7-build-plan.md](pilot7-build-plan.md).
 
 **Related docs:** [gemma-tuning-guide.md](gemma-tuning-guide.md) · [post-pilot-tuning-plan.md](post-pilot-tuning-plan.md) · [post-pilot-prompt-drafts.md](post-pilot-prompt-drafts.md)
 
@@ -560,17 +560,17 @@ In the A1b replay Gemma reused the prompt's own pictures almost word for word ("
 Each line says what it waits on. Strike an item through, with a word on how it ended, rather than deleting it.
 
 **Waiting on the 2026-12-20 runs**
-- Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests. (Read: none adopted on its own. See the reading sheet's overview and the felt-only trial below.)
+- ~~Diviner structure for metaphor and feeling range: four trials (world corners, first-pictures sink, F1 temper roll, min-p sampling), read against the clean `full` baseline. Decide what to adopt, then build it properly with tests. (Read: none adopted on its own. See the reading sheet's overview and the felt-only trial below.)~~ Superseded by Pilot 7's metaphor-in-steps and rolled temper, motion, theme, and starting-place cues (built on `main`).
 - ~~Place glimpse (Stage B2 rerun)~~ Done: the housemates chose the Study 4 of 15 times (14 before), 8 went to a glimpsed place, each with its own reason. The Human is happy with it; mood weighting not needed.
 - ~~Part-level containment for Chronicler replies (Codex): review the parts and dependency table before merging. Codex's elevated Windows sandbox times out on start ("timed out after 15000ms connecting runner pipe-in"), most likely because this session runs over SSH, where the sandbox's separate accounts cannot reach a desktop session. The unelevated sandbox refuses to run because it cannot enforce the deny-read rules, rightly. Retest Codex from a session on venus's desktop. Meanwhile the Human agreed to build this one with a Claude subagent.~~ Built (Claude subagent), committed on pilot6-build; run the real-world suite after main fast-forwards.
 - ~~Currents without copied pictures (§7.6): needs one currents replay (~18 min) to read.~~ Read (p6-a1c): names turned more mechanical in one run; the Human does not mind either side.
 - ~~Second round of trials (agreed with the Human): a rolled telling for each current (variety where the metaphor is chosen), then the Diviner on those currents; and rolled approaches (allegory, inversion, displacement, echo, absence) for the two fresh happenings.~~ Done 2026-12-21; read in `private/readings/variety-trials-reading.md` (point 7). Tellings reach the currents about half the time, but any building picture left in tonight's currents gets acted out; new motion reached the lake only where none survived (night 3).
-- **Next, proposed and awaiting the Human:** a felt-only trial. The Diviner gets each current's feeling (tempo, warmth, weight, ease, arc, what was left hanging) without its descriptions or names; the pictures come from the world (a rolled seed corner or sensory doorway, and a concrete F1 temper for one happening). About 35 minutes of GPU time.
-- Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.
+- ~~**Next, proposed and awaiting the Human:** a felt-only trial. The Diviner gets each current's feeling (tempo, warmth, weight, ease, arc, what was left hanging) without its descriptions or names; the pictures come from the world (a rolled seed corner or sensory doorway, and a concrete F1 temper for one happening). About 35 minutes of GPU time.~~ Tried and dropped (`pilot7-build-plan.md` §1c).
+- ~~Gemini brief 18 (`private/gemini-brief-18-variety-lists.md`): expand the three lists (tellings, approaches, tempers) in dedicated passes.~~ Completed in §9, then expanded and superseded in Pilot 7 (`prompts/diviner-tempers.toml`, `prompts/diviner-motions.toml`, `prompts/metaphor-domains.toml`).
 
 **Noticed, not yet fixed**
-- World Pass 1 sometimes appends a new entry for something already in the list instead of revising it (B replay, Night 4: a second Study entry beside the monitor entry it was revising; the Dock mass faded and re-appended).
-- First-night parting gestures describe leaving while everyone arrives at the same place. Affects only a world's very first night (no starting place yet); low priority.
+- ~~World Pass 1 sometimes appends a new entry for something already in the list instead of revising it (B replay, Night 4: a second Study entry beside the monitor entry it was revising; the Dock mass faded and re-appended).~~ Dedup thresholds and `revive` for faded entries built in Pilot 7 A1/B4.
+- ~~First-night parting gestures describe leaving while everyone arrives at the same place. Affects only a world's very first night (no starting place yet); low priority.~~ Fixed (`opening_for_continuation` in `tools/venus_navigation.py`).
 
 **Watch in Pilot 7**
 - No developing note was promoted in five nights of Stage C.
@@ -582,8 +582,8 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 - ~~§7 (currents register, unlinked carried happenings), §7.5 (glimpse heading), §7.6 (copied pictures), the seed's new phenomena sentences~~: reviewed by Gemini (two polishes to `prompts/venus-currents.md`, one to the Dock in `seed.md`; see §9.6). Still open for any trial wording adopted later.
 
 **Before Pilot 7**
-- Update `docs/gemma-tuning-guide.md` with what the variety trials taught (sinks rehearse rather than divert; min-p at 1.1 and a different starting place leave the shape unchanged; rolled tempers land only when concrete; whatever tellings, approaches and the feeling rewrite show), and record how the system is tuned now.
-- Update README, this plan's status, and the handoff note.
+- ~~Update `docs/gemma-tuning-guide.md` with what the variety trials taught (sinks rehearse rather than divert; min-p at 1.1 and a different starting place leave the shape unchanged; rolled tempers land only when concrete; whatever tellings, approaches and the feeling rewrite show), and record how the system is tuned now.~~ Covered in the Brief 44 doc update.
+- ~~Update README, this plan's status, and the handoff note.~~ Covered in the Brief 44 doc update.
 
 **Process notes**
 - Long GPU runs start as a detached process logging to `private/logs/`, so a dropped SSH connection does not end them.
@@ -592,8 +592,8 @@ Each line says what it waits on. Strike an item through, with a word on how it e
 **Open, for the Human**
 - ~~Which phenomena candidates go into the seed~~ All agreed and stranger items folded into `seed.md` §5 and the sky section (drafted by Claude, reviewed by Gemini).
 - Emerging themes as a further promotion step (the Human's idea): a theme that holds across many nights could become something new in the world (a place, a newcomer, a role, a rare happening). World Pass 2 already has `world_proposals` (new_place, newcomer_sheet, rare_happening, happening_turn), but nothing links a proposal to a mature theme. The Human declined a nudge note in the pilot review page; it is held as a parked task in Controlled Drift (Keyboard pet project).
-- Gemini's proposed fourth list, sensory doorways (§9.4): try it as a rolled trial once the tellings and approaches trials are read.
-- Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).
+- ~~Gemini's proposed fourth list, sensory doorways (§9.4): try it as a rolled trial once the tellings and approaches trials are read.~~ Tried and dropped as a main cue (`pilot7-build-plan.md` §1c).
+- ~~Whether to keep an embedding novelty log (how close each new happening is to recent ones; log and read only).~~ Built as log-only (`[diviner] novelty_recent_episodes` in `config.toml`).
 - Geometry and steering research (KV-cache detection, control vectors): captured in Controlled Drift as a parked task, not yet linked to a project (no keyboard-pet project there yet); the Human's Liberation Labs notes from the Mac.
 - Pushing `machinery/`: agreed, but the repo has no remote yet, and tracked files hold the Human's first name (tests), a server name (config, a tool docstring) and her email in every commit. Decide the GitHub repo name and visibility, and whether to scrub first.
 - Old worktrees from earlier sessions under `private/`.

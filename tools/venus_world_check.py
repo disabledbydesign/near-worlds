@@ -301,7 +301,7 @@ def main() -> None:
     out = OUT / args.round
     cases = json.loads((out / "cases.json").read_text(encoding="utf-8"))
     if not args.sheet:
-        cues = tomllib.loads((DRAFTS / "cues.toml").read_text(encoding="utf-8"))
+        cues = tomllib.loads((OLD / "cues.toml").read_text(encoding="utf-8"))
         system = system_prompt()
         wanted = args.only.split(",") if args.only else [c["id"] for c in cases]
         for case in (c for c in cases if c["id"] in wanted):

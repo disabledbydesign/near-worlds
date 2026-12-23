@@ -30,7 +30,7 @@ This section is what to build. What was tried on the way is in [world-building-t
 | Step | What it does | Sees | When |
 |---|---|---|---|
 | 1. Name the entity's relationships | `how_you_know`, `relationship`, `how_it_is_sensed`, `affordances`, `mattering`, `what_remains_true`; then the literalism check below | its saved description, lasting changes, what play has added | once per place or thing, then updated when its record changes |
-| 2. The two webs meet | how each relationship entangles with the resident's own and manifests to them, and how the place embodies what they already know | step 1's answers without `how_you_know`; the resident's records, looked up by code; never the description or its name | first meeting, a meaningful change, or a won roll |
+| 2. The two webs meet | how each relationship entangles with the resident's own and manifests to them, and how the place embodies what they already know | step 1's answers without `how_you_know` or `how_it_is_sensed`; the resident's records, looked up by code; never the description or its name | first meeting, a meaningful change, or a won roll |
 
 Both run in multinatural mode only. Situated-knowledge mode is unchanged.
 
@@ -38,7 +38,7 @@ Both run in multinatural mode only. Situated-knowledge mode is unchanged.
 - **Step 2 asks how, never whether (the Human):** no yes/no on relevance. Distance and strangeness are relationships too. It gets every category: existing world, body, those they are close to, temperament and knowledge, memories of the place and who was there, tonight's mood, action, company and events.
 - **The arriving resident is not abstracted:** tested once, it lost the Octopus, the Inkblob and the seedling. Code passes their own records. When a resident is the one being *met*, step 1 runs on them.
 - **Step 1 on other kinds, one try each with only the noun changed:** strong for a thing (the seedling), good for a happening (the thud), usable for a resident being met.
-- **Step 1 wording is the Human's.** Code saves `how_you_know` for us and never passes it on. The description goes in as numbered lines and `how_you_know` gives their numbers, so code can see when a feature (the mended pane) was used by nothing. **Still to do:** adapt the wording for things and happenings.
+- **Step 1 wording is the Human's.** Code saves `how_you_know` for us and never passes it on. **`how_it_is_sensed` is not passed to step 2 either** (tested 2026-12-23): Gemma copied its sentences, so the Cat and the Octopus sensed the same things. Without it, each sensed the place through their own body. It stays in the saved record; *ask the Human* whether step 1 should still write it. The description goes in as numbered lines and `how_you_know` gives their numbers, so code can see when a feature (the mended pane) was used by nothing. **Still to do:** adapt the wording for things and happenings.
 - A thing on its own is not a relationship; the sentence must hold if the entity looked completely different.
 - Mood and body colour how a tie is felt; they are not ties.
 - A place stays a place because code keeps its map name, paths and neighbours. If step 2 ever turns one into something nobody could be inside, use the fallback the Human agreed: ask once more, then use its own description.
@@ -55,7 +55,7 @@ Both run in multinatural mode only. Situated-knowledge mode is unchanged.
 - **Records that already exist:** tagged once by Gemma, then read by the Human.
 - **What code surfaces:** only what is linked directly to the thing being met, one step away. A resident's other knowledge stays out, which also keeps one night's image (the lung) from entering every call.
 - **What is shown for each linked thing:** what it has become for this resident, if they have a world for it. **If they have none, never its literal description,** which would pull the new place back into one fixed nature (the Human's concern): show its step 1 relationships and this resident's own ties to it. Other residents are shown through this resident's ties to them.
-- An output field is asked for only when code has something linked to put in it.
+- **An empty group is left out whole:** its section and its two output fields. Tested: with "Nothing yet" Gemma wrote filler ("a lonely monument"); without the section, none.
 
 **Step 2 wording (the Human's; use it as written, and Gemini only for a tone pass if asked), tested on the Cat at the glasshouse, one run a version:** for each of the place's relationships, `how_you_know`, `how_they_entangle` (2-4 sentences) and `how_it_manifests` (3-5, building directly on the entanglement); then `how_you_know` and a 4-6 sentence `known_connections_` field each for places, residents and other things. Files: `private/replays/world-check/probe-meet/`.
 
@@ -67,7 +67,7 @@ Both run in multinatural mode only. Situated-knowledge mode is unchanged.
 
 **Literalism check on step 1 (the Human and Claude, 2026-12-22).** Runs once, when a place or thing is first named or updated.
 1. *Guess:* a fresh call sees the answers as numbered sentences, without name or description, and gives three guesses, likeliest first, and the sentences that gave it away.
-2. *Compare:* one small call for the first guess: could it be another name for the real one, or for the same kind of place? Yes or no. (Ranking by embeddings was tried and missed "a greenhouse".) **Not reliable yet:** it also said yes to "a dream" and "a wound" for the Glasshouse, which are the kind of new form we want to keep. *Proposed:* Gemma picks from our list of place names, or *none of these*.
+2. *Compare:* for the first guess only, Gemma picks from our list of place names, or *none of these* (`literalism-match.md`). It counts as a leak only when it picks the real one. All six test guesses came out right (a greenhouse and a terrarium matched; a jungle, a dream and a wound did not). A yes/no question said yes to everything, and ranking by embeddings missed "a greenhouse".
 3. *Revise:* a small call sees only those sentences, never the guess or the name, and translates the material thing into what it does: how it reaches the senses, how it moves, what it brings together or keeps apart. Once only.
 4. Code puts the rewritten sentences back; everything else stays as written.
 
@@ -146,14 +146,20 @@ One small record can serve all ten, opened only when somebody first meets the th
 1. **Who says what they feel: settled** (the Human left it to Claude, asking for what fits the system). It follows §9.10: step 2 writes how the place turns toward the resident; the resident is shown that and says in their own reply what it is to them; the Narrator carries on from their answer. Where the two differ, the resident's answer wins and goes in their map.
 2. **Cards: in (the Human, who liked them in the earlier tests).** Code sometimes adds one card from the deck (`cues.toml`) to step 2, reversal among them; none when mimicry succeeds, and never the same card twice running for one resident. They were tested with the older wording, so the first stage 3 reading is step 2 with and without a card, and it settles how often one is dealt.
 3. **Home places (the Human).** They trigger step 2 like any other place: the first time a resident is in a place with no version of their own, on the first night too. Residents' memories of living there go in as their ties, so it is not written as a discovery. Expect the first night to be longer.
-4. **Happenings:** does the Diviner write their relationships, or does step 1 run on them? Step 1 did well on the thud, and would keep one process for everything.
-5. **What each sharing result adds** when a roll runs step 2 again: *partway*, *goes differently* and *comic mishap* each need their own line.
-6. **What the Narrator reads.** The full map entry is about 600 words for one resident and place, and `resolve` already reads 12,000 to 14,000 words for everyone. Proposed: the whole entry for residents in the place, the short field for neighbours.
+4. **Happenings:** step 1 runs on them, as on everything else (*proposed*; the Human wants one process for everything).
+5. **What each sharing result adds: drafted** in `cues.toml`. On the rug, one try each: *works* let the Octopus meet a rug by name, and the word appeared in no other result. *Partway* and *comic mishap* read as different things once the senses were left out. *Goes differently* was only tried with them in. *Something extra* and moving as a thing does are untested.
+6. **What the Narrator reads** (*proposed, build this way so it can be changed*): the whole entry for residents in the place, `what_it_has_become` for neighbours. The whole entry is about 600 words for one resident and place, and `resolve` already reads 12,000 to 14,000.
 7. **The literal description beside the resident's own.** The Narrator still gets the place's own layout (§9.10 table). Gemma tends to follow the nouns it sees, so test whether "glass" wins over the Cat's version.
-8. **Time.** Step 2 is one long reply for each resident and place. Count first meetings a night before building, and time the opening build in 3.
+8. **Time.** Step 2 takes under two minutes for each resident and place. Count first meetings a night before building, and time the opening build in 3.
+9. **A place found by wandering:** the resident does not know its real name, so nothing step 2 writes for them may carry it. Step 2 is never shown the name, but the names of linked places can give it away.
+
+### Which stages can be built
+- **1, 2, 2b and 10:** cleared (the link details in 2b are still to be confirmed by the Human).
+- **3:** cleared 2026-12-23. The Human allowed Claude to clear stages. Keep every prompt in its own file, because wording may still change.
+- **4 to 9 and 11:** not cleared. Their wording has to be brought in line with the two-step design and read by the Human first.
 
 ## Before starting
-- **Order (the Human, 2026-12-22, relayed by the Pilot 7 session):** the movement branch `p7-w24c` merges into main, then this is built, then Pilot 7 runs its three nights in a fresh world. Where the Storyteller fits is not decided.
+- **Order (the Human, 2026-12-22, relayed by the Pilot 7 session):** the movement branch `p7-w24c` merges into main, then this is built, then Pilot 7 runs its three nights in a fresh world. The Storyteller also lands before Pilot 7 (relayed by the build session). *Ask the Human:* must stage 3 and later land before Pilot 7 too?
 - **Who builds:** a fresh agent, with this session as reviewer (the Human's plan).
 - **Run step 1 once** on all 18 places and the standing things; the Human reads the results before anything uses them.
 - The Pilot 7 wandering work is committed. It changes the opening, the resident maps and their tests.
