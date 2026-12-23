@@ -1,6 +1,9 @@
 # Pilot 7 build plan
 
-**Status:** Draft by Claude, 2026-12-21, revised 2026-12-21 by Gemini across two passes to fold in the expanded metaphor research (`metaphor-craft-research.md`), empirical audit of `rel-roll`/`rel-roll2` + `a-motion`, redesigned Wave A4/B3 mechanics, and complete ready-to-use Wave B prompt, retry, and rolled-pool drafts (§9.1–§9.10). Nothing here is built yet unless it is marked *live*.
+**Status (updated on `main`):** Waves A and B, brief 21 updates, brief 24–42 follow-ups, and post-test-night fixes are now built on `main`:
+- **What replaced what:** the planned slips table and temporary `no_place` were replaced by the Narrator taking things up (`tools/venus_taken_up.py`, `prompts/roles/narrator-takes-it-up.md`); name and equipment matching in the cards and Diviner text was replaced by the piece-by-piece reading (`tools/venus_shows_through.py`, `prompts/roles/shows-through.md`; the shape call's word check stays until compared without it); place word-matching was removed in favour of the Narrator navigation call (`tools/venus_navigation.py`, with `on_the_lakeside`, `left_behind`, and looking beyond), multi-step journeys (`tools/venus_journeys.py`), and something from elsewhere (`tools/venus_elsewhere.py`). Carrying reaches (`woodland_air`, `freshwater`) now deliver `edge` outside the happening's home place (`CARRYING_REACHES` in `tools/venus_reach.py`), and a cut-off pilot night continues with the same command (`tools/venus_pilot.py`).
+- **Numbers that changed:** `season_boost` lowered from `2.0` to `1.5`, with recent-use weighting added (`recent_use_window = 30`, `recent_use_factor = 0.25`); something from elsewhere rolls at `25% / 45% / 40%` across rounds 1–3 (about `75%` over an evening alone; to revisit in longer runs).
+- **Agreed order:** Storyteller and world building on `main` first, then Pilot 7's three nights (three contrasting real days, not consecutive ones).
 
 **Who does what.**
 - Code is Claude's or Codex's.
@@ -110,6 +113,7 @@ Each item gets tests. Prompts and lists live in prompt files (one source per ele
   3. *The scenario card* (`prompts/roles/currents-telling.md`, Currents) sees **only** Call 2's vehicle-world output (`chosen`, `sensory_palette`, `beats`, `the_scene`, `leftover_trace`)—**never** Call 1's `the_pattern`, `how_it_ended`, `scale`, or any `move` strings. Writes compact Scenario Cards (`told_as`, `name`, `what_happens`, `small_details`, `left_behind` as `string | null`, replacing `unresolved`; drops `strength` and `intensity`).
 - **Each call writes its own handoff file** (exact model input and reply), so the Human can read the chain (see "review exact handoffs").
 - **Call 1 leak check:** code checks `the_pattern` and `how_it_ended` against the day's step-1 terms (already built by step 2) plus a short generic tech-word list (`codebase`, `commit`, `file`, `files`, `os`, `hardware`, `system`, `automated`, `regression`, `security`, `override`, `session`, `command`, `build`, `queue`, `script`, `code`, `server`, `database`, `api`, `bug`, `test`, `testing`, `fix`). One retry if hit, naming the exact offending phrase in full (§9.1), and the outcome is logged.
+  *(Updated on `main`: `season_boost` is now `1.5` with recent-use weighting `recent_use_window = 30` and `recent_use_factor = 0.25`; Diviner cards omit `told_as` and `left_behind`; name and equipment matching in the cards and Diviner text was replaced by `tools/venus_shows_through.py`.)*
 - **Stratified & seasonally weighted domain rolling (`prompts/metaphor-domains.toml`):** 100 curated eye-level domains tagged by `realm` (5 realms, 20 each), `register` (5 registers, 16–22 each, with 3–5 entries in every `(realm, register)` cell), and `seasons` (`["any"]` or subsets of `spring`, `summer`, `autumn`, `winter`). For each stretch, code rolls 3 candidates from **3 distinct realms**, excluding domains used in the last 5–7 nights (cooldown like places'), balancing `register` against `movement_family` / `scale`, and weighting draws by the incoming day packet's meteorological season (`2.0×` current season, `1.0×` `"any"`, `0.2×` off-season, configurable in `config.toml` `[currents]` and computed in memory only—never written to `world/`). See §9.4 rules; add a unit test covering realm spread, register balance, cooldown, and seasonal weights.
 - **Separate toggle (`domain_distance_guard`, default `false` for Wave C1 baseline):** when enabled, code uses local CPU `nomic-embed-text` (Tourangeau & Sternberg / DAT) to score rolled candidates against the day's step-1 work nouns and the previous night's chosen domains, re-rolling any candidate above a configurable closeness ceiling and logging distances. Keep off during the first C1 pass so the core stratified pool is evaluated cleanly first.
 - **`carries` links.** Each current keeps its stretch's `item_ids` and `scale` in code/saved metadata only (never shown to Call 3 or the Diviner), so links back to the day still work.
@@ -119,6 +123,7 @@ Each item gets tests. Prompts and lists live in prompt files (one source per ele
 - Embed each new happening (`kind`, `what_begins`) on the CPU and log its closest match among the last few nights' happenings, with the score. Log only: never a retry or a block.
 
 **A6. Wandering at Openings: code** (`tools/venus_navigation.py`, `tools/venus_context.py`, narrator)
+*(Updated on `main`: every Opening and `move_to` now goes through `tools/venus_navigation.py` with no place word-matching, paired with `tools/venus_journeys.py`, `tools/venus_taken_up.py`, and `tools/venus_elsewhere.py`.)*
 - Option A: a "wander past the edge" choice, with the Narrator resolving where they land.
 - Option B: an occasional rolled sensory hint from a neighbouring unknown place (filtered to the resident's natural horizon—e.g. no underwater Deep hints for Cat, no topside hints for Jellyfish/Anglerfish—drawn from per-place `wandering_hints` in `world/worldbuilding/places.toml` or unnamed clauses from `seed.md` §5 so story lore stays out of `machinery/`).
 - Wording: Gemini, B5 (§9.10).
@@ -168,6 +173,7 @@ The reading for each goes to `private/readings/`, laid out so Gemini can read it
 
   Also refresh `README.md` and the status lines of `pilot6-tuning-plan.md` and `pilot6-build-decisions.md`.
 - **D2.** Pilot 7: three fresh closed-loop nights, read closely before nights 4–5. Check the fallbacks in tuning plan §4 (F2, F3, F6, F7, F8, F11) and the watch items in §1d.
+  *(Agreed order: Storyteller and world building on `main` first, then Pilot 7's three nights using contrasting real days rather than consecutive ones.)*
 - **D3. Expand the far-domain deck for multi-month live play (`100 → ~300–400`, Option B).** Once D2 confirms which realms and registers sing best in live episodes, run an offline expansion pass seeded from Darius Kazemi's public-domain [`corpora`](https://github.com/dariusk/corpora) JSON slices (birds, wild plants, herbs, fabrics, weather, everyday objects—read and verify CC0 licence before use per `AGENTS.md`). Draft bespoke, eye-level living micro-situations (not template mashups) across all 5 realms, 5 registers, and 4 seasons; deduplicate near-matches on CPU with `nomic-embed-text`; skim-audit once for voice and lakeside non-overlap; and append straight into `prompts/metaphor-domains.toml` (zero runtime code change needed).
 
 ## 6. Decisions for the Human (settled 2026-12-21)
@@ -213,6 +219,7 @@ New this round (wired as clean toggles in A2/A4, off by default in Wave C1):
 All Gemma-facing text below is self-audited against `world/worldbuilding/seed.md` (*Vibe and Tone*) and `docs/gemma-tuning-guide.md`. Claude/Codex can lift these prompts, schemas, retry lines, and rolled pools directly into Wave A/B.
 
 ### 9.1. Call 1 — The Shape (`prompts/roles/currents-shape.md`)
+*(Superseded by live `prompts/roles/currents-shape.md` after brief 21; five desk words were also added to `TECH_WORDS`.)*
 
 **Prompt:**
 ```markdown
@@ -292,6 +299,7 @@ Rewrite those lines in plain words of motion and relation alone—so they could 
 ---
 
 ### 9.2. Call 2 — The Vehicle (`prompts/roles/currents-vehicle.md`)
+*(Superseded by live `prompts/roles/currents-vehicle.md` after brief 21.)*
 
 **Input passed by code (per stretch):** `pattern` (integer 1..N), `movement_family`, `the_pattern`, `how_it_ended`, and `places_the_dice_turned_up` (3 stratified domains from §9.4). Day items, names, and `scale` are **never** passed.
 
@@ -363,6 +371,7 @@ vehicle_chosen_retry = "For pattern {pattern}, your `chosen` place ({chosen}) do
 ---
 
 ### 9.3. Call 3 — The Scenario Card (`prompts/roles/currents-telling.md`)
+*(Superseded by live `prompts/roles/currents-telling.md` after brief 21; Diviner cards now pass only `name`, `what_happens`, and `small_details`.)*
 
 **Input passed by code (strict blind wall):** ONLY `chosen`, `sensory_palette`, `beats`, `the_scene`, and `leftover_trace` for each vehicle. **Zero** fields from Call 1 (`the_pattern`, `how_it_ended`, `movement_family`, `scale`, `item_ids`, or any `move` strings) cross this wall.
 
@@ -429,6 +438,7 @@ telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({t
    - `gathering_or_sorting`, `handing_on_or_clearing`: roll **1** from `{light_playful, quiet_homely}`, **1** from `{lush_strange, slow_change}`, and **1** from any remaining realm/register (at most 1 `weather_tide`).
    - `snag_and_detour`: roll **at least 1** from `{light_playful, quiet_homely}` (prevents all-stormy rolls on snag stretches) and **at most 1** from `weather_tide`.
 5. **Seasonal weighting (built into A4):** Derive the meteorological season in memory from the incoming day packet's date (`spring` = Mar–May, `summer` = Jun–Aug, `autumn` = Sep–Nov, `winter` = Dec–Feb; hemisphere/override configurable in `config.toml` `[currents]`, and **never** written to `world/`). Within each eligible realm/register bucket, weight candidates by `seasons`: current-season match = **`2.0`** (`season_boost`), `"any"` = **`1.0`**, off-season specific = **`0.2`** (`off_season_weight`, keeping an occasional "borrowed season" surprise while preventing bucket starvation).
+   *(Superseded: `season_boost` is now `1.5` in `config.toml`, with recent-use weighting `recent_use_window = 30` and `recent_use_factor = 0.25`.)*
 6. **Optional toggle (`domain_distance_guard`, default `false`):** When enabled, embed each rolled candidate alongside the day's step-1 work text and the previous night's chosen domains using local CPU `nomic-embed-text`; if cosine similarity exceeds the configured ceiling, re-roll that slot within the same realm/register constraints (up to 3 tries) and log distances.
 7. **Long-term deck growth (Wave D3):** Grow this 100-domain deck to ~300–400 entries offline via `corpora`-seeded bespoke drafting + CPU embedding deduplication (see `§5, D3` and `metaphor-craft-research.md`), keeping the exact same TOML schema (`text`, `realm`, `register`, `seasons`).
 
@@ -1052,6 +1062,7 @@ seasons = ["any"]
 ---
 
 ### 9.5. Wave B1 — Complete Diviner Job File, Opening Polish & Block Labels
+*(Superseded by live `prompts/roles/diviner-job.md`, `prompts/roles/diviner-opening.md`, and `prompts/block-text.toml` after brief 21. Carrying reaches `woodland_air` and `freshwater` now deliver `edge` outside the home place in `tools/venus_reach.py`.)*
 
 #### Complete drop-in `prompts/roles/diviner-job.md`
 
@@ -1606,6 +1617,7 @@ Return JSON with:
 ```
 
 #### 2. Complete drop-in `prompts/roles/narrator-navigation.md`
+*(Superseded by live `prompts/roles/narrator-navigation.md` and `tools/venus_navigation.py`: code lists `reachable_places`, the Narrator returns `on_the_lakeside`, `left_behind`, and `fitting_places`, dice pick, and off-map replies go to `tools/venus_taken_up.py` instead of a `null` hold.)*
 *(Updates the live navigation prompt so a deliberate wander steps the resident cleanly into an adjacent unknown place their body can reach, rather than snapping them back to their origin because their destination is "uncertain".)*
 
 ```markdown
