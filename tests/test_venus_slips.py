@@ -49,7 +49,7 @@ def _enums(schema):
 
 
 def night(tmp_path, monkeypatch, *, residents=("octopus",), openings=None, rounds=None, resolve_place=None,
-          rounds_played=3, ledger=None, navigate=None, judge=None, episode=2, divination=DIVINATION):
+          rounds_played=3, ledger=None, navigate=None, judge=None, way=None, episode=2, divination=DIVINATION):
     """A whole stubbed night. `rounds[resident][n-1]` is its round-n reply. The navigation call finds a
     listed place named in full, and otherwise nothing; `navigate(label, data)` may answer first."""
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
@@ -80,6 +80,9 @@ def night(tmp_path, monkeypatch, *, residents=("octopus",), openings=None, round
                 reply = {"pull": "That way.", "fitting_places": found, "reason": "It fits."}
             if reply == "unreadable":
                 return {"parsed": None, "raw": {}, "seconds": 0}
+        elif label.startswith("narrator.way_on."):
+            reply = (way(label, json.loads(messages[1]["content"].split("\n\n", 1)[1])) if way else None) or {
+                "what_i_make_of_it": "It points nowhere.", "way_on": "slip", "place": None, "as_they_live_it": None}
         elif stage == "opening":
             reply = {"where_i_go": (openings or {}).get(who, "The Study"), "my_opening": "I set out.", "parting_gesture": None}
         elif stage.startswith("round"):

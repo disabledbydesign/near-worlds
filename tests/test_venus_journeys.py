@@ -255,6 +255,8 @@ def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place
                      "episode_settled": True, "settled_reason": "Quiet."}
         elif label == f"{resident}.journal":
             reply = {"entry": "Quiet.", "thoughts_on_others": [], "what_lingers": "Quiet.", "deep_signal": None}
+        elif label.startswith("narrator.way_on."):
+            reply = {"what_i_make_of_it": "Nothing plain.", "way_on": "slip", "place": None, "as_they_live_it": None}
         else:
             raise AssertionError(label)
         return {"parsed": reply, "raw": {}, "seconds": 0}

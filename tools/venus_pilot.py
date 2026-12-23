@@ -20,6 +20,7 @@ import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
 import venus_context as vctx
 import venus_slips as slips
+import venus_way_on as way_on
 
 PILOTS = config.REPO / "private" / "pilot"
 # One context size for every step. Ollama reloads the whole model (about 22 GB in RAM) whenever
@@ -118,6 +119,8 @@ def status(name: str) -> None:
     print("Episodes completed: " + (", ".join(str(x) for x in data["episodes"]) or "none"))
     for item in data.get("slips") or []:
         print(f"Small lakeside slips in episode {item['episode']}: {item['summary']}")
+    for item in data.get("ways_on") or []:
+        print(f"Moments the Narrator found the way on in episode {item['episode']}: {item['summary']}")
     _print_migration_reminder()
 
 
@@ -251,6 +254,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
             raise RuntimeError("Narrator did not complete the episode")
         narrated = not dry_run
         night_slips = [] if dry_run else result.get("slips") or []
+        night_ways = [] if dry_run else result.get("ways_on") or []
         caller = None if dry_run else chronicler._default_ollama_caller("gemma4:26b", NUM_CTX, 0.5, False)
         result = chronicler.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story,
                                            apply=True, dry_run=dry_run, no_embed=dry_run, caller=caller,
@@ -292,9 +296,13 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         if night_slips:
             data.setdefault("slips", []).append({"day": day, "episode": episode, "count": len(night_slips),
                                                  "summary": slips.summary(night_slips)})
+        if night_ways:
+            data.setdefault("ways_on", []).append({"day": day, "episode": episode, "count": len(night_ways),
+                                                   "summary": way_on.summary(night_ways)})
         _write(root / "pilot.json", data)
         report(name, diagnostics_root=diagnostics_root)
         print(f"Small lakeside slips: {slips.summary(night_slips)}")
+        print(f"Moments the Narrator found the way on: {way_on.summary(night_ways)}")
         print(f"Completed episode {episode} for {day}: {out}")
 
 

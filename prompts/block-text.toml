@@ -276,6 +276,15 @@ diviner_heading = "### A small slip still lingering in the lakeside's edges"
 diviner_intro = "On a recent dusk, the lakeside briefly miscounted one of its own paths or corners. Only if it fits naturally beside tonight's currents and rolled places, you may let a light, playful echo of it surface in the dusk—a plank that feels a pace longer, a reflection arriving a beat late, a breeze carrying the scent of the wrong bend of shore—or leave it quietly to rest:"
 diviner_item = "- **Episode {episode} (`{kind}`):** {outward_note}"
 
+[way_on]
+# Private Narrator call that reviews an unsettled moment before falling back to a lakeside slip.
+user_intro = "A moment in the evening has not settled cleanly on its own. Read what this resident wrote, what earlier tries sent back, and the corners their body can reach, and decide the truest way on:"
+unsettled_setting_out = "{name} set out into the dusk, and earlier readings could not quite tell which corner of the lakeside their words were reaching for."
+unsettled_round_move = "From {place}, {name} made to move on, and earlier readings could not settle whether their words stayed there or reached for another corner of the lakeside."
+unsettled_no_path = "From {place}, {name} leaned toward somewhere no path their body can cross will carry them."
+unsettled_step_not_taken = "{name} had an open way from {place} toward {step_target}, yet twice the scene settled with them still at {place}."
+narrator_note = "**How {name}'s way settled:** What met {name}'s senses: \"{as_they_live_it}\" Carry the round onward cleanly from where that leaves them, building on it rather than contradicting or repeating it."
+
 [exchange]
 where = "**Where you are:** {place}."
 who = "**Who turned to you:** {who}."

@@ -241,13 +241,15 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                     current_place: str | None, where_i_go: str, opening_or_action: str | None = None,
                     wandering_hint: dict | None = None, may_be_away: bool = False,
                     descriptions: dict[str, str] | None = None, drawn_toward: str | None = None,
-                    resident_name: str | None = None, others: list[dict] | None = None) -> dict[str, Any]:
+                    resident_name: str | None = None, others: list[dict] | None = None,
+                    find_way_on: Callable | None = None) -> dict[str, Any]:
     """Where an Opening takes the resident, read by the Narrator and landed by dice.
 
     `new_to_resident` is True when it landed in a place the resident did not know (not its
     starting place, the friend's place it is drawn toward, or one of its whereabouts): that is the
-    resident's arrival somewhere unnamed, kept on its map afterwards. An impasse leaves the
-    resident in `no_place` (`impasse` says why).
+    resident's arrival somewhere unnamed, kept on its map afterwards. At an impasse
+    `find_way_on(result, candidates)` is asked first (`venus_way_on`); without a way on, the resident is
+    in `no_place`. `impasse` says why either way.
     """
     candidates = reachable_places(character, places, current_place, descriptions=descriptions, mode="opening",
                                   include=(drawn_toward,) if drawn_toward else ())
@@ -256,7 +258,10 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                               opening_or_action=opening_or_action, wandering_hint=wandering_hint,
                               may_be_away=may_be_away, candidates=candidates, resident_name=resident_name, others=others)
     if result.get("impasse"):
-        result["resolved_place"] = slips.NO_PLACE
+        way = find_way_on(result, candidates) if find_way_on else {}
+        result["resolved_place"] = way["place"] if way.get("way_on") in ("go", "stay") else slips.NO_PLACE
+        if way:
+            result["way_on"] = way
     result["wander"]["new_to_resident"] = is_new_to(character, places, result["resolved_place"], current_place, drawn_toward)
     return {"intention": where_i_go, "how": "navigation call", **result}
 
