@@ -58,6 +58,35 @@ Every prompt, field definition, section heading, block label, turn cue, and retr
 - **Self-audit every Gemma-facing draft before handing it off:** Read every block label, heading, cue, and retry line aloud as a prompt reaching `gemma4:26b` and strip any remaining engineering, spec, or meta-code phrasing (like *"code carries them straight into play"*) before finishing.
 - **Avoid flattening the strangeness into plain pastoral weather** when steering away from over-dramatic or teleological habits—leave room for quiet alienness, cosmic/gothy atmosphere, odd correspondences, and small curiosities alongside earthy, lived-in detail. Never overcorrect against an existing pattern in prose: the goal is wider range, not scrubbing the seed's soul (and heavy negative rules can reinforce the very pattern you name).
 
+### Write a prompt someone could follow with no other context (the Human's method, 2026-12-22)
+Reached after several rounds of a judge prompt that neither the Human nor Gemma could follow. Four abstract fields became two plain ones. **Tested once on saved scenes:** with one comparison pair per line it found both clear returns in 2 of 2 tries, and its one-sentence reasons made the weak matches easy to spot. The same words over a list of earlier comparisons missed both clear returns in both tries, so the layout still matters.
+1. **Open with what the task is for:** how this part of the world works, in a sentence or two, and what the answer sets in motion. The model can then fill small gaps sensibly by itself.
+2. **Say what it is looking at,** and what each kind of input is for.
+3. **One job per call.** Ask the one question that decides something. If a call needs several judgements, split it.
+4. **Decide first, then explain.** A plain `yes` or `no`, then one sentence on what it saw, only if yes. Asked for a connection first, Gemma found one nearly everywhere, because it fills every box. The sentence is also how we see what Gemma is seeing.
+5. **Say what most answers will be** ("most pairs will have no connection, and that is fine").
+6. **Name things a stranger could point at.** Cut words that need our design history: *carries across*, *likeness*, *lived out*, *turns toward*.
+7. **Test it on a person first.** Give the whole prompt, in context, to the Human before any GPU time. If a line needs explaining, change the line, not the explanation.
+
+### Give it a fact to work out, not a quality to convey (cold checks, 2026-12-22; small samples)
+Gemma works out the details of a decided fact well. Asked to convey a quality, or how something "turns toward" someone, it falls back on its usual sensory habits (damp, velvet, weight, blurred edges).
+- **Worked:** "this creature is one of your own kind", "what they likened it to is now really there", a borrowed body given in place of the resident's own.
+- **The nouns in the prompt win.** With "the rug" printed twelve times, telling Gemma to write something other than the rug failed in every sample. With the word left out, the same prompt gave amber resin, solidified moonlight and glowing silt.
+- **Choosing a new noun is not enough while the old one is in view.** Three residents met one mist. Asking Gemma to pick another thing first, from the resident's own life or from rolled far places, failed in nearly every sample: it picked one, then wrote "The mist is a damp veil". Giving it more of the character sheet did not help either.
+- **Separate calls helped (first probe, 9 texts):** one call finds the thing, and the next is given it as fact and never sees the original word. It worked where the first call found a real thing (a drifting ghost-shape, the house's breath) and failed where it found a quality of the original ("velvet shroud"). The Diviner's vehicle step works the same way.
+- **A place that is humid and enclosed tends to become a lung** (5 of 6 samples in the unnamed version across rounds 2 and 3, 1 of 3 in the plain one). The word is not in the input: it is Gemma's own habit.
+- **Contradicting lines cancel out.** "Name it plainly" lost to two softer lines saying to hold back. Have code show one or the other.
+
+### To change what something appears as: literal thing, then bare structure, then new form
+Gemma redescribes whatever literal thing it can see. To get a new form that still holds the original's relationships, use separate calls with a wall between them:
+1. **One call sees the literal thing** and writes only what must stay true however it appears: a shape of movement, or a relationship. No objects, places or names. Test: could the line be just as true of something completely different?
+2. **The next call sees only that structure** and works out what it is now. The literal thing is left out of its input, name included.
+- **Proven for the currents** (`currents-shape.md`, then `currents-vehicle.md`, then `currents-telling.md`): the stock pictures went and each day got its own. Any field that carries first-call words past the wall brings the original back (`the_mapping` did).
+- **World building needs the same shape.** With the literal place and the invention in one call, a glasshouse became "the breathing greenhouse", and "relationships" came back as contact between surfaces ("the humid air and the Cat's whiskers").
+- **World building, first tests with the Human's wording (one run a version):** naming a place's relationships in one call and letting them meet a resident's own in the next carried neighbours, companions and care into the place. What helped: a `how_you_know` field before each answer; 3-5 or 4-6 sentences instead of 1-2; telling a field to build directly on the one before; showing linked things by their relationships, not their descriptions. What stayed vague: a closing summary ("a fragile sanctuary"). Asking it to gather its own strongest lines, and naming which answers to draw on, worked better.
+- **To check for leaks without a word list:** let a fresh call guess what the text is about and point to what gave it away.
+- **Say what the task is before asking for fields:** what the material is, who reads the answer, and what each kind of input is for. The Human could not follow field instructions given without this.
+
 ### Data comments are invisible to models
 `tomllib` strips `#` comments when loading `.toml` character sheets and config files. Any visual or behavioral boundary models must respect (such as Inkblob emitting no light or glow) must live inside actual loaded data fields, never only in `# Note:` comments.
 

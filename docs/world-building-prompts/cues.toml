@@ -1,64 +1,116 @@
 [turning_deck]
-# Code draws one per encounter (never the same card twice running for one resident)
-# and fills {who_arrives} and {what_they_meet} before placing it in Step 3.
+# Code draws one per encounter for solo encounters, turns_away, and goes_differently
+# (never the same card twice running for one resident), fills {who_arrives} and {what_it_is},
+# and places it in {turn_or_sharing_line} in narrator-meet.md.
+# Only include borrowed_presence in the deck when {who_arrives}'s rendered relationships block
+# names at least one companion.
 
-# Reversal (the Human's wording)
-reversal = "{what_they_meet} perceives {who_arrives} the way {who_arrives} perceives it."
+# Reversal (turns around feeling, stance, sensing, and temperament habits)
+reversal = "Reversal: {what_it_is} takes {who_arrives} in the very way {who_arrives} takes the world in. Turn `how_they_turn` and the habits in {who_arrives}'s temperament right back around: here {what_it_is} meets {who_arrives} through {who_arrives}'s own way of sensing, {who_arrives}'s own habitual bent from their temperament, and the feeling and stance {who_arrives} just brought. Settle what {who_arrives} is to {what_it_is} under that turned-around perception, and what concrete move {what_it_is} makes back toward {who_arrives} with its own parts because of it."
 
 # Quiet — stillness and motion synced to the resident
-keeps_pace = "{what_they_meet} falls into the exact pace and stillness of {who_arrives}'s body, stirring only when {who_arrives} stirs and resting whenever {who_arrives} rests."
+keeps_pace = "Keeps pace: {what_it_is}, through its own parts and habits, falls into the exact tempo and stillness of {who_arrives}'s body, answering each pause or shift with one of its own. Settle how {what_it_is} keeps step with {who_arrives} here and what it wants of their company."
 
 # Quiet — making room around what the resident is wary of tonight
-makes_way = "{what_they_meet} pulls back whatever {who_arrives}'s body avoids or stays wary of tonight, leaving clear room around them and bringing close only what {who_arrives}'s body is easy with right now."
+makes_way = "Makes way: {what_it_is} arranges its own parts around {who_arrives}'s ease—holding back whatever {who_arrives}'s body is wary of or poorly suited to tonight, and turning toward them the side or habit of itself that {who_arrives}'s body likes best. Settle how {what_it_is} makes room for {who_arrives} here."
 
 # Funny — harmless physical contrariness aimed at their clumsiest spot
-contrary = "{what_they_meet} slips clear of whatever {who_arrives}'s body does easily and sits or moves only in the harmless, awkward way {who_arrives} is clumsiest at."
+contrary = "Contrary: {what_it_is} refuses whatever {who_arrives}'s body handles easily, turning its own parts and habits awkward right where {who_arrives} is clumsiest. Settle what harmless, dryly inconvenient way {what_it_is} gets sideways of what {who_arrives} meant to do."
 
-# Quietly strange — taking on the feel of what the resident is most at home moving through
-home_element = "{what_they_meet} takes on the weight, texture, and give of whatever {who_arrives}'s body is most at home moving through, behaving that way right against {who_arrives} even where it does not belong."
+# Quietly strange — behaving as the medium the resident is most at home moving through
+home_element = "Home element: {what_it_is}—still itself, with its own parts—behaves as the very medium {who_arrives}'s body is most at home moving through, even where such a medium does not belong. Settle how {what_it_is} carries or holds {who_arrives}'s body that way right here."
 
-# Relational — carrying the bodily presence of whoever matters most to them here
-borrowed_presence = "{what_they_meet} carries the unmistakable bodily presence, texture, or manner of whoever matters most to {who_arrives} in this moment, right inside {what_they_meet} for {who_arrives}'s own senses to meet directly."
+# Relational — carrying the bodily manner of someone named in their relationships
+# Code deals this card only when {who_arrives}'s relationships block names at least one companion.
+borrowed_presence = "Borrowed presence: {what_it_is} carries inside its own parts the unmistakable bodily presence and manner of one of the companions named in {who_arrives}'s relationships above—without that companion actually arriving or acting here. Settle which named companion's manner {what_it_is} carries and how {what_it_is} behaves toward {who_arrives} with it."
 
-# Inviting — something half-finished waiting for their keenest knack
-waits_for_their_knack = "{what_they_meet} sits half-finished right within reach of {who_arrives}'s keenest sense or body habit, poised and waiting for one small move from {who_arrives} to set it going."
+# Inviting — paused mid-habit, waiting for their keenest knack
+waits_for_their_knack = "Waits for their knack: {what_it_is} is caught half-way or paused in one of its own habits, missing the exact knack {who_arrives}'s body does best and poised right where {who_arrives} can answer it. Settle how {what_it_is} is paused here and what small answer from {who_arrives} it waits on."
+
+[narrator_find]
+# Input headings for Call 1 (narrator-find.md).
+# Under what_has_come_heading, code places the entity's own saved description unnumbered,
+# exactly as saved (for a place: seed description, places it opens onto, and lasting changes).
+# Under resident_heading, code places only the saved blocks that have content (omit empty ones).
+what_has_come_heading = "## What {who_arrives} meets here ({place})"
+resident_heading = "## {who_arrives}"
+body_and_signals = "### Body and senses"
+# Shown right after body_and_signals (never replacing it) when the Inkblob holds a borrowed shape:
+borrowed_shape_heading = "### Shape {who_arrives} is holding right now (reference for what this shape feels like)"
+feelings_tonight = "### Mood and conditions tonight"
+temperament_and_knowledge = "### Temperament and what they know and tend"
+own_place_entry = "### {place}, as {who_arrives} knows it"
+neighbours_known = "### Neighbouring places, as {who_arrives} already knows them"
+memories_here = "### {who_arrives}'s memories here"
+relationships = "### {who_arrives}'s relationships"
+tonight_so_far = "### Tonight so far for {who_arrives}"
+doing_now = "### What {who_arrives} is doing right now"
+
+# Filled into {place_inside_field} and {place_inside_json} only when what is met is a place (empty strings otherwise):
+place_inside_field = "\n   - `can_a_body_be_inside`: `\"yes\"` or `\"no\"` — can {who_arrives}'s whole body be inside `what_it_is`?"
+place_inside_json = ", \"can_a_body_be_inside\": \"yes\" | \"no\""
+
+# Retry message when a place call returns three "no" answers for can_a_body_be_inside:
+place_all_no_retry = "All three ({rejected_names}) are parts or surfaces rather than somewhere {who_arrives}'s whole body can be inside. Keep the same relationships and give three whole places or spaces that carry their form and that {who_arrives}'s body can genuinely be inside, returning the full JSON again."
+
+# Filled into {find_cue_line} in narrator-find.md for these two sharing results (empty string otherwise):
+find_goes_differently = "Here {whose_world}'s way of being at {place} and {who_arrives}'s approach met in the middle and brought forth something altogether new—neither what {whose_world} knows here nor what {who_arrives} would find alone. Let all three candidates be unfamiliar things, places, or presences born from that meeting, each keeping the form of its relationship. "
+find_comic_mishap = "Here a harmless, dryly funny mishap gets in {who_arrives}'s way: let all three candidates be awkward, real things or features that keep the form of their relationship while getting sideways of what {who_arrives} is trying to do, never another resident or any part of their body. "
 
 [narrator_meeting]
-# Input headings for narrator.meeting (multinatural only).
-meeting_heading = "## What is being met: {what_they_meet} ({kind}, at {place})"
-whose_world_heading = "## {whose_world} (whose world {what_they_meet} entered through)"
-who_arrives_heading = "## {who_arrives} (meeting it now)"
+# Input headings for Call 2 (narrator-meet.md).
+# When Call 1 ran, pass relationship_line and parts_and_habits_line under what_is_here_heading,
+# and omit the raw saved description so original nouns do not overwrite {what_it_is}.
+# On works and something_extra (which skip Call 1), pass how_it_lives_shared_line, the matching
+# sharing_via_* line, and (if needed) what_is_here_description_line.
+what_is_here_heading = "## What is here ({place})"
+relationship_line = "The relationship it grew from: {relationship_between} — {relationship_what_passes}"
+parts_and_habits_line = "Its parts and how it works: {parts_and_habits}"
+what_is_here_description_line = "What is here and what it does: {description}"
+# Shown under what_is_here_heading only when sharing opened (works or something_extra):
+how_it_lives_shared_line = "How it already lives for {whose_world}: {text}"
+resident_heading = "## {who_arrives}"
 body_and_signals = "### Body and senses"
+# Shown right after body_and_signals (never replacing it) when the Inkblob holds a borrowed shape:
+borrowed_shape_heading = "### Shape {who_arrives} is holding right now (reference for what this shape feels like)"
+temperament_and_knowledge = "### Temperament and what they know"
 feelings_tonight = "### Mood and conditions tonight"
-own_place_entry = "### {place}, as {name} knows it"
-own_meeting_line = "{name}'s line about {what_they_meet}: {text}"
-relationships = "### {name}'s relationships bound up in this moment"
-doing_now = "### What {name} is doing right now"
+own_place_entry = "### {place}, as {who_arrives} knows it"
+relationships = "### {who_arrives}'s relationships bound up in this moment"
+doing_now = "### What {who_arrives} is doing right now"
+edge_strength_line = "Catch strength: edge (keep what reaches {who_arrives} to a brief, faint fragment)."
 
-# Sharing block: omitted entirely when no sharing roll ran.
-# When a roll ran, show sharing_heading, the matching sharing_via_* line (if used),
-# the single matching sharing_* result line, and sharing_borrowed_shape if active.
-sharing_heading = "## How their worlds meet here"
-sharing_via_moving = "What brought them to the threshold: right here, {who_arrives} is moving as {whose_world} does with {what_they_meet}."
-sharing_via_closeness = "What brought them to the threshold: the deep closeness between {who_arrives} and {whose_world}, even without moving alike here."
+# Code fills {body_rule_line} in narrator-find.md and narrator-meet.md with exactly one of these three (never two):
+body_rule_own = "**{who_arrives}'s own body always:** {who_arrives} meets what is here only through their own real body and senses listed above."
+body_rule_borrowed = "**{who_arrives}'s ink body in {shape_owner}'s shape:** {who_arrives} is an ink body holding {shape_owner}'s shape right now—not {shape_owner} themselves. Use {shape_owner}'s body and senses above as a reference for what that shape feels as it meets what is here, while keeping it an ink body holding the form, so the shape can waver or slip where the moment strains or surprises it. Never announce or explain the shape, and never give {who_arrives} any of {shape_owner}'s private memories or thoughts."
+body_rule_borrowed_thing = "**{who_arrives}'s ink body holding a borrowed shape (\"{shape}\"):** {who_arrives} is an ink body holding that shape right now. Use that shape as a reference for what it feels like as it meets what is here, while keeping it an ink body holding the form, so the shape can waver or slip where the moment strains or surprises it. Never announce or explain the shape, and give {who_arrives} no one else's private memories or thoughts."
+
+# Threshold lines shown under what_is_here_heading only on works and something_extra:
+sharing_via_moving = "What brought them to the threshold: right here, {who_arrives} is moving as {whose_world} does."
+sharing_via_closeness = "What brought them to the threshold: the deep closeness between {who_arrives} and {whose_world}."
 sharing_via_both = "What brought them to the threshold: both the deep closeness between {who_arrives} and {whose_world} and moving alike right here."
 
-# One line per result in §9.10's table (each complete on its own):
-sharing_extra = "Sharing opened cleanly—with something extra: the same thing {whose_world} meets here opens fully to {who_arrives}, and settles firmly enough to stay theirs after this moment. In `how_it_turns_toward_them`, name that shared thing plainly as {who_arrives}'s body and senses meet it."
-sharing_works = "Sharing worked: while this shared moment lasts, the same thing {whose_world} meets here opens to {who_arrives}, real right now and ready to thin back once the moment breaks. In `how_it_turns_toward_them`, name that shared thing plainly as {who_arrives}'s body and senses meet it."
-sharing_partway = "Sharing opened partway: {who_arrives} mostly meets {what_they_meet} on their own terms, brushed for one breath by a single unexpected quality of what {whose_world} meets here before it slips away again. In `how_it_turns_toward_them`, hold onto that brief graze through {who_arrives}'s body and senses without naming {whose_world}'s thing."
-sharing_turns_away = "{whose_world}'s world stays closed here—not a snub or a failure, simply closed. Build `how_it_turns_toward_them` wholly out of {who_arrives}'s own relationships, body, and turning, never naming {whose_world}'s thing and never smuggling it in under a different word."
-sharing_goes_differently = "Sharing went differently: {whose_world}'s way of living here and {who_arrives}'s approach crossed and made something new—neither what {whose_world} meets here nor what {who_arrives} would meet alone. In `how_it_turns_toward_them`, let something unfamiliar take shape out of that crossing and act on {who_arrives}'s body and senses, without naming {whose_world}'s thing and without falling back on what {who_arrives} already expects of this place."
-sharing_comic_mishap = "A harmless, dryly funny mishap: {what_they_meet} meets {who_arrives} in an awkward, sideways form that trips up what {who_arrives} was trying to do—and in that form it need not be what it is for {whose_world}. In `how_it_turns_toward_them`, keep the mishap light and harmless through {who_arrives}'s body and senses, with no alarm and without naming {whose_world}'s thing."
-
-# Shown alongside the result line only when the Inkblob is holding {whose_world}'s shape:
-sharing_borrowed_shape = "**Wearing {whose_world}'s shape right now:** Set aside the \"own body always\" rule for this moment. {who_arrives} is wearing {whose_world}'s shape from the inside right now, so write `how_it_turns_toward_them` through {whose_world}'s borrowed body and senses while the shape holds—felt naturally from the inside as {who_arrives} moves in it, never announced or explained, and never carrying any of {whose_world}'s private memories or thoughts."
-
-holding_a_thing_shape = "**Holding a borrowed shape right now:** For the Inkblob, set aside the usual own-body rule while they hold the shape they named (\"{shape}\"). Write what reaches the Inkblob as it would reach such a thing: let them feel the world from inside that form, through what such a thing is made of and how it meets whatever comes near it. Keep it felt naturally from within while the shape holds, never announced or explained—it is still the Inkblob inside that form, and the shape gives them no one's memories or thoughts."
+# Filled into {turn_or_sharing_line} in narrator-meet.md when applicable (no turning card is dealt alongside these four):
+# - works and something_extra skip narrator-find.md; {what_it_is} is {whose_world}'s thing.
+# - partway runs narrator-find.md without {whose_world}'s thing; code supplies {passing_quality} from spot["passing_quality"].
+# - turns_away and goes_differently use a drawn [turning_deck] card in {turn_or_sharing_line} instead.
+# - comic_mishap runs narrator-find.md with find_comic_mishap, then uses sharing_comic_mishap here.
+sharing_extra = "Sharing opened cleanly—with something extra: {what_it_is} opens fully from {whose_world}'s world into {who_arrives}'s, settling firmly enough to stay theirs after this moment. Meet {who_arrives} with {what_it_is} plainly by its own name, answering their approach through {who_arrives}'s body and relationships."
+sharing_works = "Sharing worked: while this shared moment lasts, {what_it_is} opens from {whose_world}'s world into {who_arrives}'s, real right now and ready to thin back once the moment breaks. Meet {who_arrives} with {what_it_is} plainly by its own name, answering their approach through {who_arrives}'s body and relationships."
+sharing_partway = "Sharing opened partway: {who_arrives} meets {what_it_is} on their own terms, yet for one brief breath it also carries a single passing quality from beside them—{passing_quality}—that reaches their body cleanly and then slips away again. Work that brief graze of {passing_quality} into how {what_it_is} meets {who_arrives} without naming where it came from."
+sharing_comic_mishap = "A harmless, dryly funny mishap: {what_it_is} gets sideways of what {who_arrives} is trying to do, tripping up their move lightly and harmlessly with no alarm. Keep the mishap wholly between {what_it_is} and {who_arrives}—never moving another resident or making them act."
 
 [narrator_resolve]
 sharing_kin_outcome = "For {whose_world}'s `outcome` (rolled 20 — seeing kin): because {who_arrives} stepped so completely into {whose_world}'s world here, for one clear breath {whose_world} sees and senses {who_arrives} as one of {whose_world}'s own kind. Show {who_arrives}'s real body part for part as a creature of {whose_world}'s own kind—keeping every real part {who_arrives} actually has, in its exact number, colour, feel, and way of moving, only made in the body and build of {whose_world}'s kind rather than a faint likeness or an ordinary twin—so {who_arrives} stands there as a strange, unmistakable kin who is still at once recognisable as {who_arrives}. Write it strictly through {whose_world}'s own senses, let the glimpse pass with the moment without saying why, and leave how {whose_world} feels about it to {whose_world}."
 comparison_took_hold = "For {name}'s `outcome` (comparison taken hold — \"{comparison}\"): what {name} likened it to is now what is really there for {name}—no longer a likeness, but how the world physically meets {name}'s senses right now. Write that into {name}'s `outcome` and continuing view strictly through {name}'s own senses, without announcing the shift and without putting it into `room_events`."
 
-[narrator_judge]
+[narrator_judge_returns]
+heading = "### Tonight's readings and each resident's earlier likenesses"
+reading_line = "Reading {n} (`{resident}`): {reading}"
+earlier_heading = "Earlier likenesses from `{resident}`:"
+earlier_line = "  {m}. {comparison}"
+
+[narrator_judge_lived]
+# Omit last_round_exchanges_heading when there were no exchanges last round.
 last_round_exchanges_heading = "### Last round's exchange replies"
+round_replies_heading = "### Residents' replies this round"
