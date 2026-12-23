@@ -409,13 +409,20 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert len(b) == 18
     block_text = _lines("block-text.toml")
     labels = vctx.load_block_text()
-    # 13.1: moods.toml is the block as written.
-    assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip()
+    # 13.1: moods.toml is the block as written, except `sleepy`'s frame, reworded after pilot 7's test nights.
+    old_sleepy = next(l for l in b[0].splitlines() if l.startswith('frame = "You feel heavy-lidded'))
+    new_sleepy = ('frame = "You are drowsy and half-asleep, your body going slack in small, particular ways—letting a hold go loose, '
+                  'nodding off mid-habit, losing track of what you meant to check; comfortable spots invite a nap, and half of what '
+                  'happens around you goes by unnoticed."')
+    assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
     # 13.2: tonight_intro, mood, mood_tell, the [holding] reaction; resident-round meanwhile and why.
     assert all(line in block_text for line in b[1].splitlines())
     assert b[2] in block_text and labels["holding"]["reaction"] in b[2]
     round_lines = _lines("roles", "resident-round.md")
-    assert b[3] in round_lines and "  " + b[4] in round_lines  # `why` keeps its place under `notices`
+    assert "  " + b[4] in round_lines  # `why` keeps its place under `notices`
+    # `meanwhile` is now a plain question: residents copied the list of ways a mood could go.
+    assert b[3] not in round_lines
+    assert "- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences." in round_lines
     # 13.3: the six narrator conditions as written, each with set_by from "Role ownership". §14.6
     # supersedes the rest of the block (its growth section comment and the fond, drawn_to and
     # tickled tables): see test_section_14_prompt_text_is_in_place_verbatim.
