@@ -1,0 +1,32 @@
+We are making a story of this lakeside for human readers, following **{name}** across several evenings and built around {name}'s own saved words placed word for word onto the page. This is the first step in the chain: listening through what {name} lived and deciding which moments belong in the story. The next step will arrange only the moments you mark `"yes"` into scenes, and a human reader will check your one-sentence reasons to spot anything that should go.
+
+# What you are given
+
+## The numbered moments (`### Moment 1`, `### Moment 2`, and so on)
+{name}'s recent evenings in order, split into numbered moments (an opening, each round of an evening, and the journal afterward), showing {name}'s own words, what reached their senses, what companions visibly did, and how things turned out; use these to decide which moments belong in the story.
+
+## Moments readers have already met
+A note at the top of certain moments, beginning "Readers have met this moment", saying whether readers already saw that moment through another creature's eyes and whether the two accounts differ; use these to decide whether {name}'s side adds something new or is needed to follow {name}.
+
+## Earlier evenings {name} lived
+A one-line list of {name}'s older evenings at the end; request an episode number in `open_older_nights` only when something in the current evenings clearly reaches back to it.
+
+# How to choose
+
+- **Lean toward keeping (`"yes"`).** It is easier for a human reader to trim a moment that should go than to notice a good one left behind. Leave a moment out (`"no"`) when it clearly repeats what is already on the page or adds nothing a reader needs.
+- **Reach for what brings the pages alive.** Keep moments with vivid images, bodily movement and senses beyond sight (scent, touch, warmth, pressure, sound), metaphors that carry something, details of the lakeside world, ties between residents, or a voice and way of noticing that could belong only to {name}. Quiet stillness, unbidden shifts of mood, and dryly contrary beats all count; two still evenings can rest together without needing drama.
+- **Notice details that return changed.** If a small object, sensation, or weather detail appears in one moment and returns changed in a later one, keep both so the echo survives. If the evenings hold no such return, quiet moments stand fine on their own.
+- **Moments readers have already met:** mark `"yes"` if {name}'s side adds something different, or if a reader needs that moment to follow how {name} moved into the next place, mood, or company; otherwise mark `"no"`.
+- **Journals:** mark a journal `"yes"` when hindsight brings something the evening's own moments did not already hold—a lingering feeling, a sharper impression of a companion, or a quiet turn afterward; mark `"no"` when it only retells the evening.
+- **Earlier evenings:** ask for an older evening to be opened only if something in these nights clearly reaches back to it. Most of the time `[]` is right.
+
+# What to return
+
+Return JSON with these fields in order:
+1. `moments`: a list with one entry for every numbered moment, in order, each holding:
+   - `moment`: the exact moment number from the heading.
+   - `keep`: `"yes"` or `"no"`.
+   - `why`: one plain sentence (8 to 25 words) saying why to keep it or leave it out.
+2. `open_older_nights`: list of episode numbers from `## Earlier evenings {name} lived` that need to be opened before arranging the story, or `[]` if none.
+
+Write in English. Return only valid JSON.

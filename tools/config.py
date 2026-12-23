@@ -221,6 +221,30 @@ def world_entries_settings() -> dict:
     return settings
 
 
+def storyteller_settings() -> dict:
+    """Merged [storyteller] config: who tells the story, when, and the limits of its passes."""
+    settings = {"start_at_episode": 3, "min_untold": 2, "core_residents": ["cat", "octopus", "inkblob"],
+                "coda_enabled": True, "coda_residents": ["anglerfish"], "coda_uses_up_night": True,
+                "polish_pass": True, "recent_ledger_installments": 4, "max_lookup_rounds": 2,
+                "max_quote_edit_ratio": 0.20, **_merged_section("storyteller")}
+    for key in ("coda_enabled", "coda_uses_up_night", "polish_pass"):
+        if not isinstance(settings[key], bool):
+            raise ValueError(f"[storyteller].{key} must be true or false")
+    for key, least in (("start_at_episode", 1), ("min_untold", 1), ("recent_ledger_installments", 0), ("max_lookup_rounds", 0)):
+        if type(settings[key]) is not int or settings[key] < least:
+            raise ValueError(f"[storyteller].{key} must be a whole number of at least {least}")
+    for key in ("core_residents", "coda_residents"):
+        names = settings[key]
+        if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names) or len(set(names)) != len(names):
+            raise ValueError(f"[storyteller].{key} must list resident ids, each once")
+    if not settings["core_residents"]:
+        raise ValueError("[storyteller].core_residents must name at least one resident")
+    ratio = settings["max_quote_edit_ratio"]
+    if type(ratio) not in (int, float) or not 0 <= ratio <= 1:
+        raise ValueError("[storyteller].max_quote_edit_ratio must be a number from 0 to 1")
+    return settings
+
+
 if __name__ == "__main__":
     for key, path in story_paths().items():
         print(f"{key:14}{path}{'' if path.is_dir() else '  (missing)'}")

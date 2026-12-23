@@ -43,6 +43,8 @@ MOODS_FILE = "moods.toml"                # optional: a frame and good-at / poor-
 # Who may set a standing condition (`set_by` in conditions.toml): code (tired, from the late-night
 # flag), the narrator during an episode, or the resident's growth chronicler across episodes.
 CONDITION_ROLES = ("code", "narrator", "growth")
+# Roles that always work inside one resident's view, and get exactly that resident's visibility tags.
+RESIDENT_ROLES = ("resident", "resident_chronicler", "storyteller")
 MOOD_KEYS = ("frame", "good_at", "poor_at")
 
 
@@ -809,6 +811,13 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     character = ctx["characters"][resident_id]
     known = resident_map.entries(character, resident_id)
+    if ctx.get("scene_places") is not None:   # the Storyteller: a scene's own places, by the resident's names for them, and only with something to say
+        here = {_t(ctx, "round.where_wandered", words=e["place"].strip().rstrip(".")) if resident_map.is_newly_wandered(e) else e["place"]: e for e in known}
+        known = [e for label, e in here.items() if label in ctx["scene_places"] and (
+            e.get("source") == resident_map.WANDERED_SOURCE
+            or any(x.get("description") for x in [*(e.get("knowledge") or []), *(e.get("spatial_relationships") or [])]))]
+        if not known:
+            return "", f"{resident_id}.toml [world.known_places]: nothing for this scene", {"places": []}
     lines = ["These are the places as you know or understand them; your impressions may change."]
     for entry in known:
         lines.append(f"\n### {entry['place']}")
@@ -2580,9 +2589,10 @@ def compute_effective_audience(
     audiences: dict[str, dict] | None = None,
 ) -> set[str]:
     """Visibility tags for one context: every role gets all_roles and its own role; a resident (or
-    per-resident chronicler) also gets each tag in context-map.toml [audiences] whose rule it meets."""
+    per-resident chronicler, or the storyteller telling that resident's story) also gets each tag in
+    context-map.toml [audiences] whose rule it meets."""
     tags = {"all_roles", role}
-    if role in ("resident", "resident_chronicler"):
+    if role in RESIDENT_ROLES:
         for tag, rule in (audiences or {}).items():
             if "home_place" in rule and rule["home_place"] in (home_places or []):
                 tags.add(tag)
@@ -2630,6 +2640,7 @@ def assemble_context(
     chronicler_data: dict | None = None,
     perspective_mode: str | None = None,
     topside_cues: dict[str, str] | None = None,
+    scene_places: list[str] | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -2644,7 +2655,7 @@ def assemble_context(
         raise KeyError(f"Unknown context {context_name!r} in context-map.toml")
     ctx_spec = cmap["contexts"][context_name]
     role = ctx_spec["role"]
-    if role in ("resident", "resident_chronicler") and not resident_id:
+    if role in RESIDENT_ROLES and not resident_id:
         raise ValueError(f"Context {context_name!r} requires resident_id")
 
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
@@ -2684,7 +2695,7 @@ def assemble_context(
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
-    if resident_id == "anglerfish" and role in ("resident", "resident_chronicler"):
+    if resident_id == "anglerfish" and role in RESIDENT_ROLES:
         deep_place = cmap["blocks"].get("anglerfish_deep_sight", {}).get("place")
         for happening in (divination or {}).get("happenings") or []:
             protected.update(venus_reach.topside_sensing(
@@ -2731,6 +2742,7 @@ def assemble_context(
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},
         "narrator_data": narrator_data or {},
         "chronicler_data": chronicler_data or {},
+        "scene_places": scene_places,
         "context_name": context_name,
         "role": role,
         "withheld": withheld,

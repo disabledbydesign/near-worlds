@@ -185,3 +185,17 @@ season_override = ""          # "", or "spring", "summer", "autumn", "winter" to
 domain_distance_guard = false
 domain_distance_ceiling = 0.75
 domain_distance_max_tries = 3
+
+# Rotating single-resident Storyteller (tools/venus_storyteller.py; docs/storyteller-design-plan.md).
+[storyteller]
+start_at_episode = 3          # no story before this night
+min_untold = 2                # untold nights a resident needs before a full story
+core_residents = ["cat", "octopus", "inkblob"]
+coda_enabled = true
+coda_residents = ["anglerfish"]   # one closing scene, on a night too thin for a full story
+# Open question (plan 9.8): true marks a coda's night as told; false lets it count toward a full story later.
+coda_uses_up_night = true
+polish_pass = false           # off since test 2: it cut an outcome as a repeat and mended little else
+recent_ledger_installments = 4
+max_lookup_rounds = 2
+max_quote_edit_ratio = 0.20   # most of a passage's characters one small edit may change
