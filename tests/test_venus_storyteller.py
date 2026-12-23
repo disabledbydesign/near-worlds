@@ -325,6 +325,12 @@ def test_gaps_are_asked_about_before_writing_and_a_failed_answer_leaves_them_ope
     assert [g["needed"] for g in vs._leave_empty(Answers(None), None, scenes, kept, by_id, {}, "")] == ["yes", "yes"] and kept == plan()
 
 
+def test_a_parting_is_told_by_the_opening_written_just_after_it():
+    items = [{"id": f"ep{n}-{k}", "episode": n, "round": None, "kind": k, "by": by, "answers": None, "place": "x"}
+             for n in (1, 2) for k, by in (("parting", "narrator"), ("opening", "self"))]
+    assert vs.told_already(items, {"placed": ["ep1-opening"], "folded": ["ep1-parting", "ep2-parting"]}) == {"ep1-parting": "ep1-opening"}
+
+
 def test_a_parting_may_go_when_the_residents_own_opening_follows_it():
     slot = {"slot": "lead_in", "items": [{"kind": "parting", "by": "narrator"}], "night_changes": True, "place_changes": False}
     assert vs.may_stay_empty(slot, {"kind": "opening"}) and not vs.may_stay_empty(slot, {"kind": "reading"}) and not vs.may_stay_empty(slot)

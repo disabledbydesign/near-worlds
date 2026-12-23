@@ -1522,10 +1522,12 @@ def _leave_empty(calls: Calls, teller: Teller, scenes: list[dict], plan: list[li
 
 def told_already(items: list[dict], scene: dict) -> dict[str, str]:
     """The Narrator lines this scene's own placed words already tell, each with the passage that tells it: what a
-    placed reading answers, and the outcome of a round where nothing was rolled, nobody moved, and the resident's
+    placed reading answers, a parting the resident had just seen when they wrote their placed opening, and the outcome of a round where nothing was rolled, nobody moved, and the resident's
     last action is on the page. The resident's words stay; the Narrator's would tell the same beat again."""
     placed = set(scene["placed"])
     out = {x["answers"]: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and x["answers"]}
+    opened = {x["episode"]: x["id"] for x in items if x["id"] in placed and x["kind"] == "opening"}
+    out |= {x["id"]: opened[x["episode"]] for x in items if x["kind"] == "parting" and x["episode"] in opened}
     for x in items:
         if x.get("nothing_rolled"):
             did = [y for y in items if y["kind"] == "action" and (y["episode"], y["round"]) == (x["episode"], x["round"])]
