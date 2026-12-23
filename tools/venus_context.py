@@ -811,6 +811,13 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
     resident_id = ctx["resident_id"]
     character = ctx["characters"][resident_id]
     known = resident_map.entries(character, resident_id)
+    if ctx.get("scene_places") is not None:   # the Storyteller: a scene's own places, by the resident's names for them, and only with something to say
+        here = {_t(ctx, "round.where_wandered", words=e["place"].strip().rstrip(".")) if resident_map.is_newly_wandered(e) else e["place"]: e for e in known}
+        known = [e for label, e in here.items() if label in ctx["scene_places"] and (
+            e.get("source") == resident_map.WANDERED_SOURCE
+            or any(x.get("description") for x in [*(e.get("knowledge") or []), *(e.get("spatial_relationships") or [])]))]
+        if not known:
+            return "", f"{resident_id}.toml [world.known_places]: nothing for this scene", {"places": []}
     lines = ["These are the places as you know or understand them; your impressions may change."]
     for entry in known:
         lines.append(f"\n### {entry['place']}")
@@ -2594,6 +2601,7 @@ def assemble_context(
     chronicler_data: dict | None = None,
     perspective_mode: str | None = None,
     topside_cues: dict[str, str] | None = None,
+    scene_places: list[str] | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -2693,6 +2701,7 @@ def assemble_context(
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},
         "narrator_data": narrator_data or {},
         "chronicler_data": chronicler_data or {},
+        "scene_places": scene_places,
         "context_name": context_name,
         "role": role,
         "withheld": withheld,

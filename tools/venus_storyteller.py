@@ -341,8 +341,14 @@ class _Night:
         text = _arrival(self.record, self.resident, self.places[0]) if self.record else None
         if text is None:
             self.unknown("arrival")
-        self.add("arrival", "narrator", "arrival", text)
+        self.add("arrival", "narrator", "arrival", text, moved=self.moved())
         self.round = 0
+
+    def moved(self) -> bool:
+        """Whether the opening took the resident somewhere else than where it began the evening."""
+        info = (self.record or {"residents": {}})["residents"].get(self.resident, {})
+        began, came_to = info.get("opening_origin"), info.get("opening_resolved_place")
+        return None not in (began, came_to) and began != came_to
 
     def start_round(self, turn: dict, reply: dict) -> None:
         self.witness()
@@ -429,7 +435,8 @@ class _Night:
             self.add(f"j-p{p}", "self", "journal", part, tense="past", after=True)
         self.add("j-lingers", "self", "journal", reply.get("what_lingers"), tense="past", after=True)
         for t in self.rows(turn.get("turn_id"), "thought", reply.get("thoughts_on_others"), THOUGHT_FIELDS):
-            self.add(f"j-other-{vctx.slug(str(t.get('who')))}", "self", "journal", t.get("impression"), tense="past", after=True)
+            who = t["who"].strip() if isinstance(t.get("who"), str) else ""
+            self.add(f"j-other-{vctx.slug(who) or 'unnamed'}", "self", "journal", t.get("impression"), tense="past", after=True, about=who or None)
 
     def build(self) -> dict[str, Any]:
         turns = self.night["transcript"]
@@ -498,23 +505,35 @@ def _landing(stretch: list[dict], there: dict, found: list[dict]) -> list[dict]:
                       "happening_id": None, "exchange_id": None}]
 
 
+def _with_attempts(found: list[dict], items: list[dict]) -> list[dict]:
+    """The slot's items, with an attempt that went another way directly before how it turned out."""
+    out = []
+    for x in found:
+        if x["kind"] == "outcome":
+            out += [{**a, "before": x["id"]} for a in items if a.get("went_another_way") and (a["episode"], a["round"]) == (x["episode"], x["round"])]
+        out.append(x)
+    return out
+
+
 def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] = (), folded: Iterable[str] = (),
-               used: Iterable[str] = (), lead: tuple[bool, bool] = (False, False), until: str | None = None) -> list[dict[str, Any]]:
+               used: Iterable[str] = (), lead: tuple[bool, bool] = (False, False), until: str | None = None,
+               before: dict | None = None) -> list[dict[str, Any]]:
     """Where a scene needs connecting prose, and exactly the Narrator items missing there.
 
     A slot opens after a passage when a Narrator item between it and the next one is neither placed nor
-    answered by a placed reading, or when the night or the place changes. A scene that starts with the
-    resident's own opening has no `lead_in`. Before the first passage and after the last one, only the round
+    answered by a placed reading, or when the night or the place changes; never with nothing to show, and not
+    for an arrival alone where the resident already was. An attempt that went another way comes with its
+    outcome. A scene that starts with the resident's own opening has no `lead_in`. Before the first passage and after the last one, only the round
     that passage belongs to is looked at: the rest of the night is not this scene's.
 
     `left_out`: items of moments that were not kept, which reach a slot only when `folded` in. `used`: items
     another scene already tells. `lead`: whether the night and the place change as the scene opens. `until`:
-    the first passage of the next scene. `around` holds the background of each open slot.
+    the first passage of the next scene. `before`: the last item of the scene before. `around` holds the background of each open slot.
     """
     folded, used, left_out = set(folded), set(used), set(left_out)
     if not placed and folded:
         found = [x for x in items if x["id"] in folded - used]
-        return [{"slot": "lead_in", "items": found, "around": [], "night_changes": lead[0], "place_changes": lead[1]}]
+        return [{"slot": "lead_in", "items": _with_attempts(found, items), "around": [], "night_changes": lead[0], "place_changes": lead[1]}]
     order = _placed(items, placed)
     end = next((i for i, x in enumerate(items) if x["id"] == until), len(items))
     answered = {items[i]["answers"] for i in order}
@@ -525,33 +544,36 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
             x["kind"] not in NEVER_OPENS_A_SLOT and x["id"] not in answered and x["id"] not in left_out))]
 
     def around(stretch: Iterable[dict]) -> list[dict]:
-        return [x for x in stretch if x["kind"] in NEVER_OPENS_A_SLOT and x["id"] not in left_out | used]
+        return [x for x in stretch if x["kind"] == "witnessed" and x["id"] not in left_out | used]   # a room event mostly repeats the page
 
     def same_round(a: dict, b: dict) -> bool:
         return a["round"] is not None and (a["episode"], a["round"]) == (b["episode"], b["round"])
 
-    def slot(name: str, stretch: list[dict], there: dict | None, night: bool, place: bool, always: bool = False) -> list[dict]:
-        found = missing(stretch)
+    def already_there(x: dict, here: dict | None) -> bool:
+        return x["kind"] == "arrival" and not x.get("moved") and here is not None and (x["episode"], x["place"]) == (here["episode"], here["place"])
+
+    def slot(name: str, stretch: list[dict], here: dict | None, there: dict | None, night: bool, place: bool) -> list[dict]:
+        found, near = missing(stretch), around(stretch)
         if there and (night or place):
             at = next((i for i, x in enumerate(found) if x["episode"] == there["episode"] and (night or x["round"] == there["round"])), len(found))
-            before = found[at]["id"] if at < len(found) else there["id"]
-            found[at:at] = [{**x, "before": before} for x in _landing([x for x in stretch if x["id"] not in used], there, found)]
-        if not (found or night or place or always):
+            follows = found[at]["id"] if at < len(found) else there["id"]
+            found[at:at] = [{**x, "before": follows} for x in _landing([x for x in stretch if x["id"] not in used], there, found)]
+        if not (night or place and (found or near) or any(not already_there(x, here) for x in found)):
             return []
-        return [{"slot": name, "items": found, "around": around(stretch), "night_changes": night, "place_changes": place}]
+        return [{"slot": name, "items": _with_attempts(found, items), "around": near, "night_changes": night, "place_changes": place}]
 
     leading = [x for x in items[:order[0]] if same_round(x, first) or x["id"] in folded]
     slots = []
     if first["kind"] != "opening":
-        slots += slot("lead_in", leading, first, *lead, always=True)
+        slots += slot("lead_in", leading, before, first, *lead)
     elif missing(leading):
-        slots += slot("lead_in", leading, None, lead[0], False)
+        slots += slot("lead_in", leading, before, None, lead[0], False)
     for q, (a, b) in enumerate(zip(order, [*order[1:], None]), 1):
         if b is None:
-            slots += slot(f"after_Q{q}", [x for i, x in enumerate(items) if i > a and (i < end and same_round(x, last) or x["id"] in folded)], None, False, False)
+            slots += slot(f"after_Q{q}", [x for i, x in enumerate(items) if i > a and (i < end and same_round(x, last) or x["id"] in folded)], items[a], None, False, False)
         else:
             here, there = items[a], items[b]
-            slots += slot(f"after_Q{q}", items[a + 1:b], there, *_crossing(here, there))
+            slots += slot(f"after_Q{q}", items[a + 1:b], here, there, *_crossing(here, there))
     return slots
 
 
@@ -573,7 +595,7 @@ def plan_slots(items: list[dict], scenes: list[dict], left_out: Iterable[str]) -
         lead = _crossing(before, first) if before else (True, False)
         until = next((s["placed"][0] for s in scenes[i + 1:] if s["placed"]), None)
         elsewhere = folded_anywhere - set(scene["folded"])
-        slots = open_slots(items, scene["placed"], left_out=left_out, folded=scene["folded"], used=used | elsewhere, lead=lead, until=until)
+        slots = open_slots(items, scene["placed"], left_out=left_out, folded=scene["folded"], used=used | elsewhere, lead=lead, until=until, before=before)
         used |= {x["id"] for s in slots for x in [*s["items"], *s["around"]]}
         before = own[-1]
         plan.append(slots)
@@ -600,7 +622,8 @@ def splice(items: list[dict], placed: list[str], slots: list[dict], texts: dict[
     segments = woven("lead_in")
     for q, i in enumerate(order, 1):
         item = items[i]
-        segments.append({"kind": "quote", "text": item["text"], "passage_id": item["id"], "by": item["by"], "tense": item["tense"]})
+        segments.append({"kind": "quote", "text": item["text"], "passage_id": item["id"], "by": item["by"], "tense": item["tense"],
+                         **({"about": _about(item)} if item.get("about") else {})})
         segments += woven(f"after_Q{q}")
     return segments
 
@@ -816,7 +839,16 @@ FOLD_ONLY = ("arrival", "outcome", "startle", "parting")   # never placed; an at
 
 
 def _placeable(x: dict) -> bool:
-    return x["kind"] not in (*FOLD_ONLY, *NEVER_OPENS_A_SLOT) and not x.get("went_another_way")
+    return x["kind"] not in (*FOLD_ONLY, *NEVER_OPENS_A_SLOT) and not x.get("went_another_way") and not _nameless(x)
+
+
+def _nameless(x: dict) -> bool:
+    """An impression of a companion whose name was not saved: nobody could tell whom it is about."""
+    return "about" in x and not x["about"]
+
+
+def _about(x: dict) -> str:
+    return vctx.display_name(x.get("about") or "")
 
 
 def sky_lines(night: dict) -> tuple[str, str] | None:
@@ -924,7 +956,7 @@ def _show_arrange(t: Callable, m: dict) -> str:
             lines.append(t("arrange_readers_met_same"))
         elif mo["met"]:
             lines.append(t("arrange_readers_met_differ", passage_ids=", ".join(f"`{i}`" for i in mo["differs_in"])))
-        out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"]) for x in mo["items"])]))
+        out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"]) for x in mo["items"])]))
     return "\n\n".join(out)
 
 
@@ -993,17 +1025,20 @@ def _show_scene(intro: str) -> Callable:
         out = [t(intro)]
         if m["previous"]:
             out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
-        out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"]), t("scene_body_heading")]
+        out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"])]
+        if m["sky"]:
+            out.append(t("scene_sky_line", phase=m["sky"][0], sky_line=m["sky"][1]))
+        out.append(t("scene_body_heading"))
         for part in m["parts"]:
             if "slot" not in part:
-                out.append(t(f"scene_placed_{part['by']}", label=part["label"], text=part["text"].strip().replace("\n", "\n> ")))
+                out.append(t(f"scene_placed_{part['by']}" + ("_about" if part["about"] else ""), label=part["label"], companion=part["about"], text=part["text"].strip().replace("\n", "\n> ")))
                 continue
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 if stretch["sky"]:
                     out.append(t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1]))
                 if stretch["material"]:
-                    out.append("\n".join([t("scene_slot_material_heading"), *(t("scene_slot_material_item", text=x) for x in stretch["material"])]))
+                    out.append("\n".join([t("scene_slot_material_heading"), *(t(x["label"], text=x["text"]) for x in stretch["material"])]))
         return "\n\n".join(out)
     return show
 
@@ -1030,7 +1065,7 @@ def _show_polish(t: Callable, m: dict) -> str:
             if x["by"] == "weave":
                 out.append(t("polish_weave_segment", segment_id=x["id"], text=x["text"]))
             else:
-                out.append(t(f"polish_quote_{x['by']}", passage_id=x["id"], text=x["text"].strip().replace("\n", "\n> ")))
+                out.append(t(f"polish_quote_{x['by']}" + ("_about" if x["about"] else ""), passage_id=x["id"], companion=x["about"], text=x["text"].strip().replace("\n", "\n> ")))
     return "\n\n".join(out)
 
 
@@ -1201,7 +1236,7 @@ class Calls:
         left in the latest; none means it can be used whole."""
         call, t = CALLS[kind], _labels(teller.name)
         prompt = vctx.assemble_context(f"storyteller.{kind}", resident_id=teller.resident, perspective_mode=teller.mode,
-                                       worldbuilding=teller.worldbuilding, story_dir=teller.story)
+                                       worldbuilding=teller.worldbuilding, story_dir=teller.story, scene_places=material.get("places"))
         blocks = [{"id": b.block_id, "file": Path(b.source).name if b.kind == "file" else None, "text": b.text, "from": "prompts/"}
                   for b in prompt.blocks]
         if self.prompts:
@@ -1274,9 +1309,11 @@ def _compare(calls: Calls, teller: Teller, told: list[dict], shared: list[dict],
 
 def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, dict], older: list[dict], opened: bool) -> dict:
     def line(x: dict) -> dict:
-        label = ("choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_line") if x["by"] == "self" \
-            else CHOOSE_LINES.get(x["kind"], "choose_reached_senses_line")
-        return {"label": label, "text": x["text"].strip(), "companion": nights[x["episode"]]["names"].get(x.get("who"), "")}
+        if x["by"] == "self":
+            label = "choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_about_line" if x.get("about") else "choose_own_words_line"
+        else:
+            label = CHOOSE_LINES.get(x["kind"], "choose_reached_senses_line")
+        return {"label": label, "text": x["text"].strip(), "companion": _about(x) or nights[x["episode"]]["names"].get(x.get("who"), "")}
 
     def index(night: dict) -> dict:
         places = [p for x in night["items"] if (p := x["place"])]
@@ -1314,14 +1351,14 @@ def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, di
 def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
-            return "arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}"
+            return "arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}" + ("_about" if x.get("about") else "")
         return "arrange_narrator_placeable" if _placeable(x) else "arrange_narrator_fold_only"
 
     material = {"most_scenes": most_scenes, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
-         "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x)}
-                   for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT]} for mo in kept]}
+         "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x)}
+                   for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     reply = calls.must(f"arrange{tag}", "arrange", teller, material)
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
 
@@ -1359,9 +1396,11 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
 
 def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens: int | None) -> list[dict]:
     """A slot's material by night, each new night under its own sky. `opens`: the night that starts here, if one does."""
-    found = sorted([*slot["items"], *slot["around"]], key=lambda x: (x["episode"], order[x["id"]] if x["id"] in order else order[x["before"]] - 0.5))
+    found = sorted([*slot["items"], *slot["around"]], key=lambda x: (x["episode"], order[x["before"]] - 0.5 if "before" in x else order[x["id"]]))
     episodes = sorted({x["episode"] for x in found} | ({opens} if opens else set()))
-    return [{"sky": sky_lines(nights[e]) if e == opens else None, "material": [x["text"].strip() for x in found if x["episode"] == e]} for e in episodes]
+    return [{"sky": sky_lines(nights[e]) if e == opens else None, "material": [
+        {"label": "choose_attempt_went_other_line" if x["by"] == "self" else "scene_slot_material_item", "text": x["text"].strip()}
+        for x in found if x["episode"] == e]} for e in episodes]
 
 
 def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
@@ -1377,14 +1416,22 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             if name not in slot:
                 return []
             opens = there["episode"] if there and slot[name]["night_changes"] else None
-            return [{"slot": name, "stretches": _stretches(slot[name], nights, order, opens)}]
+            stretches = _stretches(slot[name], nights, order, opens)
+            if not any(x["sky"] or x["material"] for x in stretches):   # a new night whose sky was not saved
+                return []
+            return [{"slot": name, "stretches": stretches}]
 
         parts = open_slot("lead_in", shown[0])
         for q, x in enumerate(on_page, 1):
-            parts.append({"label": f"Q{q}", "by": x["by"], "text": mended.get(x["id"], x["text"])})
+            parts.append({"label": f"Q{q}", "by": x["by"], "about": _about(x), "text": mended.get(x["id"], x["text"])})
             parts += open_slot(f"after_Q{q}", on_page[q] if q < len(on_page) else None)
         places = list(dict.fromkeys(x["place"] for x in shown if x["place"]))
-        material = {"scene": n, "place": ", then ".join(places) or NO_PLACE, "tense": scene["tense"], "parts": parts,
+        slots = [slot[part["slot"]] for part in parts if "slot" in part]
+        # The hour and weather a scene in the moment opens under, unless its first slot already brings them in.
+        sky = sky_lines(nights[shown[0]["episode"]]) if scene["tense"] == "present" else None
+        if any(x["sky"] for x in parts[0].get("stretches", [])):
+            sky = None
+        material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out else None}
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         segments = splice(items, scene["placed"], slots, texts)
@@ -1411,7 +1458,7 @@ def _pages(scenes: list[dict]) -> str:
 def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str) -> None:
     """Small mends, made in place. Each changed segment keeps its text from before."""
     material = {"most_changed": most_changed, "scenes": [{"tense": s["tense"], "segments": [
-        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "text": x["text"]} for x in s["segments"]]} for s in scenes]}
+        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"]} for x in s["segments"]]} for s in scenes]}
     entry = calls.ask(f"polish{tag}", "polish", teller, material)
     done = polished(entry["replies"][-1], material)[0] if entry["replies"] else {}
     for x in (x for s in scenes for x in s["segments"]):
@@ -1606,6 +1653,7 @@ def _left_out(told: dict) -> list[str]:
         for x in gone:
             why = "" if mo["keep"] == "no" else (
                 " (the attempt went another way)" if x.get("went_another_way") else
+                " (no name saved for whom it is about)" if _nameless(x) else
                 " (background)" if x["kind"] in NEVER_OPENS_A_SLOT else
                 " (a placed passage answers it)" if x["id"] in answered else
                 " (not placed by `arrange`)" if x["by"] == "self" else " (not placed or folded in, and no open slot reached it)")

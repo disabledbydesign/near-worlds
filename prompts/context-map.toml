@@ -211,6 +211,7 @@ kind = "generator"
 source = "places_for_resident"
 heading = "### The Map"
 visibility = ["surface_world"]
+optional = true
 description = "Natural-language spatial layout from places.toml + place descriptions from seed.md §5 (withheld from the deep-only Anglerfish)"
 
 [blocks.places_for_anglerfish]
@@ -218,6 +219,7 @@ kind = "generator"
 source = "places_for_anglerfish"
 heading = "### The Waters You Know"
 visibility = ["anglerfish"]
+optional = true
 description = "Deep-only spatial horizon for the Anglerfish: The Deep plus a minimal alien view of The Water's Surface (no topside house, woods, porch, dock, or study)"
 
 [blocks.character_world_knowledge]

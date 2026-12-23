@@ -267,14 +267,14 @@ def slots(placed, items=None):
 def test_slots_open_only_where_a_narrator_item_is_missing():
     # The reading answers the notice; the resident's own skipped words and witnessed beats open nothing.
     assert slots(["ep1-open", "ep1-r1-read-1", "ep1-r1-do", "ep1-r1-ex1-b2-do"]) == [
-        ("after_Q1", ["ep1-arrival"]), ("after_Q3", ["ep1-r1-ex1-b2-seen"]), ("after_Q4", ["ep1-r1-outcome"])]
+        ("after_Q3", ["ep1-r1-ex1-b2-seen"]), ("after_Q4", ["ep1-r1-outcome"])]
     assert slots(["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-do", "ep1-r1-outcome"]) == [
         ("lead_in", ["ep1-arrival", "ep1-r1-notice-1"])]
 
 
 def test_the_edges_of_a_scene_stay_inside_their_round():
     assert slots(["ep1-r2-do"]) == [("lead_in", ["ep1-r2-came"]), ("after_Q1", ["ep1-r2-outcome"])]
-    assert slots(["ep1-j-p1"]) == [("lead_in", [])]
+    assert slots(["ep1-j-p1"]) == []   # nothing to show, so no slot
 
 
 def test_a_change_of_place_or_night_opens_a_slot():
@@ -283,8 +283,7 @@ def test_a_change_of_place_or_night_opens_a_slot():
     found = vs.open_slots(both, ["ep1-r2-outcome", "ep1-j-p1", "ep2-open"])
     assert [(s["slot"], s["place_changes"], s["night_changes"]) for s in found] == [
         ("lead_in", False, False), ("after_Q2", True, True)]
-    moved = vs.open_slots(both, ["ep1-r2-body", "ep1-r2-outcome"])
-    assert [(s["slot"], s["items"], s["place_changes"]) for s in moved if s["slot"] != "lead_in"] == [("after_Q1", [], True)]
+    assert slots(["ep1-r2-body", "ep1-r2-outcome"]) == [("lead_in", ["ep1-r2-came"])]   # the placed outcome says where it went
 
 
 def test_the_schema_requires_one_text_for_each_open_slot():
@@ -554,7 +553,7 @@ def test_a_night_or_place_crossed_through_left_out_moments_still_arrives():
     found = vs.open_slots(items, ["ep1-r1-ex1-b2-do", "ep2-r1-do", "ep2-r2-outcome"], left_out=out)
     assert found[1]["night_changes"] and [x["id"] for x in found[1]["items"]] == ["ep1-r1-outcome", "ep2-arrival", "ep2-r1-notice-1"]
     moved = vs.open_slots(first["items"], ["ep1-r1-do", "ep1-j-p1"], left_out=of_moment(first["items"], 1, 2))
-    assert moved[-1]["place_changes"] and moved[-1]["items"] == []   # a journal looks back; nobody arrives
+    assert [s["slot"] for s in moved] == ["lead_in"]   # a journal looks back; nobody arrives, so there is nothing to show
     later = [{**x, "place": "the reeds"} if x["id"] == "ep1-r2-do" else x for x in first["items"]]
     moved = vs.open_slots(later, ["ep1-r1-do", "ep1-r2-do"], left_out=of_moment(later, 1, 2))
     assert [x["text"] for x in moved[1]["items"]] == ["You settled in at the reeds."]
@@ -757,7 +756,7 @@ def test_the_new_sky_stands_between_the_nights_in_a_slot():
     items = [x for n in nights.values() for x in n["items"]]
     slot = vs.open_slots(items, ["ep1-r2-body", "ep2-r1-do"])[1]
     parts = vs._stretches(slot, nights, {x["id"]: i for i, x in enumerate(items)}, 2)
-    assert [bool(p["sky"]) for p in parts] == [False, True] and parts[0]["material"] == ["You slip through the door."]
+    assert [bool(p["sky"]) for p in parts] == [False, True] and [x["text"] for x in parts[0]["material"]] == ["You slip through the door."]
     phase, line = parts[1]["sky"]
     assert phase == "Dusk" and "mist" in line
     assert "mist" not in vs.sky_lines({**nights[1], "resident": "anglerfish"})[1]
@@ -795,6 +794,133 @@ def test_prompts_can_come_from_another_folder_with_the_rest_from_prompts(pond, t
     assert json.loads((out / "run.json").read_text(encoding="utf-8"))["prompts"] == str(folder)
     blocks = json.loads((out / "01-choose-material.json").read_text(encoding="utf-8"))["blocks"]
     assert blocks[0]["from"] == str(folder) and blocks[1]["from"] == "prompts/"
+
+
+def woven_inputs(items, nights, scenes):
+    """The scenes' material, as `_weave` hands it to the model."""
+    seen = []
+
+    class Asked:
+        def must(self, name, kind, teller, material):
+            seen.append(material)
+            return {p["slot"]: "Woven." for p in material["parts"] if "slot" in p}
+
+    scenes = [{"tense": "present", "shape": "full_scene", "folded": [], **s} for s in scenes]
+    teller = vs.Teller("cat", "The Cat", "multinatural", Path("."), Path("."))
+    out = vs._weave(Asked(), teller, scenes, vs.plan_slots(items, scenes, ()), items, nights, {}, False)
+    return seen, out
+
+
+def test_a_room_event_is_offered_to_choose_but_reaches_no_slot():
+    rec = record()
+    rec["rounds"][0]["resolved"]["room_events"] = [{"place": "The Dock", "event": "A plank floats off."}]
+    line = told(record=rec)
+    found = vs.open_slots(line["items"], ["ep1-r1-ex1-b2-do"])
+    assert [x["id"] for x in found[-1]["items"]] == ["ep1-r1-outcome"] and [x["kind"] for x in found[-1]["around"]] == ["witnessed"]
+    choose = vs._choose_material(vs.moments([line]), {1: line}, {}, [], False)
+    assert "A plank floats off." in vs._show_choose(vs._labels("The Cat"), choose)
+
+
+def test_a_failed_attempt_stands_directly_before_how_it_turned_out():
+    line = told()
+    items = [{**x, "went_another_way": True} if x["id"] == "ep1-r1-do" else x for x in line["items"]]
+    placed = ["ep1-r1-read-1", "ep1-r1-ex1-b2-do"]
+    # The outcome reaches the slot by itself, or folded in.
+    for folded in ([], ["ep1-r1-outcome"]):
+        seen, _ = woven_inputs(items, {1: line}, [{"placed": placed, "folded": folded}])
+        text = vs._show_scene("weave_user_intro")(vs._labels("The Cat"), seen[0])
+        assert "- **the Cat's attempt (went another way):** I tap the plank.\n- You tap, and the plank answers." in text
+        assert text.count("I tap the plank.") == 1
+    alone, _ = woven_inputs(items, {1: line}, [{"placed": [], "folded": ["ep1-r1-outcome"]}])
+    assert [x["text"] for x in alone[0]["parts"][0]["stretches"][0]["material"]] == ["I tap the plank.", "You tap, and the plank answers."]
+    landed = woven_inputs(line["items"], {1: line}, [{"placed": placed}])[0]
+    assert "went another way" not in vs._show_scene("weave_user_intro")(vs._labels("The Cat"), landed[0])
+
+
+def test_a_slot_with_nothing_under_it_does_not_open():
+    line = told()   # its sky was not saved
+    seen, pages = woven_inputs(line["items"], {1: line}, [{"tense": "past", "placed": ["ep1-j-p1", "ep1-j-p2"]}])
+    assert seen == [] and [x["kind"] for x in pages[0]["segments"]] == ["quote", "quote"]
+    night_1 = {**line, "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}}
+    seen, _ = woven_inputs(line["items"], {1: night_1}, [{"tense": "past", "placed": ["ep1-j-p1", "ep1-j-p2"]}])
+    assert [p["slot"] for p in seen[0]["parts"] if "slot" in p] == ["lead_in"]   # a new sky is something
+
+
+def test_an_impression_says_whom_it_is_about_or_is_not_placed():
+    line = told()
+    impression = item(line, "ep1-j-other-octopus")
+    assert impression["about"] == "The Octopus" and vs._placeable(impression)
+    t, about = vs._labels("The Cat"), "the Cat's own words about the Octopus"
+    assert about in vs._show_choose(t, vs._choose_material(vs.moments([line]), {1: line}, {}, [], False))
+    night_1 = {**line, "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}}
+    seen, pages = woven_inputs(line["items"], {1: night_1}, [{"tense": "past", "placed": ["ep1-j-p1", "ep1-j-other-octopus"]}])
+    assert f"**Q2** ({about} — kept untouched):\n> Kind." in vs._show_scene("weave_user_intro")(t, seen[0])
+
+    class Asked:
+        def ask(self, name, kind, teller, material):
+            self.text = vs.CALLS[kind].show(t, material)
+            return {"replies": []}
+
+        def must(self, name, kind, teller, material):
+            self.ask(name, kind, teller, material)
+            return {"scenes": []}
+
+    asked = Asked()
+    vs._polish(asked, None, pages, 0.2, "")
+    assert f"**{about} (`ep1-j-other-octopus`):**" in asked.text
+    vs._arrange(asked, None, vs.moments([line]), {}, 5, "")
+    assert "`ep1-j-other-octopus` (the Cat's words about the Octopus, looking back — past tense): Kind." in asked.text
+    turns = transcript()
+    turns[-1]["response"]["thoughts_on_others"] = [{"impression": "Kind."}]
+    nameless = told(transcript=turns)
+    assert not vs._placeable(item(nameless, "ep1-j-other-unnamed"))
+    vs._arrange(asked, None, vs.moments([nameless]), {}, 5, "")
+    assert "Kind." not in asked.text and "Second." in asked.text
+
+
+def test_an_arrival_opens_a_slot_only_on_a_real_move():
+    placed = ["ep1-open", "ep1-r1-read-1", "ep1-r1-do"]
+
+    def opened(origin, **more):
+        rec = record()
+        rec["residents"]["cat"].update({"opening_origin": origin} if origin else {})
+        return [s["slot"] for s in vs.open_slots(told(record=rec)["items"], placed, **more)]
+
+    assert opened("The Dock") == opened(None) == opened("The Dock", folded=["ep1-arrival"]) == ["after_Q3"]
+    assert opened("The Study") == ["after_Q1", "after_Q3"]
+    items = told()["items"]   # the opening closes one scene, and the next goes on in the same place
+    plan = vs.plan_slots(items, [{"placed": ["ep1-open"], "folded": []}, {"placed": ["ep1-r1-read-1", "ep1-r1-do"], "folded": []}], ())
+    assert "lead_in" not in [s["slot"] for s in plan[1]]
+
+
+@pytest.mark.parametrize("phase", ["sunset", "dusk", "late_evening", "deep_night", "predawn", "dawn"])
+def test_the_new_sky_line_carries_the_hour_and_claims_no_other(phase):
+    night_1 = {**told(), "sky": {"time_of_day": phase, "sky_weather": "soft_mist", "venus_visible": True}}
+    named, line = vs.sky_lines(night_1)
+    text = vs._labels("The Cat")("scene_slot_new_dusk", phase=named, sky_line=line)
+    assert text == f"**A new stretch of dark or half-light opens here ({named}):** {line}"
+
+
+@pytest.mark.parametrize("rid, block", [("cat", "places_for_resident"), ("anglerfish", "places_for_anglerfish")])
+def test_a_scene_shows_only_its_own_places_and_no_empty_map(rid, block):
+    _, characters = vctx.load_characters(config.story_paths()["worldbuilding"])
+    said = lambda text: [{"kind": "x", "description": text}]   # noqa: E731
+    characters[rid]["world"]["known_places"] = [
+        {"id": "1", "place": "the long planks", "knowledge": said("They creak."), "spatial_relationships": [], "source": "seed"},
+        {"id": "2", "place": "the warm room", "knowledge": said("It glows."), "spatial_relationships": [], "source": "seed"},
+        {"id": "3", "place": "The Porch", "knowledge": [], "spatial_relationships": [], "source": "seed"},
+        {"id": "4", "place": "past the reeds.", "knowledge": [], "spatial_relationships": [], "source": "wandered", "canonical_place": "The Grotto", "newly_wandered": True}]
+
+    def shown(kind, *places):
+        prompt = vctx.assemble_context(f"storyteller.{kind}", resident_id=rid, perspective_mode="multinatural", characters_override=characters, scene_places=list(places))
+        return next((b.text for b in prompt.blocks if b.block_id == block), None)
+
+    for kind in ("weave", "coda"):
+        text = shown(kind, "the long planks")
+        assert "### the long planks\n- They creak." in text and "glows" not in text and "Porch" not in text
+        assert shown(kind, "The Porch") is None and shown(kind) is None
+        text = shown(kind, "the unnamed stretch you wandered into (past the reeds)")
+        assert "past the reeds" in text and "Grotto" not in text
 
 
 # ---- what each storyteller context may see -----------------------------------------------
