@@ -9,8 +9,7 @@ Takes one day (05:00 to 05:00) from a step-1 record, builds a structured input p
 three local model calls through Ollama (docs/pilot7-build-plan.md §2 A4 and §9.1-§9.4), each blind
 to what it does not need:
   1 the shape    (prompts/roles/currents-shape.md) reads the day's items only and traces each
-                 stretch as bare movement. Code checks its moves for the day's names and desk-work
-                 words and asks once again if any slipped in.
+                 stretch as bare movement.
   2 the vehicle  (prompts/roles/currents-vehicle.md) sees only the bare patterns and three far
                  places per pattern, rolled by code from prompts/metaphor-domains.toml.
   3 the telling  (prompts/roles/currents-telling.md) sees only the chosen scenes (place, palette,
@@ -62,28 +61,11 @@ DAY_STARTS = 5  # hour: work after midnight belongs to the day before
 TELLING_FIELDS = ("chosen", "sensory_palette", "beats", "the_scene", "leftover_trace")
 CARD_FIELDS = ("told_as", "name", "what_happens", "small_details", "left_behind")
 
-# Generic desk-work words for the Call 1 leak check (§2 A4), matched whole-word, any case.
-TECH_WORDS = ("codebase", "commit", "file", "files", "os", "hardware", "system", "automated", "regression",
-              "security", "override", "session", "command", "build", "queue", "script", "code", "server",
-              "database", "api", "bug", "test", "testing", "fix", "task", "tasks", "workspace", "setting", "settings")
-TECH_RE = re.compile(r"\b(?:" + "|".join(TECH_WORDS) + r")\b", re.I)
-
 LIGHT = ("light_playful", "quiet_homely", "lush_strange")
 HEAVY = ("slow_change", "weather_tide")
 REGISTERS = LIGHT + HEAVY
 LIGHT_FAMILIES = ("wandering_or_browsing", "tuning_or_tinkering", "sudden_shift")
 SEASONS = ("spring", "summer", "autumn", "winter")
-
-# Words that may appear capitalised in the record but name nothing.
-COMMON = set("""
-title opening request final reply draft review check prepare proofread find build make update add fix
-done ready active blocked parked the this that these those with from into about after before when what
-where which while your their there here they them then than also just only very more most some each
-every other another could would should will have been were being does done doing please thanks okay
-yes venus memory changed task tasks project projects session sessions note notes plan plans step steps
-first second third next last today tomorrow monday tuesday wednesday thursday friday saturday sunday
-january february march april may june july august september october november december
-""".split())
 
 
 class StepTwoError(RuntimeError):
@@ -419,83 +401,6 @@ def _stats(response: dict) -> dict:
             "seconds": round((response.get("total_duration") or 0) / 1e9, 1)}
 
 
-# ---------- leak check (Call 1) ----------
-
-NAME_RE = re.compile(r"\b[A-Z][A-Za-z'’\-]{3,}\b|\b[A-Z]{2,}\b")
-
-
-def _opens_a_sentence(text: str, start: int) -> bool:
-    raw = text[:start]
-    before = raw.rstrip()
-    if "\n" in raw[len(before):]:  # the word starts a new line or paragraph
-        return True
-    return not before or before[-1] in ".!?:;-*#>\"“‘'([•"
-
-
-def record_terms(packet: dict) -> set:
-    """Distinctive words from the day's items: names that must not appear in the currents.
-    Acronyms and every capitalised word of a `where` always count. In item text, a capitalised word
-    that only ever opens a sentence ("Mark the…", "Still…") is an ordinary word, not a name: it counts
-    only if it also shows up capitalised mid-sentence or in a `where`."""
-    terms, openers, inner = set(), set(), set()
-    for item in packet["items"]:
-        for word in NAME_RE.findall(item.get("where") or ""):
-            inner.add(word)
-        text = item.get("text") or ""
-        for m in NAME_RE.finditer(text):
-            word = m.group(0)
-            if word.isupper() or not _opens_a_sentence(text, m.start()):
-                inner.add(word)
-            else:
-                openers.add(word)
-    for word in inner:
-        if word.lower() not in COMMON:
-            terms.add(word)
-    return terms
-
-
-def name_terms(packet: dict, handle: str | None = None) -> set:
-    """The day's step-1 terms plus the handle (unless it is a plain description like "the person…")."""
-    handle = va.load_settings()["handle"] if handle is None else handle
-    terms = record_terms(packet)
-    if handle and not handle.lower().startswith("the "):
-        terms.add(handle)
-    return terms
-
-
-def _term_hits(text: str, terms) -> list:
-    """Day terms found in the text, whole words. Names match in any case ("Harbour" in "the harbour bell"),
-    but all-caps acronyms match only as written, so "IT" never catches the plain word "it"."""
-    return sorted({t for t in terms
-                   if re.search(rf"(?<!\w){re.escape(t)}(?!\w)", text, 0 if t.isupper() else re.I)})
-
-
-def shape_prompt_words() -> set:
-    """Lower-cased words of the shape prompt and its lead-in: the prompt's own verbs ("drift", "settle")
-    never count as a day term, even when a project shares the name."""
-    text = (ROLES / f"{ROLE_FILES[SHAPE]}.md").read_text(encoding="utf-8") + " " + str(block_text().get("shape_user_intro", ""))
-    return {w.lower() for w in re.findall(r"[A-Za-z'’\-]+", text)}
-
-
-def shape_leaks(stretches: list, terms: set) -> list:
-    """Each `the_pattern` move or `how_it_ended` line carrying a day term or a desk-work word, in full.
-    Day terms that are also words of the shape prompt itself are left out (see shape_prompt_words)."""
-    own = shape_prompt_words()
-    terms = {t for t in terms if t.lower() not in own}
-    found, seen = [], set()
-    for s in stretches:
-        for line in [*s.get("the_pattern", []), s.get("how_it_ended", "")]:
-            hits = _term_hits(line, terms) + sorted({w.lower() for w in TECH_RE.findall(line)})
-            if hits and line not in seen:
-                seen.add(line)
-                found.append({"string": line, "words": hits})
-    return found
-
-
-def leak_retry_text(leaks: list) -> str:
-    return fill("shape_leak_retry", offending_lines="\n".join(f'- "{leak["string"]}"' for leak in leaks))
-
-
 # ---------- domain rolls (§9.4) ----------
 
 def load_history(roots) -> list:
@@ -699,8 +604,7 @@ def match_cards(cards: list, expected: list) -> tuple[list, list]:
 # ---------- the run ----------
 
 def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), num_ctx: int = 65536,
-              seed: int | None = None, settings: dict | None = None, embedder=None, domains: list | None = None,
-              handle: str | None = None) -> dict:
+              seed: int | None = None, settings: dict | None = None, embedder=None, domains: list | None = None) -> dict:
     """The three calls for one day. `caller(messages, schema)` returns an Ollama-style response.
     Writes every input and reply, the handoff, the metadata and the checks; returns them."""
     out, diag = Path(out), Path(diag)
@@ -712,23 +616,11 @@ def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), 
     calls = _Calls(caller, out, diag)
     log: dict = {"seed": seed}
     state: dict = {"seed": seed, "log": log}
-    terms = name_terms(packet, handle)
 
     # Call 1: the shape
     messages = shape_messages(packet)
     schema = shape_schema(len(packet["items"]))
     shape, messages, response = calls.ask(SHAPE, messages, schema, log)
-    leaks = shape_leaks(shape["stretches"], terms)
-    leak_log = {"found": leaks, "retried": bool(leaks), "after_retry": [], "outcome": "clean"}
-    if leaks:
-        parsed, retry_messages, retry_response, error = calls.retry(SHAPE, messages, response, leak_retry_text(leaks), schema)
-        if parsed is None:
-            leak_log.update(outcome="retry_unusable", retry_error=error)
-        else:
-            shape, messages, response = parsed, retry_messages, retry_response
-            leak_log["after_retry"] = shape_leaks(shape["stretches"], terms)
-            leak_log["outcome"] = "still_leaking" if leak_log["after_retry"] else "clean_after_retry"
-    log["leak_check"] = leak_log
     calls.accept(SHAPE, messages, shape)
     state["stretches"] = stretches = shape["stretches"]
     log[SHAPE] = _stats(response)
@@ -842,7 +734,6 @@ def check(packet: dict, state: dict, num_ctx: int) -> dict:
         "stretches": len(state["stretches"]),
         "unknown_ids_in_stretches": sorted({i for s in state["stretches"] for i in s.get("item_ids", [])} - ids),
         "items_in_no_stretch": sorted(ids - {i for s in state["stretches"] for i in s.get("item_ids", [])}),
-        "shape_leak_check": log.get("leak_check"),
         "vehicle_numbering_off": log.get("chosen_check", {}).get("numbering_off", False),
         "chosen_check": log.get("chosen_check"),
         "told_as_check": log.get("told_as_check"),
@@ -856,7 +747,7 @@ def check(packet: dict, state: dict, num_ctx: int) -> dict:
     }
     problems = [k for k in ("unknown_ids_in_stretches", "times_or_numbers_in_currents")
                 if results[k]]
-    for key, check_log in (("shape_still_leaking", log.get("leak_check")), ("chosen_still_mismatched", log.get("chosen_check")),
+    for key, check_log in (("chosen_still_mismatched", log.get("chosen_check")),
                            ("told_as_still_mismatched", log.get("told_as_check"))):
         if check_log and check_log.get("outcome") in ("still_leaking", "still_mismatched", "retry_unusable"):
             problems.append(key)
@@ -893,9 +784,6 @@ def print_checks(checks: dict):
     for key in checks["problems"]:
         if checks.get(key):
             print(f"  {key}: {checks[key]}")
-    leak = checks.get("shape_leak_check") or {}
-    if leak.get("retried"):
-        print(f"  (note) shape leak retry: {leak.get('outcome')} ({len(leak.get('found', []))} lines)")
     for key in ("chosen_check", "told_as_check"):
         if (checks.get(key) or {}).get("retried"):
             print(f"  (note) {key} retry: {checks[key].get('outcome')}")

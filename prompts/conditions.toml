@@ -18,7 +18,7 @@
 
 [tired]
 set_by = ["code"]
-frame = "You are low on energy and move at an unhurried, heavy-lidded pace; warm quiet spots pull harder, though your distinct starting mood still colours how you feel and notice things."
+frame = "You are low on energy and move more slowly than usual, letting your body show it in small, particular ways—a looser hold, a shorter reach, an extra pause before you bother starting again; warm, quiet spots draw you more easily, though your starting mood still colours how you feel and what you notice."
 poor_at = "staying alert"
 
 [soaked]
