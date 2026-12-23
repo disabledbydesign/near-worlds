@@ -270,6 +270,7 @@ def test_not_on_the_lakeside_outweighs_any_place_named_beside_it():
 
 @pytest.mark.parametrize("behind, named, rolled", [
     ("The Porch", ["The Porch", "The Study"], ["The Study"]),   # past the Porch is not the Porch
+    ("The Porch", ["The Porch", "The Study", "The Dock"], ["The Dock"]),  # nor the Study, where it set out
     (None, ["The Porch", "The Study"], ["The Porch", "The Study"]),
     ("The Porch", ["The Porch"], ["The Porch"])])               # nothing else named: it stays
 def test_the_place_left_behind_is_never_where_they_land(behind, named, rolled):

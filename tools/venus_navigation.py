@@ -157,7 +157,7 @@ def _reply_content(response: dict) -> str:
     return json.dumps(parsed, ensure_ascii=False) if parsed is not None else ""
 
 
-def _fitting(parsed: Any, allowed: list[str]) -> tuple[list[str], Any]:
+def _fitting(parsed: Any, allowed: list[str], current_place: str | None = None) -> tuple[list[str], Any]:
     """The usable names in a reply (in the reply's order, no repeats), and what it sent as fitting_places."""
     sent = parsed.get("fitting_places") if isinstance(parsed, dict) else None
     usable: list[str] = []
@@ -165,8 +165,11 @@ def _fitting(parsed: Any, allowed: list[str]) -> tuple[list[str], Any]:
         if isinstance(name, str) and name in allowed and name not in usable:
             usable.append(name)
     behind = parsed.get(LEFT_BEHIND) if isinstance(parsed, dict) else None
-    # "Past the Dock" is not the Dock. Should it be the only place named, it stays: the reply is unclear.
-    return [name for name in usable if name != behind] or usable, sent
+    # "Past the Dock" is not the Dock, and not where they set out from either: code knows the start, the
+    # Narrator names the place gone beyond. Each stays only when nothing else is named: the reply is unclear.
+    for passed in (behind, current_place) if isinstance(behind, str) else ():
+        usable = [name for name in usable if name != passed] or usable
+    return usable, sent
 
 
 def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dict, places: dict,
@@ -205,7 +208,7 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
     label = label or f"narrator.navigation.opening.{resident_id}"
     response = caller(label, messages, schema)
     parsed = response.get("parsed")
-    fitting, sent = _fitting(parsed, allowed)
+    fitting, sent = _fitting(parsed, allowed, current_place)
     retried = None
     if isinstance(parsed, dict) and (parsed.get(ON_THE_LAKESIDE) is False or not fitting and sent == []):
         # Its own answer: the words reach for no corner of the lakeside. The Narrator takes them up.
@@ -221,7 +224,7 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
         response = caller(label, messages, schema)
         retried = {"first_reply": parsed, "issue": issue}
         parsed = response.get("parsed")
-        fitting, sent = _fitting(parsed, allowed)
+        fitting, sent = _fitting(parsed, allowed, current_place)
         if not fitting:
             impasse = navigation_impasse(resident_id=resident_id, where_i_go=where_i_go, current_place=current_place,
                                          reason="no listed place named after a retry", candidates=candidates)

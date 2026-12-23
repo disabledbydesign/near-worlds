@@ -1,8 +1,8 @@
 """Something from elsewhere (brief 39): at the start of a round, a resident who is alone may catch one
 thing from beyond the place it is in, and is free to follow it, misread it or leave it.
 
-Code and dice only. First whether anything comes: a small chance that grows with each round spent
-alone. Then a friend or a place, so that neither meeting nor exploring takes over. Closeness raises a
+Code and dice only. First whether anything comes: a small chance, set for each round, so that most
+evenings alone stay undisturbed. Then a friend or a place, so that neither meeting nor exploring takes over. Closeness raises a
 friend's weight and distance lowers it. A friend in a neighbouring place comes as a faint, unnamed sign
 (`[faint_signs]` in characters/_shared.toml), one farther off as a wish to look for them, and a
 place as one of its `wandering_hints` (places.toml).
@@ -61,14 +61,15 @@ def place_options(resident_id: str, here: str, *, characters: dict, places: dict
             for hint in _texts(places[nb].get(wandering.HINTS_KEY), used)]
 
 
-def roll(resident_id: str, here: str, *, characters: dict, signs: dict, places: dict, others: list[dict], rounds_alone: int,
+def roll(resident_id: str, here: str, *, characters: dict, signs: dict, places: dict, others: list[dict],
          used: set[str], seed: Any, episode: int, round_num: int, cfg: dict | None = None) -> dict[str, Any] | None:
     """The round's record, with `came` and (when something came) its kind, text and source; None when nothing could."""
     cfg = cfg or config.elsewhere_settings()
     friends = friend_options(resident_id, here, characters=characters, signs=signs, places=places, others=others, used=used, cfg=cfg)
     spots = place_options(resident_id, here, characters=characters, places=places, used=used, cfg=cfg)
     rng = random.Random(f"from elsewhere:{seed}:{episode}:{round_num}:{resident_id}")
-    chance = min(cfg["chance"] + cfg["chance_per_round_alone"] * rounds_alone, cfg["chance_cap"])
+    by_round = cfg["chance_by_round"]
+    chance = by_round[round_num - 1] if round_num <= len(by_round) else 0.0
     # One weight a friend, however many signs it has; one for all the places together.
     groups = {f"{WISH if o['kind'] == WISH else SIGN}:{o['group']}": o["weight"] for o in friends}
     if spots:
@@ -76,7 +77,7 @@ def roll(resident_id: str, here: str, *, characters: dict, signs: dict, places: 
     groups = {k: v for k, v in groups.items() if v > 0}
     if not groups:
         return None
-    record: dict[str, Any] = {"round": round_num, "place": here, "rounds_alone": rounds_alone, "chance": round(chance, 3),
+    record: dict[str, Any] = {"round": round_num, "place": here, "chance": round(chance, 3),
                               "weights": {k: round(v, 3) for k, v in groups.items()}, "came": rng.random() < chance}
     if not record["came"]:
         return record

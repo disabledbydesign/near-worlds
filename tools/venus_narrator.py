@@ -1265,14 +1265,12 @@ def run_episode(
         Not on a journey, not off the map, and not while startled."""
         st = resident_state[res_id]
         st["from_elsewhere"] = None
-        rounds_alone = st.get("rounds_alone", 0)
-        st["rounds_alone"] = rounds_alone + 1 if alone else 0
         if not alone or st.get("journey") or st.get("holding_reaction") or not tu.on_map(st["place"]):
             return None
         used = st.setdefault("elsewhere_used", set())
         record = elsewhere.roll(res_id, st["place"], characters=characters, signs=shared.get(elsewhere.SIGNS_KEY) or {},
                                 places=places_toml, others=others_for(res_id),
-                                rounds_alone=rounds_alone, used=used, seed=dice.seed, episode=episode_num, round_num=round_num)
+                                used=used, seed=dice.seed, episode=episode_num, round_num=round_num)
         if record is None:
             return None
         from_elsewhere.append({"resident": res_id, **record})

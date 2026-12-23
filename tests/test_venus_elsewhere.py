@@ -14,7 +14,7 @@ import venus_context as vctx  # noqa: E402
 import venus_elsewhere as el  # noqa: E402
 import test_venus_taken_up as t  # noqa: E402
 
-CFG = {"chance": 1.0, "chance_per_round_alone": 0.0, "chance_cap": 1.0, "place_weight": 0.5,
+CFG = {"chance_by_round": [1.0, 1.0, 1.0], "place_weight": 0.5,
        "friend_weight_by_closeness": [0.15, 0.25, 0.5, 0.75], "distance_factor": 0.6}
 
 
@@ -25,9 +25,9 @@ def world():
     return copy.deepcopy(characters), vctx.load_places(wb)
 
 
-def roll(world, who, here, others, seed=1, used=None, alone=0, cfg=CFG):
+def roll(world, who, here, others, seed=1, used=None, round_num=1, cfg=CFG):
     return el.roll(who, here, characters=world[0], signs={o: [f"{o} sign {n}" for n in (1, 2)] for o in world[0]}, places=world[1], others=[{"resident": o, "place": p} for o, p in others.items()],
-                   rounds_alone=alone, used=used if used is not None else set(), seed=seed, episode=1, round_num=1, cfg=cfg)
+                   used=used if used is not None else set(), seed=seed, episode=1, round_num=round_num, cfg=cfg)
 
 
 def test_a_neighbour_sends_an_unnamed_sign_and_a_farther_friend_a_wish(world):
@@ -48,10 +48,12 @@ def test_closeness_raises_and_distance_lowers_a_friends_weight(world):
     assert "wish:axolotl" not in roll(world, "cat", "The Porch", {"axolotl": "The Old Orchard"})["weights"]  # nobody misses a stranger
 
 
-def test_the_chance_grows_with_rounds_alone_up_to_the_cap(world):
+def test_most_evenings_alone_stay_undisturbed(world):
+    """Agreed with the Human: at most half in all, likeliest in round 2, least likely in round 1."""
     cfg = config.elsewhere_settings()
-    chances = [roll(world, "cat", "The Porch", {"octopus": "The Dock"}, alone=n, cfg=cfg)["chance"] for n in range(6)]
-    assert chances == sorted(chances) and chances[0] == cfg["chance"] and chances[-1] == cfg["chance_cap"]
+    one, two, three, later = [roll(world, "cat", "The Porch", {"octopus": "The Dock"}, round_num=n, cfg=cfg)["chance"] for n in (1, 2, 3, 4)]
+    assert one < three < two and later == 0
+    assert 1 - (1 - one) * (1 - two) * (1 - three) <= 0.5
 
 
 def test_nothing_comes_twice_in_a_night(world):
@@ -72,7 +74,7 @@ def test_every_resident_has_signs_and_none_reads_its_own():
 
 
 def always(monkeypatch, chance=1.0):
-    monkeypatch.setattr(config, "elsewhere_settings", lambda: {**CFG, "chance": chance, "place_weight": 0.0})
+    monkeypatch.setattr(config, "elsewhere_settings", lambda: {**CFG, "chance_by_round": [chance] * 3, "place_weight": 0.0})
 
 
 def test_it_reaches_a_resident_who_is_alone_and_the_narrator_can_follow_it(tmp_path, monkeypatch, world):
