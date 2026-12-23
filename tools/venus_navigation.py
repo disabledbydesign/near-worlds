@@ -5,7 +5,7 @@ Brief 24 (decisions 1 and 2), and the Human's ruling that code never matches wor
     Code lists the places the resident could step into (`reachable_places`, its known places among
     them), the Narrator names every one that fits (`fitting_places`), and the episode dice pick one.
     A resident that sets out always arrives somewhere on that list, or stays where it is.
-  - When the words reach for no corner of the lakeside (the Narrator answers with an empty list), there is
+  - When the words reach for no corner of the lakeside (the Narrator answers so, or with an empty list), there is
     nothing to list, or its answer still cannot be used after one retry, the result is a
     `navigation_impasse`: it names no place, and the caller has the Narrator take up what was sent
     (`venus_taken_up`).
@@ -29,6 +29,7 @@ WANDERING_HINT_KEY = "wandering_hint"
 BODY_AND_HABITAT_KEY = "body_and_habitat"
 REACHABLE_KEY = "reachable_places"
 OTHERS_KEY = "others_tonight"
+ON_THE_LAKESIDE = "on_the_lakeside"  # false: the words reach for no corner of the map (brief 36)
 AWAY = "away"
 
 
@@ -116,11 +117,12 @@ def others_tonight(current_place: str | None, others: list[dict[str, Any]]) -> l
 
 
 def wander_schema(names: list[str], may_be_away: bool) -> dict:
-    """The reply shape (brief 24 §2): `pull`, `fitting_places`, `reason`, in that order."""
+    """The reply shape (brief 24 §2): `pull`, `on_the_lakeside`, `fitting_places`, `reason`, in that order."""
     return {
         "type": "object",
         "properties": {
             "pull": {"type": "string"},
+            ON_THE_LAKESIDE: {"type": "boolean"},
             "fitting_places": {
                 "type": "array",
                 "uniqueItems": True,
@@ -128,7 +130,7 @@ def wander_schema(names: list[str], may_be_away: bool) -> dict:
             },
             "reason": {"type": "string"},
         },
-        "required": ["pull", "fitting_places", "reason"],
+        "required": ["pull", ON_THE_LAKESIDE, "fitting_places", "reason"],
         "additionalProperties": False,
     }
 
@@ -200,7 +202,7 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
     parsed = response.get("parsed")
     fitting, sent = _fitting(parsed, allowed)
     retried = None
-    if not fitting and sent == []:
+    if isinstance(parsed, dict) and (parsed.get(ON_THE_LAKESIDE) is False or not fitting and sent == []):
         # Its own answer: the words reach for no corner of the lakeside. The Narrator takes them up.
         impasse = navigation_impasse(resident_id=resident_id, where_i_go=where_i_go, current_place=current_place,
                                      reason="no corner of the lakeside", candidates=candidates)

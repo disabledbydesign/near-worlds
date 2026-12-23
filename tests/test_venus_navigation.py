@@ -151,14 +151,15 @@ def test_schema_is_pull_then_fitting_places_then_reason_with_the_listed_names():
         "type": "object",
         "properties": {
             "pull": {"type": "string"},
+            "on_the_lakeside": {"type": "boolean"},
             "fitting_places": {"type": "array", "uniqueItems": True,
                                "items": {"type": "string", "enum": ["The Porch", "The Woods"]}},
             "reason": {"type": "string"},
         },
-        "required": ["pull", "fitting_places", "reason"],
+        "required": ["pull", "on_the_lakeside", "fitting_places", "reason"],
         "additionalProperties": False,
     }
-    assert list(schema["properties"]) == ["pull", "fitting_places", "reason"]
+    assert list(schema["properties"]) == ["pull", "on_the_lakeside", "fitting_places", "reason"]
     away = navigation.wander_schema(["The Porch"], may_be_away=True)
     assert away["properties"]["fitting_places"]["items"]["enum"] == ["The Porch", "away"]
 
@@ -256,6 +257,14 @@ def test_nothing_to_list_is_an_impasse_without_a_call():
     assert seen == []
     assert result["resolved_place"] is None and result["impasse"] == "no reachable places"
     assert result["wander"]["new_to_resident"] is False  # never a place found by wandering
+
+
+def test_not_on_the_lakeside_outweighs_any_place_named_beside_it():
+    dice, seen = vdice.Dice(seed=1), []
+    result = navigation.resolve_opening(
+        _caller({"pull": "x", "on_the_lakeside": False, "fitting_places": ["The Porch"], "reason": "x"}, seen=seen),
+        dice, resident_id="cat", character=CAT, places=WORLD, current_place="The Study", where_i_go="into the green dark")
+    assert len(seen) == 1 and result["impasse"] == "no corner of the lakeside" and not dice.log
 
 
 def test_an_empty_list_is_an_answer_and_is_not_asked_again():
