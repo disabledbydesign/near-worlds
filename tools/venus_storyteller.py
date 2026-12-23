@@ -1329,8 +1329,12 @@ class Calls:
     def must(self, name: str, kind: str, teller: Teller, material: dict) -> dict:
         entry = self.ask(name, kind, teller, material)
         if entry["issues"]:
-            raise Stopped(f"`{entry['file']}` had no usable answer after its retry:\n" + "\n".join(f"- {i}" for i in entry["issues"]))
+            self.stop(entry)
         return entry["replies"][-1]
+
+    @staticmethod
+    def stop(entry: dict) -> None:
+        raise Stopped(f"`{entry['file']}` had no usable answer after its retry:\n" + "\n".join(f"- {i}" for i in entry["issues"]))
 
 
 # ============================================================================
@@ -1409,6 +1413,21 @@ def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, di
         batch = moments([closed.pop(e) for e in wanted], first=len(out) + 1)
 
 
+def _with_every_moment(reply: dict, m: dict) -> dict:
+    """The arrangement, with each kept moment that reached no scene given one of its own, in order. The last resort
+    after a retry: a moment left out should not cost the whole installment."""
+    at = {x["id"]: i for i, x in enumerate(x for mo in m["moments"] for x in mo["items"])}
+    seen, scenes = {i for s in reply["scenes"] for i in [*s["placed_ids"], *s["fold_in_ids"]]}, list(reply["scenes"])
+    for mo in m["moments"]:
+        if mo["part"] == "the journal" or any(x["id"] in seen for x in mo["items"]):
+            continue
+        placed = [x["id"] for x in mo["items"] if x["placeable"] and x["by"] == "self" and x["tense"] == "present"]
+        folded = [x["id"] for x in mo["items"] if x["by"] == "narrator"]
+        if placed or folded:
+            scenes.append({"tense": "present", "shape": "full_scene", "placed_ids": placed, "fold_in_ids": folded})
+    return {**reply, "scenes": sorted(scenes, key=lambda s: min((at[i] for i in s["placed_ids"] or s["fold_in_ids"]), default=-1))}
+
+
 def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
@@ -1420,19 +1439,24 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
          "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x)}
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
-    reply = calls.must(f"arrange{tag}", "arrange", teller, material)
+    entry = calls.ask(f"arrange{tag}", "arrange", teller, material)
+    reply = _with_every_moment(entry["replies"][-1], material) if entry["issues"] and entry["replies"] and most_scenes > 1 else None
+    if entry["issues"] and (reply is None or _check_arrange(reply, material)):
+        calls.stop(entry)
+    reply = reply or entry["replies"][-1]
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
 
 
 def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str) -> list[dict]:
     """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
-    scenes and the rest were lost. A night has up to two scenes in the moment and one looking back; a coda has one."""
+    scenes and the rest were lost. A night is asked for up to two scenes in the moment and one looking back, with room for one for every kept
+    moment, since each often gets its own; a coda has one."""
     if coda:
         return _arrange(calls, teller, kept, met, 1, tag)
     nights: dict[int, list[dict]] = {}
     for mo in kept:
         nights.setdefault(mo["episode"], []).append(mo)
-    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, SCENES_A_NIGHT, f"{tag}-night-{episode}")]
+    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}")]
 
 
 def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: list[dict], told_already_by: Iterable[str], tag: str) -> list[dict]:

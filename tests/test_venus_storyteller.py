@@ -374,8 +374,22 @@ def test_every_evening_is_arranged_in_a_call_of_its_own():
     calls = Answers(scene("a"), scene("b"), scene("c"))
     assert [s["placed"] for s in vs._arrange_each_night(calls, None, kept, {}, False, "")] == [["a"], ["b"], ["c"]]
     assert [(name, [mo["moment"] for mo in m["moments"]]) for name, m in calls.asked] == [("arrange-night-1", [1, 2]), ("arrange-night-2", [3]), ("arrange-night-4", [4])]
+    many = [{**kept[0], "moment": n} for n in range(1, 6)]
+    calls = Answers(scene("a"))
+    vs._arrange_each_night(calls, None, many, {}, False, "")
+    assert calls.asked[0][1]["most_scenes"] == 5   # room for every kept moment
     calls = Answers(scene("a"))
     assert len(vs._arrange_each_night(calls, None, kept, {}, True, "-coda")) == 1 and calls.asked[0][1]["most_scenes"] == 1
+
+
+def test_a_kept_moment_left_out_twice_gets_a_scene_of_its_own():
+    piece = lambda i, by="self": {"id": i, "text": i, "by": by, "tense": "present", "placeable": by == "self"}
+    m = {"moments": [{"moment": n, "part": f"round {n}", "items": [piece(f"{c}1"), piece(f"{c}2", "narrator")]} for n, c in enumerate("abc", 1)]}
+    scene = lambda c: {"tense": "present", "shape": "full_scene", "placed_ids": [f"{c}1"], "fold_in_ids": [f"{c}2"]}
+    reply = {"scenes": [scene("a"), scene("c")]}
+    assert vs._check_arrange(reply, m)
+    whole = vs._with_every_moment(reply, m)
+    assert whole["scenes"] == [scene(c) for c in "abc"] and not vs._check_arrange(whole, m)
 
 
 @pytest.mark.parametrize("placed", [[], ["ep1-r1-do", "ep1-open"], ["ep1-open", "ep1-open"], ["ep9-open"]])
@@ -999,7 +1013,7 @@ def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     class Asked:
         def ask(self, name, kind, teller, material):
             self.text = vs.CALLS[kind].show(t, material)
-            return {"replies": []}
+            return {"replies": [{"scenes": []}] if kind == "arrange" else [], "issues": []}
 
         def must(self, name, kind, teller, material):
             self.ask(name, kind, teller, material)
