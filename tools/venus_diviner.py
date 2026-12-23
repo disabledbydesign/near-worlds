@@ -622,4 +622,5 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with vc.resumable():
+        sys.exit(main())

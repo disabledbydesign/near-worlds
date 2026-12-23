@@ -479,7 +479,7 @@ def _inspect_one_resident(
 
 
 def cmd_inspect_resident(args) -> int:
-    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    dice_seed = args.seed if args.seed is not None else vc.keep("dice_seed", lambda: random.randrange(10 ** 6))
     embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
     base_name = f"{args.target}-{args.fixture}"
     run_name = f"{base_name}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
@@ -501,7 +501,7 @@ def cmd_inspect_all(args) -> int:
     order = ["cat", "octopus", "inkblob", "axolotl", "anglerfish", "jellyfish"]
     residents = [r for r in order if r in characters] + sorted(r for r in characters if r not in order)
 
-    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    dice_seed = args.seed if args.seed is not None else vc.keep("dice_seed", lambda: random.randrange(10 ** 6))
     embedder, embed_status = _try_embedder(args.no_embed or args.fixture != "night-n")
     base_name = "all" if args.fixture == "night-1" else f"all-{args.fixture}"
     run_name = f"{base_name}_{time.strftime('%Y%m%d-%H%M%S')}" if args.snapshot else base_name
@@ -556,7 +556,7 @@ def cmd_sheet(args) -> int:
     if args.resident not in cast or args.resident not in characters:
         raise SystemExit(f"Unknown resident {args.resident!r}; available: {', '.join(sorted(characters))}")
 
-    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    dice_seed = args.seed if args.seed is not None else vc.keep("dice_seed", lambda: random.randrange(10 ** 6))
     if args.mood:
         if args.mood not in shared["board"]:
             raise SystemExit(f"'{args.mood}' is not on the mood board: {', '.join(shared['board'])}")
@@ -876,4 +876,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with vc.resumable():
+        sys.exit(main())

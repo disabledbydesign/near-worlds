@@ -349,7 +349,7 @@ def main(argv=None) -> int:
     missing = [n for n in STARTING_CAST if n not in residents]
     if missing:
         raise SystemExit(f"The seed's cast has no entry for {missing}.")
-    dice_seed = args.seed if args.seed is not None else random.randrange(10 ** 6)
+    dice_seed = args.seed if args.seed is not None else vc.keep("dice_seed", lambda: random.randrange(10 ** 6))
     rng = random.Random(dice_seed)
 
     tag = "dry-run" if args.dry_run else re.sub(r"[^A-Za-z0-9.\-]+", "-", args.model)
@@ -453,4 +453,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with vc.resumable():
+        sys.exit(main())
