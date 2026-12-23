@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 FOLDERS = ("worldbuilding", "story", "episodes")
+FALLBACK_STORY_ROOTS = ("../venusian-currents",)
 PERSPECTIVE_MODES = frozenset(("multinatural", "situated_knowledge"))
 
 
@@ -38,6 +39,18 @@ def story_paths():
     """Return {"root": Path, "worldbuilding": Path, "story": Path, "episodes": Path}."""
     settings = _merged_section("story")
     root = (REPO / Path(settings["root"]).expanduser()).resolve()
+    if not root.exists():
+        local_story = {}
+        local_path = REPO / "config.local.toml"
+        if local_path.exists():
+            with local_path.open("rb") as file:
+                local_story = tomllib.load(file).get("story", {})
+        if "root" not in local_story:
+            for candidate in FALLBACK_STORY_ROOTS:
+                alt = (REPO / candidate).resolve()
+                if alt.is_dir():
+                    root = alt
+                    break
     paths = {"root": root}
     for folder in FOLDERS:
         paths[folder] = (root / Path(settings[folder]).expanduser()).resolve()

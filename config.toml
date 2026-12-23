@@ -1,5 +1,7 @@
-# Where the creative material lives. Relative paths are measured from this repo's folder.
-# To change a location on one computer only, copy these lines into config.local.toml
+# Where the creative material lives. Relative paths are measured from this repo's folder
+# (regardless of what you name this checkout). If "../world" does not exist and config.local.toml
+# does not override root, tools/config.py also checks "../venusian-currents".
+# To point at another folder on one computer only, copy these lines into config.local.toml
 # (not committed) and edit them there.
 
 [story]
