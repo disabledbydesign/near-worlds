@@ -49,12 +49,12 @@ def test_closeness_raises_and_distance_lowers_a_friends_weight(world):
     assert "wish:axolotl" not in roll(world, "cat", "The Porch", {"axolotl": "The Old Orchard"})["weights"]  # nobody misses a stranger
 
 
-def test_most_evenings_alone_stay_undisturbed(world):
-    """Agreed with the Human: at most half in all, likeliest in round 2, least likely in round 1."""
+def test_about_three_in_four_evenings_alone_bring_something(world):
+    """Agreed with the Human: about 75% in all, likeliest in round 2, least likely in round 1."""
     cfg = config.elsewhere_settings()
     one, two, three, later = [roll(world, "cat", "The Porch", {"octopus": "The Dock"}, round_num=n, cfg=cfg)["chance"] for n in (1, 2, 3, 4)]
     assert one < three < two and later == 0
-    assert 1 - (1 - one) * (1 - two) * (1 - three) <= 0.5
+    assert 1 - (1 - one) * (1 - two) * (1 - three) == pytest.approx(0.75, abs=0.01)
 
 
 def test_nothing_comes_twice_in_a_night(world):

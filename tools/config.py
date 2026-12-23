@@ -96,7 +96,7 @@ def wandering_settings() -> dict:
 
 def elsewhere_settings() -> dict:
     """Merged [from_elsewhere] config: how often a resident who is alone catches something from elsewhere, and what."""
-    settings = {"chance_by_round": [0.10, 0.25, 0.20], "place_weight": 0.5,
+    settings = {"chance_by_round": [0.25, 0.45, 0.40], "place_weight": 0.5,
                 "friend_weight_by_closeness": [0.15, 0.25, 0.5, 0.75], "distance_factor": 0.6,
                 **_merged_section("from_elsewhere")}
     weights, chances = settings["friend_weight_by_closeness"], settings["chance_by_round"]

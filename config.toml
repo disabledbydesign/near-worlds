@@ -128,7 +128,7 @@ open_water_reach = "lake_surface"
 # Something from elsewhere (tools/venus_elsewhere.py): at the start of a round, a resident who is alone
 # may catch a sign of a friend, a wish to look for one, or a hint from a neighbouring place.
 [from_elsewhere]
-chance_by_round = [0.10, 0.25, 0.20]  # rounds 1 to 3, then none; together at most half of evenings alone (46%)
+chance_by_round = [0.25, 0.45, 0.40]  # rounds 1 to 3, then none; together about three in four evenings alone (75%)
 place_weight = 0.5             # all neighbouring places together, against each friend's weight
 friend_weight_by_closeness = [0.15, 0.25, 0.5, 0.75]  # closeness 0 (or not met) to 3; 1 to 3 match draw_in
 distance_factor = 0.6          # a friend's weight shrinks by this for each step beyond the first

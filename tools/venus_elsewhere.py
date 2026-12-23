@@ -1,8 +1,9 @@
 """Something from elsewhere (brief 39): at the start of a round, a resident who is alone may catch one
 thing from beyond the place it is in, and is free to follow it, misread it or leave it.
 
-Code and dice only. First whether anything comes: a small chance, set for each round, so that most
-evenings alone stay undisturbed. Then a friend or a place, so that neither meeting nor exploring takes over. Closeness raises a
+Code and dice only. First whether anything comes: a chance set for each round. Most evenings alone
+bring something, because a resident who is absorbed mostly stays (one of eight followed in the first live
+trial). Then a friend or a place, so that neither meeting nor exploring takes over. Closeness raises a
 friend's weight and distance lowers it. A friend in a neighbouring place comes as a faint, unnamed sign
 (`[faint_signs]` in characters/_shared.toml), one farther off as a wish to look for them, and a
 place as one of its `wandering_hints` (places.toml).
