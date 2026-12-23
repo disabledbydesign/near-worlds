@@ -1,24 +1,40 @@
-You are laying out the scenes of {name}'s story from the moments already chosen. After you, a writer will place the passages you pick word for word onto the page and write only the quiet connecting lines around any gaps.
+We are making a story of this lakeside for human readers, built around **{name}**'s own saved words placed word for word onto the page. This step arranges the kept moments of **one evening** into scenes, choosing only the passages that carry the evening so it reads as a scene and not a record. The next writer will receive each scene with your `placed_ids` already set on the page untouched, and will write only the connecting lines around the gaps using your `fold_in_ids`.
 
-Below are the kept moments in order. Every passage and every Narrator line carries an ID and a mark:
-- **{name}'s words, in the moment (present tense):** live evening passages that can be placed onto the page.
-- **{name}'s words, looking back (past tense):** journal passages that can be placed onto the page.
-- **{name}'s attempt — went another way:** never place this ID; instead fold in the Narrator line showing how it turned out.
-- **Narrator line (can be placed or folded in):** what a companion visibly did or what reached {name}'s senses; place it when it belongs directly on the page, or fold it in when it belongs inside a connecting passage.
-- **Narrator line (fold in only):** an arrival, an outcome, or a startled turn; never place it, only include it in `fold_in_ids` when the connecting passage needs it.
+# What you are given
 
-How to arrange:
-- Group the kept moments into **1 to 5 scenes** in chronological order (1 or 2 quiet scenes is plenty if {name}'s nights were still).
-- **Never mix tenses in one scene.** Present-tense evening passages and past-tense journal passages must live in separate scenes.
-- **A scene may be a brief bridge** (`"brief_bridge"`)—for instance, letting two calm nights rest together, or carrying {name} cleanly across a quiet gap with few or no placed passages.
-- **Never place a passage marked as an attempt that went another way.** Fold its outcome into `fold_in_ids` instead so the writer can weave the reach and what met it together.
-- Keep placed passages in their original order, and use each ID at most once.
+The kept moments of this evening, in order. Every line inside them starts with its ID and a mark in brackets saying which of these four kinds it is.
+
+## "{name}'s words, in the moment (present tense)"
+Live words {name} lived in the moment, marked as present tense; place only the IDs that carry the scene in `"present"` scenes to sit word for word on the page, and leave the rest out.
+
+## "{name}'s words, looking back (past tense)"
+Words {name} wrote looking back afterward, marked as past tense; when journal passages are kept, place only what the evening's own passages have not already told in a separate `"past"` scene, never mixed with present-tense passages.
+
+## "{name}'s attempt, went another way"
+Passages marked as an attempt that went another way; leave these IDs out of `placed_ids` and fold in the Narrator line showing how it turned out instead.
+
+## "Narrator line"
+Visible companion gestures, sensory arrivals, and outcomes: place lines marked "can be placed or folded in" into `placed_ids` when a companion's beat belongs directly on the page and no placed passage already covers it, or into `fold_in_ids` when it belongs inside the connecting text; put lines marked "fold in only" in `fold_in_ids` only when the connecting text needs them.
+
+# How to arrange
+
+- **Walk through the kept moments passage by passage.** Most rounds hold scaffolding around one real beat; letting the extras go turns a night's record into a scene.
+  - **Place a passage** when it brings something the page does not already have: a fresh image, metaphor, or sensory turn only {name} would notice; a real shift in what {name} does, where they move, or how they meet a companion; a turn in mood or attention that shifts the scene; or a physical detail, movement, or state that first begins there and is picked up, deepened, or answered by a later placed passage.
+  - **Leave a passage out** when the passage beside it already carries the beat: a reaction or body-state line that only restates the feeling or posture already clear in {name}'s action or reading right beside it; a repeated round of watching or waiting on the same detail with no real change; or a Narrator line whose gesture or sensation {name}'s own placed passage already covers (leave it out of both `placed_ids` and `fold_in_ids`; fold a Narrator line in only for an arrival, a parting, an outcome of an attempt that went another way, or a companion's move no placed passage covers).
+- Group this evening's passages into **1 to 3 scenes** in chronological order: one or two `"present"` scenes for the evening as it unfolds, plus one `"past"` scene only when journal passages are kept. A single scene can hold several moments; begin a new scene only for a real break in place, time, or company.
+- **Keep every kept moment in the evening.** Every kept moment must reach a scene through at least one of its passages (in `placed_ids` or `fold_in_ids`), so nothing kept from this evening is dropped. Only a journal moment may be left out, when all of it tells the evening again.
+- **Trim journal retellings.** A journal passage right after the evening it looks back on often tells that evening again. In the `"past"` scene, place only what the evening's own passages have not already told—an afterthought, what lingered, or a turn in hindsight—leaving out lines that simply replay the evening.
+- Keep placed passages in their original order, use each ID at most once, and leave interrupted attempts out of `placed_ids` (folding their outcomes into `fold_in_ids` so the next writer can weave the reach and what met it together).
+- Use `"brief_bridge"` when a quiet stretch or crossing needs only a short span with few or no placed passages.
+- **Give the strongest moments room to land—only where the kept material carries them:** if this evening's kept moments offer an opening line only {name} could have lived, let the opening scene begin directly on it; if two moments share a detail that returns changed, let a scene break give the return space; if a short concrete passage touches the scene and steps sideways rather than summing it up, let it sit at the close. An evening works fine when the notes hold none of these—never break chronological order to force one.
+
+# What to return
 
 Return JSON with this field:
-1. `scenes`: a list of 1 to 5 scene objects in chronological order, each holding:
-   - `tense`: `"present"` (evening moments unfolding now) or `"past"` (quiet hindsight from journals).
+1. `scenes`: a list of 1 to 3 scene objects in chronological order (1 or 2 `"present"` scenes for the evening, plus 1 `"past"` scene only when journal passages are kept), each holding:
+   - `tense`: `"present"` (for passages marked "in the moment") or `"past"` (for passages marked "looking back").
    - `shape`: `"full_scene"` or `"brief_bridge"`.
-   - `placed_ids`: ordered list of IDs to place word for word onto the page in this scene (may be `[]` for a `brief_bridge` or an interrupted-attempt scene). Include only IDs allowed to be placed, matching the scene's `tense`.
-   - `fold_in_ids`: list of Narrator IDs whose events the writer should weave into the connecting lines of this scene, or `[]` if none.
+   - `placed_ids`: ordered list of IDs whose marks allow them to be placed, to set word for word onto the page in this scene (may be `[]` for a `brief_bridge` or an interrupted-attempt scene), matching the scene's `tense`.
+   - `fold_in_ids`: list of IDs marked "Narrator line" whose events the next writer should weave into the connecting lines of this scene, or `[]` if none.
 
 Write in English. Return only valid JSON.

@@ -595,6 +595,14 @@ def plan_slots(items: list[dict], scenes: list[dict], left_out: Iterable[str]) -
     return plan
 
 
+def may_stay_empty(slot: dict) -> bool:
+    """Whether the page may do without this slot: it follows a placed passage, in one night and place, and holds only
+    an arrival or an outcome that went as the resident meant. The passages around it may already tell it. A parting,
+    a companion's move, a new night or place, and an attempt that went another way are always written."""
+    return bool(slot["slot"] != "lead_in" and slot["items"] and not slot["night_changes"] and not slot["place_changes"]
+                and all(x["by"] == "narrator" and x["kind"] in ("arrival", "outcome") for x in slot["items"]))
+
+
 def slot_schema(slots: list[dict]) -> dict[str, Any]:
     names = [s["slot"] for s in slots]
     return {"type": "object", "properties": {n: {"type": "string"} for n in names}, "required": names,
@@ -977,7 +985,31 @@ def _check_arrange(reply: dict, m: dict) -> list[str]:
             if at[i] < last:
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) comes earlier in the evenings than the passage placed before it.")
             last = max(last, at[i])
+    for mo in m["moments"]:
+        # A journal may tell its evening again, so that one can go; the review page shows it.
+        if mo["items"] and mo["part"] != "the journal" and not any(x["id"] in seen for x in mo["items"]):
+            issues.append(f"Moment {mo['moment']} was kept, but none of its passages or lines are in a scene.")
     return issues
+
+
+# ---- gaps ----
+def _show_gaps(t: Callable, m: dict) -> str:
+    out = [t("gaps_user_intro")]
+    for g in m["gaps"]:
+        out.append("\n\n".join([t("gaps_heading", gap=g["gap"]), t("gaps_before", text=g["before"].replace("\n", "\n> ")),
+                                "\n".join([t("gaps_happened"), *(t("scene_slot_material_item", text=x) for x in g["happened"])]),
+                                t("gaps_after", text=g["after"].replace("\n", "\n> ")) if g["after"] else t("gaps_scene_ends")]))
+    return "\n\n".join(out)
+
+
+def _shape_gaps(m: dict) -> dict:
+    return _object(gaps={"type": "array", "minItems": len(m["gaps"]), "maxItems": len(m["gaps"]), "items": _object(
+        gap={"type": "integer", "enum": [g["gap"] for g in m["gaps"]]}, needed={"type": "string", "enum": ["yes", "no"]}, why=TEXT)})
+
+
+def _check_gaps(reply: dict, m: dict) -> list[str]:
+    given = [g["gap"] for g in reply["gaps"]]
+    return [f"Gap {g['gap']} needs exactly one answer." for g in m["gaps"] if given.count(g["gap"]) != 1]
 
 
 # ---- fit_lines ----
@@ -1028,10 +1060,10 @@ def _show_scene(intro: str) -> Callable:
                 continue
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
-                if stretch["sky"]:
-                    out.append(t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1]))
-                if stretch["material"]:
-                    out.append("\n".join([t("scene_slot_material_heading"), *(t(x["label"], text=x["text"]) for x in stretch["material"])]))
+                sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
+                told = ["\n".join([t("scene_slot_material_heading"), *(t(x["label"], text=x["text"]) for x in stretch["material"])])] if stretch["material"] else []
+                # What happened leads, so the sky stays background; between two nights the sky marks where the new one starts.
+                out += told + sky if len(part["stretches"]) == 1 else sky + told
         return "\n\n".join(out)
     return show
 
@@ -1152,6 +1184,7 @@ CALLS = {
     "compare": Call(_show_compare, _shape_compare, _check_compare),
     "choose": Call(_show_choose, _shape_choose, _check_choose),
     "arrange": Call(_show_arrange, _shape_arrange, _check_arrange),
+    "gaps": Call(_show_gaps, _shape_gaps, _check_gaps),
     "fit_lines": Call(_show_fit_lines, _shape_fit_lines, _check_fit_lines),
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
     "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
@@ -1159,6 +1192,7 @@ CALLS = {
     "title": Call(_show_title, lambda m: _object(title=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
 }
+SCENES_A_NIGHT = 3
 BROKEN = "The reply broke off, or did not come as the JSON asked for."
 
 
@@ -1366,6 +1400,40 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
 
 
+def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str) -> list[dict]:
+    """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
+    scenes and the rest were lost. A night has up to two scenes in the moment and one looking back; a coda has one."""
+    if coda:
+        return _arrange(calls, teller, kept, met, 1, tag)
+    nights: dict[int, list[dict]] = {}
+    for mo in kept:
+        nights.setdefault(mo["episode"], []).append(mo)
+    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, SCENES_A_NIGHT, f"{tag}-night-{episode}")]
+
+
+def _leave_empty(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], by_id: dict[str, dict],
+                 mended: dict[str, str], tag: str) -> list[dict]:
+    """Ask, before anything is written, which slots the page can do without, and take those out of the plan in place.
+    Returns every slot asked about, with its answer. A call that fails leaves them all open."""
+    asked = []
+    for n, (scene, slots) in enumerate(zip(scenes, plan)):
+        page = [mended.get(i, by_id[i]["text"]).strip() for i in scene["placed"]]
+        for s in slots:
+            if may_stay_empty(s):
+                q = int(s["slot"].removeprefix("after_Q"))
+                asked.append({"gap": len(asked) + 1, "scene": n, "slot": s["slot"], "before": page[q - 1],
+                              "happened": [x["text"].strip() for x in s["items"]], "after": page[q] if q < len(page) else None})
+    if not asked:
+        return []
+    entry = calls.ask(f"gaps{tag}", "gaps", teller, {"gaps": asked})
+    answers = {g["gap"]: g for g in entry["replies"][-1]["gaps"]} if not entry["issues"] else {}
+    for g in asked:
+        g.update({k: answers[g["gap"]][k] for k in ("needed", "why")} if answers else {"needed": "yes", "why": "not answered"})
+        if g["needed"] == "no":
+            plan[g["scene"]] = [s for s in plan[g["scene"]] if s["slot"] != g["slot"]]
+    return asked
+
+
 def told_already(items: list[dict], scene: dict) -> dict[str, str]:
     """The Narrator lines this scene's own placed words already tell, each with the passage that tells it: what a
     placed reading answers, and the outcome of a round where nothing was rolled, nobody moved, and the resident's
@@ -1435,6 +1503,9 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
            mended: dict[str, str], coda: bool) -> list[dict]:
     """The scenes as segments: placed passages, and the prose written for each open slot."""
     by_id, order, out = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}, []
+    # A night whose own opening is on the page has its hour and sky in the resident's words. Given the record as well,
+    # the connecting text listed it again.
+    opened = {by_id[i]["episode"] for scene in scenes for i in scene["placed"] if by_id[i]["kind"] == "opening"}
     for n, (scene, slots) in enumerate(zip(scenes, plan), 1):
         on_page = [by_id[i] for i in scene["placed"]]
         shown = on_page or slots[0]["items"]
@@ -1443,7 +1514,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         def open_slot(name: str, there: dict | None) -> list[dict]:
             if name not in slot:
                 return []
-            opens = there["episode"] if there and slot[name]["night_changes"] else None
+            opens = there["episode"] if there and slot[name]["night_changes"] and there["episode"] not in opened else None
             stretches = _stretches(slot[name], nights, order, opens)
             if not any(x["sky"] or x["material"] for x in stretches):   # a new night whose sky was not saved
                 return []
@@ -1456,7 +1527,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         places = list(dict.fromkeys(x["place"] for x in shown if x["place"]))
         slots = [slot[part["slot"]] for part in parts if "slot" in part]
         # The hour and weather a scene in the moment opens under, unless its first slot already brings them in.
-        sky = sky_lines(nights[shown[0]["episode"]]) if scene["tense"] == "present" else None
+        sky = sky_lines(nights[shown[0]["episode"]]) if scene["tense"] == "present" and shown[0]["episode"] not in opened else None
         if any(x["sky"] for x in parts[0].get("stretches", [])):
             sky = None
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
@@ -1505,16 +1576,18 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
-    scenes = _arrange(calls, teller, kept, met, 1 if coda else 5, tag)
+    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
-    pages = _weave(calls, teller, scenes, plan, items, by_night, {x["id"]: x["mended"] for x in lines if x["mended"]}, coda)
+    mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
+    gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
+    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda)
     if polish:
         _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
-    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once,
+    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps,
             "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
 
 
@@ -1544,6 +1617,7 @@ def _title_and_record(calls: Calls, told: dict, recent: list[str], episodes: lis
     story, happenings = _pages(told["scenes"]), _happenings(told)
     entry = calls.ask("title", "title", told["teller"], {"story": story, "recent": recent, "seeds": [h["name"] for h in happenings if h["name"]]})
     title = entry["replies"][-1]["title"].strip() if not entry["issues"] else f"{told['teller'].name}, {_evenings(episodes)}"
+    title = title[:1].upper() + title[1:]
     entry = calls.ask("record", "record", told["teller"], {
         "story": story, "happenings": [{k: h[k] for k in ("happening_id", "hint")} for h in happenings]})
     record = entry["replies"][-1] if not entry["issues"] else None
@@ -1759,6 +1833,8 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
                 if x["placeable"] and (x["by"] == "self" or first_line):
                     scene["placed_ids"].append(x["id"])
         reply = {"scenes": list(scenes.values())[:m["most_scenes"]]}
+    elif kind == "gaps":   # keeps every second one
+        reply = {"gaps": [{"gap": g["gap"], "needed": "no" if g["gap"] % 2 else "yes", "why": "(stand-in)"} for g in m["gaps"]]}
     elif kind == "fit_lines":
         reply = {"lines": [{"line": x["line"], "needs_mending": "yes" if x["marked"] is True else "no",
                             "mended": f"(stand-in mend) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
@@ -1774,11 +1850,11 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
 
 
 def _saved_call(folder: Path, which: str) -> Path:
-    """The material file of one call: `arrange`, `weave:2` (scene 2), `compare:5` (moment 5), or its number, `07`."""
+    """The material file of one call: `choose`, `arrange:2` (evening 2), `weave:2` (scene 2), `compare:5` (moment 5), or its number, `07`."""
     kind, _, part = which.partition(":")
     found = [p for p in sorted(Path(folder).glob("*-material.json"))
              if (stem := p.name.removesuffix("-material.json").partition("-"))[0] == which or stem[2] == kind and not part
-             or part and (stem[2] == f"{kind}-scene-{part}" or stem[2].startswith(f"{kind}-moment-{part}-"))]
+             or part and (stem[2] in (f"{kind}-scene-{part}", f"{kind}-night-{part}") or stem[2].startswith(f"{kind}-moment-{part}-"))]
     if not found and not part:
         found = [p for p in sorted(Path(folder).glob("*-material.json")) if p.name.partition("-")[2].startswith(f"{kind}-")]
     if len(found) != 1:

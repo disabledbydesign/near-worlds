@@ -919,6 +919,12 @@ source = "roles/storyteller-fit-lines.md"
 visibility = ["storyteller"]
 description = "Storyteller: placed Narrator lines mended into the resident's first person"
 
+[blocks.storyteller_gaps]
+kind = "file"
+source = "roles/storyteller-gaps.md"
+visibility = ["storyteller"]
+description = "Storyteller: which gaps between placed passages need a connecting line"
+
 [blocks.storyteller_weave]
 kind = "file"
 source = "roles/storyteller-weave.md"
@@ -988,6 +994,13 @@ role = "storyteller"
 description = "Storyteller call: placed Narrator lines mended into the resident's first person"
 blocks = [
   { id = "storyteller_fit_lines" },
+]
+
+[contexts."storyteller.gaps"]
+role = "storyteller"
+description = "Storyteller call: which gaps between placed passages need a connecting line"
+blocks = [
+  { id = "storyteller_gaps" },
 ]
 
 [contexts."storyteller.weave"]

@@ -1,14 +1,25 @@
-The surface story has settled. Drop down below the lake into **{name}**'s dark water for one brief, hushed closing scene, written in **close first person (`I`)** in {name}'s own slow, spare cadence.
+We are making the closing scene of **{name}**'s lakeside story for human readers: one brief, hushed scene below the lake in {name}'s dark water, written in **close first person (`I`)** in {name}'s own spare cadence. The surface story has settled and this scene's passages sit untouched on the page; your job in this step is to write only the connecting passages that fill each named open slot. Human readers will read this as the closing breath of the installment.
 
-Below is the scene with its chosen passages already set in place—{name}'s own words, and possibly a short line showing what another creature visibly did nearby. Between some of them sit named open slots. Every open slot is a real gap and must be filled, using the few things listed under it that are not yet on the page (including any shift of light or water from above if one arrives at that slot).
+# What you are given
 
-How to write each open slot:
-- **Write in {name}'s own spare rhythm** rather than merely turning "you" into "I" on the notes, matching the tense named for this scene.
-- **Leave the placed passages to speak for themselves** without echoing what they already say.
-- **Where the record is thin, you may add small physical details** of the cold water, silt, pressure, or dim glow around {name}. **Never invent** events nobody recorded, things other creatures did, or feelings and decisions {name} did not record.
-- **Leave whatever passes between sky and deep unspoken and unresolved.** If a slot closes the scene, rest on the last small shift of water, light, or stillness {name} feels.
+## {name}'s voice, body, and world
+The notes below on the lakeside world, how {name}'s body senses and moves, and {name}'s spare rhythm; write every connecting line from inside {name}'s dark water and cadence.
+
+## The scene, with its passages already in place
+{name}'s own words (and possibly a short line showing what another creature visibly did nearby) already set on the page untouched in the scene's named tense; let them stand without echoing what they already say.
+
+## The open slots, inside the scene
+Named gaps, each marked "open — write this slot", sitting where they fall among the placed passages. Each holds what happened there and is not yet on the page, including any shift of light or water from above; every open slot is a real gap to be filled in your JSON output.
+
+# What good connecting text does
+
+- **Write from inside {name}'s water and cadence.** Recast each open slot's notes into how {name}'s body meets the moment in the scene's named tense, reaching for vivid images, pressure, movement, temperature, and dim light over sight alone, with metaphors that carry something of {name}'s world. When a scene opens, begin straight inside {name}'s body and the immediate water or silt around them, letting any shift from above enter only as a single faint touch—a change in pressure, cold, or broken glint—that actually reaches this depth.
+- **Let placed passages stand on their own.** Open into them and move onward without repeating what they already say. Where a slot's notes are sparse, add small physical details of the water, stillness, or surroundings around {name}, while keeping events, other creatures' visible gestures, and {name}'s feelings and decisions faithful to the slot's notes.
+- **Pass over strangeness without fuss and close sideways.** Leave whatever passes between sky and deep unspoken and unresolved. When a slot closes the scene, rest on a single concrete shift of water, light, or stillness—or a small detail that steps sideways—leaving the rest in the dark.
 - **Boundaries:** Use singular `they`/`them`/`their` for every other creature. None of the creatures ever speak in words. Never mention dice, rolls, difficulty, another creature's private words, calendar dates, or clock times.
 
-Return JSON with one string field for each named open slot listed below, in the exact order they appear in the scene. Write 1 brief paragraph per slot (or 2 short paragraphs if a crossing needs room).
+# What to return
+
+Return JSON with one string field for each named open slot marked in the scene, in the exact order they appear in the scene. Write 1 brief paragraph per slot (or 2 short paragraphs if a crossing needs room).
 
 Write in English. Return only valid JSON.

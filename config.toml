@@ -168,7 +168,7 @@ coda_enabled = true
 coda_residents = ["anglerfish"]   # one closing scene, on a night too thin for a full story
 # Open question (plan 9.8): true marks a coda's night as told; false lets it count toward a full story later.
 coda_uses_up_night = true
-polish_pass = true
+polish_pass = false           # off since test 2: it cut an outcome as a repeat and mended little else
 recent_ledger_installments = 4
 max_lookup_rounds = 2
 max_quote_edit_ratio = 0.20   # most of a passage's characters one small edit may change

@@ -293,6 +293,48 @@ def test_the_schema_requires_one_text_for_each_open_slot():
     assert all(p == {"type": "string"} for p in schema["properties"].values())
 
 
+def test_only_an_arrival_or_an_outcome_as_meant_may_stay_empty():
+    line = lambda kind, by="narrator": {"kind": kind, "by": by, "text": kind}
+    gap = lambda *items, slot="after_Q1", night=False, place=False: {"slot": slot, "items": list(items), "night_changes": night, "place_changes": place}
+    assert vs.may_stay_empty(gap(line("arrival"))) and vs.may_stay_empty(gap(line("arrival"), line("outcome")))
+    for slot in (gap(), gap(line("arrival"), slot="lead_in"), gap(line("arrival"), night=True), gap(line("arrival"), place=True),
+                 gap(line("arrival"), line("gesture")), gap(line("action", "self"), line("outcome"))):
+        assert not vs.may_stay_empty(slot)   # an opening, a crossing, a companion's move, an attempt that went another way
+
+
+class Answers:
+    """Answers every call from a list of replies, and keeps what was asked."""
+    def __init__(self, *replies): self.replies, self.asked = list(replies), []
+    def ask(self, name, kind, teller, material):
+        self.asked.append((name, material))
+        reply = self.replies.pop(0)
+        return {"replies": [reply] if reply else [], "issues": [] if reply else ["broken"], "file": name}
+    def must(self, *args): return self.ask(*args)["replies"][-1]
+
+
+def test_gaps_are_asked_about_before_writing_and_a_failed_answer_leaves_them_open():
+    line = lambda kind: {"kind": kind, "by": "narrator", "text": f"{kind} line"}
+    gap = lambda slot, *kinds: {"slot": slot, "items": [line(k) for k in kinds], "night_changes": False, "place_changes": False}
+    by_id, scenes = {i: {"text": i} for i in "abc"}, [{"placed": ["a", "b"]}, {"placed": ["c"]}]
+    plan = lambda: [[gap("lead_in", "arrival"), gap("after_Q1", "arrival")], [gap("after_Q1", "outcome")]]
+    calls, kept = Answers({"gaps": [{"gap": 1, "needed": "no", "why": "x"}, {"gap": 2, "needed": "yes", "why": "y"}]}), plan()
+    asked = vs._leave_empty(calls, None, scenes, kept, by_id, {"b": "B mended"}, "")
+    assert [(g["before"], g["after"], g["needed"]) for g in asked] == [("a", "B mended", "no"), ("c", None, "yes")]
+    assert [[s["slot"] for s in slots] for slots in kept] == [["lead_in"], ["after_Q1"]]
+    kept = plan()
+    assert [g["needed"] for g in vs._leave_empty(Answers(None), None, scenes, kept, by_id, {}, "")] == ["yes", "yes"] and kept == plan()
+
+
+def test_every_evening_is_arranged_in_a_call_of_its_own():
+    scene = lambda i: {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": [i], "fold_in_ids": []}]}
+    kept = [{"moment": n, "episode": e, "part": "round 1", "place": "x", "items": []} for n, e in ((1, 1), (2, 1), (3, 2), (4, 4))]
+    calls = Answers(scene("a"), scene("b"), scene("c"))
+    assert [s["placed"] for s in vs._arrange_each_night(calls, None, kept, {}, False, "")] == [["a"], ["b"], ["c"]]
+    assert [(name, [mo["moment"] for mo in m["moments"]]) for name, m in calls.asked] == [("arrange-night-1", [1, 2]), ("arrange-night-2", [3]), ("arrange-night-4", [4])]
+    calls = Answers(scene("a"))
+    assert len(vs._arrange_each_night(calls, None, kept, {}, True, "-coda")) == 1 and calls.asked[0][1]["most_scenes"] == 1
+
+
 @pytest.mark.parametrize("placed", [[], ["ep1-r1-do", "ep1-open"], ["ep1-open", "ep1-open"], ["ep9-open"]])
 def test_passages_must_exist_and_follow_the_night(placed):
     with pytest.raises(ValueError):
@@ -650,7 +692,7 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
 def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
     folder, done = go(pond, Fake())
     names = {p.name for p in folder.iterdir()}
-    assert {"01-choose-input.txt", "01-choose-schema.json", "01-choose-reply.json", "03-weave-scene-1-input.txt",
+    assert {"01-choose-input.txt", "01-choose-schema.json", "01-choose-reply.json", "02-arrange-night-1-input.txt",
             "reading.md", "story.md", "story.json", "run.json"} <= names
     saved = json.loads((folder / "story.json").read_text(encoding="utf-8"))
     quotes = [x for s in saved["scenes"] for x in s["segments"] if x["kind"] == "quote" and x["by"] == "self"]
@@ -751,8 +793,17 @@ def test_arranging_offers_only_what_may_be_used_and_checks_the_rest():
     fields = shape["properties"]["scenes"]["items"]["properties"]
     assert fields["placed_ids"]["items"]["enum"] == ["a", "n", "j"] and fields["fold_in_ids"]["items"]["enum"] == ["n", "out"]
     assert issues == []
-    for scenes in ([("present", ["n", "a"], [])], [("present", ["a", "j"], [])], [("present", ["n"], ["n"])], [("present", [], [])]):
+    for scenes in ([("present", ["n", "a"], [])], [("present", ["a", "j"], [])], [("present", ["n"], ["n"])]):
         assert len(arranged(*scenes)[1]) == 1
+    assert "Scene 1 holds no passage and no Narrator line." in arranged(("present", [], []))[1]
+
+
+def test_a_kept_moment_that_reaches_no_scene_is_asked_for_again():
+    item = lambda i: {"id": i, "text": i, "by": "self", "tense": "present", "placeable": True, "label": "x"}
+    material = {"moments": [{"moment": n, "part": part, "items": items} for n, part, items in (
+        (1, "round 1", [item("a")]), (2, "round 2", [item("b")]), (3, "round 3", []), (4, "the journal", [item("j")]))]}
+    reply = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["a"], "fold_in_ids": []}]}
+    assert vs._check_arrange(reply, material) == ["Moment 2 was kept, but none of its passages or lines are in a scene."]
 
 
 def test_a_line_that_cannot_be_mended_leaves_the_page_for_its_slot():
@@ -801,7 +852,7 @@ def test_probe_sends_the_same_input_unless_wording_is_changed(pond, tmp_path):
     folder, _ = go(pond, Fake())
     fake = Fake()
     out = vs.probe(folder, "weave:1", 2, tmp_path / "same", fake)
-    assert (out / "input.txt").read_text(encoding="utf-8") == (folder / "03-weave-scene-1-input.txt").read_text(encoding="utf-8")
+    assert (out / "input.txt").read_text(encoding="utf-8") == next(folder.glob("*-weave-scene-1-input.txt")).read_text(encoding="utf-8")
     vs.probe(folder, "weave:1", 3, tmp_path / "same", fake)
     assert len(fake.sent) == 3 and (out / "sample-3.json").exists()   # the first two were already there
     prompt, labels = tmp_path / "p.md", tmp_path / "l.toml"
@@ -825,7 +876,7 @@ def test_prompts_can_come_from_another_folder_with_the_rest_from_prompts(pond, t
     fake = Fake()
     out, _ = go(pond, fake, prompts=folder)
     sent = dict(fake.sent)
-    assert sent["choose"].startswith("Choose for the Cat.") and "You are laying out the scenes" in sent["arrange"]
+    assert sent["choose"].startswith("Choose for the Cat.") and "arranges the kept moments" in sent["arrange-night-1"]
     assert json.loads((out / "run.json").read_text(encoding="utf-8"))["prompts"] == str(folder)
     blocks = json.loads((out / "01-choose-material.json").read_text(encoding="utf-8"))["blocks"]
     assert blocks[0]["from"] == str(folder) and blocks[1]["from"] == "prompts/"
@@ -881,6 +932,17 @@ def test_a_slot_with_nothing_under_it_does_not_open():
     assert [p["slot"] for p in seen[0]["parts"] if "slot" in p] == ["lead_in"]   # a new sky is something
 
 
+def test_the_sky_is_given_only_when_the_residents_own_opening_is_not_on_the_page():
+    line = told()
+    night = {1: {**line, "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}}}
+    skies = lambda seen: [bool(m["sky"]) or any(s["sky"] for p in m["parts"] if "slot" in p for s in p["stretches"]) for m in seen]
+    later = {"placed": ["ep1-r1-read-1", "ep1-r1-do"]}
+    seen, _ = woven_inputs(line["items"], night, [{"placed": ["ep1-open"]}, later])
+    assert seen and not any(skies(seen))   # said once, in their words, for every scene of that night
+    seen, _ = woven_inputs(line["items"], night, [later])
+    assert skies(seen) == [True]
+
+
 def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     line = told()
     impression = item(line, "ep1-j-other-octopus")
@@ -923,7 +985,7 @@ def test_the_new_sky_line_carries_the_hour_and_claims_no_other(phase):
     night_1 = {**told(), "sky": {"time_of_day": phase, "sky_weather": "soft_mist", "venus_visible": True}}
     named, line = vs.sky_lines(night_1)
     text = vs._labels("The Cat")("scene_slot_new_dusk", phase=named, sky_line=line)
-    assert text == f"**A new stretch of dark or half-light opens here ({named}):** {line}"
+    assert text == f"**A new stretch of dark or half-light opens here ({named} — background only; bring in only what reaches the Cat right where they are):** {line}"
 
 
 @pytest.mark.parametrize("rid, block", [("cat", "places_for_resident"), ("anglerfish", "places_for_anglerfish")])
