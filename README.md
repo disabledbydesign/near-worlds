@@ -1,4 +1,4 @@
-# ak980-pet
+# Near Worlds
 
 A perspectival story engine: a pet whose story unfolds in episodes, for the 240×135 screen of an AJAZZ AK980 V2 keyboard.
 

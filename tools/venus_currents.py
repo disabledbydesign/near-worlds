@@ -301,7 +301,7 @@ def resumable():
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
     import test_outputs
-    with test_outputs.session("ak980-pet") as run:
+    with test_outputs.session("near-worlds") as run:
         _RUN = run
         try:
             yield
