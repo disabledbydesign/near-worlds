@@ -46,8 +46,7 @@ import venus_navigation as navigation  # noqa: E402
 import venus_journeys as journeys  # noqa: E402
 import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
-import venus_slips as slips
-import venus_way_on as way_on  # noqa: E402
+import venus_taken_up as tu  # noqa: E402
 
 REPO = config.REPO
 OUTPUT = REPO / "private" / "night" / "episode"
@@ -196,10 +195,7 @@ def _write_json(path: Path, data: Any) -> None:
 # Narrator JSON Schemas
 # ============================================================================
 
-def judge_schema(active_residents: list[str], active_happenings: list[str], valid_places: list[str], *,
-                 no_place: bool = False) -> dict:
-    """`no_place`: someone is in `no_place` right now, so it is offered beside the places on the map."""
-    valid_places = [*valid_places, *([slips.NO_PLACE] if no_place else [])]
+def judge_schema(active_residents: list[str], active_happenings: list[str], valid_places: list[str]) -> dict:
     res_enum = list(active_residents)
     hap_enum = list(active_happenings) if active_happenings else [""]
     return {
@@ -282,11 +278,10 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
     }
 
 
-def resolve_schema(active_residents: list[str], valid_places: list[str], active_happenings: list[str] | None = None, perspective_mode: str = "situated_knowledge", eligible_residents: list[str] | None = None, *, reaches=(), no_place: bool = False) -> dict:
-    """`no_place`: someone is in `no_place` right now, so it is offered as where a resident may be left
-    and where something may be seen; a happening is never sensed there."""
+def resolve_schema(active_residents: list[str], valid_places: list[str], active_happenings: list[str] | None = None, perspective_mode: str = "situated_knowledge", eligible_residents: list[str] | None = None, *, reaches=(), somewhere_else: bool = False) -> dict:
+    """`somewhere_else`: someone is off the map right now, so it is offered as where a resident may be left."""
     res_enum = list(active_residents)
-    resident_places = [*valid_places, *([slips.NO_PLACE] if no_place else [])]
+    resident_places = [*valid_places, *([tu.SOMEWHERE_ELSE] if somewhere_else else [])]
     # Constrain update names to the active happenings so a name slip cannot reach the ID resolver.
     happening_name = {"type": "string", "enum": list(active_happenings)} if active_happenings else {"type": "string"}
     updates_bound = {} if active_happenings else {"maxItems": 0}
@@ -352,7 +347,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
                 "items": {
                     "type": "object",
                     "properties": {
-                        "place": {"type": "string", "enum": resident_places},
+                        "place": {"type": "string", "enum": list(valid_places)},
                         "event": {"type": "string"},
                     },
                     "required": ["place", "event"],
@@ -694,17 +689,34 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
     return valid, fallbacks
 
 
+def _takes_unreadable(label: str) -> bool:
+    """Calls whose caller has its own way on from a reply that cannot be read: a resident's Opening, round or
+    exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
+    who, _, stage = label.partition(".")
+    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "continuity_check."))
+            or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange."))))
+
+
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
     def call(label: str, messages: list[dict], schema: dict) -> dict:
-        resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
-        content = resp.get("message", {}).get("content", "")
-        sec = round((resp.get("total_duration") or 0) / 1e9, 1)
-        try:
-            parsed = json.loads(content)
-        except ValueError as exc:
-            if keep_invalid or label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.way_on.", "continuity_check.")):
-                return {"parsed": None, "raw": resp, "seconds": sec}
-            raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
+        sec, tolerant = 0.0, keep_invalid or _takes_unreadable(label)
+        # A reply that broke off or came garbled is simply asked for once more. (The private Narrator calls that
+        # take an unreadable reply have their own retry, in their own words.)
+        asks = 1 if tolerant and (keep_invalid or label.startswith(("narrator.", "continuity_check."))) else 2
+        for ask in range(asks):
+            resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
+            content = resp.get("message", {}).get("content", "")
+            sec = round(sec + (resp.get("total_duration") or 0) / 1e9, 1)
+            try:
+                parsed = json.loads(content)
+                break
+            except ValueError as exc:
+                if ask + 1 < asks:
+                    print(f"  [{label}: reply could not be read; asking once more]", flush=True)
+                    continue
+                if tolerant:
+                    return {"parsed": None, "raw": resp, "seconds": sec}
+                raise RuntimeError(f"{label} did not return valid JSON ({sec}s): {content[:300]!r}") from exc
         return {"parsed": parsed, "raw": resp, "seconds": sec}
     return call
 
@@ -713,9 +725,9 @@ def _eligible_places_for(res_id: str, characters: dict, cast: dict, all_places: 
     return resident_map.names(characters[res_id])
 
 
-def _subjective_place(character: dict, physical: str, *, ending: bool = False) -> str:
-    if physical == slips.NO_PLACE:
-        return vctx.block_text_line("slip.journal_where_no_place" if ending else "slip.resident_where_no_place")
+def _subjective_place(character: dict, physical: str, somewhere: str | None = None) -> str:
+    if physical == tu.SOMEWHERE_ELSE:
+        return vctx.somewhere_label(somewhere)
     return vctx.place_label(character, physical) or "an unfamiliar place"
 
 
@@ -826,7 +838,7 @@ def roll_happening_turn(dice: vdice.Dice, happening: dict, places: dict, engaged
     compact = set(_compact_sensing(happening))
     current = set(_sensed_places(happening, places))
     shared_footprint = shared_footprint or bool(compact & places.get("_reaches", {}).keys())
-    engaged = set(engaged_places) - {slips.NO_PLACE}  # a happening never reaches into no_place
+    engaged = set(engaged_places) - {tu.SOMEWHERE_ELSE}  # a happening never reaches off the map
     unexposed = engaged - current
     neighbours = {nb for place in current for nb in places.get(place, {}).get("neighbours", [])}
     neighbours = (neighbours & places.keys()) - current
@@ -985,7 +997,7 @@ def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
     return turns, effects
 
 
-# ---- Brief 24 §3 journeys during a night, and the slips of §4 met along the way. ----
+# ---- Brief 24 §3: journeys during a night. ----
 
 def _navigate_move(*, resident_id: str, resident_name: str | None, character: dict, places: dict,
                    descriptions: dict[str, str], current_place: str | None, move_to: str, what_i_do: str | None,
@@ -993,8 +1005,8 @@ def _navigate_move(*, resident_id: str, resident_name: str | None, character: di
     """Where a round's `move_to` heads: the Narrator reads the resident's words against the places it
     could reach (where it is, its neighbours and its known places, within the body) and dice pick
     among those that fit. A neighbour is then a one-step move; a known place farther away, a journey.
-    Out of `no_place` it is read as an Opening with no starting place: the known places and those next to them."""
-    here = slips.on_map(current_place)
+    From somewhere else it is read as an Opening with no starting place: the known places and those next to them."""
+    here = tu.on_map(current_place)
     return navigation.interpret_wander(
         caller, dice, resident_id=resident_id, resident_name=resident_name, character=character, places=places,
         current_place=here, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=None,
@@ -1003,34 +1015,18 @@ def _navigate_move(*, resident_id: str, resident_name: str | None, character: di
                                                mode="round" if here else "opening"))
 
 
-def _tried_words(movement: dict) -> Any:
-    """What the resident set out for, in its own words: its `move_to`, or while keeping on along a
-    journey (which needs no new `move_to`) its own name for the destination."""
-    if movement.get(journeys.CHOICE_KEY) == "continue":
-        return (movement.get("journey_before") or {}).get("destination_label")
-    return movement.get("tried")
+def _usable_text(reply: Any, key: str) -> bool:
+    return isinstance(reply, dict) and isinstance(reply.get(key), str) and bool(reply[key].strip())
 
 
-def _movement_impasse(*, resident_id: str, place: str | None, tried: Any, plan: dict, round_num: int) -> dict:
-    """Where it aimed names no place (`navigation_impasse`), no route its body can take reaches it, or a
-    journey's route cannot continue: the `nowhere_in_particular` slip. The resident stays where it is;
-    the case is kept in the round's saved record (`movement_impasses`)."""
-    return {"resident": resident_id, "round": round_num, "place": place, "tried": tried,
-            "destination": plan.get("destination"), "reason": plan.get("reason"),
-            "slip": slips.make(slips.NOWHERE, resident_id=resident_id, tried=tried, place=place, round_num=round_num,
-                               met_at="movement", reason=plan.get("reason"))}
+def _as_sent(response: dict) -> Any:
+    """What a resident sent, as it came: its parsed reply, or its raw words when that could not be read."""
+    return response["parsed"] if response.get("parsed") is not None else navigation._reply_content(response)
 
 
-def _missed_move(*, resident_id: str, place: str, step_target: str, movement: dict, round_num: int,
-                 retry_new_place: Any) -> dict:
-    """A resident with an unblocked step came back at its current place, even after one Resolve
-    retry: the `same_spot_again` slip. It stays at `place` (a journey keeps its next step); the case is
-    kept in the round's saved record (`missed_moves`)."""
-    tried = _tried_words(movement)
-    return {"resident": resident_id, "round": round_num, "place": place, "step_target": step_target,
-            "destination": movement.get("destination"), "tried": tried, "retry_new_place": retry_new_place,
-            "slip": slips.make(slips.SAME_SPOT, resident_id=resident_id, tried=tried, place=place, round_num=round_num,
-                               met_at="resolve", reason=f"still at {place} after the Resolve retry")}
+def _together(a: dict, b: dict) -> bool:
+    """Whether two residents are in the same place. Whoever is somewhere else is there alone."""
+    return a["place"] == b["place"] and a["place"] != tu.SOMEWHERE_ELSE
 
 
 def _run_core_openings(
@@ -1076,8 +1072,8 @@ def _run_core_openings(
                 if verbose and rec["shown"] is None:
                     print(f"  [Parting] {rec['label']}: {rec['fallback']}")
             shown_leavers.append((*leaver_line, d["gesture"]))
-        # A housemate that slipped into no_place did set out, though nobody can say where to.
-        any_left = any(_left(e["origin"], e["place"], places_toml) or e["place"] == slips.NO_PLACE for e in earlier_choosers)
+        # A housemate that went somewhere else did set out, though nobody can say where to.
+        any_left = any(_left(e["origin"], e["place"], places_toml) or e["place"] == tu.SOMEWHERE_ELSE for e in earlier_choosers)
         run_opening(res_id, leavers=shown_leavers, departures_unnoticed=any_left and not seen)
         earlier_choosers.append({"id": res_id, "name": st["name"], "origin": st["opening_origin"], "place": st["place"]})
 
@@ -1220,7 +1216,7 @@ def run_episode(
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
                    happening_tags=()) -> vm.RetrievalResult:
-        q_text, q_tags = vm.turn_query(place=slips.on_map(place), others_here=others, texts=texts)
+        q_text, q_tags = vm.turn_query(place=tu.on_map(place), others_here=others, texts=texts)
         result = vm.recall(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=[*q_tags, *happening_tags], embedder=embedder,
@@ -1249,8 +1245,8 @@ def run_episode(
         seen = {d["leaver"]: d["place"] for d in st.get("departures_seen") or [] if d.get("shown")}
         seen.update(st.get("last_seen") or {})
         rows = [{"resident": o, "name": other["name"], "place": other.get("place") or origin_for(o),
-                 "last_seen": slips.on_map(seen.get(o))} for o, other in resident_state.items() if o != res_id]
-        return [row for row in rows if slips.on_map(row["place"]) and row["place"] != "away"]
+                 "last_seen": tu.on_map(seen.get(o))} for o, other in resident_state.items() if o != res_id]
+        return [row for row in rows if tu.on_map(row["place"]) and row["place"] != "away"]
 
     def keep_wandered_place(res_id: str, words: str) -> None:
         """Decision 5: a place found by wandering joins this resident's own map, under its own words."""
@@ -1260,45 +1256,51 @@ def run_episode(
             st.setdefault("wandered_places", []).append(
                 {"place": entry["place"], "canonical_place": entry["canonical_place"], "id": entry["id"]})
 
-    slips_met: list[dict[str, Any]] = []
-    ways_on: list[dict[str, Any]] = []
+    taken_up: list[dict[str, Any]] = []
 
-    def find_way_on(res_id: str, *, moment: str, unsettled: str, here: str | None, where: Any, what_i_do: Any,
-                    earlier_tries: list, candidates: list[dict], round_num: int, step_target: str | None = None) -> dict:
-        """Before any slip, the Narrator reviews what went unsettled and chooses the way on."""
+    def take_it_up(res_id: str, *, stage: str, round_num: int, sent: Any, words: Any = None, earlier: list = (),
+                   landed: str | None = None) -> dict[str, Any]:
+        """Whatever a resident sent that could not be used in the ordinary way is what it does: the Narrator
+        tells what comes of it, and the resident is wherever that leaves it from here on. The place is one step
+        away at most, where it is, or somewhere else (off the map). `words` are its own for a place it set out to."""
         st = resident_state[res_id]
-        slots = {"name": st["name"], "place": here or slips.NO_PLACE, "step_target": step_target}
-        template = vctx.load_block_text()["way_on"][unsettled]
-        way = way_on.find(
-            caller, moment=moment, resident_id=res_id, resident_name=st["name"], character=characters[res_id],
-            unsettled=vctx.block_text_line(f"way_on.{unsettled}", **{k: v for k, v in slots.items() if "{" + k + "}" in template}),
-            places=places_toml, current_place=here, their_words=({"where_i_go" if moment == way_on.SETTING_OUT else "move_to": where,
-                                                                 "what_i_do": what_i_do}),
-            earlier_tries=earlier_tries, candidates=candidates, others=others_for(res_id), round_num=round_num,
-            user_intro=vctx.block_text_line("way_on.user_intro"))
-        if way["as_they_live_it"] and res_id == "anglerfish":
-            way["as_they_live_it"] = vreach.withhold_topside({"outcome": way["as_they_live_it"]}, topside_cues)["outcome"]
-        ways_on.append(way)
+        character, here = characters[res_id], st["place"] if stage != "opening" else st["opening_origin"]
+        there = tu.on_map(here)
+        near = navigation.reachable_places(character, places_toml, there, descriptions=place_descriptions,
+                                           mode="round" if there and stage != "opening" else "opening")
+        if there and stage != "opening":
+            near = [c for c in near if c["place"] == there or journeys.plan_toward(
+                c["place"], character=character, places=places_toml, current_place=there)["kind"] == "step"]
+        if landed:  # a step that did not land: nowhere further than the step itself
+            near = [c for c in near if c["place"] in (there, landed)]
+        t = tu.take_up(
+            caller, label=f"narrator.taken_up.{stage}.{res_id}", words=vctx.load_block_text()["taken_up"], resident_id=res_id,
+            resident_name=st["name"], character=character, places=places_toml, current_place=here, somewhere=st.get("somewhere"),
+            what_they_sent=sent, earlier_readings=list(earlier), candidates=near, others=others_for(res_id), round_num=round_num)
+        if res_id == "anglerfish":
+            t.update(vreach.withhold_topside({k: t[k] for k in ("what_comes_of_it", "somewhere")}, topside_cues))
+        taken_up.append(t)
+        if t["place"] not in (here, landed):
+            st["journey"] = None
+        st["place"], st["somewhere"] = t["place"], t["somewhere"]
+        if (isinstance(words, str) and words.strip() and t["place"] != here
+                and navigation.is_new_to(character, places_toml, t["place"], here, st["opening_origin"])):
+            keep_wandered_place(res_id, words)
+            st["wander_arrival_round"] = round_num + 1
         if verbose:
-            print(f"  [Way on] {st['name']} ({moment}): {way['way_on']}" + (f" -> {way['place']}" if way["place"] else "")
-                  + (f" ({way['unusable']})" if way.get("unusable") else ""))
-        return way
+            print(f"  [Taken up] {st['name']} ({stage}) -> {t['place']}" + (", left a mystery open" if t["open_mystery"] else "")
+                  + (f" (unusable: {t['unusable']})" if t.get("unusable") else ""))
+        return t
 
-    def note_way_on(res_id: str, way: dict) -> None:
-        """Wait to be told once to the Narrator, in its next Judge and Resolve."""
-        resident_state[res_id].setdefault("untold_ways_on", []).append(vctx.block_text_line(
-            "way_on.narrator_note", name=resident_state[res_id]["name"], as_they_live_it=way["as_they_live_it"]))
-    after_no_place_told: list[str] = []
+    def taken_up_note(res_id: str, t: dict) -> list[str]:
+        """For Judge and Resolve: what already came of it."""
+        return [] if not t["what_comes_of_it"] else [vctx.block_text_line(
+            "taken_up.narrator_note", name=resident_state[res_id]["name"], what_comes_of_it=t["what_comes_of_it"])]
 
-    def meet_slip(slip: dict[str, Any]) -> None:
-        """The world takes a slip up: on record, and waiting to be told once to the resident (its next
-        round or journal) and once to the Narrator (its next Judge and Resolve)."""
-        st = resident_state[slip["resident"]]
-        slips_met.append(slip)
-        for waiting in ("slips", "untold_slips", "untold_slips_narrator"):
-            st.setdefault(waiting, []).append(slip)
-        if verbose:
-            print(f"  [Slip] {st['name']}: {slip['kind']} (round {slip['round']}, {slip['met_at']})")
+    def narrator_place(res_id: str) -> str:
+        """Where a resident is, as Judge and Resolve read it: off the map, with the phrase that keeps it one spot."""
+        st = resident_state[res_id]
+        return f"{tu.SOMEWHERE_ELSE} ({st['somewhere']})" if st["place"] == tu.SOMEWHERE_ELSE else st["place"]
 
     def journey_line(key: str, **values: Any) -> str:
         return vctx.block_text_line(f"journey.{key}", **values)
@@ -1309,7 +1311,7 @@ def run_episode(
         st = resident_state[res_id]
         character = characters[res_id]
         here = st["place"]
-        journey = st.get("journey")  # never held in no_place
+        journey = st.get("journey")  # never held somewhere else
         lines: list[str] = []
         record: dict[str, Any] = {"tried": reply.get("move_to"),
                                   "journey_before": copy.deepcopy(journey) if journey else None}
@@ -1323,8 +1325,8 @@ def run_episode(
                                  caller=caller, dice=dice)
             if nav.get("impasse"):
                 return {"kind": "impasse", "destination": None, "reason": nav["impasse"], "navigation": nav}
-            if here == slips.NO_PLACE:
-                # Out of no_place: one step straight to where the dice landed, never a journey.
+            if here == tu.SOMEWHERE_ELSE:
+                # Back onto the lakeside: one step straight to where the dice landed, never a journey.
                 return {"kind": "step", "destination": nav["resolved_place"], "step_target": nav["resolved_place"],
                         "navigation": nav}
             return {**journeys.plan_toward(nav["resolved_place"], character=character, places=places_toml,
@@ -1355,41 +1357,20 @@ def run_episode(
             plan = plan_words(reply.get("move_to"))
         if plan["kind"] == "impasse":
             nav = plan.get("navigation") or {}
-            unplaced = bool(nav.get("impasse"))
-            retried = (nav.get("wander") or {}).get("retried") or {}
-            on_map = slips.on_map(here)
-            candidates = [c for c in navigation.reachable_places(character, places_toml, on_map, descriptions=place_descriptions,
-                                                                 mode="round" if on_map else "opening")
-                          if not on_map or journeys.plan_toward(c["place"], character=character, places=places_toml,
-                                                                current_place=here)["kind"] != "impasse"]
-            way = find_way_on(
-                res_id, moment=way_on.ROUND_MOVE, unsettled="unsettled_round_move" if unplaced else "unsettled_no_path",
-                here=on_map, where=_tried_words(record), what_i_do=reply.get("what_i_do"), candidates=candidates, round_num=round_num,
-                earlier_tries=[t for t in (retried.get("first_reply"), retried.get("second_reply")) if t] if unplaced
-                else [{"pull": nav.get("pull"), "place": plan.get("destination")}])
-            record["way_on"] = way
-            if way["way_on"] == way_on.GO:
-                # A place farther off is a journey like any other; nobody skips the places between.
-                onward = ({"kind": "step", "destination": way["place"], "step_target": way["place"]} if not on_map
-                          else journeys.plan_toward(way["place"], character=character, places=places_toml, current_place=here))
-                plan = {**onward, "navigation": nav or {"way_on": True}}
-                if plan.get("step_target") == way["place"]:
-                    note_way_on(res_id, way)
-            elif way["way_on"] == way_on.STAY:
-                st["journey"] = None
-                plan = {"kind": "linger", "navigation": nav}
-                note_way_on(res_id, way)
+            wander = nav.get("wander") or {}
+            tries = [wander.get("reply"), (wander.get("retried") or {}).get("first_reply"), (wander.get("retried") or {}).get("second_reply")]
+            st["journey"] = None
+            t = take_it_up(res_id, stage=f"round{round_num}", round_num=round_num, sent=reply, words=reply.get("move_to"),
+                           earlier=[x for x in tries if x] if nav.get("impasse")
+                           else [{"pull": nav.get("pull"), "place": plan.get("destination")}])
+            return {**record, "kind": "taken_up", "reason": plan.get("reason"), "navigation": nav or None, "place": t["place"],
+                    "narrator_line": None, "notes": taken_up_note(res_id, t)}
         if plan["kind"] == "journey":
             st["journey"] = journeys.new_journey(plan, character=character, places=places_toml,
                                                  current_place=here, round_num=round_num)
         if plan["kind"] in ("step", "journey"):
             lines.append(journey_line("narrator_setting_out", origin=here, destination=plan["destination"],
                                       step_target=plan["step_target"]))
-        if plan["kind"] == "impasse":
-            st["journey"] = None
-            record["impasse"] = _movement_impasse(resident_id=res_id, place=here, tried=_tried_words(record),
-                                                  plan=plan, round_num=round_num)
-            meet_slip(record["impasse"]["slip"])
         return {**record, **plan, "narrator_line": " ".join(lines) or None}
 
     # ---- Phase 0: Core opening order, supporting cast whereabouts, moods ----
@@ -1426,8 +1407,8 @@ def run_episode(
 
     prior_residents = vchron.load_ledger(story_dir).get("residents") or {}
 
-    def after_no_place(res_id: str) -> bool:
-        return bool((prior_residents.get(res_id) or {}).get(slips.AFTER_NO_PLACE_KEY))
+    def after_somewhere(res_id: str) -> str | None:
+        return (prior_residents.get(res_id) or {}).get(tu.AFTER_KEY)
 
     def origin_for(res_id: str, forced_place: str | None = None) -> str | None:
         prior_physical = (prior_residents.get(res_id) or {}).get("last_physical_place")
@@ -1473,7 +1454,7 @@ def run_episode(
                 opening = vctx.assemble_context("resident.opening", **ctx_paths, resident_id=rid, mood=st["mood"],
                                                 conditions=st["conditions"], divination=div, opening_dice=dice,
                                                 episode_num=episode_num, opening_origin=origin_for(rid, sup_places.get(rid)),
-                                                after_no_place=after_no_place(rid))
+                                                after_somewhere=after_somewhere(rid))
                 (out_dir / f"{rid}-opening-input.txt").write_text(opening.verbatim, encoding="utf-8")
             dice.save(out_dir / "dice-rolls.json", sky=sky)
         if verbose:
@@ -1517,10 +1498,8 @@ def run_episode(
         open_p = vctx.assemble_context(
             "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
             eligible_places=eligible, memory_result=mem_open, opening_origin=origin, opening_dice=dice,
-            episode_num=episode_num, after_no_place=after_no_place(res_id),
+            episode_num=episode_num, after_somewhere=after_somewhere(res_id),
         )
-        if after_no_place(res_id):
-            after_no_place_told.append(res_id)
         msgs = [
             {"role": "system", "content": sys_p.verbatim.strip()},
             {"role": "user", "content": open_p.verbatim.strip()},
@@ -1540,20 +1519,28 @@ def run_episode(
         reply = res["parsed"]
         if res_id == "anglerfish":
             reply = vreach.withhold_topside(reply, topside_cues)
-        if not isinstance(reply, dict) or not isinstance(reply.get("where_i_go"), str) or not reply["where_i_go"].strip():
-            raise RuntimeError(f"{res_id} did not provide a usable opening intention")
+        t = None
+        if not _usable_text(reply, "where_i_go"):
+            t = take_it_up(res_id, stage="opening", round_num=0, sent=_as_sent(res))
+            nav = {"intention": None, "how": "taken up", "resolved_place": t["place"], "pull": None, "reason": None, "wander": {}}
+            reply = {**(reply if isinstance(reply, dict) else {}), "where_i_go": ""}
+            for key in ("my_opening", "parting_gesture"):
+                reply[key] = reply[key] if _usable_text(reply, key) else None
+            reply["my_opening"] = reply["my_opening"] or ""
+        else:
+            nav = navigation.resolve_opening(
+                caller, dice, resident_id=res_id, character=characters[res_id], places=places_toml,
+                current_place=origin, where_i_go=reply["where_i_go"], opening_or_action=reply.get("my_opening"),
+                wandering_hint=navigation.navigation_hint(st["wandering_hint"]), may_be_away=allow_away,
+                descriptions=place_descriptions, drawn_toward=drawn_toward, resident_name=st["name"],
+                others=others_for(res_id),
+            )
+            if nav.get("impasse"):
+                wander = nav["wander"]
+                tries = [wander.get("reply"), (wander.get("retried") or {}).get("first_reply"), (wander.get("retried") or {}).get("second_reply")]
+                t = take_it_up(res_id, stage="opening", round_num=0, sent=reply, words=reply["where_i_go"], earlier=[x for x in tries if x])
+                nav["resolved_place"] = t["place"]
         st["opening"] = reply
-        nav = navigation.resolve_opening(
-            caller, dice, resident_id=res_id, character=characters[res_id], places=places_toml,
-            current_place=origin, where_i_go=reply["where_i_go"], opening_or_action=reply.get("my_opening"),
-            wandering_hint=navigation.navigation_hint(st["wandering_hint"]), may_be_away=allow_away,
-            descriptions=place_descriptions, drawn_toward=drawn_toward, resident_name=st["name"],
-            others=others_for(res_id),
-            find_way_on=lambda result, candidates: find_way_on(
-                res_id, moment=way_on.SETTING_OUT, unsettled="unsettled_setting_out", here=origin, where=reply["where_i_go"],
-                what_i_do=reply.get("my_opening"), candidates=candidates, round_num=1,
-                earlier_tries=[t for t in (((result["wander"].get("retried") or {}).get(k)) for k in ("first_reply", "second_reply")) if t]),
-        )
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
                              system_input=sys_p.verbatim.strip())
@@ -1567,15 +1554,11 @@ def run_episode(
         if st["wander_arrival"]:
             st["wander_arrival_round"] = 1
             keep_wandered_place(res_id, reply["where_i_go"])
-        if st["place"] == slips.NO_PLACE:
-            # Round 1's note tells what came of setting out; nothing to settle into here.
-            meet_slip(slips.make(slips.NO_PLACE, resident_id=res_id, tried=reply["where_i_go"], place=slips.NO_PLACE,
-                                 round_num=1, met_at="opening", reason=nav.get("impasse")))
-            st["visible_activity"] = "Settling in."
-        elif st["place"] != "away":
-            if nav.get("way_on"):
-                st["last_outcome"] = nav["way_on"]["as_they_live_it"]
-                note_way_on(res_id, nav["way_on"])
+        if st["place"] != "away":
+            if t:
+                # Round 1 tells what came of setting out; there is nothing else to settle into.
+                st["untold_taken_up"] = t["what_comes_of_it"]
+                st["taken_up_notes"] = taken_up_note(res_id, t)
             elif st["wander_arrival"]:
                 st["last_outcome"] = vctx.block_text_line(
                     "round.wander_arrival", direction=reply["where_i_go"].strip().rstrip("."))
@@ -1615,7 +1598,7 @@ def run_episode(
                 r: {key: st[key] for key in ("name", "mood", "conditions", "opening_origin",
                     "opening", "opening_resolved_place", "departure_lines", "departures_seen",
                     "places_glimpsed", "places_glimpse_count", "wandering_hint", "opening_navigation",
-                    "wandered_places", "slips") if key in st}
+                    "wandered_places", "somewhere") if key in st}
                 for r, st in resident_state.items()
             },
         }
@@ -1623,8 +1606,8 @@ def run_episode(
     core_chosen_places = {e["id"]: e["place"] for e in earlier_choosers}
     core_leavers = {e["id"]: e["place"] for e in earlier_choosers
                     if _left(e["origin"], e["place"], places_toml)}
-    # Drawn-in residents are told of departures by place; one into no_place has none to tell.
-    core_slipped = any(place == slips.NO_PLACE for place in core_chosen_places.values())
+    # Drawn-in residents are told of departures by place; one gone somewhere else has none to tell.
+    core_slipped = any(place == tu.SOMEWHERE_ELSE for place in core_chosen_places.values())
     drawn_in_ids: set[str] = set()
     sup_places, away_ids = roll_supporting_cast(
         dice, characters, div, core_chosen_places, supporting_ids, drawn_in_out=drawn_in_ids, places=places_toml
@@ -1753,18 +1736,18 @@ def run_episode(
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
         established_by_resident: dict[str, dict] = {}
+        taken_this_round: dict[str, dict] = {}
         for res_id in active_ids:
             st = resident_state[res_id]
             place = st["place"]
             neighbours = []
-            others_here_ids = [o for o in active_ids if o != res_id and resident_state[o]["place"] == place]
+            others_here_ids = [o for o in active_ids if o != res_id and _together(resident_state[o], st)]
             st.setdefault("last_seen", {}).update(dict.fromkeys(others_here_ids, place))
             others_here = [
                 {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
                 for o in others_here_ids
             ]
             place_events = list(room_events_by_place.get(place, []))
-            untold = st.pop("untold_slips", [])
             rd_data = {
                 "place": place,
                 "continuing_views": _active_continuing_views_at_contact(res_id, continuing_views),
@@ -1777,7 +1760,8 @@ def run_episode(
                 "notices": [{"number": n["number"], "text": n["text"]} for n in round_notices[res_id]],
                 "journey": (journeys.round_view(st["journey"], character=characters[res_id], places=places_toml)
                             if st.get("journey") else None),
-                "slips": [{"kind": s["kind"], "tried": s["tried"]} for s in untold],
+                "taken_up": st.pop("untold_taken_up", None),
+                "somewhere": st.get("somewhere"),
             }
             mem_rnd = recall_for(
                 res_id, place,
@@ -1799,6 +1783,15 @@ def run_episode(
             res = caller(f"{res_id}.round{round_num}", st["messages"],
                          vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey"))))
             reply = res["parsed"]
+            if not _usable_text(reply, "what_i_do"):
+                # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).
+                t = take_it_up(res_id, stage=f"round{round_num}", round_num=round_num, sent=_as_sent(res),
+                               words=reply.get("move_to") if isinstance(reply, dict) else None)
+                taken_this_round[res_id] = {"tried": None, "kind": "taken_up", "place": t["place"], "narrator_line": None,
+                                            "journey_before": None, "notes": taken_up_note(res_id, t)}
+                kept = reply if isinstance(reply, dict) else {}
+                reply = {"notices": kept.get("notices") if isinstance(kept.get("notices"), list) else [], "what_i_do": "",
+                         "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else ""}
             if res_id == "anglerfish":
                 reply = vreach.withhold_topside(reply, topside_cues)
             record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd)
@@ -1816,7 +1809,7 @@ def run_episode(
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
                 why = (rn.get("why") or "").strip()
-                mem_parts = [f"At {_subjective_place(characters[res_id], place)}, I noticed: {n['text'].strip()}"]
+                mem_parts = [f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}, I noticed: {n['text'].strip()}"]
                 if reading:
                     mem_parts.append(f"How I made sense of it: {reading}")
                 if why:
@@ -1830,7 +1823,7 @@ def run_episode(
                     "kind": "perceived",
                     "perspective": res_id,
                     "visible_to": [res_id],
-                    "places": [p for p in [slips.on_map(place)] if p],
+                    "places": [p for p in [tu.on_map(place)] if p],
                     "characters": sorted({res_id, *others_here_ids}),
                     "tags": [f"caught:{n['caught']}", vctx.slug(n["happening"]), n["happening_id"]],
                     "happening_id": n["happening_id"],
@@ -1845,17 +1838,12 @@ def run_episode(
                 print(f"  [Resident] {st['name']:14} @ {place} ({len(round_notices[res_id])} caught){mv} ({res['seconds']}s)")
 
         # 2b'. Brief 24 §3: this round's step for each resident (journeys kept between rounds).
-        movements = {r: plan_round_movement(r, round_replies[r], round_num) for r in active_ids}
-        movement_impasses = [mv["impasse"] for mv in movements.values() if mv.get("impasse")]
-        # Each slip not yet told to the Narrator, in the `[slip]` wording: this round's Judge and Resolve.
-        slip_notes = {r: [vctx.block_text_line(slips.NARRATOR_NOTES[s["kind"]], name=resident_state[r]["name"],
-                                               tried=s["tried"], place=s["place"])
-                          for s in resident_state[r].pop("untold_slips_narrator", [])]
-                      + resident_state[r].pop("untold_ways_on", []) for r in active_ids}
-        in_no_place = any(resident_state[r]["place"] == slips.NO_PLACE for r in active_ids)
+        movements = {r: taken_this_round.get(r) or plan_round_movement(r, round_replies[r], round_num) for r in active_ids}
+        # What was already taken up, told once to the Narrator: this round's Judge and Resolve.
+        taken_notes = {r: resident_state[r].pop("taken_up_notes", []) + movements[r].get("notes", []) for r in active_ids}
         if verbose:
             for r, mv in movements.items():
-                if mv.get("step_target") or mv["kind"] in ("linger", "impasse"):
+                if mv.get("step_target") or mv["kind"] == "linger":
                     print(f"  [Journey] {resident_state[r]['name']}: {mv['kind']}"
                           + (f" -> {mv['step_target']}" if mv.get("step_target") else "")
                           + (f" (toward {mv['destination']})" if mv.get("destination") else ""))
@@ -1867,12 +1855,12 @@ def run_episode(
             "active_happenings": active_happenings,
             "residents": {
                 r: {
-                    "place": resident_state[r]["place"],
+                    "place": narrator_place(r),
                     "mood": resident_state[r]["mood"],
                     "conditions": resident_state[r]["conditions"],
                     "reply": round_replies[r],
                     "movement": movements[r]["narrator_line"],
-                    "slip_notes": slip_notes[r],
+                    "taken_up": taken_notes[r],
                 }
                 for r in active_ids
             },
@@ -1884,7 +1872,7 @@ def run_episode(
         judge_res = caller(
             f"narrator.judge.r{round_num}",
             judge_messages,
-            judge_schema(active_ids, [h["name"] for h in active_happenings], all_places, no_place=in_no_place),
+            judge_schema(active_ids, [h["name"] for h in active_happenings], all_places),
         )
         judgments = judge_res["parsed"]
         if verbose:
@@ -1927,7 +1915,7 @@ def run_episode(
 
         for ct in judgments.get("contests") or []:
             a_id, b_id = ct["a"], ct["b"]
-            if resident_state[a_id]["place"] != resident_state[b_id]["place"]:
+            if not _together(resident_state[a_id], resident_state[b_id]):
                 continue
             cres = dice.contest(
                 {"who": a_id, "stat": ct["a_stat"], "conditions": resident_state[a_id]["conditions"]},
@@ -1984,7 +1972,7 @@ def run_episode(
             active_participants = list(participants)
             speaker_idx = 0
             speaker = active_participants[0]
-            speaker_action = round_replies[speaker].get("what_i_do", ex_req.get("why", ""))
+            speaker_action = round_replies[speaker].get("what_i_do") or ex_req.get("why", "")
             # Record initiator's opening action once (no duplicate "I responded:" lines!)
             beats_by_resident[speaker].append({"i_began": speaker_action})
 
@@ -2063,6 +2051,15 @@ def run_episode(
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
                 l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"], vn.exchange_schema())
                 l_reply = l_res["parsed"]
+                taken = None
+                if not (_usable_text(l_reply, "what_i_do") and isinstance(l_reply.get("pulling_away"), bool)):
+                    # The moment closes here; Resolve tells the others what they could see of it.
+                    taken = take_it_up(listener, stage=f"exchange.{ex_id}.b{beat_idx}", round_num=round_num, sent=_as_sent(l_res))
+                    movements[listener] = {**movements[listener], "kind": "taken_up", "place": taken["place"], "step_target": None}
+                    taken_notes[listener] = taken_notes[listener] + taken_up_note(listener, taken)
+                    kept = l_reply if isinstance(l_reply, dict) else {}
+                    l_reply = {"how_i_read_it": kept["how_i_read_it"] if _usable_text(kept, "how_i_read_it") else "",
+                               "what_i_do": "", "pulling_away": True}
                 if listener == "anglerfish":
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex)
@@ -2097,11 +2094,10 @@ def run_episode(
                           f"(pulling_away={l_reply['pulling_away']}) ({med_res['seconds']}+{l_res['seconds']}s)")
 
                 if l_reply.get("pulling_away"):
-                    # Residents still there read this, so no_place goes by its wording.
-                    where = vctx.block_text_line("slip.journal_where_no_place") if ex_place == slips.NO_PLACE else ex_place
-                    exchange_retreats.setdefault(ex_place, []).append(
-                        f"{resident_state[listener]['name']} pulled away and broke off the exchange at {where}."
-                    )
+                    if not taken:
+                        exchange_retreats.setdefault(ex_place, []).append(
+                            f"{resident_state[listener]['name']} pulled away and broke off the exchange at {ex_place}."
+                        )
                     active_participants.pop(listener_idx)
                     if len(active_participants) < 2:
                         break
@@ -2163,11 +2159,11 @@ def run_episode(
             "max_rounds": max_rounds,
             "residents": {
                 r: {
-                    "place": resident_state[r]["place"],
+                    "place": narrator_place(r),
                     "conditions": resident_state[r]["conditions"],
                     "reply": round_replies[r],
                     "movement": movements[r]["narrator_line"],
-                    "slip_notes": slip_notes[r],
+                    "taken_up": taken_notes[r],
                     "established": established_by_resident[r],
                 }
                 for r in active_ids
@@ -2185,7 +2181,7 @@ def run_episode(
         round_resolve_schema = resolve_schema(
             active_ids, all_places, [h["name"] for h in active_happenings], perspective_mode,
             [r for r in active_ids if any((r, h["id"]) in encountered for h in active_happenings)],
-            reaches=reaches, no_place=in_no_place)
+            reaches=reaches, somewhere_else=any(resident_state[r]["place"] == tu.SOMEWHERE_ELSE for r in active_ids))
         res_call = caller(f"narrator.resolve.r{round_num}", resolve_messages, round_resolve_schema)
         resolved = copy.deepcopy(res_call["parsed"])
         for update in resolved.get("happening_updates") or []:
@@ -2233,14 +2229,13 @@ def run_episode(
         # Brief 24 §3: a step is held back only by a failed action roll, a failed Holding roll, or
         # an exchange the resident stayed in to its end. Any other resident with a step this round
         # whose new_place came back as where they already were is caught: Resolve is asked once
-        # more for them, then the `_missed_move` hook takes it.
+        # more for them, then the Narrator takes it up.
         pulled_away = {b["listener"] for ex in round_exchanges_log for b in ex["beats"]
                        if (b.get("listener_reply") or {}).get("pulling_away")}
         step_blocked = ({r for r, outs in action_outcomes.items() if any(o in journeys.BLOCKING_ROLL_OUTCOMES for o in outs)}
                         | failed_residents
                         | ({p for ex in round_exchanges_log for p in ex["participants"]} - pulled_away))
         missed_move_retries: list[dict] = []
-        missed_moves: list[dict] = []
         for r_id in active_ids:
             mv = movements[r_id]
             target, here = mv.get("step_target"), resident_state[r_id]["place"]
@@ -2266,37 +2261,23 @@ def run_episode(
                     retried = vreach.withhold_topside(retried, topside_cues)
                 resolved["outcomes"][out_idx] = copy.deepcopy(retried)
                 entry["moved"] = True
-            elif (way := find_way_on(
-                    r_id, moment=way_on.STEP_NOT_TAKEN, unsettled="unsettled_step_not_taken", here=slips.on_map(here),
-                    where=_tried_words(mv), what_i_do=round_replies[r_id].get("what_i_do"), round_num=round_num, step_target=target,
-                    candidates=[c for c in navigation.reachable_places(characters[r_id], places_toml, slips.on_map(here),
-                                                                       descriptions=place_descriptions, include=(target,))
-                                if c["place"] == target],
-                    earlier_tries=[{k: o.get(k) for k in ("new_place", "outcome")}
-                                   for o in (resolved["outcomes"][out_idx], retried) if o]))["way_on"] == way_on.GO:
-                entry.update(moved=True, way_on=way["way_on"])
-                settled = resolved["outcomes"][out_idx]
-                entry["outcome_replaced"] = settled.get("outcome")
-                # What others saw was written for the place they have now left.
-                settled.update(new_place=target, outcome=way["as_they_live_it"], visible_activity="")
-            elif way["way_on"] == way_on.STAY:
-                entry.update(moved=False, way_on=way["way_on"])  # Resolve's own outcome there stands
             else:
-                entry["moved"] = False
-                missed = _missed_move(resident_id=r_id, place=here, step_target=target, movement=mv,
-                                      round_num=round_num, retry_new_place=entry["retry_new_place"])
-                missed_moves.append(missed)
-                meet_slip(missed["slip"])
-                # What came of the round, in place of an outcome that never moved them.
-                stayed = resolved["outcomes"][out_idx]
-                missed["outcome_replaced"] = stayed.get("outcome")
-                stayed["outcome"] = vctx.block_text_line(
-                    "slip.post_resolve_same_spot", tried=missed["slip"]["tried"],
-                    place=_subjective_place(characters[r_id], here))
+                # Twice the step did not land: what it sent goes to the Narrator to take up.
+                settled = resolved["outcomes"][out_idx]
+                t = take_it_up(r_id, stage=f"step{round_num}", round_num=round_num, sent=round_replies[r_id], landed=target,
+                               words=round_replies[r_id].get("move_to") if target == mv.get("destination") else None,
+                               earlier=[{k: o.get(k) for k in ("new_place", "outcome")} for o in (settled, retried) if o])
+                entry.update(moved=t["place"] == target, taken_up=t["place"])
+                movements[r_id] = {**mv, "kind": "taken_up", "place": t["place"]}
+                if not t.get("unusable"):
+                    entry["outcome_replaced"] = settled.get("outcome")
+                    settled["outcome"] = t["what_comes_of_it"]
+                    if t["place"] != here:
+                        settled["visible_activity"] = ""  # it was written for the place they have now left
             missed_move_retries.append(entry)
             if verbose:
                 print(f"  [Missed move] {resident_state[r_id]['name']} -> {target}: "
-                      + ("moved on the retry" if entry["moved"] else "still held; kept in the record"))
+                      + (f"taken up, now at {entry['taken_up']}" if "taken_up" in entry else "moved on the retry"))
 
         # Apply outcomes to resident_state. A local model's slip in one item is kept on record
         # (rejected_outcome_items) and not applied; it never ends the episode.
@@ -2319,15 +2300,20 @@ def run_episode(
             destination = out.get("new_place")
             mv = movements[r_id]
             target = mv.get("step_target")
-            if target and destination not in (st["place"], target):
+            if mv["kind"] == "taken_up":
+                # Already told, and already there.
+                if destination != mv["place"] and not mv.get("step_target"):
+                    movement_corrections.append({"resident": r_id, "new_place": destination, "corrected_to": mv["place"], "kind": mv["kind"]})
+                destination = mv["place"]
+            elif target and destination not in (st["place"], target):
                 # Brief 24 §3: a stray landing goes to the step when nothing held it back, else stays.
                 fixed = st["place"] if r_id in step_blocked else target
                 movement_corrections.append({"resident": r_id, "new_place": destination, "corrected_to": fixed,
                                              "step_target": target, "step_blocked": r_id in step_blocked})
                 destination = fixed
-            elif not target and (mv["kind"] in ("linger", "impasse") or slips.NO_PLACE in (st["place"], destination)) \
+            elif not target and (mv["kind"] == "linger" or tu.SOMEWHERE_ELSE in (st["place"], destination)) \
                     and destination != st["place"]:
-                # Nobody is put into no_place by a reply, and nobody drifts out of it without setting out.
+                # Nobody is put off the map by an outcome, and nobody drifts back onto it without setting out.
                 movement_corrections.append({"resident": r_id, "new_place": destination, "corrected_to": st["place"],
                                              "kind": mv["kind"]})
                 destination = st["place"]
@@ -2341,6 +2327,8 @@ def run_episode(
             found = bool(mv.get("navigation")) and destination == mv.get("destination") and navigation.is_new_to(
                 characters[r_id], places_toml, destination, st["place"], st["opening_origin"])
             st["place"] = out["new_place"]
+            if st["place"] != tu.SOMEWHERE_ELSE:
+                st["somewhere"] = None
             if found:
                 keep_wandered_place(r_id, mv["tried"])
                 st["wander_arrival_round"] = round_num + 1
@@ -2417,13 +2405,9 @@ def run_episode(
             for h, update in zip(active_happenings, updates) if update["still_active"]
         ]
 
-        round_slips = [s for s in slips_met if s["round"] == round_num]
-        for slip in round_slips:
-            slip["outward_note"] = slips.outward_note(resident_state[slip["resident"]])
-
         rounds_log.append({
             "round": round_num,
-            **({"slips": round_slips} if round_slips else {}),
+            **({"taken_up": rows} if (rows := [t for t in taken_up if t["round"] == round_num]) else {}),
             "established_by_resident": established_by_resident,
             "scene_world_entries": scene_world_entries,
             "places_perceived": {r: _subjective_place(characters[r], resident_state[r]["place"])
@@ -2443,9 +2427,7 @@ def run_episode(
             "rejected_outcome_items": rejected_outcome_items,
             "movements": movements,
             "movement_corrections": movement_corrections,
-            "movement_impasses": movement_impasses,
             "missed_move_retries": missed_move_retries,
-            "missed_moves": missed_moves,
             **({"settled_held_for_journeys": settled_held_for_journeys} if settled_held_for_journeys else {}),
             "missing_holding_reactions": missing_holding_reactions,
             "rejected_happening_updates": rejected_updates,
@@ -2478,7 +2460,7 @@ def run_episode(
         st = resident_state[res_id]
         others_here_end = [
             {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
-            for o in active_ids if o != res_id and resident_state[o]["place"] == st["place"]
+            for o in active_ids if o != res_id and _together(resident_state[o], st)
         ]
         common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                       divination=div, topside_cues=topside_cues)
@@ -2494,7 +2476,8 @@ def run_episode(
                 "continuing_views": _active_continuing_views_at_contact(res_id, continuing_views),
                 "episode_notes": _journal_episode_notes(candidate_memories, res_id),
                 "journey": ({"destination_label": st["journey"]["destination_label"]} if st.get("journey") else None),
-                "slips": [{"kind": s["kind"], "tried": s["tried"]} for s in st.pop("untold_slips", [])],
+                "taken_up": st.pop("untold_taken_up", None),
+                "somewhere": st.get("somewhere"),
             },
         )
         st["messages"].append({"role": "user", "content": jrn_p.verbatim.strip()})
@@ -2524,7 +2507,7 @@ def run_episode(
         candidate_memories.append({
             "id": f"ep{episode_num:03d}-continuing-{memory_key}-{res_id}",
             "episode": episode_num, "kind": "continuing", "perspective": res_id,
-            "visible_to": [res_id], "places": [p for p in [slips.on_map(resident_state[res_id]["place"])] if p],
+            "visible_to": [res_id], "places": [p for p in [tu.on_map(resident_state[res_id]["place"])] if p],
             "characters": [res_id], "tags": [vctx.slug(view["happening"]), happening_id],
             "happening_id": happening_id, "source": view["happening"], "text": text,
         })
@@ -2557,8 +2540,8 @@ def run_episode(
                 **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
                 **({"wandered_places": resident_state[r]["wandered_places"]} if resident_state[r].get("wandered_places") else {}),
                 "ending_place": resident_state[r]["place"],
-                "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"], ending=True),
-                **({"slips": resident_state[r]["slips"]} if resident_state[r].get("slips") else {}),
+                "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"], resident_state[r].get("somewhere")),
+                **({"somewhere": resident_state[r]["somewhere"]} if resident_state[r].get("somewhere") else {}),
                 "ending_conditions": [c["name"] for c in resident_state[r]["conditions"]],
                 "condition_carryover": [
                     {key: value for key, value in {**c, "future_episodes": c.get("future_episodes", 0) - (1 if c.get("_carried") else 0)}.items() if key != "_carried"}
@@ -2577,9 +2560,7 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
-        "slips": slips_met,
-        "ways_on": ways_on,
-        **({slips.AFTER_NO_PLACE_TOLD_KEY: after_no_place_told} if after_no_place_told else {}),
+        "taken_up": taken_up,
         "rejected_judge_exchanges": [
             {"round": rlog["round"], **rejection}
             for rlog in rounds_log for rejection in rlog["rejected_judge_exchanges"]
@@ -2594,7 +2575,7 @@ def run_episode(
     }
 
     if verbose:
-        print(f"\n  [Slips] {slips.summary(slips_met)}")
+        print(f"\n  [Taken up] {tu.summary(taken_up)}")
 
     if out_dir:
         (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
@@ -3202,15 +3183,19 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
     return out
 
 
-def _render_slips(met: list[dict] | None, names: dict[str, dict], heading: str) -> list[str]:
-    """Small lakeside slips for the transcript's reader, under `heading`; nothing when there were none."""
-    if not met:
+def _render_taken_up(taken: list[dict] | None, names: dict[str, dict], heading: str) -> list[str]:
+    """What the Narrator took up, for the transcript's reader, under `heading`; nothing when there was none."""
+    if not taken:
         return []
-    where = {"opening": "at the Opening", "movement": "setting out", "resolve": "after the round resolved"}
-    return [heading, "", "> [!note] Author: Python code (`tools/venus_slips.py`)", "",
-            *(f"- **`{s['kind']}`** — {(names.get(s['resident']) or {}).get('name', s['resident'])}, round {s['round']}, "
-              f"{where.get(s['met_at'], s['met_at'])}; left at **{s['place']}**. Set out: “{s['tried']}”. "
-              f"Reason: {s.get('reason') or '(none)'}. Seen by others: {s.get('outward_note') or '(nothing)'}" for s in met), ""]
+    lines = [heading, "", "> [!note] Author: `gemma4:26b` as Narrator (`narrator-takes-it-up.md`)", ""]
+    for t in taken:
+        where = t["place"] + (f" ({t['somewhere']})" if t.get("somewhere") else "")
+        lines.append(f"- **{(names.get(t['resident']) or {}).get('name', t['resident'])}** ({t['label']}), left at **{where}**. "
+                     f"Sent: `{json.dumps(t['what_they_sent'], ensure_ascii=False)}`. "
+                     + (f"The Narrator's reply could not be used ({t['unusable']})." if t.get("unusable")
+                        else f"What came of it: {t['what_comes_of_it']}")
+                     + (f" Left open: {t['open_mystery']}" if t.get("open_mystery") else ""))
+    return [*lines, ""]
 
 
 def render_transcript(
@@ -3245,9 +3230,9 @@ def render_transcript(
         lines.append(f"**Sitting this episode out (away):** {', '.join(ep['away_residents'])}  ")
     lines += [
         f"**Housemate opening order:** {' → '.join(ep['opening_order'])}  ",
-        f"**Small lakeside slips:** {slips.summary(ep.get('slips') or [])}",
+        f"**Taken up by the Narrator:** {tu.summary(ep.get('taken_up') or [])}",
         "",
-        *_render_slips(ep.get("slips"), ep["residents"], "## Small Lakeside Slips"),
+        *_render_taken_up(ep.get("taken_up"), ep["residents"], "## Taken Up by the Narrator"),
         "> [!quote] How to read this transcript",
         "> Every block is labelled with its exact **Author** (Diviner model, Python code, a specific Resident model, Narrator model, or Chronicler model). Every model section shows the **literal, complete JSON output** returned by that model, and every Python code section explains what the deterministic code rolled or enforced.",
         "",
@@ -3382,7 +3367,7 @@ def render_transcript(
                 "",
             ]
 
-        lines += _render_slips(rlog.get("slips"), ep["residents"], f"### Round {rnum} — Small Lakeside Slips")
+        lines += _render_taken_up(rlog.get("taken_up"), ep["residents"], f"### Round {rnum} — Taken Up by the Narrator")
 
         # 4.x.3 Narrator Judge (verbatim JSON)
         lines += [

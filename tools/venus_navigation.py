@@ -5,10 +5,10 @@ Brief 24 (decisions 1 and 2), and the Human's ruling that code never matches wor
     Code lists the places the resident could step into (`reachable_places`, its known places among
     them), the Narrator names every one that fits (`fitting_places`), and the episode dice pick one.
     A resident that sets out always arrives somewhere on that list, or stays where it is.
-  - When there is nothing to list, or the Narrator still names nothing usable after one retry, the
-    night meets `navigation_impasse` and takes it up as a small lakeside slip (`venus_slips`): an
-    Opening ends in `no_place`, a round's move goes `nowhere_in_particular`. A reply that still
-    cannot be read after the retry is a machine fault, and raises.
+  - When the words reach for no corner of the lakeside (the Narrator answers with an empty list), there is
+    nothing to list, or its answer still cannot be used after one retry, the result is a
+    `navigation_impasse`: it names no place, and the caller has the Narrator take up what was sent
+    (`venus_taken_up`).
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 import venus_resident_map as resident_map
-import venus_slips as slips
 import venus_wandering as wandering
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
@@ -124,7 +123,6 @@ def wander_schema(names: list[str], may_be_away: bool) -> dict:
             "pull": {"type": "string"},
             "fitting_places": {
                 "type": "array",
-                "minItems": 1,
                 "uniqueItems": True,
                 "items": {"type": "string", "enum": list(names) + ([AWAY] if may_be_away else [])},
             },
@@ -137,12 +135,8 @@ def wander_schema(names: list[str], may_be_away: bool) -> dict:
 
 def navigation_impasse(*, resident_id: str, where_i_go: str, current_place: str | None,
                        reason: str, candidates: list[dict] | None = None) -> dict:
-    """A wander that cannot land anywhere: nothing to list, or nothing usable named after a retry.
-
-    The one place a story-resolution impasse in navigation ends up. The result names no place and
-    carries `impasse`; the caller raises the slip that fits (`resolve_opening`: `no_place`; a round's
-    move: `nowhere_in_particular`).
-    """
+    """A wander with no landing on the map. The result names no place and carries `impasse`; whoever asked has
+    the Narrator take it up."""
     return {"resolved_place": None, "pull": None, "reason": None, "impasse": reason,
             "wander": {"landed": None, REACHABLE_KEY: [c["place"] for c in candidates or []],
                        "fitting_places": [], "roll": None}}
@@ -176,8 +170,8 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
     """Ask the private Narrator which listed places fit a wander, and roll one among them.
 
     Every option comes from `candidates` (see `reachable_places`), so the landing always holds.
-    One retry when the reply names no listed place. After that, or with nothing to list, a reply that
-    could be read is a story impasse (`navigation_impasse`); one that could not is a fault and raises.
+    An empty list is an answer. One retry when it names something not listed or cannot be read; then
+    `navigation_impasse`.
     """
     names = [c["place"] for c in candidates]
     if not names:
@@ -206,6 +200,12 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
     parsed = response.get("parsed")
     fitting, sent = _fitting(parsed, allowed)
     retried = None
+    if not fitting and sent == []:
+        # Its own answer: the words reach for no corner of the lakeside. The Narrator takes them up.
+        impasse = navigation_impasse(resident_id=resident_id, where_i_go=where_i_go, current_place=current_place,
+                                     reason="no corner of the lakeside", candidates=candidates)
+        impasse["wander"]["reply"] = parsed
+        return impasse
     if not fitting:
         # {issue} carries back only what the reply sent as fitting_places, so the Narrator sees its own list.
         issue = "fitting_places: " + json.dumps(sent, ensure_ascii=False)
@@ -216,8 +216,6 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
         parsed = response.get("parsed")
         fitting, sent = _fitting(parsed, allowed)
         if not fitting:
-            if not isinstance(parsed, dict):
-                raise RuntimeError(f"{label} did not return a readable reply after a retry")
             impasse = navigation_impasse(resident_id=resident_id, where_i_go=where_i_go, current_place=current_place,
                                          reason="no listed place named after a retry", candidates=candidates)
             impasse["wander"]["retried"] = {**retried, "second_reply": parsed}
@@ -241,15 +239,13 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                     current_place: str | None, where_i_go: str, opening_or_action: str | None = None,
                     wandering_hint: dict | None = None, may_be_away: bool = False,
                     descriptions: dict[str, str] | None = None, drawn_toward: str | None = None,
-                    resident_name: str | None = None, others: list[dict] | None = None,
-                    find_way_on: Callable | None = None) -> dict[str, Any]:
+                    resident_name: str | None = None, others: list[dict] | None = None) -> dict[str, Any]:
     """Where an Opening takes the resident, read by the Narrator and landed by dice.
 
     `new_to_resident` is True when it landed in a place the resident did not know (not its
     starting place, the friend's place it is drawn toward, or one of its whereabouts): that is the
-    resident's arrival somewhere unnamed, kept on its map afterwards. At an impasse
-    `find_way_on(result, candidates)` is asked first (`venus_way_on`); without a way on, the resident is
-    in `no_place`. `impasse` says why either way.
+    resident's arrival somewhere unnamed, kept on its map afterwards. At an
+    `impasse` there is no `resolved_place`.
     """
     candidates = reachable_places(character, places, current_place, descriptions=descriptions, mode="opening",
                                   include=(drawn_toward,) if drawn_toward else ())
@@ -257,19 +253,14 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                               current_place=current_place, where_i_go=where_i_go,
                               opening_or_action=opening_or_action, wandering_hint=wandering_hint,
                               may_be_away=may_be_away, candidates=candidates, resident_name=resident_name, others=others)
-    if result.get("impasse"):
-        way = find_way_on(result, candidates) if find_way_on else {}
-        result["resolved_place"] = way["place"] if way.get("way_on") in ("go", "stay") else slips.NO_PLACE
-        if way:
-            result["way_on"] = way
     result["wander"]["new_to_resident"] = is_new_to(character, places, result["resolved_place"], current_place, drawn_toward)
     return {"intention": where_i_go, "how": "navigation call", **result}
 
 
 def is_new_to(character: dict, places: dict, landed: str | None, *ordinary: str | None) -> bool:
     """Whether arriving at `landed` is arriving somewhere the resident does not know: not on its map, not
-    one of its whereabouts, not away or in `no_place`, and not one of the `ordinary` places named by the caller."""
-    return (bool(landed) and landed not in {AWAY, slips.NO_PLACE, *ordinary, *(character.get("whereabouts") or {})}
+    one of its whereabouts, not away, and not one of the `ordinary` places named by the caller."""
+    return (bool(landed) and landed not in {AWAY, *ordinary, *(character.get("whereabouts") or {})}
             and not wandering.is_known(character, places, landed))
 
 

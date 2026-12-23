@@ -255,8 +255,9 @@ def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place
                      "episode_settled": True, "settled_reason": "Quiet."}
         elif label == f"{resident}.journal":
             reply = {"entry": "Quiet.", "thoughts_on_others": [], "what_lingers": "Quiet.", "deep_signal": None}
-        elif label.startswith("narrator.way_on."):
-            reply = {"what_i_make_of_it": "Nothing plain.", "way_on": "slip", "place": None, "as_they_live_it": None}
+        elif label.startswith("narrator.taken_up."):
+            reply = {"what_they_are_doing": "Staying.", "what_comes_of_it": "You find yourself still here.",
+                     "place": "The Study", "somewhere": None, "open_mystery": None}
         else:
             raise AssertionError(label)
         return {"parsed": reply, "raw": {}, "seconds": 0}
@@ -366,7 +367,7 @@ def test_a_failed_roll_holds_the_step_and_keeps_it_at_the_front_of_the_route(tmp
     for rnd in ep["rounds"]:
         mv = rnd["movements"]["octopus"]
         assert mv["step_target"] == "The Porch" and mv["journey_after"]["route"][0] == "The Porch"
-        assert rnd["missed_move_retries"] == [] and rnd["missed_moves"] == []
+        assert rnd["missed_move_retries"] == []
     assert not any(".missed_move." in c for c in calls)
 
 
@@ -388,24 +389,21 @@ def test_a_missed_move_is_retried_once_and_moves_on_the_retry(tmp_path, monkeypa
     assert vctx.block_text_line("journey.missed_move_retry", name=ep["residents"]["octopus"]["name"], resident="octopus",
                                 step_target="The Porch", destination="The Porch", place="The Study") in retry
     first = ep["rounds"][0]
-    assert first["missed_move_retries"][0]["moved"] is True and first["missed_moves"] == []
+    assert first["missed_move_retries"][0]["moved"] is True
     assert _places(ep)[0] == "The Porch"
 
 
-def test_a_missed_move_that_still_holds_goes_to_the_hook_and_stays(tmp_path, monkeypatch):
-    seen = []
-    original = vnarr._missed_move
-    monkeypatch.setattr(vnarr, "_missed_move", lambda **kw: seen.append(kw) or original(**kw))
+def test_a_missed_move_that_still_holds_is_taken_up_and_the_journey_waits(tmp_path, monkeypatch):
     rounds = [{"move_to": "The Deep"}, {"journey_choice": "continue"}]
     ep, calls, _, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
                                  resolve_place=lambda rnd, here, target: here,
                                  retry_place=lambda rnd, here, target: here)
-    assert [c for c in calls if ".missed_move." in c] == ["narrator.resolve.r1.missed_move.octopus",
-                                                           "narrator.resolve.r2.missed_move.octopus"]
+    assert [c for c in calls if ".missed_move." in c or ".taken_up." in c] == [
+        "narrator.resolve.r1.missed_move.octopus", "narrator.taken_up.step1.octopus",
+        "narrator.resolve.r2.missed_move.octopus", "narrator.taken_up.step2.octopus"]
     assert _places(ep) == ["The Study", "The Study"]
-    assert seen[0]["step_target"] == "The Porch" and seen[0]["place"] == "The Study"
-    missed = ep["rounds"][0]["missed_moves"][0]
-    assert missed["resident"] == "octopus" and missed["step_target"] == "The Porch" and missed["retry_new_place"] == "The Study"
+    missed = ep["rounds"][0]["missed_move_retries"][0]
+    assert missed["step_target"] == "The Porch" and missed["retry_new_place"] == "The Study" and not missed["moved"]
     # Still on the way: the step stays at the front of the route.
     assert ep["residents"]["octopus"]["journey"]["route"][0] == "The Porch"
 
@@ -467,16 +465,13 @@ def test_a_round_wander_into_an_unknown_place_joins_the_map_but_a_place_passed_t
     assert "The Grotto" in _places(ep) and "wandered_places" not in ep["residents"]["octopus"]
 
 
-def test_no_route_for_the_body_goes_to_the_impasse_hook_and_stays(tmp_path, monkeypatch):
-    blocked = lambda character, places: (lambda place: place != "The Porch")
-    monkeypatch.setattr(vnarr.journeys, "body_allows", blocked)
-    rounds = [{"move_to": "The Deep"}, {}]
-    ep, _, _, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
+def test_no_route_for_the_body_is_taken_up_and_resolve_cannot_move_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(vnarr.journeys, "body_allows", lambda character, places: (lambda place: place != "The Porch"))
+    ep, _, _, _ = _run_night(tmp_path, monkeypatch, rounds=[{"move_to": "The Deep"}, {}], max_rounds=2,
                              resolve_place=lambda rnd, here, target: "The Porch")
     first = ep["rounds"][0]
-    assert first["movements"]["octopus"]["kind"] == "impasse"
-    assert first["movement_impasses"][0]["resident"] == "octopus" and first["movement_impasses"][0]["destination"] == "The Deep"
-    assert first["movement_corrections"][0]["corrected_to"] == "The Study"
+    assert first["movements"]["octopus"]["kind"] == "taken_up"
+    assert first["taken_up"][0]["resident"] == "octopus" and first["movement_corrections"][0]["corrected_to"] == "The Study"
     assert _places(ep)[0] == "The Study" and ep["residents"]["octopus"]["journey"] is None
 
 
@@ -486,7 +481,7 @@ def test_brief_24_role_wording_is_in_place():
     judge = (roles / "narrator-judge.md").read_text(encoding="utf-8")
     round_ = (roles / "resident-round.md").read_text(encoding="utf-8")
     assert resolve.startswith("Every requested die has been rolled, along with how each active happening turns this round.")
-    assert "**Movement, journeys, and small lakeside slips:**" in resolve
+    assert "**Movement, journeys, and being somewhere else:**" in resolve
     assert "{resident_happening_views_clause}- `scene_summary`:" in resolve
     assert "and nobody is still actively stepping through an intermediate place on a journey" in resolve
     assert "  - `still_active`: match the rolled turn effect above (`false` when the rolled turn is `fades`, otherwise `true`)." in resolve

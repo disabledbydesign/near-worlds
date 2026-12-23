@@ -2,16 +2,16 @@ Every requested die has been rolled, along with how each active happening turns 
 
 Remember: frame each resident's `outcome` strictly through what *their* senses can perceive, keep `visible_activity` strictly outward (never private thoughts), preserve ambiguity, and deepen mysteries without answering them.
 
-**Movement, journeys, and small lakeside slips:**
+**Movement, journeys, and being somewhere else:**
 - When a resident's movement line above names the place this round's step reaches, ordinary unblocked travel lands cleanly at that place (`new_place`). Hold them at their current place only if a failed roll, a failed Holding jolt, or an exchange where they lingered actually stopped them.
 - When a resident is passing through an intermediate place on a longer journey, frame `outcome` as stepping out into that stretch along the way—letting its air, ground, water, or company meet them without pretending they have already reached their final destination. Tell the resident only what reaches their senses, without revealing canonical names of places they do not know.
-- When a lakeside slip (`no_place`, `nowhere_in_particular`, or `same_spot_again`) appears for a resident above, take it up straight into the world as a quiet, slightly wry strangeness of this lake—damp, dusk-lit, curious, and never menacing—letting their body feel the misplaced corner or folded step without explaining it away.
+- When a resident's turn was already taken up above—or while they are somewhere off the map (`somewhere_else`)—carry the round onward cleanly from what met them there, keeping any strangeness damp, dusk-lit, tactile, and unanswered; whenever they head back toward a place or direction, let them step cleanly onto the lakeside again.
 
 Return JSON with:
 
 - `outcomes`: one object per active resident:
   - `resident`: resident slug.
-  - `new_place`: exact place name where they end this round (the place this round's step reached when an unblocked move or journey step succeeded, their current place when staying or held back, or `"no_place"` only while they remain in a misplaced corner).
+  - `new_place`: exact place name where they end this round (the place this round's step reached when an unblocked move or journey step succeeded, their current place when staying or held back, or `"somewhere_else"` only while they remain off the map).
   - `outcome`: 2–3 sentences written consistently in **second person (`You...`)** describing what came of their action, framed strictly from their own sensory perspective (and honoring how any Exchange actually ended—never contradicting a resident who pulled away or fled). Stay with what the world and their own chosen action do **to** their body—contact, pressure, warmth, cold, wetness, sound, being nudged, lifted, or soaked—leaving how their body reacts, what they feel, and what they make of it entirely to the resident.
   - `holding_reaction`: `null` unless they failed a Holding roll (`reaction`); if they failed, an object with `reaction` (1–2 sentences describing strictly the sudden physical jolt, rush, pressure, or sensory shock that hit their body before they could steady themselves—leaving how their body startles and what they feel for the resident to play) and `touched` (short phrase naming what it touched).
     When a resident **held** a Holding roll (`held`), the moment passes cleanly without rattling them—leave `holding_reaction: null` and keep `outcome` free of lingering threat, dread, or unease.

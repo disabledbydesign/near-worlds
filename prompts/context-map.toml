@@ -66,11 +66,11 @@ source = "diviner_returning_thread"
 visibility = ["diviner"]
 optional = true
 
-[blocks.diviner_recent_slips]
+[blocks.diviner_recent_mysteries]
 kind = "generator"
-source = "diviner_recent_slips"
+source = "diviner_recent_mysteries"
 visibility = ["diviner"]
-description = "Small lakeside slips of the last two nights (ledger recent_slips), outward notes only"
+description = "What was left open on the lakeside in the last two nights (ledger recent_mysteries), told from outside"
 optional = true
 
 [blocks.diviner_deep_signal]
@@ -612,7 +612,7 @@ blocks = [
   { id = "diviner_episode_sky" },
   { id = "diviner_carried" },
   { id = "diviner_returning_thread" },
-  { id = "diviner_recent_slips" },
+  { id = "diviner_recent_mysteries" },
   { id = "diviner_deep_signal" },
   { id = "diviner_job" },
   { id = "diviner_rolls" },

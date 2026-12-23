@@ -151,7 +151,7 @@ def test_schema_is_pull_then_fitting_places_then_reason_with_the_listed_names():
         "type": "object",
         "properties": {
             "pull": {"type": "string"},
-            "fitting_places": {"type": "array", "minItems": 1, "uniqueItems": True,
+            "fitting_places": {"type": "array", "uniqueItems": True,
                                "items": {"type": "string", "enum": ["The Porch", "The Woods"]}},
             "reason": {"type": "string"},
         },
@@ -248,32 +248,33 @@ def test_a_single_fitting_place_is_logged_without_drawing_from_the_dice():
 
 # ---- the impasse hook: a story slip, never a guess ----
 
-def test_nothing_to_list_leaves_an_opening_in_no_place_without_a_call():
+def test_nothing_to_list_is_an_impasse_without_a_call():
     seen = []
     result = navigation.resolve_opening(_caller(seen=seen), vdice.Dice(seed=1), resident_id="cat",
                                         character=_resident([]), places=WORLD, current_place=None,
                                         where_i_go="somewhere warm")
     assert seen == []
-    assert result["resolved_place"] == "no_place" and result["impasse"] == "no reachable places"
+    assert result["resolved_place"] is None and result["impasse"] == "no reachable places"
     assert result["wander"]["new_to_resident"] is False  # never a place found by wandering
 
 
-def test_a_readable_reply_that_still_names_nothing_is_an_impasse():
-    dice = vdice.Dice(seed=1)
-    result = navigation.resolve_opening(_caller(["The Glade"], {"pull": "x", "fitting_places": [], "reason": "x"}),
+def test_an_empty_list_is_an_answer_and_is_not_asked_again():
+    dice, seen = vdice.Dice(seed=1), []
+    result = navigation.resolve_opening(_caller({"pull": "x", "fitting_places": [], "reason": "x"}, seen=seen),
                                         dice, resident_id="cat", character=CAT, places=WORLD,
                                         current_place="The Study", where_i_go="into the green dark")
-    assert result["resolved_place"] == "no_place"
-    assert result["wander"]["fitting_places"] == [] and result["wander"]["retried"]["second_reply"]["fitting_places"] == []
+    assert len(seen) == 1 and result["impasse"] == "no corner of the lakeside" and result["resolved_place"] is None
     assert not dice.log  # nothing was rolled
 
 
-def test_a_reply_that_cannot_be_read_twice_is_a_fault_and_raises():
+def test_a_reply_that_cannot_be_used_twice_is_an_impasse():
+    seen = []
     def broken(label, messages, schema):
+        seen.append(label)
         return {"parsed": None, "raw": {}, "seconds": 0}
-    with pytest.raises(RuntimeError, match="readable reply"):
-        navigation.resolve_opening(broken, vdice.Dice(seed=1), resident_id="cat", character=CAT, places=WORLD,
-                                   current_place="The Study", where_i_go="into the green dark")
+    result = navigation.resolve_opening(broken, vdice.Dice(seed=1), resident_id="cat", character=CAT, places=WORLD,
+                                        current_place="The Study", where_i_go="into the green dark")
+    assert len(seen) == 2 and result["impasse"] and result["resolved_place"] is None
 
 
 def test_the_navigation_prompt_asks_for_places_from_the_list():

@@ -28,7 +28,6 @@ import config  # noqa: E402
 import venus_dice as vdice
 import venus_memory as vm  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
-import venus_slips as slips  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
 import venus_reach  # noqa: E402
 import venus_wandering  # noqa: E402
@@ -1199,17 +1198,16 @@ def _gen_diviner_returning_thread(ctx: dict) -> tuple[str, str, dict]:
                         _t(ctx, "diviner_returning_thread." + key, thread=thread["text"]))), "episode dice", {}
 
 
-def _gen_diviner_recent_slips(ctx: dict) -> tuple[str, str, dict]:
-    """Slips of the last two nights the Diviner may echo or leave be (brief 24 §4); empty, so not
-    shown, when the ledger holds none."""
+def _gen_diviner_recent_mysteries(ctx: dict) -> tuple[str, str, dict]:
+    """What was left open on the lakeside in the last two nights, for the Diviner to echo or leave be; empty,
+    so not shown, when the ledger holds none."""
     import venus_chronicler as chronicler
-    recent = chronicler.load_ledger(ctx["story_dir"]).get(slips.RECENT_KEY) or []
+    recent = chronicler.load_ledger(ctx["story_dir"]).get("recent_mysteries") or []
     if not recent:
-        return "", "world ledger (recent slips)", {}
-    items = [_t(ctx, "slip.diviner_item", episode=item["episode"], kind=item["kind"],
-                outward_note=item["brief_outward_note"]) for item in recent]
-    return ("\n\n".join((_t(ctx, "slip.diviner_heading"), _t(ctx, "slip.diviner_intro"), "\n".join(items))),
-            "world ledger (recent slips)", {"count": len(items)})
+        return "", "world ledger (recent mysteries)", {}
+    items = [_t(ctx, "taken_up.diviner_item", episode=item["episode"], open_mystery=item["open_mystery"]) for item in recent]
+    return ("\n\n".join((_t(ctx, "taken_up.diviner_heading"), _t(ctx, "taken_up.diviner_intro"), "\n".join(items))),
+            "world ledger (recent mysteries)", {"count": len(items)})
 
 
 def _gen_diviner_deep_signal(ctx: dict) -> tuple[str, str, dict]:
@@ -1337,9 +1335,9 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_t(ctx, "evening.conditions", names=", ".join(c["name"] for c in conditions)))
 
-    if ctx.get("after_no_place"):
+    if ctx.get("after_somewhere"):
         lines.append("")
-        lines.append(_t(ctx, "slip.evening_after_no_place"))
+        lines.append(_t(ctx, "taken_up.evening_after", somewhere=ctx["after_somewhere"]))
 
     if eligible:
         lines.append("")
@@ -1546,11 +1544,17 @@ def place_label(character: dict, place: str | None, prompts_dir: Path | None = N
     return resident_map.label_for(character, place)
 
 
-def _resident_place_label(ctx: dict, place: str, *, no_place_key: str = "slip.resident_where_no_place") -> str:
-    """Do not expose a canonical location the resident has not named in their own map.
-    `no_place` is shown in its `[slip]` wording, never as the bare value."""
-    if place == slips.NO_PLACE:
-        return _t(ctx, no_place_key)
+def somewhere_label(somewhere: str | None, prompts_dir: Path | None = None) -> str:
+    """Where a resident off the map is, in the phrase the Narrator gave it."""
+    return block_text_line("taken_up.where_somewhere_else", prompts_dir,
+                           somewhere=somewhere or block_text_line("taken_up.somewhere_unnamed", prompts_dir))
+
+
+def _resident_place_label(ctx: dict, place: str) -> str:
+    """Do not expose a canonical location the resident has not named in their own map."""
+    if place == vm.SOMEWHERE_ELSE:
+        here = ctx.get("round_data") or ctx.get("journal_data") or {}
+        return somewhere_label(here.get("somewhere"), ctx.get("prompts_dir"))
     return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
@@ -1563,9 +1567,9 @@ def _round_place_label(ctx: dict, rd: dict) -> str:
     return label
 
 
-def _slip_note_lines(ctx: dict, met: list[dict] | None, place: str) -> list[str]:
-    """The resident's own note for each slip it has not been told of yet; `place` is already in its words."""
-    return [_t(ctx, slips.RESIDENT_NOTES[slip["kind"]], tried=slip["tried"], place=place) for slip in met or []]
+def _taken_up_lines(ctx: dict, data: dict) -> list[str]:
+    """What came of something the resident sent, told once, when no outcome of a round tells it."""
+    return [_t(ctx, "taken_up.resident_note", what_comes_of_it=data["taken_up"])] if data.get("taken_up") else []
 
 
 def _on_the_way_line(ctx: dict, rd: dict) -> str | None:
@@ -1595,7 +1599,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     journey_line = _on_the_way_line(ctx, rd)
     if journey_line:
         lines.append(journey_line)
-    lines.extend(_slip_note_lines(ctx, rd.get("slips"), _round_place_label(ctx, rd)))
+    lines.extend(_taken_up_lines(ctx, rd))
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -1699,13 +1703,13 @@ def _append_continuing_views(lines: list[str], ctx: dict, section: str, views: l
 
 def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
     jd = ctx.get("journal_data") or {}
-    place = _resident_place_label(ctx, jd["ending_place"], no_place_key="slip.journal_where_no_place") if jd.get("ending_place") else _t(ctx, "journal.place_default")
+    place = _resident_place_label(ctx, jd["ending_place"]) if jd.get("ending_place") else _t(ctx, "journal.place_default")
     conditions = jd.get("conditions") or ctx.get("conditions") or []
     lines = [_t(ctx, "journal.place", place=place)]
     if (jd.get("journey") or {}).get("destination_label"):
         # Brief 24 §3: the night settled while this resident was still partway to somewhere.
         lines.append(_t(ctx, "journey.journal_paused_on_the_way", destination=jd["journey"]["destination_label"], place=place))
-    lines.extend(_slip_note_lines(ctx, jd.get("slips"), place))
+    lines.extend(_taken_up_lines(ctx, jd))
     if conditions:
         lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
     if jd.get("last_outcome"):
@@ -1755,7 +1759,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
         parts.append(f"Place: {_resident_place_label(ctx, ex['place'])}")
         parts.append(f"With: {ex['with_who']}")
     elif jd and jd.get("ending_place"):
-        ending = _resident_place_label(ctx, jd["ending_place"], no_place_key="slip.journal_where_no_place")
+        ending = _resident_place_label(ctx, jd["ending_place"])
         parts.append(f"Ending place: {ending}")
 
     voice = ((ctx["characters"][ctx["resident_id"]].get("personality") or {}).get("voice") or "").strip()
@@ -1952,7 +1956,7 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
         if state.get("movement"):
             # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
             lines.append(f"  - {state['movement']}")
-        lines += [f"  - {note}" for note in state.get("slip_notes") or []]
+        lines += [f"  - {note}" for note in state.get("taken_up") or []]
         lines.append("  ```json\n  " + json.dumps(state["reply"], ensure_ascii=False) + "\n  ```")
     return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
 
@@ -1991,7 +1995,7 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
         if state.get("movement"):
             # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
             lines.append(f"  - {state['movement']}")
-        lines += [f"  - {note}" for note in state.get("slip_notes") or []]
+        lines += [f"  - {note}" for note in state.get("taken_up") or []]
         established = state.get("established") or {}
         for key in (("memories", "knowledge", "views") if ctx["perspective_mode"] == "multinatural" else ("memories", "knowledge")):
             items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]
@@ -2367,10 +2371,9 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         lines.extend(_world_round_events(r_sum))
     if turns := _world_unattended_turns(ctx, cd):
         lines.extend(["", *turns])
-    if cd.get("slips"):
-        lines.extend(["", _t(ctx, "slip.world_episode_heading"), *(
-            _t(ctx, "slip.world_episode_note", kind=slip["kind"], name=slip["name"], outward_note=slip["outward_note"])
-            for slip in cd["slips"])])
+    if cd.get("left_open"):
+        lines.extend(["", _t(ctx, "taken_up.world_heading"), *(
+            _t(ctx, "taken_up.world_note", name=item["name"], open_mystery=item["open_mystery"]) for item in cd["left_open"])])
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"
@@ -2487,7 +2490,7 @@ GENERATORS = {
     "diviner_rolls": _gen_diviner_rolls,
     "diviner_carried": _gen_diviner_carried,
     "diviner_returning_thread": _gen_diviner_returning_thread,
-    "diviner_recent_slips": _gen_diviner_recent_slips,
+    "diviner_recent_mysteries": _gen_diviner_recent_mysteries,
     "diviner_deep_signal": _gen_diviner_deep_signal,
     "narrator_story_so_far": _gen_narrator_story_so_far,
     "places_for_resident": _gen_places_for_resident,
@@ -2570,7 +2573,7 @@ def assemble_context(
     departures_unnoticed: bool = False,
     eligible_places: list[str] | None = None,
     opening_origin: str | None = None,
-    after_no_place: bool = False,
+    after_somewhere: str | None = None,
     opening_dice: vdice.Dice | None = None,
     episode_num: int = 1,
     round_data: dict | None = None,
@@ -2671,7 +2674,7 @@ def assemble_context(
         "departures_unnoticed": departures_unnoticed,
         "eligible_places": eligible_places,
         "opening_origin": opening_origin,
-        "after_no_place": after_no_place,
+        "after_somewhere": after_somewhere,
         "opening_dice": opening_dice,
         "episode_num": episode_num,
         "round_data": round_data or {},

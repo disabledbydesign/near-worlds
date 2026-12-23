@@ -1245,7 +1245,7 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     [example] = blocks(revision, "markdown", 3)
     bullet = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- **`open_mysteries`**"))
-    # Gemini's brief 24 reply (s4-5) adds the small lakeside slips to the end of this bullet.
+    # Briefs 24 and 34 add what was left open on the lakeside to the end of this bullet.
     assert any(line.startswith(bullet) for line in growth_job)
     promotion = next(i for i, line in enumerate(growth_job) if line.startswith("- Promoting an eligible world note after review"))
     assert growth_job[promotion + 1] == example
@@ -1273,18 +1273,18 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     assert {key: labels["world_passes"][key] for key in later} == later
 
 
-def test_both_world_passes_read_the_nights_slips_and_the_ledger_keeps_them(sandbox):
-    """Brief 24 §4: outward only, and carried by the applied snapshot."""
+def test_both_world_passes_read_what_was_left_open_and_the_ledger_keeps_it(sandbox):
+    """Brief 34: told from outside, and carried by the applied snapshot."""
     _, story, ep_dir, _ = sandbox
     ep = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
-    ep["slips"] = [{"kind": "same_spot_again", "tried": "SEALED WORDS", "resident": ep["active_residents"][0], "round": 1,
-                    "met_at": "resolve", "place": "The Porch", "reason": "", "outward_note": "Eyeing the step."}]
+    ep["taken_up"] = [{"resident": ep["active_residents"][0], "round": 1, "label": "narrator.taken_up.round1.x", "place": "The Porch", "what_they_sent": "SEALED WORDS",
+                       "what_comes_of_it": "SEALED TOO", "open_mystery": "There is one step too many."}]
     (ep_dir / "episode.json").write_text(json.dumps(ep), encoding="utf-8")
     seen = {}
     assert run(sandbox, scripted(seen=seen))["mode"] == "applied"
-    heading = vctx.load_block_text()["slip"]["world_episode_heading"]
+    heading = vctx.load_block_text()["taken_up"]["world_heading"]
     for label in ("chronicler.record.world", "chronicler.growth.world"):
         text = "\n".join(m["content"] for m in seen[label])
-        assert text.count(heading) == 1 and "Eyeing the step." in text and "SEALED WORDS" not in text
-    [kept] = vchron.load_ledger(story)["recent_slips"]
-    assert kept["kind"] == "same_spot_again" and kept["episodes_left"] == 2 and "SEALED" not in json.dumps(kept)
+        assert text.count(heading) == 1 and "There is one step too many." in text and "SEALED" not in text
+    [kept] = vchron.load_ledger(story)["recent_mysteries"]
+    assert kept["open_mystery"] == "There is one step too many." and kept["episodes_left"] == 2

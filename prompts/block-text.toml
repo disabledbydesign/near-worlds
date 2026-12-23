@@ -194,7 +194,7 @@ body_amphibious = "amphibious"
 body_aquatic_only = "aquatic-only"
 body_deep_water = "deep-water"
 wander_user_intro = "Read where this resident's words carry them against the corners in `reachable_places`—whether straight to one familiar place, staying within where they already are, or drifting past an edge into every corner that fits:"
-wander_retry = "Your last list of places did not line up cleanly with `reachable_places` ({issue}). Copy at least one exact place name from `reachable_places` into `fitting_places` with no repeats, and return clean JSON matching the schema."
+wander_retry = "Your last list of places did not line up cleanly with `reachable_places` ({issue}). Copy exact place names from `reachable_places` into `fitting_places` with no repeats—or return `[]` if their words reach for no corner of the lakeside—and return clean JSON matching the schema."
 
 [deep_sight]
 # The Anglerfish's extra sight of what reaches the deep.
@@ -250,40 +250,32 @@ journal_paused_on_the_way = "You had been on your way toward **{destination}** w
 # Sent after the Narrator's Resolve reply when a resident with an unblocked step came back at their current place.
 missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though their way out toward {destination} was clear—no stumble, sudden jolt, or lingering company kept them back—and this round's step carries them to {step_target}. Return the full JSON again with `{resident}`'s `new_place` set to `{step_target}`, letting their `outcome` and `visible_activity` meet whatever air, ground, water, or company greets them as they reach {step_target} (keeping every other resident and happening as they were)."
 
-[slip]
-# Shown to the Narrator (Judge and Resolve) when a story step genuinely could not resolve.
-narrator_no_place = "**A small lakeside slip (`no_place`):** {name} set out ({tried}), and the dusk could not set them down on any mapped spot—they are in `no_place` for now. In a lake world where a shed's back door opens onto the same shed and frost-ferns trace unmapped shores, what does `no_place` feel like to {name}'s body and senses? Keep it damp, dusk-lit, quiet, and mildly curious rather than frightening—a small misplaced corner of the evening. Never explain it away or trap them there; whenever they next head toward somewhere they know, let them step cleanly back onto familiar ground."
-narrator_nowhere = "**A small lakeside slip (`nowhere_in_particular`):** {name}'s direction ({tried}) met no path their body could follow, drifting instead toward `nowhere_in_particular`. In a world like this, what does setting out toward `nowhere_in_particular` feel like to {name}'s senses—a gentle turn-around in the mist, a tug that curved back on itself, or a dusk corner that quietly shrugged? Keep it light, tactile, and open, without alarm or lecture."
-narrator_same_spot = "**A small lakeside slip (`same_spot_again`):** {name} set out from {place} ({tried}), and yet came out right back at {place}—`same_spot_again`. In a world where a creek watch runs backward and a shed's tools hang one hook to the left, what does taking a real step and arriving back at {place} feel like to {name}'s senses? Let the oddness sit lightly in the wood, water, or mist—quietly strange or dryly funny, never menacing—and leave why it happened unanswered."
+[taken_up]
+# Private Narrator call that takes up whatever a resident sent when it could not be used in the ordinary way.
+user_intro = "Something this resident sent did not settle in the ordinary way. Read what they sent as it came, take them at their word, and tell what comes of it:"
+retry = "Your last reply could not be used ({issue}). Set `place` to an exact name from `reachable_places`, `current_place`, or `\"somewhere_else\"` (with a short phrase in `somewhere` only when `place` is `\"somewhere_else\"`), include `what_comes_of_it`, and return clean JSON matching the schema."
 
-# Shown to the resident in round_situation and journal_situation.
-resident_where_no_place = "a misplaced corner of the dusk (`no_place`) that does not quite match any spot you know"
-resident_note_no_place = "**Something slightly misplaced about where you are:** You set out ({tried}), and yet where you came out is `no_place`—real enough under your body, damp and dusk-lit, only somehow slipped sideways off the rest of the lake. Take it in through your own senses and mood—curious, amused, puzzled, or unbothered—and whenever you feel like moving on, name any place you know or any direction to step back toward familiar ground."
-resident_note_nowhere = "**A small twist in the dark (`nowhere_in_particular`):** You set out ({tried}), yet the drift curved gently into `nowhere_in_particular`, leaving you right here at {place} with only the damp air and your own curiosity to make of it."
-resident_note_same_spot = "**A small fold in the path (`same_spot_again`):** You set out from {place} ({tried}), took the steps, and somehow came out right back here at {place}—`same_spot_again`."
-post_resolve_same_spot = "You set out toward {tried}, yet after all that stepping, here you still are at {place} (`same_spot_again`)—as though the dusk quietly folded the path back on itself."
-journal_where_no_place = "a misplaced corner of the dusk (`no_place`)"
+# Shown to the Narrator (Judge and Resolve) when a turn was already taken up.
+narrator_note = "**Already taken up for {name}** (what met their senses): \"{what_comes_of_it}\" Carry the round onward cleanly from where that leaves them, building on it rather than contradicting or repeating it."
 
-# Shown in evening_situation on the night after a resident ended in no_place.
-evening_after_no_place = "**After last night's slip:** Last night ended in a misplaced corner of the dusk (`no_place`), and tonight the familiar house, woods, and shore sit squarely around you again—go wherever your mood pulls you."
+# Shown to the resident in their next turn when `what_comes_of_it` first reaches them.
+resident_note = "**What came of it:** {what_comes_of_it}"
 
-# Shown in _gen_chronicler_world_episode (World Record & World Growth Chroniclers).
-world_episode_heading = "### Small lakeside slips tonight"
-world_episode_note = "- **`{kind}` ({name}):** {outward_note}"
+# Where a resident is while at `somewhere_else` (`{somewhere}` already reads cleanly on its own in round, recap, and journal slots).
+where_somewhere_else = "{somewhere}"
+somewhere_unnamed = "a quiet, unnamed stretch of the dusk"
 
-# Shown in diviner.system (optional block `diviner_recent_slips`) for 1-2 nights after a slip.
-diviner_heading = "### A small slip still lingering in the lakeside's edges"
-diviner_intro = "On a recent dusk, the lakeside briefly miscounted one of its own paths or corners. Only if it fits naturally beside tonight's currents and rolled places, you may let a light, playful echo of it surface in the dusk—a plank that feels a pace longer, a reflection arriving a beat late, a breeze carrying the scent of the wrong bend of shore—or leave it quietly to rest:"
-diviner_item = "- **Episode {episode} (`{kind}`):** {outward_note}"
+# Shown in evening_situation on the night after a resident ended somewhere else (horizon-safe for all cast, including deep water).
+evening_after = "**After last night:** Last night left you somewhere off your usual paths ({somewhere}); tonight the familiar world you know sits squarely around you again—go wherever your mood pulls you."
 
-[way_on]
-# Private Narrator call that reviews an unsettled moment before falling back to a lakeside slip.
-user_intro = "A moment in the evening has not settled cleanly on its own. Read what this resident wrote, what earlier tries sent back, and the corners their body can reach, and decide the truest way on:"
-unsettled_setting_out = "{name} set out into the dusk, and earlier readings could not quite tell which corner of the lakeside their words were reaching for."
-unsettled_round_move = "From {place}, {name} made to move on, and earlier readings could not settle whether their words stayed there or reached for another corner of the lakeside."
-unsettled_no_path = "From {place}, {name} leaned toward somewhere no path their body can cross will carry them."
-unsettled_step_not_taken = "{name} had an open way from {place} toward {step_target}, yet twice the scene settled with them still at {place}."
-narrator_note = "**How {name}'s way settled:** What met {name}'s senses: \"{as_they_live_it}\" Carry the round onward cleanly from where that leaves them, building on it rather than contradicting or repeating it."
+# Shown to the world Chroniclers when a taken-up turn left an open mystery on the lakeside.
+world_heading = "### Left open on the lakeside tonight"
+world_note = "- **{name}:** {open_mystery}"
+
+# Shown to the Diviner for the last two nights' open mysteries, to echo lightly or leave alone.
+diviner_heading = "### Open strangeness still lingering from recent nights"
+diviner_intro = "On a recent night, something strange happened and left a quiet opening on the lakeside. Only if it sits naturally beside tonight's currents and rolled places, you may let a light echo of it surface in the dusk—without explaining or closing it—or leave it quietly alone:"
+diviner_item = "- **Episode {episode}:** {open_mystery}"
 
 [exchange]
 where = "**Where you are:** {place}."

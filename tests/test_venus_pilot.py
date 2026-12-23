@@ -226,12 +226,13 @@ def test_live_pilot_is_blocked_before_opening_the_pilot(tmp_path, monkeypatch):
         pilot.run("saved", "2026-01-01")
 
 
-def test_slips_are_counted_in_the_run_and_status(setup_pilot, monkeypatch, capsys):
+def test_what_was_taken_up_is_counted_in_the_run_and_status(setup_pilot, monkeypatch, capsys):
     _, root = setup_pilot
     stub_steps(monkeypatch, root)
-    slip = {'kind': 'no_place', 'resident': 'cat', 'round': 1}
-    monkeypatch.setattr(pilot.narrator, 'run_episode', lambda **kwargs: {'episode': 1, 'slips': [slip]})
+    taken = {'resident': 'cat', 'round': 1, 'place': 'somewhere_else', 'open_mystery': 'A step too many.'}
+    monkeypatch.setattr(pilot.narrator, 'run_episode', lambda **kwargs: {'episode': 1, 'taken_up': [taken]})
     pilot.run('test', '2026-01-01')
-    assert 'Small lakeside slips: 1 (no_place: cat, round 1)' in capsys.readouterr().out
+    line = '1 (cat, round 1: somewhere_else, left a mystery open)'
+    assert f'Taken up by the Narrator: {line}' in capsys.readouterr().out
     pilot.status('test')
-    assert 'Small lakeside slips in episode 1: 1 (no_place: cat, round 1)' in capsys.readouterr().out
+    assert f'Taken up by the Narrator in episode 1: {line}' in capsys.readouterr().out

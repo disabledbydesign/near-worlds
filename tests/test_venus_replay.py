@@ -314,6 +314,22 @@ def test_openings_cli_dry_run_assembles_first_chooser_on_each_night(openings_pil
     assert tree(sandbox_pilot) == original
 
 
+def test_openings_keep_a_broken_reply_and_take_it_up(openings_pilot, tmp_path, monkeypatch):
+    monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: [[1.0, 0.0]])
+
+    def caller(label, messages, schema):
+        if label.endswith('.opening'):
+            return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
+        assert label.startswith('narrator.taken_up.opening.') and '"what_they_sent": "broken JSON"' in messages[-1]['content']
+        return {'parsed': {'what_they_are_doing': 'Staying.', 'what_comes_of_it': 'You settle.', 'place': 'The Study',
+                           'somewhere': None, 'open_mystery': None}}
+
+    output = tmp_path / 'broken'
+    [row] = replay.openings(openings_pilot, output, [1], samples=1, caller_factory=lambda: caller)['results']
+    assert row['status'] == 'completed'
+    assert (output / 'episode-001/sample-001' / row['calls'][0]['reply']).read_text(encoding='utf-8') == 'broken JSON'
+
+
 def test_openings_records_failed_call_and_continues_with_next_night(openings_pilot, tmp_path, monkeypatch):
     original = tree(openings_pilot)
     monkeypatch.setattr(replay.narrator.vm.OllamaEmbedder, '_call_ollama', lambda *a: [[1.0, 0.0]])
@@ -321,7 +337,7 @@ def test_openings_records_failed_call_and_continues_with_next_night(openings_pil
     def caller(label, messages, schema):
         if label.endswith('.opening'):
             if 'Saved Venus 1.' in messages[-1]['content']:
-                return {'parsed': None, 'raw': {'message': {'content': 'broken JSON'}}}
+                raise RuntimeError('the model stopped answering')
             return {'parsed': {'where_i_go': 'The Study', 'my_opening': 'A quiet room.'}}
         return {'parsed': {'pull': 'Home.', 'fitting_places': ['The Study'], 'reason': 'They stayed.'}}
 
@@ -331,9 +347,9 @@ def test_openings_records_failed_call_and_continues_with_next_night(openings_pil
         (1, 'failed'), (2, 'completed'), (2, 'completed'),
     ]
     failed = report['results'][0]
-    assert 'usable opening intention' in failed['error']
+    assert 'the model stopped answering' in failed['error']
     assert failed['calls'][0]['error'] == failed['error']
-    assert (output / 'episode-001/sample-001' / failed['calls'][0]['reply']).read_text(encoding='utf-8') == 'broken JSON'
+    assert (output / 'episode-001/sample-001' / failed['calls'][0]['reply']).read_text(encoding='utf-8') == ''
     assert 'Failed:' in (output / 'reading.md').read_text(encoding='utf-8')
     assert tree(openings_pilot) == original
 
