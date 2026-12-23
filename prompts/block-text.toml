@@ -664,3 +664,97 @@ telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({t
 # Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
 # output-token cap: sent once, after the reply, before giving up.
 parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."
+
+[chronicler_places]
+# User prompt lead-in and input section headings for chronicler.places (Stage 1).
+# {episode}: episode number.
+user_intro = "Tend what play brought to light in the places visited during Episode {episode}, and return JSON."
+places_heading = "## Places visited tonight"
+places_intro = "Each place opens with its general line, unnumbered bullets of what it already holds, and numbered lines gathered through play under each resident's name. Never revise the unnumbered bullets."
+# Layout labels for additions under a place ({number}, {resident}, {as_met}).
+gathered_heading = "Gathered through play:"
+gathered_entry = "{number}."
+gathered_resident_line = "  {resident}: {as_met}"
+gathered_single = "{number}. {resident}: {as_met}"
+
+world_entries_heading = "## Standing world entries here (read-only)"
+world_entries_intro = "What happened to these places and still lingers—tended separately from what a place is made of, so leave these out of your additions."
+narrator_account_heading = "## The Narrator's outward account tonight"
+narrator_account_intro = "What unfolded in the open; draw only on concrete physical features of a place itself that are not already listed."
+visible_actions_heading = "## What residents visibly did tonight"
+visible_actions_intro = "Use these outward actions to see which resident met which feature, without guessing private thoughts or meanings."
+storyteller_lines_heading = "## Connecting lines from a recent telling"
+storyteller_lines_intro = "Physical details from a recent telling of an earlier night; add only a concrete feature of a place that enriches it and is not already held above."
+
+# Shown under a place when its additions exceed the soft guide ({place}, {count}, {threshold}).
+soft_consolidate_note = "*(Gentle note for {place}: this list now holds {count} additions, above the guide of {threshold}. Nothing is trimmed on its own—where two numbered lines for the same resident belong to one feature, tighten them with `revise` while keeping distinct features apart.)*"
+
+# Retries for chronicler.places.
+retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
+retry_check_failed = "A few details in your last draft did not quite line up with tonight's places:\n{issues}\nAdjust those lines—keeping every detail grounded in what was visited and met—and return clean JSON matching the schema."
+retry_near_duplicate = "Your proposed line for {resident} at {place} (\"{new}\") sits very close to what is already held there (\"{close}\"). Drop this addition if it is the same feature, or use `revise` on its numbered line if tonight genuinely deepened how {resident} met it; leave both `append` and `revise` empty if nothing new belongs."
+retry_unknown_place = "Your line (\"{as_met}\") named \"{place}\", which is not among the places visited tonight ({valid_places}). Choose an exact place name from `## Places visited tonight`, or drop the line and return empty lists if nothing new belongs."
+retry_unknown_resident = "Your line for {place} (\"{as_met}\") named \"{resident}\", who was not at {place} tonight ({valid_residents}). Name only a resident who visibly met that feature at {place} tonight, or drop the line."
+retry_invalid_number = "Under {place}, your `revise` (\"{as_met}\") used number {number}, which does not match any numbered addition there (1–{count}). Use an existing 1-based number under `Gathered through play:`, use `append` for a new feature, or drop the line."
+retry_no_additions_to_revise = "{place} has no numbered additions yet under `Gathered through play:`, so your `revise` (\"{as_met}\") has no line to update. Use `append` if tonight brought a genuinely new feature there, or leave both lists empty."
+
+[narrator_places]
+# Stage 2: two separate blocks for the Narrator—by place and by resident—with explanations tailored to each call.
+
+# ---- By place ----
+judge_places_heading = "## What these places hold"
+# The Judge gets the additions only (storyteller-design-plan §9.10), without the places' starting lines.
+judge_places_intro = "Small details gathered through play in the places where residents stand tonight, each kept under the name of the resident who met it (the places' own lines are left out here). Look to these only to notice when a resident's reach or movement brushes something here that calls for a roll or opens an exchange."
+
+# {place}: exact place name.
+exchange_place_heading = "## What {place} holds"
+exchange_place_intro = "The place's own lines, followed by additions under each resident's name. Stay only with whatever the bodies actually touch or cross in this beat, leaving the rest of the place quiet and keeping each resident's named line theirs unless shared."
+
+resolve_places_heading = "## What each place holds"
+resolve_places_intro = "The starting lines of each place where a resident is—or toward which someone is stepping—followed by additions under each resident's name. Draw only on what a resident's movement or senses actually reach rather than reciting the room, and keep each named line with its resident."
+
+place_gathered_label = "Gathered through play (each line belongs to the resident named):"
+
+# ---- Places changed by recent movement (narrator.resolve) ----
+# {place}: exact destination or approached place name.
+resolve_destination_heading = "### Approaching {place}"
+resolve_destination_intro = "What {place} holds for whoever is stepping toward it or passing through this round; greet their senses with what sits here if their step lands."
+
+
+# ---- By resident (from their own map; used in exchange/parting and resolve, never Judge) ----
+# {place}: exact place name; {name}: resident display name.
+resident_maps_heading = "## Each resident's own map"
+resident_map_heading = "### {place} as {name} knows it"
+exchange_resident_map_intro = "What {name} already knows of {place} from their own map. Keep what reaches {name} inside their own sense of the place, never telling them what something is for the other resident."
+resolve_resident_map_intro = "What {name} already knows of {place} from their own map. Begin {name}'s outcome from what they expect or have found here, letting surprise, learning, or change grow from what actually meets them."
+
+# Wandered places whose real map name must never be revealed to the resident ({name}, {words}).
+resident_map_wandered_heading = "### An unnamed corner as {name} knows it ({words})"
+resident_map_wandered_intro = "{name} wandered here past the edge of their map and knows it only through their own first impressions. Describe what meets them through their senses without revealing its real map name."
+
+# Shown whenever the map holds no notes, which is also true of a resident's own home early on.
+resident_map_empty = "{name} has no separate notes written down for {place} yet, though they may know its corners by heart—it may even be their own home. Let their ease and familiarity here follow who they are and what they have already lived in it."
+
+[diviner_places]
+# Stage 2: additions shown to the Diviner alongside the place descriptions.
+heading = "## Details gathered through play"
+intro = "Small physical features met by particular residents on earlier nights. A happening may brush past one if it fits naturally, remembering that each line carries the resident who met it so."
+place_item = "- **{place}:**"
+# {resident}: resident name; {as_met}: addition line.
+resident_line = "  - {resident}: {as_met}"
+
+[chronicler_resident_places]
+# Stage 2: showing a resident's own Growth Chronicler new or updated place lines copied into their map.
+# {name}: resident display name; {place}: place name; {as_met}: outward place line.
+copied_line_mark = "[newly gathered from tonight's visit — revise in {name}'s own voice or leave as it is]"
+copied_line_cue = "Any line marked below was copied from tonight's outward place record into {name}'s map. Use `known_places.revise` in {name}'s second-person (`you`/`your`) voice if their thoughts or journal gave it a particular feel or meaning, or leave it quietly as it is."
+
+updated_line_heading = "### Place lines updated outwardly tonight"
+updated_line_intro = "These earlier features {name} already holds on their map shifted in tonight's outward record without overwriting {name}'s own notes. Revise {name}'s matching map entry if tonight changed how {name} knows it, or leave their map untouched."
+updated_line_item = "- **{place}:** {as_met}"
+
+[narrator_exchange_rolls]
+# Stage 10: each speaker's own roll results from this round passed into narrator.exchange.
+# {speaker}: speaking resident name; {listener}: listening resident name.
+heading = "### {speaker}'s roll results this round"
+intro = "How {speaker}'s own actions and steadiness turned out this round. Keep {speaker}'s visible movement faithful to what the dice let land—never showing a touch, reach, or steady footing that missed or was jolted sideways—while describing only what {listener} can visibly perceive."

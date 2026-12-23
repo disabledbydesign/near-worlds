@@ -20,6 +20,7 @@ import venus_diviner as diviner
 import venus_dice as vdice
 import venus_narrator as narrator
 import venus_pilot as pilot
+import venus_places as vplaces
 from venus_world_passes import PRESENCE_LABEL
 
 # The Diviner's context size in a live pilot run (venus_pilot.run_diviner).
@@ -108,7 +109,7 @@ def _runs(pilot_dir, episodes):
     return runs
 
 
-CHRONICLE_PASSES = ("world", "resident", "story")
+CHRONICLE_PASSES = ("world", "places", "resident", "story")
 APPLIED = ("applied", "applied_with_contained_failures")
 
 
@@ -172,9 +173,10 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped, *, reuse_pilot=F
             "resident": ("chronicler-record-resident-", "chronicler-resident-", "chronicler-growth-resident-",
                          "chronicler-consolidate-"),
             "world": ("chronicler-record-world-", "chronicler-growth-world-"),
+            "places": ("chronicler-places-",),
             "story": ("chronicler-story-", "storyteller-"),
         }
-        failure_prefixes = {"world": "world_", "resident": "resident_", "story": "story"}
+        failure_prefixes = {"world": "world_", "places": "places", "resident": "resident_", "story": "story"}
         for group in skipped:
             result[group] = {
                 "summary": summary,
@@ -204,7 +206,7 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped, *, reuse_pilot=F
                               if item["root"] == "worldbuilding"]
             written_resident_states = [Path(item["rel_path"]) for item in manifest["files"]
                                        if item["root"] == "story" and item["rel_path"].startswith("state/")
-                                       and item["rel_path"] not in ("state/ledger.json", "state/world.md")]
+                                       and item["rel_path"] not in ("state/ledger.json", "state/world.md", vplaces.STATE_PATH)]
             if any(p.parent != Path("characters") or p.suffix != ".toml" for p in written_sheets):
                 raise ValueError("Saved archive contains unexplained worldbuilding changes")
             if any(p.parent != Path("state") or p.suffix != ".md" for p in written_resident_states):
@@ -253,7 +255,7 @@ def chronicle(pilot_dir, out_dir, episodes, *, dry_run, caller_factory, settings
     runs = _runs(pilot_dir, episodes)
     passes = tuple(passes)
     if (not passes or not set(passes).issubset(CHRONICLE_PASSES) or len(set(passes)) != len(passes)):
-        raise ValueError("Passes must be a nonempty selection from world, resident, story, without duplicates")
+        raise ValueError("Passes must be a nonempty selection from world, places, resident, story, without duplicates")
     passes = [group for group in CHRONICLE_PASSES if group in passes]
     skipped = [group for group in CHRONICLE_PASSES if group not in passes]
     if reuse is not None and reuse_pilot:
@@ -1211,7 +1213,7 @@ def main(argv=None):
     p.add_argument('--episodes', type=_episode_range)
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--passes', nargs='+', metavar='PASS', default=CHRONICLE_PASSES,
-                   help='world (both passes), resident (including consolidation), and/or story; default all')
+                   help='world (both passes), places, resident (including consolidation), and/or story; default all')
     reuse_source = p.add_mutually_exclusive_group()
     reuse_source.add_argument('--reuse', metavar='NAME', help='applied replay folder in private/replays for skipped passes')
     reuse_source.add_argument('--reuse-pilot', action='store_true', help='use the source pilot for skipped passes')

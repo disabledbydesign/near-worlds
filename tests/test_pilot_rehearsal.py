@@ -103,6 +103,9 @@ def sensing_updates(user, updates_schema):
     return updates
 
 
+MET = "A loose nail head catches the pads of a paw."
+
+
 class RehearsalModel:
     def __init__(self):
         self.calls = defaultdict(lambda: defaultdict(list))
@@ -270,6 +273,9 @@ class RehearsalModel:
                      {"id": "note-001", "experiences_append": evidence(
                          "You waited by the sill." if n == 2 else "The Octopus waited by the sill beside you.")})]
             return ("growth.cat" if cat else "growth.resident") + (".verify" if verify else ""), reply
+        if user.startswith("Tend what play brought to light in the places visited"):
+            return "places", {"append": [{"place": self.positions["cat"], "resident": "The Cat", "as_met": MET}] if n == 1 else [],
+                              "revise": []}
         pytest.fail(f"Unexpected model call with fields {list(props)} and user message {user[:160]!r}")
 
 
@@ -482,6 +488,10 @@ def test_three_night_pilot_rehearsal(tmp_path, monkeypatch, capsys):
     assert set().union(*(set(ep["active_residents"]) for ep in episodes)) == HOUSEMATES | SUPPORTING
     assert len(inputs[2]["world.presence"]) == len(inputs[3]["world.presence"]) == 1
     assert "Totals: Diviner 0, Narrator 0 candidates (3 episodes)" in capsys.readouterr().out
+    # What night 1 added to a place reaches night 2's Diviner, and the Cat's own prompts but nobody else's.
+    assert MET not in json.dumps(inputs[1]["diviner"]) and MET in json.dumps(inputs[2]["diviner"])
+    for resident in HOUSEMATES:
+        assert (MET in json.dumps(inputs[2][f"journal.{resident}"])) == (resident == "cat")
     assert_prompt_handoffs(inputs, ledgers)
     assert_ledger_handoffs(ledgers, episodes, summaries)
 

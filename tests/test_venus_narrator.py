@@ -179,7 +179,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                         {"resident": "cat", "applies": ["being startled (you startle easily)"], "touched": "being startled", "what": "sudden glass tap"}
                     ] if label.endswith(".r1") else [],
                     "exchanges": exchanges,
-                    "contests": [],
+                    "contests": [{"a": "octopus", "a_stat": "nimbleness", "b": "inkblob", "b_stat": "nimbleness",
+                                  "what": "reaching the sill first"}] if exchanges else [],
                     "keen_on": [],
                 },
                 "raw": {},
@@ -314,6 +315,21 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     assert marks["condition-cat-carried-01"] is True
     assert marks["condition-cat-002-01-01"] is None
     assert "Never list any condition marked `\"carried_from_earlier_episode\": true`" in resolve_r2
+    # Each speaker's own dice reach the beat they speak in, as resolve reads them, and nobody else's do.
+    resolve_rolls = prompts_by_label["narrator.resolve.r1"].split("### Exact dice outcomes rolled by code\n")[1].split("\n\n")[0].splitlines()
+    rolled = [line for line in resolve_rolls if "no roll needed" not in line]
+    cat_rolls, contest = [line for line in rolled if "contest (" not in line], [line for line in rolled if "contest (" in line]
+    assert len(cat_rolls) == 2 and len(contest) == 1
+    cast_names = {r: ep["residents"][r]["name"] for r in ep["active_residents"]}
+    for beat in ep["rounds"][0]["exchanges"][0]["beats"]:
+        prompt = prompts_by_label[f"narrator.exchange.ex1.b{beat['beat']}"]
+        expected = cat_rolls if beat["speaker"] == "cat" else contest
+        assert [line for line in rolled if line in prompt] == expected
+        assert f"### {cast_names[beat['speaker']]}'s roll results this round" in prompt
+        assert "## What The Study holds" in prompt and "\n\n" + expected[0] in prompt
+    for rnd in (1, 2):
+        assert "## What each place holds" in prompts_by_label[f"narrator.resolve.r{rnd}"]
+        assert "## What these places hold" not in prompts_by_label[f"narrator.judge.r{rnd}"]
     exchange_prompt = prompts_by_label["octopus.exchange.ex1.b1"]
     assert ("close movement from" in exchange_prompt) == (holding_outcome == "reaction")  # [holding] exchange_reaction
     _, characters = vctx.load_characters(worldbuilding)

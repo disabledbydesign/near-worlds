@@ -23,6 +23,8 @@ import venus_night as vn  # noqa: E402
 def _with_continuity(caller):
     """Adapt legacy scenario content to the resident growth contract."""
     def wrapped(label, messages, schema):
+        if label == "chronicler.places":
+            return {"parsed": {"append": [], "revise": []}, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.record.world"):
             return {"parsed": {"world_entries": {"append": [], "revise": [], "revive": [], "fade": []},
                                "set_aside": [], "lookup_episodes": [], "withdraw_staged_changes": []}, "raw": {}, "seconds": 0.1}

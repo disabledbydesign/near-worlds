@@ -320,6 +320,10 @@ def test_a_journey_passes_through_each_place_and_ends_on_arrival(tmp_path, monke
         assert "just one stretch farther ahead" in prompts[f"octopus.round{n}"]
         assert "The Grotto" not in prompts[f"octopus.round{n}"]
     assert "Heading toward: The Deep" in prompts["octopus.round3"]
+    # On its own side the Narrator reads the unknown place by the octopus's words, stepping there and once in it.
+    for n in (3, 4):
+        own = prompts[f"narrator.resolve.r{n}"].split("## Each resident's own map\n")[1].split("\n## ")[0]
+        assert "An unnamed corner as the Octopus knows it (The Deep)" in own and "The Grotto" not in own
     assert not any(".missed_move." in c for c in calls)
 
 

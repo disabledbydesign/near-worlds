@@ -156,6 +156,14 @@ def diviner_settings() -> dict:
     return settings
 
 
+def place_details_settings() -> dict:
+    """Merged [place_details] config: what play adds to a place."""
+    settings = {"near_duplicate_check": False, **_merged_section("place_details")}
+    if not isinstance(settings["near_duplicate_check"], bool):
+        raise ValueError("[place_details].near_duplicate_check must be true or false")
+    return settings
+
+
 PHENOMENON_FADE_ENV = "VENUS_PHENOMENON_FADE"
 
 

@@ -471,6 +471,7 @@ def translate_parting_gesture(
         "learned_ways": learned_ways,
         "speaker_action": gesture,
         "parting": True,
+        "place_view": {"call": "exchange", "here": {leaver: place, watcher: place}},
         **({"place": place} if place else {}),
     }
     prompt = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids,
@@ -1262,6 +1263,13 @@ def run_episode(
             st.setdefault("wandered_places", []).append(
                 {"place": entry["place"], "canonical_place": entry["canonical_place"], "id": entry["id"]})
 
+    def own_words(mv: dict[str, Any], *, arrived: bool) -> str | None:
+        """What a resident calls a place its map does not hold: its words for where it is heading, or, for the
+        place it is already in, for the journey that brought it there. The Narrator reads these, not the real name."""
+        journey = mv.get("journey_before") or {}
+        return (mv["tried"] if mv.get("navigation") and not arrived
+                else journey.get("words") or journey.get("destination_label"))
+
     from_elsewhere: list[dict[str, Any]] = []
 
     def something_from_elsewhere(res_id: str, round_num: int, *, alone: bool) -> dict | None:
@@ -1905,6 +1913,7 @@ def run_episode(
                 }
                 for r in active_ids
             },
+            "place_view": {"call": "judge", "here": {r: resident_state[r]["place"] for r in active_ids}},
         }
         judge_p = vctx.assemble_context("narrator.judge", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=judge_data)
         judge_messages = [narrator_base_msg, {"role": "user", "content": judge_p.verbatim.strip()}]
@@ -1927,6 +1936,7 @@ def run_episode(
 
         # 2d. Code rolls ALL requested dice
         roll_lines: list[str] = []
+        own_rolls: dict[str, list[str]] = {}  # each resident's results, for the exchange beats they speak in
         holding_results: list[dict] = []
         action_outcomes: dict[str, list[str]] = {}
 
@@ -1944,6 +1954,7 @@ def run_episode(
             r = dice.attempt(r_id, aj["stat"], aj["difficulty"], applies=applies, conditions=conds, toward=toward, what=aj.get("what", ""))
             action_outcomes.setdefault(r_id, []).append(r.outcome)
             roll_lines.append(format_roll_for_narrator(r))
+            own_rolls.setdefault(r_id, []).append(roll_lines[-1])
 
         for hc in judgments.get("holding_checks") or []:
             r_id = hc["resident"]
@@ -1952,6 +1963,7 @@ def run_episode(
             applies = filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds)
             r = dice.hold(r_id, applies=applies, conditions=conds, what=hc.get("what", ""))
             roll_lines.append(format_roll_for_narrator(r) + f" [touched: {hc.get('touched', '')}]")
+            own_rolls.setdefault(r_id, []).append(roll_lines[-1])
             holding_results.append({"resident": r_id, "touched": hc.get("touched", "their nerve"), "outcome": r.outcome})
 
         for ct in judgments.get("contests") or []:
@@ -1964,6 +1976,8 @@ def run_episode(
                 what=ct.get("what", ""),
             )
             roll_lines.append(f"contest ({a_id} vs {b_id}): {ct.get('what', '')} -> **{cres['outcome']}** (gap {cres['gap']})")
+            for party in (a_id, b_id):
+                own_rolls.setdefault(party, []).append(roll_lines[-1])
 
         # 2e. Piece 4 — Exchanges sub-loop (2+ participants, or group inquiry around a shared focus)
         exchange_summaries: list[str] = []
@@ -2049,6 +2063,9 @@ def run_episode(
                     "learned_ways": learned_ways,
                     "roll_summary": comm_summary,
                     "speaker_action": speaker_action,
+                    "speaker_rolls": own_rolls.get(speaker, []),
+                    "place_view": {"call": "exchange", "here": {speaker: ex_place, listener: ex_place},
+                                   "here_words": {r: own_words(movements[r], arrived=True) for r in (speaker, listener)}},
                 }
                 med_p = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=ex_med_data)
                 med_res = caller(
@@ -2214,6 +2231,10 @@ def run_episode(
             "happening_turns": happening_turns,
             "happening_turn_effects": happening_effects,
             "scene_world_entries": scene_world_entries,
+            "place_view": {"call": "resolve", "here": scene_places,
+                           "toward": {r: movements[r].get("step_target") for r in active_ids},
+                           "here_words": {r: own_words(movements[r], arrived=True) for r in active_ids},
+                           "toward_words": {r: own_words(movements[r], arrived=False) for r in active_ids}},
         }
         res_p = vctx.assemble_context("narrator.resolve", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=resolve_data)
         resolve_messages = [narrator_base_msg, {"role": "user", "content": res_p.verbatim.strip()}]

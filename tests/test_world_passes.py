@@ -51,6 +51,8 @@ def resident_and_story_reply(label: str) -> dict:
                 "lookup_episodes": [], "lookup_map_history": []}
     if label.startswith("chronicler.story"):
         return {"episode_story": "Mist lay over the dock."}
+    if label == "chronicler.places":
+        return {"append": [], "revise": []}
     raise AssertionError(f"Unexpected call: {label}")
 
 

@@ -74,6 +74,7 @@ import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_failure_dossier as vdossier  # noqa: E402
 import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_places as vplaces  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_reply_parts as vparts  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
@@ -1618,13 +1619,21 @@ def wandered_map_view(numbered_map: list[dict[str, Any]], *, mark: str) -> list[
 
 
 def numbered_map_text(numbered_map: list[dict[str, Any]], *, block_text: dict, name: str,
-                      evidence_ctx: dict) -> str:
+                      evidence_ctx: dict, copied: list[str] = ()) -> str:
     """The growth Chronicler's numbered known_places as it reads them: the wandered cue above the list
-    when any entry is newly wandered, then the list with each such entry marked and no private link."""
+    when any entry is newly wandered, then the list with each such entry marked and no private link.
+    Lines code copied in tonight (`copied`, their item ids) get a cue and a mark the same way."""
     labels = block_text["chronicler"]
+    details = block_text["chronicler_resident_places"]
+    if copied:
+        mark = details["copied_line_mark"].replace("{name}", name)
+        numbered_map = [{**place, "knowledge": [{**item, "newly_gathered": mark} if item.get("id") in copied else item
+                                                for item in place.get("knowledge") or []]} for place in numbered_map]
     view = wandered_map_view(numbered_map, mark=labels["wandered_place_mark"].replace("{name}", name))
     cue = (labels["wandered_place_cue"].replace("{name}", name) + "\n"
            if any(vrmap.is_newly_wandered(place) for place in numbered_map) else "")
+    if copied:
+        cue += details["copied_line_cue"].replace("{name}", name) + "\n"
     return cue + json.dumps(vctx.compact_chronicler_evidence(evidence_ctx, view), ensure_ascii=False, indent=1)
 
 
@@ -1647,6 +1656,7 @@ def validate_and_prepare_updates(
     linger_places: set[str] | None = None,
     place_map: dict | None = None,
     force_render: set[str] | None = None,
+    code_map_history: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Run deterministic two-tier rule checks and produce validated state, TOMLs, ledger, and diffs."""
     episode_num = int(ep["episode"])
@@ -1781,6 +1791,7 @@ def validate_and_prepare_updates(
             world_tbl["known_places"] = updated_map
             map_changes.extend(vrmap.dedupe_spatial_relationships(updated_map))
             map_history = res_led.setdefault("map_history", [])
+            vrmap.add_history(map_history, (code_map_history or {}).get(res_id) or [])
             known_ids = {h.get("id") for h in map_history}
             for place in current_map:
                 baseline = vrmap.history_baseline(place)
@@ -2217,6 +2228,8 @@ def _apply_to_world(
         ("story", "state/world.md", prepared["world_md"]),
         ("story", "state/ledger.json", json.dumps(prepared["next_ledger"], ensure_ascii=False, indent=1) + "\n"),
     ]
+    if prepared.get("place_details"):
+        targets.append(("story", vplaces.STATE_PATH, prepared["place_details"]))
     for res_id, md_text in sorted(prepared["resident_states_md"].items()):
         targets.append(("story", f"state/{res_id}.md", md_text))
     for res_id, toml_text in sorted(prepared["rendered_char_tomls"].items()):
@@ -2382,6 +2395,7 @@ def _call_with_one_retry(
     schema: dict[str, Any],
     quick_check: Callable[[dict[str, Any]], list[str]],
     attempts: list[dict[str, Any]] | None = None,
+    retry_section: str = "chronicler",
 ) -> tuple[dict[str, Any] | None, float, list[str]]:
     """Call the model, retrying at most once if JSON parsing or a quick structural/privacy check fails.
 
@@ -2411,7 +2425,7 @@ def _call_with_one_retry(
             log(attempt, messages, None, str(exc), last_errors)
             if attempt == 1:
                 messages = list(base_messages) + [
-                    {"role": "user", "content": vctx.load_block_text()["chronicler"]["retry_parse_failed"].format(exc=exc)}
+                    {"role": "user", "content": vctx.load_block_text()[retry_section]["retry_parse_failed"].format(exc=exc)}
                 ]
                 continue
             return None, round(total_sec, 1), last_errors
@@ -2430,7 +2444,7 @@ def _call_with_one_retry(
                 retry_reply = {key: value for key, value in parsed.items() if key != "set_aside"}
             messages = list(base_messages) + [
                 {"role": "assistant", "content": json.dumps(retry_reply, ensure_ascii=False)},
-                {"role": "user", "content": vctx.load_block_text()["chronicler"]["retry_check_failed"].format(
+                {"role": "user", "content": vctx.load_block_text()[retry_section]["retry_check_failed"].format(
                     issues="- " + "\n- ".join(errs))},
             ]
     return parsed if isinstance(locals().get("parsed"), dict) else None, round(total_sec, 1), last_errors
@@ -3034,7 +3048,8 @@ def run_chronicler(
     active_ids = list(ep.get("active_residents") or [])
     episode_num = int(ep["episode"])
     reuse = reuse or {}
-    reused_residents, reused_world, reused_story = (reuse.get(group) for group in ("resident", "world", "story"))
+    reused_residents, reused_world, reused_story, reused_places = (
+        reuse.get(group) for group in ("resident", "world", "story", "places"))
     write_story = reused_story is None and not ep.get("no_residents")
     resident_ids = active_ids if reused_residents is None else ()
     for saved in reuse.values():
@@ -3044,6 +3059,23 @@ def run_chronicler(
     # ---- Assemble prompts for every active resident + world ----
     resident_slices: dict[str, dict[str, Any]] = {}
     resident_prompts: dict[str, vctx.AssembledPrompt] = {}
+
+    def _resident_prompt(res_id: str) -> None:
+        scope = ((prior_ledger.get("continuity") or {}).get("residents") or {}).get(res_id) or {}
+        p = vctx.assemble_context(
+            "chronicler.resident",
+            worldbuilding=wb,
+            story_dir=sdir,
+            resident_id=res_id,
+            characters_override=characters,
+            chronicler_data={**resident_slices[res_id], "growth_history": scope.get("growth_history") or []},
+            perspective_mode=perspective_mode,
+            topside_cues=topside_cues,
+        )
+        resident_prompts[res_id] = p
+        _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt.md", p.render_annotated(base_dir=chron_dir))
+        _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt-verbatim.txt", p.verbatim)
+
     for res_id in resident_ids:
         r_slice = build_resident_chronicler_slice(ep, res_id, characters, cast, prior_ledger, valid_places=valid_places)
         if res_id == "anglerfish":
@@ -3054,19 +3086,7 @@ def run_chronicler(
                       if isinstance(other, str) and other in characters and other != res_id}
         r_slice["eligible_relationship_targets"] = sorted(set(r_slice["eligible_relationship_targets"]) | remembered)
         resident_slices[res_id] = r_slice
-        p = vctx.assemble_context(
-            "chronicler.resident",
-            worldbuilding=wb,
-            story_dir=sdir,
-            resident_id=res_id,
-            characters_override=characters,
-            chronicler_data={**r_slice, "growth_history": old_scope.get("growth_history") or []},
-            perspective_mode=perspective_mode,
-            topside_cues=topside_cues,
-        )
-        resident_prompts[res_id] = p
-        _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt.md", p.render_annotated(base_dir=chron_dir))
-        _atomic_write_text(chron_dir / f"chronicler-resident-{res_id}-prompt-verbatim.txt", p.verbatim)
+        _resident_prompt(res_id)
 
     if reused_world is None:
         world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger, places=places_data)
@@ -3079,6 +3099,31 @@ def run_chronicler(
                                          chronicler_data=world_context, perspective_mode=perspective_mode)
             for label in (vworld.RECORD_LABEL, vworld.GROWTH_LABEL)
         }
+
+    check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
+    place_details = vplaces.load(sdir)
+    names = {rid: cast[rid]["name"] if rid in cast else rid for rid in characters}
+    opening_places = _opening_places(ep)
+    visited, round_starts = vplaces.night_places(ep, opening_places, valid_places)
+    places_data_tonight = None
+    if reused_places is None and visited:
+        outward = world_slice if reused_world is None else build_world_chronicler_slice(
+            ep, div, cast, valid_places, prior_ledger, places=places_data)
+        places_data_tonight = {
+            "visited": visited, "place_details": place_details, "names": names,
+            "account": vplaces.outward_account(outward["round_summaries"]),
+            "actions": vplaces.visible_actions(ep, round_starts, names),
+        }
+
+    def _places_prompt(entries: list[dict[str, Any]]) -> vctx.AssembledPrompt:
+        prose = render_world_entries_prose(
+            entries, places_data, audience="narrator", active_places=visited, resident_names=names,
+            resident_places={rid: ep["residents"][rid].get("ending_place") or opening_places[rid] for rid in opening_places})
+        prompt = vctx.assemble_context(vplaces.LABEL, worldbuilding=wb, story_dir=sdir, characters_override=characters,
+                                       chronicler_data={**places_data_tonight, "world_entries": prose},
+                                       perspective_mode=perspective_mode)
+        _atomic_write_text(chron_dir / f"{vplaces.STEM}-prompt.md", prompt.render_annotated(base_dir=chron_dir))
+        return prompt
 
     if write_story:
         story_slice = build_story_chronicler_slice(ep, div, cast, valid_places)
@@ -3109,7 +3154,6 @@ def run_chronicler(
                                "episodes": prior_world_episodes + [{
                                    "id": ep_id, "episode": episode_num, "text": world_history_digest(world_details, block_text),
                                    "details": world_details, "perspective_mode": perspective_mode}]}
-        check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
         if check_entry_meaning and not dry_run:
             embedding_cfg = config.embedding_settings()
             entry_embedder = vm.OllamaEmbedder(model=embedding_cfg["model"], url=embedding_cfg["url"], num_gpu=0)
@@ -3130,14 +3174,24 @@ def run_chronicler(
     record_resident_job = (role_dir / "chronicler-record-resident.md").read_text(encoding="utf-8")
     growth_resident_job = (role_dir / "chronicler-growth-resident.md").read_text(encoding="utf-8")
     record_prompts = {}
-    for res_id in resident_ids:
+
+    def _record_prompt(res_id: str) -> None:
         name = cast[res_id]["name"]
         job = _format_resident_record_job(record_resident_job, name)
         record_prompts[res_id] = (_resident_record_prompt(resident_prompts[res_id], job, resident_slices[res_id].get("journal") or {})
                                   + "\n\n" + _resident_episode_context(resident_slices[res_id]))
         _atomic_write_text(chron_dir / f"chronicler-record-resident-{res_id}-prompt.txt", record_prompts[res_id] + _history_prompt(continuity["residents"].get(res_id) or {}, episode_num, journals_only=True))
+
+    for res_id in resident_ids:
+        _record_prompt(res_id)
     if dry_run:
         world_prompt_chars = world_passes.write_inputs(chron_dir) if reused_world is None else {}
+        places_prompt_chars = 0
+        if places_data_tonight is not None:
+            # Before the world passes have run, the entries are the ones standing as the night began.
+            places_prompt = _places_prompt((prior_ledger.get("world_state") or {}).get("world_entries") or [])
+            _atomic_write_text(chron_dir / f"{vplaces.STEM}-prompt.txt", places_prompt.verbatim)
+            places_prompt_chars = len(places_prompt.verbatim)
         if verbose:
             print(f"Chronicler dry-run ready for Episode {episode_num} -> {chron_dir}")
             for res_id, p in resident_prompts.items():
@@ -3151,6 +3205,7 @@ def run_chronicler(
             "episode": episode_num,
             "resident_prompt_chars": {r: len(p.verbatim) for r, p in resident_prompts.items()},
             "world_prompt_chars": world_prompt_chars,
+            "places_prompt_chars": places_prompt_chars,
             "story_prompt_chars": len(story_prompt.verbatim) if write_story else 0,
         }
 
@@ -3159,7 +3214,6 @@ def run_chronicler(
         mode_tag = "APPLY -> world/" if apply else "REHEARSAL (world/ untouched)"
         print(f"=== Chronicler · Episode {episode_num} · {mode_tag} ===")
 
-    # ---- Step A: Per-Resident Chronicler calls ----
     resident_replies: dict[str, dict[str, Any]] = {}
     set_aside: dict[str, Any] = {"world_record": [], "world_growth": [], "resident_growth": {}}
     call_timings: dict[str, float] = {}
@@ -3178,10 +3232,121 @@ def run_chronicler(
         _dossier(stem, exc, "Held. This failure is structural (not only an invalid reply), so nothing from this episode "
                             "was applied: no world, resident or story changes, and the ledger is unchanged.")
 
-    # First pass: the world and each active resident record their own history.
+    # ---- Step A: the two world passes (record, then growth); held unless both confirm ----
+    if reused_world is None:
+        world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
+                                     max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
+        world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
+        set_aside["world_record"] = world_record_reply.pop("set_aside", [])
+        if world_reply is not None:
+            set_aside["world_growth"] = world_reply.pop("set_aside", [])
+        world_diagnostics = {
+            "world_entry_checks": world_run["entry_diagnostics"],
+            "world_code_fades": {
+                "phenomenon_fade_after_unseen": world_run["phenomenon_fade_after_unseen"],
+                "fades": world_run["code_fades"],
+                **({"skipped_live": world_passes.skipped_live_fades} if world_passes.skipped_live_fades else {}),
+            },
+        }
+        call_timings.update(world_run["timings"])
+        for number, (issues, attempts, dropped) in enumerate(world_run.get("growth_partial") or [], 1):
+            contained_failures.extend(_partly_contained(
+                chron_dir, vworld.GROWTH_LABEL.replace(".", "-"), number, label=vworld.GROWTH_LABEL, scope="world_growth",
+                extra={}, episode=episode_num, issues=issues, attempts=attempts, dropped=dropped, block_text=block_text,
+                extra_files=[f"{vworld.GROWTH_LABEL.replace('.', '-')}-calls.json",
+                             f"{vworld.GROWTH_LABEL.replace('.', '-')}-schema.json"]))
+        if world_run.get("growth_failure"):
+            failure = world_run["growth_failure"]
+            contained_failures.append({"label": failure["label"], "scope": "world_growth", "kind": failure["kind"],
+                                       "dropped": failure["dropped"], "errors": failure["errors"], "dossier": failure["dossier"]})
+            world_reply = world_passes.empty_growth()
+            # With Pass 2 dropped, an active Anglerfish's fresh journal signal still reaches the Diviner.
+            ang_signal = ((ep["residents"].get("anglerfish") or {}).get("journal") or {}).get("deep_signal") if "anglerfish" in active_ids else None
+            if isinstance(ang_signal, str) and ang_signal.strip():
+                world_reply["deep_signal_update"]["active_signal_for_diviner"] = ang_signal.strip()
+            if verbose:
+                print(f"  [World] {failure['label']:24} CONTAINED FAILURE: Pass 2 changes dropped")
+        if verbose:
+            if warning := world_run["entry_diagnostics"]["presence"].get("warning"):
+                print(f"  [World] {warning}")
+            for label, sec in world_run["timings"].items():
+                print(f"  [World] {label:24} ({sec}s)")
+    else:
+        world_record_reply = reused_world["summary"]["world_record_reply"]
+        world_reply = reused_world["summary"]["world_reply"]
+        archived_set_aside = reused_world["summary"].get("set_aside", {})
+        for role in ("world_record", "world_growth"):
+            set_aside[role] = archived_set_aside.get(role, [])
+        world_diagnostics = {key: reused_world["summary"][key]
+                             for key in ("world_entry_checks", "world_code_fades")
+                             if key in reused_world["summary"]}
+    # ---- Step A2: what tonight's play adds to the places visited (tools/venus_places.py) ----
+    slugs = {name: rid for rid, name in names.items()}
+    places_reply = reused_places["summary"].get("places_reply") if reused_places is not None else None
+    places_checks: list[dict] = []
+    if places_data_tonight is not None:
+        if reused_world is None:
+            standing = apply_code_fades(world_passes.entries_after(world_record_reply), world_run["code_fades"], ep_id)
+        else:
+            standing = reused_world["ledger"]["world_state"].get("world_entries") or []
+        places_prompt = _places_prompt(standing)
+        _atomic_write_text(chron_dir / f"{vplaces.STEM}-prompt.txt", places_prompt.verbatim)
+        visited = places_data_tonight["visited"]
+        check_ctx = {"block_text": block_text, "block_text_used": set()}
+        closeness = None
+        if config.place_details_settings()["near_duplicate_check"] and check_entry_meaning:
+            embedding_cfg = config.embedding_settings()
+            closeness = vplaces.NearDuplicateLines(
+                place_details, vctx.seed_place_descriptions(seed_text), slugs, check_ctx,
+                vm.OllamaEmbedder(model=embedding_cfg["model"], url=embedding_cfg["url"], num_gpu=0))
+        places_attempts: list[dict[str, Any]] = []
+        places_reply, sec, errors = _call_with_one_retry(
+            caller, vplaces.LABEL,
+            [{"role": "system", "content": places_prompt.verbatim.strip()},
+             {"role": "user", "content": block_text["chronicler_places"]["user_intro"].format(episode=episode_num)}],
+            vplaces.reply_schema(visited, place_details, names),
+            lambda reply: (vplaces.check_reply(reply, visited, place_details, names, check_ctx, _check_story_dates)
+                           or (closeness.check(reply, first=not places_attempts) if closeness else [])),
+            attempts=places_attempts, retry_section="chronicler_places")
+        call_timings[vplaces.LABEL] = sec
+        places_checks = closeness.report if closeness else []
+        if errors and closeness and closeness.asked_about:
+            # The first reply was sound and only asked about closeness: keep it over an unusable second one.
+            places_reply, errors = closeness.asked_about, []
+        if errors:
+            places_reply = None
+            path = _dossier(vplaces.STEM, CallFailure(errors[0], label=vplaces.LABEL, kind="invalid", contained=True,
+                                                      errors=errors, attempts=places_attempts),
+                            "Contained. What tonight added to the places visited was dropped: place-details.json is "
+                            "unchanged. The world passes, the residents and the story ran as usual.")
+            contained_failures.append({"label": vplaces.LABEL, "scope": "places", "kind": "invalid",
+                                       "dropped": "tonight's place details", "errors": errors, "dossier": path.name})
+        else:
+            _write_json(chron_dir / f"{vplaces.STEM}-reply.json", places_reply)
+        if verbose:
+            print(f"  [Places] {vplaces.LABEL:24} " + ("CONTAINED FAILURE: place details unchanged" if errors else f"({sec}s)"))
+    place_lines: list[dict[str, Any]] = []
+    if places_reply:
+        place_details, place_lines = vplaces.apply_reply(
+            place_details, places_reply, episode=episode_num, slugs=slugs,
+            sources=["narrator_account", "visible_actions"])
+    # Each resident's own Chronicler reads their map with tonight's new lines already on it.
+    gathered: dict[str, dict[str, Any]] = {}
+    if reused_residents is None:
+        gathered = vplaces.copy_to_maps(
+            characters, place_details, place_lines, residents=active_ids,
+            for_resident=lambda rid, text: vreach.withhold_topside(text, topside_cues) if rid == "anglerfish" else text)
+        for res_id in resident_ids:
+            if gathered.get(res_id, {}).get("items"):
+                _resident_prompt(res_id)
+                _record_prompt(res_id)
+
+    # ---- Step B: Per-Resident Chronicler calls ----
+    # First pass: each active resident records their own history.
     record_replies = {}
     dropped_records: set[str] = set()
-    resident_soft_adjustments: list[str] = []
+    resident_soft_adjustments: list[str] = [f"{rid}: place line not copied to their map ({reason})"
+                                            for rid, gained in gathered.items() for reason in gained["not_copied"]]
     resident_note_extension_flags = {}
     for res_id in resident_ids:
         scope = continuity["residents"].get(res_id) or {"episodes": [], "arc": []}
@@ -3262,6 +3427,7 @@ def run_chronicler(
         growth_prompt += "\n\n## Quiet notes linked to recalled episodes\n" + json.dumps(recall_previews, ensure_ascii=False, indent=1)
         resident_map = vrmap.entries(characters[res_id], res_id)
         map_history = copy.deepcopy(((prior_ledger.get("residents") or {}).get(res_id) or {}).get("map_history") or [])
+        vrmap.add_history(map_history, gathered.get(res_id, {}).get("history") or [])
         history_ids = {h.get("id") for h in map_history}
         for place in resident_map:
             if place.get("id") not in history_ids:
@@ -3278,7 +3444,11 @@ def run_chronicler(
                     item[key + "_consolidation_note"] = "Above the soft guide; weave genuinely overlapping entries when helpful. Nothing is cut automatically."
             numbered_map.append(item)
         growth_prompt += "\n\n## Your resident's numbered known_places (with history IDs)\n" + numbered_map_text(
-            numbered_map, block_text=block_text, name=vctx.display_name(cast[res_id]["name"]), evidence_ctx=evidence_ctx)
+            numbered_map, block_text=block_text, name=vctx.display_name(cast[res_id]["name"]), evidence_ctx=evidence_ctx,
+            copied=gathered.get(res_id, {}).get("tonight", ()))
+        if updated := vplaces.updated_lines_text(evidence_ctx, gathered.get(res_id, {}).get("updated"),
+                                                 vctx.display_name(cast[res_id]["name"])):
+            growth_prompt += "\n\n" + updated
         if len(numbered_map) > 15:
             growth_prompt += "\nThe place list is above its soft guide; combine genuinely overlapping places when helpful. Nothing is cut automatically."
         visible_ids = [r["id"] for r in recent_history(continuity["residents"][res_id].get("episodes") or [], limit=_recent_window())]
@@ -3396,54 +3566,6 @@ def run_chronicler(
             partly = " PARTLY CONTAINED: only the listed parts dropped" if parsed is not None and opts["contained_parts"] else ""
             print(f"  [Resident Chronicler] {cast[res_id]['name']:14} " + (f"({sec}s){partly}" if parsed is not None else "CONTAINED FAILURE: growth changes dropped"))
 
-    # ---- Step B: the two world passes (record, then growth); held unless both confirm ----
-    if reused_world is None:
-        world_run = world_passes.run(caller=caller, chron_dir=chron_dir, call_with_retry=_call_with_one_retry,
-                                     max_verifications=config.continuity_settings().get("growth_verification_calls", 3))
-        world_record_reply, world_reply = world_run["record_reply"], world_run["growth_reply"]
-        set_aside["world_record"] = world_record_reply.pop("set_aside", [])
-        if world_reply is not None:
-            set_aside["world_growth"] = world_reply.pop("set_aside", [])
-        world_diagnostics = {
-            "world_entry_checks": world_run["entry_diagnostics"],
-            "world_code_fades": {
-                "phenomenon_fade_after_unseen": world_run["phenomenon_fade_after_unseen"],
-                "fades": world_run["code_fades"],
-                **({"skipped_live": world_passes.skipped_live_fades} if world_passes.skipped_live_fades else {}),
-            },
-        }
-        call_timings.update(world_run["timings"])
-        for number, (issues, attempts, dropped) in enumerate(world_run.get("growth_partial") or [], 1):
-            contained_failures.extend(_partly_contained(
-                chron_dir, vworld.GROWTH_LABEL.replace(".", "-"), number, label=vworld.GROWTH_LABEL, scope="world_growth",
-                extra={}, episode=episode_num, issues=issues, attempts=attempts, dropped=dropped, block_text=block_text,
-                extra_files=[f"{vworld.GROWTH_LABEL.replace('.', '-')}-calls.json",
-                             f"{vworld.GROWTH_LABEL.replace('.', '-')}-schema.json"]))
-        if world_run.get("growth_failure"):
-            failure = world_run["growth_failure"]
-            contained_failures.append({"label": failure["label"], "scope": "world_growth", "kind": failure["kind"],
-                                       "dropped": failure["dropped"], "errors": failure["errors"], "dossier": failure["dossier"]})
-            world_reply = world_passes.empty_growth()
-            # With Pass 2 dropped, an active Anglerfish's fresh journal signal still reaches the Diviner.
-            ang_signal = ((ep["residents"].get("anglerfish") or {}).get("journal") or {}).get("deep_signal") if "anglerfish" in active_ids else None
-            if isinstance(ang_signal, str) and ang_signal.strip():
-                world_reply["deep_signal_update"]["active_signal_for_diviner"] = ang_signal.strip()
-            if verbose:
-                print(f"  [World] {failure['label']:24} CONTAINED FAILURE: Pass 2 changes dropped")
-        if verbose:
-            if warning := world_run["entry_diagnostics"]["presence"].get("warning"):
-                print(f"  [World] {warning}")
-            for label, sec in world_run["timings"].items():
-                print(f"  [World] {label:24} ({sec}s)")
-    else:
-        world_record_reply = reused_world["summary"]["world_record_reply"]
-        world_reply = reused_world["summary"]["world_reply"]
-        archived_set_aside = reused_world["summary"].get("set_aside", {})
-        for role in ("world_record", "world_growth"):
-            set_aside[role] = archived_set_aside.get(role, [])
-        world_diagnostics = {key: reused_world["summary"][key]
-                             for key in ("world_entry_checks", "world_code_fades")
-                             if key in reused_world["summary"]}
     # ---- Step C: Story Chronicler call (dedicated multi-paragraph episode story) ----
     if write_story:
         s_msgs = [
@@ -3507,7 +3629,8 @@ def run_chronicler(
         block_text=block_text,
         reused_world=reused_world,
         reused_residents=reused_residents,
-        force_render=wandered_added,
+        force_render=wandered_added | {rid for rid, gained in gathered.items() if gained["items"]},
+        code_map_history={rid: gained["history"] for rid, gained in gathered.items()},
     )
     if reused_story is not None:
         prepared["episode_digest"] = reused_story["summary"]["episode_digest"]
@@ -3644,6 +3767,13 @@ def run_chronicler(
         _atomic_write_text(preview_dir / "characters" / f"{res_id}.toml", toml_text)
 
     file_diffs: dict[str, str] = {}
+    if place_details != vplaces.load(sdir):
+        prepared["place_details"] = vplaces.dump(place_details)
+        _atomic_write_text(preview_dir / vplaces.STATE_PATH, prepared["place_details"])
+        live = sdir / vplaces.STATE_PATH
+        file_diffs[f"world/story/{vplaces.STATE_PATH}"] = _unified_diff(
+            live.read_text(encoding="utf-8") if live.exists() else "", prepared["place_details"],
+            f"world/story/{vplaces.STATE_PATH}")
     if prepared["world_md"]:
         d = _unified_diff(existing_world_md, prepared["world_md"], "world/story/state/world.md")
         if d:
@@ -3713,6 +3843,8 @@ def run_chronicler(
                 "world_record_reply": world_record_reply,
                 **world_diagnostics,
                 "world_reply": world_reply,
+                "places_reply": places_reply,
+                "place_checks": places_checks,
                 "story_reply": story_reply,
                 "set_aside": set_aside,
                 "proposals": prepared["proposals"],
@@ -3738,6 +3870,8 @@ def run_chronicler(
             "world_record_reply": world_record_reply,
             **world_diagnostics,
             "world_reply": world_reply,
+            "places_reply": places_reply,
+            "place_checks": places_checks,
             "story_reply": story_reply,
             "set_aside": set_aside,
             "proposals": prepared["proposals"],
@@ -3784,6 +3918,8 @@ def run_chronicler(
         "world_record_reply": world_record_reply,
         **world_diagnostics,
         "world_reply": world_reply,
+        "places_reply": places_reply,
+        "place_checks": places_checks,
         "story_reply": story_reply,
         "set_aside": set_aside,
         "proposals": prepared["proposals"],

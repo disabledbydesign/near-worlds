@@ -96,6 +96,12 @@ near_duplicate_note_threshold = 0.75
 # worded unlike its entry: Pilot 6's two true pairs scored 0.82 and 0.85, and the nearest wrong one 0.62.
 returning_thread_match_threshold = 0.75
 
+# What play adds to a place (tools/venus_places.py). When on, a resident's new line is compared by meaning
+# (the CPU embedder and the same-place threshold above) with their own lines there and the seed's, never
+# with another resident's, and a close one is asked about once. Off until the Human decides.
+[place_details]
+near_duplicate_check = false
+
 # The Diviner (step 3). tools/venus_diviner.py
 [diviner]
 # Off for the first Wave C1 pass (Pilot 7 plan A2): when on, code hands each fresh beginning

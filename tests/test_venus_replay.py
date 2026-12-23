@@ -1053,7 +1053,8 @@ def test_chronicle_reuses_each_skipped_pass_from_the_matching_episode(tmp_path, 
         growth["set_aside"] = diagnostics(number, "world_growth", selected)
 
         def override(label):
-            group = "world" if ".world" in label else "story" if label == "chronicler.story" else "resident"
+            group = "world" if ".world" in label else "story" if label == "chronicler.story" else \
+                "places" if label == "chronicler.places" else "resident"
             assert group in allowed, label
             if label == "chronicler.resident.cat":
                 reply = resident_and_story_reply(label)

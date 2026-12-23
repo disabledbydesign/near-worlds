@@ -1226,15 +1226,14 @@ def _opening_place_glimpses(ctx: dict, count: int = 2) -> list[dict[str, str]]:
     if dice is None:
         return []
 
+    from venus_places import place_clauses
     descriptions = seed_place_descriptions(ctx["seed_text"])
     valid_places = set(descriptions)
     candidates = {}
     for place, canonical in resident_map.labelled_places(ctx["characters"][ctx["resident_id"]], valid_places):
         if canonical is None or canonical == ctx["opening_origin"] or canonical in candidates:
             continue
-        sentences = re.split(r"(?<=[.!?])\s+", descriptions[canonical])[1:]
-        clauses = [clause.strip().rstrip(".!?") for sentence in sentences for clause in sentence.split("; ")]
-        clauses = [clause for clause in clauses if clause]
+        _, clauses = place_clauses(descriptions[canonical])
         if clauses:
             candidates[canonical] = (place, clauses)
 
@@ -2076,6 +2075,12 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
             "",
             f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
         ]
+        if nd.get("speaker_rolls"):
+            speaker = nd["speaker_name"]
+            lines += ["", _t(ctx, "narrator_exchange_rolls.heading", speaker=speaker), "",
+                      _t(ctx, "narrator_exchange_rolls.intro", speaker=display_name(speaker),
+                         listener=display_name(nd["listener_name"])), "",
+                      *(f"- {line}" for line in nd["speaker_rolls"])]
     return "\n".join(lines), f"exchange beat ({nd.get('speaker')} -> {nd.get('listener')})", {}
 
 
@@ -2392,6 +2397,21 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
                                                   or _records_include_diviner_output(ctx, cd.get("prior_world_episodes") or []))}
 
 
+def _gen_diviner_places(ctx: dict) -> tuple[str, str, dict]:
+    import venus_places
+    return venus_places.diviner_text(ctx)
+
+
+def _gen_narrator_places(ctx: dict) -> tuple[str, str, dict]:
+    import venus_places
+    return venus_places.narrator_text(ctx)
+
+
+def _gen_chronicler_places_input(ctx: dict) -> tuple[str, str, dict]:
+    import venus_places
+    return venus_places.input_text(ctx)
+
+
 def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
     cd = ctx.get("chronicler_data") or {}
     ep_num = cd.get("episode", 1)
@@ -2487,6 +2507,9 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
 
 
 GENERATORS = {
+    "diviner_places": _gen_diviner_places,
+    "narrator_places": _gen_narrator_places,
+    "chronicler_places_input": _gen_chronicler_places_input,
     "seed_full_diviner": _gen_seed_full_diviner,
     "places_reach_diviner": _gen_places_reach_diviner,
     "diviner_story_so_far": _gen_diviner_story_so_far,

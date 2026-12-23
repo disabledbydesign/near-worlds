@@ -113,6 +113,13 @@ source = "seed_full_diviner"
 visibility = ["diviner", "chronicler"]
 description = "Full world seed sections 1-7 verbatim from world/worldbuilding/seed.md"
 
+[blocks.diviner_places]
+kind = "generator"
+source = "diviner_places"
+visibility = ["diviner"]
+optional = true
+description = "What play has added to the places, each line under the resident who met it (place-details.json); absent until there is any"
+
 [blocks.places_reach_diviner]
 kind = "generator"
 source = "places_reach_diviner"
@@ -453,12 +460,25 @@ heading = "## Resolve this round"
 visibility = ["narrator"]
 description = "Narrator Step C JSON specification (per-resident sensory outcomes, outward visible activities, happening updates, settled flag)"
 
+[blocks.narrator_places]
+kind = "generator"
+source = "narrator_places"
+visibility = ["narrator"]
+optional = true
+description = "The places this call touches (seed lines and additions; additions only for the Judge), then each resident's own map notes for them"
+
 [blocks.narrator_exchange_input]
 kind = "generator"
 source = "narrator_exchange_input"
 heading = "## Exchange beat to mediate"
 visibility = ["narrator"]
 description = "Speaker, listener, place, relationship/housemate status, speaker's outward action, and rolled communication result"
+
+[blocks.narrator_exchange_multinatural]
+kind = "file"
+source = "roles/narrator-exchange-multinatural.md"
+visibility = ["narrator"]
+description = "narrator_exchange_multinatural"
 
 [blocks.turn_narrator_exchange]
 kind = "file"
@@ -496,6 +516,18 @@ kind = "file"
 source = "roles/chronicler-record-world.md"
 visibility = ["chronicler"]
 description = "chronicler_record_world_job"
+
+[blocks.chronicler_places_job]
+kind = "file"
+source = "roles/chronicler-places.md"
+visibility = ["chronicler"]
+description = "chronicler_places_job"
+
+[blocks.chronicler_places_input]
+kind = "generator"
+source = "chronicler_places_input"
+visibility = ["chronicler"]
+description = "Places visited tonight as laid out, world entries standing there, the Narrator's outward account and residents' visible actions"
 
 [blocks.chronicler_growth_world_job]
 kind = "file"
@@ -605,6 +637,7 @@ blocks = [
   { id = "diviner_opening" },
   { id = "roles_overview" },
   { id = "seed_full_diviner" },
+  { id = "diviner_places" },
   { id = "places_reach_diviner" },
   { id = "diviner_story_so_far" },
   { id = "ontology_multinatural", mode = "multinatural" },
@@ -731,6 +764,7 @@ role = "narrator"
 description = "Narrator Step A: judge which actions need rolls, any Holding checks, Exchanges, Contests, and keen_on levels"
 blocks = [
   { id = "narrator_round_input" },
+  { id = "narrator_places" },
   { id = "turn_narrator_judge" },
 ]
 
@@ -756,6 +790,7 @@ role = "narrator"
 description = "Narrator Step C: resolve exact dice outcomes and rolled happening turns into per-resident sensory outcomes and outward visible activities"
 blocks = [
   { id = "narrator_resolve_input" },
+  { id = "narrator_places" },
   { id = "turn_narrator_resolve" },
 ]
 
@@ -764,6 +799,8 @@ role = "narrator"
 description = "Narrator Exchange mediation: translate one resident's non-verbal gesture and communication roll into strictly what the listener perceives"
 blocks = [
   { id = "narrator_exchange_input" },
+  { id = "narrator_places" },
+  { id = "narrator_exchange_multinatural", mode = "multinatural" },
   { id = "turn_narrator_exchange" },
 ]
 
@@ -839,6 +876,19 @@ blocks = [
   { id = "chronicler_world_episode" },
   { id = "prior_diviner_multinatural", mode = "multinatural" },
   { id = "prior_diviner_situated_knowledge", mode = "situated_knowledge" },
+]
+
+[contexts."chronicler.places"]
+role = "chronicler"
+description = "What play added to the places visited tonight (place-details.json): outward account and visible actions only, never thoughts, readings or journals"
+blocks = [
+  { id = "world_opening" },
+  { id = "roles_overview" },
+  { id = "chronicler_places_job" },
+  { id = "ontology_multinatural", mode = "multinatural" },
+  { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
+  { id = "seed_vibe_tone" },
+  { id = "chronicler_places_input" },
 ]
 
 [contexts."chronicler.story"]

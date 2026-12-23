@@ -84,7 +84,9 @@ def names(character: dict[str, Any]) -> list[str]:
 WANDERED_SOURCE = "wandered"
 CANONICAL_KEY = "canonical_place"
 NEWLY_WANDERED_KEY = "newly_wandered"
-PRIVATE_KEYS = (CANONICAL_KEY,)
+# The place additions (state/place-details.json ids) a map item came from: also code bookkeeping.
+DETAILS_KEY = "place_details"
+PRIVATE_KEYS = (CANONICAL_KEY, DETAILS_KEY)
 
 
 def labelled_places(character: dict[str, Any], valid_places: set[str]) -> list[tuple[str, str | None]]:
@@ -135,6 +137,29 @@ def add_wandered(character: dict[str, Any], resident: str, entry: dict[str, Any]
     return True
 
 
+def entry_named(character: dict[str, Any], place: str) -> dict[str, Any] | None:
+    """The map entry that goes by this place's real name; a wandered place under other words does not."""
+    return next((item for item in (character.get("world") or {}).get("known_places") or []
+                 if isinstance(item, dict)
+                 and normalize_place(str(item.get("place") or ""), {place}).casefold() == place.casefold()), None)
+
+
+def add_place_detail(entry: dict[str, Any], resident: str, *, episode_id: str, detail_id: str, description: str,
+                     history: list[dict[str, Any]]) -> str:
+    """Add what this resident met in a place (tools/venus_places.py) to its entry on their own map, linked to the
+    addition, with its map-history rows. Returns the new item's id."""
+    baseline = history_baseline(entry)
+    if baseline is not None and baseline["id"] not in {row["id"] for row in history}:
+        history.append(baseline)
+    item = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"resident-map:{resident}:place-detail:{detail_id}")),
+            "kind": "visited", "description": description,
+            "experiences": [{"episode_id": episode_id, "experience": description}], DETAILS_KEY: [detail_id]}
+    entry.setdefault("knowledge", []).append(item)
+    history.append({"id": item["id"], "operation": "append", "parents": [], "episode_ids": [episode_id], "before": [],
+                    "after": copy.deepcopy(item)})
+    return item["id"]
+
+
 def is_newly_wandered(entry: Any) -> bool:
     return isinstance(entry, dict) and bool(entry.get(NEWLY_WANDERED_KEY))
 
@@ -146,7 +171,7 @@ def newly_wandered_words(character: dict[str, Any], place: str | None) -> str | 
 
 
 def model_view(value: Any) -> Any:
-    """A copy with the private canonical link removed everywhere, for anything a model reads."""
+    """A copy with the private links removed everywhere, for anything a model reads."""
     if isinstance(value, list):
         return [model_view(item) for item in value]
     if isinstance(value, dict):
@@ -162,6 +187,12 @@ def history_baseline(place: dict[str, Any]) -> dict[str, Any] | None:
     if source == WANDERED_SOURCE:
         return {"id": place["id"], "operation": "wandered", "source": WANDERED_SOURCE, "episode_ids": [], "before": [], "after": copy.deepcopy(place)}
     return None
+
+
+def add_history(history: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None:
+    """Add code's own rows (`add_place_detail`), leaving out a baseline the history already holds."""
+    known = {row.get("id") for row in history}
+    history.extend(copy.deepcopy(row) for row in rows if row["id"] not in known)
 
 
 def entries(character: dict[str, Any], resident: str) -> list[dict[str, Any]]:
@@ -275,6 +306,8 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             targets = sorted(targets)
             new = _item(change, spatial=spatial, allowed=allowed, known_residents=known_residents)
             new["id"] = old[targets[0]-1]["id"]
+            if links := list(dict.fromkeys(link for i in targets for link in old[i-1].get(DETAILS_KEY) or [])):
+                new[DETAILS_KEY] = links
             history.append({"id": new["id"], "operation": "revise", "parents": [old[i-1]["id"] for i in targets], "episode_ids": _source_refs(new, allowed), "before": [old[i-1] for i in targets], "after": copy.deepcopy(new)})
             parts[targets[0]-1] = new
             for i in targets[1:]: parts[i-1] = None
