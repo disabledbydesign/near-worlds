@@ -1,4 +1,5 @@
-"""Does the Human's real day show through? (briefs 40 and 41; replaces matching the day's words.)
+"""Does the Human's real day show through? (briefs 40 and 41.) This replaced matching the day's words
+in the cards and the Diviner's text.
 
 After the Diviner writes, a model reads one piece of the finished text at a time beside the day's items and
 answers whether someone who knew the day could point to a real event in it. One call per piece, never one

@@ -189,10 +189,9 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
         reader=caller or (lambda m, s: currents.call_ollama("gemma4:26b", m, NUM_CTX, shows_through.TEMPERATURE, False, schema=s)),
         diviner=lambda m: (caller(m, schema) if caller is not None else
                            currents.call_ollama("gemma4:26b", m, NUM_CTX, 0.8, False, schema=schema)))
-    terms = diviner.reading_terms(packet, seed, activity.load_settings()["handle"])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check_night(model_reading, result, response, NUM_CTX, terms, night)
+    checks = diviner.check_night(model_reading, result, response, NUM_CTX, night)
     result["dice_seed"] = dice.seed
     result["rolled_cues"] = diviner.handoff_cues(night.cues)
     if night.returning_thread:

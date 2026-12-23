@@ -1063,10 +1063,9 @@ def _divine_one(pilot_dir, before_episode, reading, packet, ep_out, replayed, *,
         result = json.loads(response.get('message', {}).get('content', ''))
     except ValueError as exc:
         raise RuntimeError(f'The Diviner did not return valid JSON; see {ep_out / "raw-response.json"}') from exc
-    terms = diviner.reading_terms(packet, seed, diviner.va.load_settings()['handle'])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
-    checks = diviner.check_night(model_reading, result, response, settings['num_ctx'], terms, night)
+    checks = diviner.check_night(model_reading, result, response, settings['num_ctx'], night)
     result['dice_seed'] = dice.seed
     result['rolled_cues'] = diviner.handoff_cues(night.cues)
     _write_json(ep_out / 'checks.json', {**checks, **sensing_checks, **diviner.prompt_size(messages),

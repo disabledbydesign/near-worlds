@@ -101,14 +101,6 @@ def test_quiet_day_shows_its_own_lead_in_and_an_empty_list():
     assert "GEMINI-PENDING" not in user
 
 
-def test_leak_terms_come_from_the_step_1_items_and_the_handle_not_the_handoff():
-    packet = {"items": [{"id": "i01", "where": "Harbour College", "text": "Drafted in Obsidian."}]}
-    terms = vd.reading_terms(packet, "The Cat naps under Venus.", "Tester")
-    assert {"Harbour", "College", "Obsidian", "Tester"} <= terms
-    assert vd.reading_terms(None, "", "Tester") == {"Tester"}
-    assert vd.reading_terms({"items": []}, "", "the Human") == set()
-
-
 # ---------- A3: rolls ----------
 
 def test_both_fresh_beginnings_get_distinct_off_cooldown_places_away_from_live_threads():
@@ -270,12 +262,6 @@ def test_job_file_is_gemini_s_brief_21_text():
     assert "as small patterns of movement, weathers, and turns, never as the work itself." in opening
     assert "moods and pressures" not in opening
 
-
-def test_first_noticed_is_leak_checked():
-    out = {"first_noticed": "A smell of Obsidian.", "episode_weave": "", "venus_message": None, "sky_and_weather": "",
-           "happenings": []}
-    checks = vd.check({"venus_currents": []}, out, {"done_reason": "stop"}, 1000, {"Obsidian"}, expected_count=0)
-    assert checks["possible_leaks"] == [{"in": "first_noticed", "terms": ["Obsidian"]}]
 
 
 # ---------- A5: the novelty log ----------

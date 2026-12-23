@@ -448,7 +448,6 @@ def test_currents_cli_writes_reading_and_comparison(currents_pilot, tmp_path, mo
     assert metadata['venus_currents'] == [{'name': 'New mist', 'item_ids': ['i01'], 'scale': 'steady',
                                            'movement_family': 'wandering_or_browsing',
                                            'domain': reading['venus_currents'][0]['told_as']}]
-    assert 'None' not in replay.diviner.reading_terms(replay._read_json(out / day / 'input.json'), '', '')
     comparison = (out / day / 'comparison.md').read_text(encoding='utf-8')
     assert comparison.index('## Original') < comparison.index('Old mist') < comparison.index('## New')
     assert all(text in comparison for text in ('New mist', 'Intensity: faint', 'Cool mist by the shore.',
