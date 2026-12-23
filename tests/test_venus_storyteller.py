@@ -315,7 +315,7 @@ class Answers:
 def test_gaps_are_asked_about_before_writing_and_a_failed_answer_leaves_them_open():
     line = lambda kind: {"kind": kind, "by": "narrator", "text": f"{kind} line"}
     gap = lambda slot, *kinds: {"slot": slot, "items": [line(k) for k in kinds], "night_changes": False, "place_changes": False}
-    by_id, scenes = {i: {"text": i} for i in "abc"}, [{"placed": ["a", "b"]}, {"placed": ["c"]}]
+    by_id, scenes = {i: {"text": i, "kind": "reading"} for i in "abc"}, [{"placed": ["a", "b"]}, {"placed": ["c"]}]
     plan = lambda: [[gap("lead_in", "arrival"), gap("after_Q1", "arrival")], [gap("after_Q1", "outcome")]]
     calls, kept = Answers({"gaps": [{"gap": 1, "needed": "no", "why": "x"}, {"gap": 2, "needed": "yes", "why": "y"}]}), plan()
     asked = vs._leave_empty(calls, None, scenes, kept, by_id, {"b": "B mended"}, "")
@@ -323,6 +323,49 @@ def test_gaps_are_asked_about_before_writing_and_a_failed_answer_leaves_them_ope
     assert [[s["slot"] for s in slots] for slots in kept] == [["lead_in"], ["after_Q1"]]
     kept = plan()
     assert [g["needed"] for g in vs._leave_empty(Answers(None), None, scenes, kept, by_id, {}, "")] == ["yes", "yes"] and kept == plan()
+
+
+def test_a_parting_may_go_when_the_residents_own_opening_follows_it():
+    slot = {"slot": "lead_in", "items": [{"kind": "parting", "by": "narrator"}], "night_changes": True, "place_changes": False}
+    assert vs.may_stay_empty(slot, {"kind": "opening"}) and not vs.may_stay_empty(slot, {"kind": "reading"}) and not vs.may_stay_empty(slot)
+    shown = vs._show_gaps(vs._labels("The Cat"), {"gaps": [{"gap": 1, "before": None, "happened": ["Off it goes."], "after": "I follow."}]})
+    assert "The scene opens here." in shown and "Off it goes." in shown
+
+
+@pytest.mark.parametrize("answer, moved", [("attempt", True), ("ending", False), (None, False)])
+def test_how_it_turned_out_follows_the_attempt_only_when_it_is_about_it(answer, moved):
+    items = told()["items"]
+    before = [x["id"] for x in items]
+    scenes = [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-do"], "folded": ["ep1-r1-outcome"]}]
+    calls = Answers({"outcomes": [{"outcome": 1, "belongs_after": answer, "why": "x"}]} if answer else None)
+    asked = vs._place_outcomes(calls, None, scenes, items, (), "")
+    assert (asked[0]["attempt"], asked[0]["line"]) == (item(told(), "ep1-r1-do")["text"], item(told(), "ep1-r1-outcome")["text"])
+    after = [x["id"] for x in items]
+    assert sorted(after) == sorted(before) and (after == before) != moved
+    if moved:
+        assert after[after.index("ep1-r1-do") + 1] == "ep1-r1-outcome"
+        assert [s["slot"] for s in vs.open_slots(items, scenes[0]["placed"], folded=scenes[0]["folded"]) if "ep1-r1-outcome" in [x["id"] for x in s["items"]]] == ["after_Q1"]
+    assert vs._place_outcomes(Answers(), None, scenes, told()["items"], {"ep1-r1-outcome"}, "") == []   # already told
+
+
+def test_with_only_the_attempt_on_the_page_the_outcome_follows_it_without_a_call_and_takes_the_startle_along():
+    items = told()["items"]
+    at = next(i for i, x in enumerate(items) if x["id"] == "ep1-r1-outcome")
+    items.insert(at, {**items[at], "id": "ep1-r1-startle", "kind": "startle"})
+    assert vs._place_outcomes(Answers(), None, [{"placed": ["ep1-r1-do"], "folded": []}], items, (), "") == []
+    ids = [x["id"] for x in items]
+    at = ids.index("ep1-r1-do")
+    assert ids[at + 1:at + 3] == ["ep1-r1-startle", "ep1-r1-outcome"]
+
+
+def test_a_slot_is_shown_only_the_passages_beside_it():
+    line = told()
+    placed = ["ep1-open", "ep1-r1-read-1", "ep1-r1-do", "ep1-r1-ex1-b2-do"]
+    seen, pages = woven_inputs(line["items"], {1: line}, [{"placed": placed}])
+    parts = seen[0]["parts"]
+    for i, p in enumerate(parts):
+        assert "slot" in p or any("slot" in y for y in parts[max(i - 1, 0):i + 2])
+    assert [s["passage_id"] for s in pages[0]["segments"] if s["kind"] == "quote"] == placed   # the page keeps them all
 
 
 def test_every_evening_is_arranged_in_a_call_of_its_own():
@@ -860,7 +903,7 @@ def test_probe_sends_the_same_input_unless_wording_is_changed(pond, tmp_path):
     labels.write_text('[storyteller]\nweave_user_intro = "Fill, {name}:"\n', encoding="utf-8")
     changed = vs.probe(folder, "weave:1", 1, tmp_path / "new", fake, prompt=prompt, labels=labels)
     text = (changed / "input.txt").read_text(encoding="utf-8")
-    assert "Hum as the Cat." in text and "Fill, the Cat:" in text and "CATWORDS opening 1." in text and "Step inside" not in text
+    assert "Hum as the Cat." in text and "Fill, the Cat:" in text and "CATWORDS deed." in text and "Step inside" not in text
     with pytest.raises(ValueError, match="another --out"):
         vs.probe(folder, "weave:1", 1, tmp_path / "same", fake, prompt=prompt)
     with pytest.raises(ValueError, match="matches"):
@@ -915,12 +958,12 @@ def test_a_failed_attempt_stands_directly_before_how_it_turned_out():
     for folded in ([], ["ep1-r1-outcome"]):
         seen, _ = woven_inputs(items, {1: line}, [{"placed": placed, "folded": folded}])
         text = vs._show_scene("weave_user_intro")(vs._labels("The Cat"), seen[0])
-        assert "- **the Cat's attempt (went another way):** I tap the plank.\n- You tap, and the plank answers." in text
+        assert "did not come out this way):** I tap the plank.\n- **What truly met the Cat (" in text and "own body):** You tap, and the plank answers." in text
         assert text.count("I tap the plank.") == 1
     alone, _ = woven_inputs(items, {1: line}, [{"placed": [], "folded": ["ep1-r1-outcome"]}])
     assert [x["text"] for x in alone[0]["parts"][0]["stretches"][0]["material"]] == ["I tap the plank.", "You tap, and the plank answers."]
     landed = woven_inputs(line["items"], {1: line}, [{"placed": placed}])[0]
-    assert "went another way" not in vs._show_scene("weave_user_intro")(vs._labels("The Cat"), landed[0])
+    assert "did not come out this way" not in vs._show_scene("weave_user_intro")(vs._labels("The Cat"), landed[0])
 
 
 def test_a_slot_with_nothing_under_it_does_not_open():
@@ -950,8 +993,8 @@ def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     t, about = vs._labels("The Cat"), "the Cat's own words about the Octopus"
     assert about in vs._show_choose(t, vs._choose_material(vs.moments([line]), {1: line}, {}, [], False))
     night_1 = {**line, "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}}
-    seen, pages = woven_inputs(line["items"], {1: night_1}, [{"tense": "past", "placed": ["ep1-j-p1", "ep1-j-other-octopus"]}])
-    assert f"**Q2** ({about} — kept untouched):\n> Kind." in vs._show_scene("weave_user_intro")(t, seen[0])
+    seen, pages = woven_inputs(line["items"], {1: night_1}, [{"tense": "past", "placed": ["ep1-j-other-octopus"]}])
+    assert f"**Q1** ({about} — kept untouched):\n> Kind." in vs._show_scene("weave_user_intro")(t, seen[0])
 
     class Asked:
         def ask(self, name, kind, teller, material):

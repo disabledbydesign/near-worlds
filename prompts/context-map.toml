@@ -919,6 +919,12 @@ source = "roles/storyteller-fit-lines.md"
 visibility = ["storyteller"]
 description = "Storyteller: placed Narrator lines mended into the resident's first person"
 
+[blocks.storyteller_outcomes]
+kind = "file"
+source = "roles/storyteller-outcomes.md"
+visibility = ["storyteller"]
+description = "Storyteller: whether a line on how things turned out follows the attempt or the moment's end"
+
 [blocks.storyteller_gaps]
 kind = "file"
 source = "roles/storyteller-gaps.md"
@@ -994,6 +1000,13 @@ role = "storyteller"
 description = "Storyteller call: placed Narrator lines mended into the resident's first person"
 blocks = [
   { id = "storyteller_fit_lines" },
+]
+
+[contexts."storyteller.outcomes"]
+role = "storyteller"
+description = "Storyteller call: whether a line on how things turned out follows the attempt or the moment's end"
+blocks = [
+  { id = "storyteller_outcomes" },
 ]
 
 [contexts."storyteller.gaps"]
