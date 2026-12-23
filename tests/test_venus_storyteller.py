@@ -657,7 +657,7 @@ def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
     assert "CATWORDS opening 1." in [x["text"] for x in quotes]
     assert done["episodes_covered"] == [1, 2, 3] and done["places_visited"] == ["The Study"]
     reading = (folder / "reading.md").read_text(encoding="utf-8")
-    assert "**[woven]**" in reading and "**Not kept.**" in reading and "CATWORDS lingers." in reading
+    assert "on the page instead: " in reading and "**[woven]**" in reading and "**Not kept.**" in reading and "CATWORDS lingers." in reading
     again, redone = go(pond, Fake())
     assert again != folder and redone["installment"] == 1 and redone["earlier_versions"] == [done["folder"]]
     with pytest.raises(ValueError, match="use another --out"):

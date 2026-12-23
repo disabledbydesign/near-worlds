@@ -1672,6 +1672,7 @@ def _marked(scenes: list[dict]) -> str:
 def _left_out(told: dict) -> list[str]:
     """Every moment and passage that is not on the page, in full, and why."""
     out = []
+    texts = {x["id"]: x["text"] for mo in told["moments"] for x in mo["items"]}
     for mo in told["moments"]:
         gone = [x for x in mo["items"] if x["id"] not in told["placed"] | told["material"]]
         if not gone:
@@ -1686,6 +1687,8 @@ def _left_out(told: dict) -> list[str]:
                 f" (`{told['once'][x['id']]}` already tells it)" if x["id"] in told["once"] else
                 " (not placed by `arrange`)" if x["by"] == "self" else " (not placed or folded in, and no open slot reached it)")
             rows.append(f"- `{x['id']}` {x['by']}, {x['kind']}{why}: {x['text'].strip()}")
+            if mo["keep"] == "yes" and x["id"] in told["once"]:   # side by side: would a reader still know what happened?
+                rows.append(f"  - on the page instead: {texts[told['once'][x['id']]].strip()}")
         out.append("\n".join(rows))
     return out or ["Nothing."]
 
