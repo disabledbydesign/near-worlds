@@ -176,10 +176,26 @@ def test_the_call_sends_the_payload_gemini_named():
     intro, data = _payload(messages)
     assert intro == vctx.load_block_text()["navigation"]["wander_user_intro"]
     assert list(data) == ["resident", "resident_name", "body_and_habitat", "current_place", "where_i_go",
-                          "opening_or_action", "wandering_hint", "may_be_away", "reachable_places"]
+                          "opening_or_action", "wandering_hint", "others_tonight", "may_be_away", "reachable_places"]
     assert data["resident_name"] == "The Cat" and data["body_and_habitat"] == "dry-footed"
     assert data["opening_or_action"] == "I slip out." and data["wandering_hint"] == hint
     assert schema["properties"]["fitting_places"]["items"]["enum"] == [p["place"] for p in data["reachable_places"]]
+
+
+def test_others_tonight_says_where_each_one_is_and_what_the_mover_last_saw():
+    others = [{"resident": "octopus", "name": "The Octopus", "place": "The Study", "last_seen": None},
+              {"resident": "inkblob", "name": "The Inkblob", "place": "The Woods", "last_seen": "The Porch"},
+              {"resident": "axolotl", "name": "The Axolotl", "place": "The Deep", "last_seen": "The Study"},
+              {"resident": "jellyfish", "name": "The Jellyfish", "place": "The Surface", "last_seen": None}]
+    seen = []
+    navigation.resolve_opening(_caller(["The Porch"], seen=seen), vdice.Dice(seed=1), resident_id="cat", character=CAT,
+                               places=WORLD, current_place="The Study", where_i_go="after the Inkblob", others=others)
+    rows = _payload(seen[0][1])[1]["others_tonight"]
+    assert list(rows[0]) == ["resident", "name", "actual_place", "beside_them", "last_seen_place"]
+    assert [(r["actual_place"], r["beside_them"], r["last_seen_place"]) for r in rows] == [
+        ("The Study", True, "The Study"), ("The Woods", False, "The Porch"),
+        ("The Deep", False, None),      # last seen right here, and gone: nothing known of where
+        ("The Surface", False, None)]
 
 
 def test_one_retry_when_no_listed_place_comes_back():
@@ -260,6 +276,6 @@ def test_a_reply_that_cannot_be_read_twice_is_a_fault_and_raises():
                                    current_place="The Study", where_i_go="into the green dark")
 
 
-def test_the_navigation_prompt_no_longer_asks_for_null():
+def test_the_navigation_prompt_asks_for_places_from_the_list():
     text = navigation.PROMPT.read_text(encoding="utf-8")
-    assert "null" not in text and "`fitting_places`" in text and "`reachable_places`" in text
+    assert "resolved_place" not in text and "`others_tonight`" in text and "`fitting_places`" in text and "`reachable_places`" in text

@@ -48,8 +48,11 @@ def make(kind: str, *, resident_id: str, tried: Any, place: str, round_num: int,
 
 def outward_note(resident_state: dict) -> str:
     """What fills `{outward_note}`: the resident's `visible_activity` from the round the slip is met in
-    (call it once that round's outcomes are applied). Nothing sealed: others there could see it."""
-    return str(resident_state.get("visible_activity") or "").strip()
+    (call it once that round's outcomes are applied), with the place it was seen at, which that sentence
+    often leaves out (Gemini, brief 31 §3). Nothing sealed: others there could see it."""
+    seen = str(resident_state.get("visible_activity") or "").strip()
+    place = on_map(resident_state.get("place"))
+    return f"At {place} \u2014 {seen}" if place and seen else seen
 
 
 def on_map(place: str | None) -> str | None:

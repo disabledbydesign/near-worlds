@@ -29,6 +29,7 @@ PROMPT = PROMPTS / "roles" / "narrator-navigation.md"
 WANDERING_HINT_KEY = "wandering_hint"
 BODY_AND_HABITAT_KEY = "body_and_habitat"
 REACHABLE_KEY = "reachable_places"
+OTHERS_KEY = "others_tonight"
 AWAY = "away"
 
 
@@ -99,6 +100,22 @@ def reachable_places(character: dict, places: dict, current_place: str | None, *
 # The navigation call
 # ---------------------------------------------------------------------------
 
+def others_tonight(current_place: str | None, others: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The other residents awake tonight, as the navigation call sees them (brief 32): where each really is,
+    which only the Narrator may know, and where this resident last saw them or saw them set off toward.
+
+    `others` holds {"resident", "name", "place", "last_seen"}. Someone last seen right here who is here no
+    longer slipped off unseen, so nothing is known of where they went."""
+    rows = []
+    for other in others:
+        beside = current_place is not None and other["place"] == current_place
+        seen = other.get("last_seen")
+        rows.append({"resident": other["resident"], "name": other["name"], "actual_place": other["place"],
+                     "beside_them": beside,
+                     "last_seen_place": current_place if beside else (None if seen == current_place else seen)})
+    return rows
+
+
 def wander_schema(names: list[str], may_be_away: bool) -> dict:
     """The reply shape (brief 24 §2): `pull`, `fitting_places`, `reason`, in that order."""
     return {
@@ -154,7 +171,7 @@ def _fitting(parsed: Any, allowed: list[str]) -> tuple[list[str], Any]:
 def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dict, places: dict,
                      current_place: str | None, where_i_go: str, opening_or_action: str | None,
                      wandering_hint: dict | None, may_be_away: bool, candidates: list[dict],
-                     resident_name: str | None = None, label: str | None = None,
+                     resident_name: str | None = None, others: list[dict] | None = None, label: str | None = None,
                      block_text: dict | None = None) -> dict[str, Any]:
     """Ask the private Narrator which listed places fit a wander, and roll one among them.
 
@@ -177,6 +194,7 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
         "where_i_go": where_i_go,
         "opening_or_action": opening_or_action,
         WANDERING_HINT_KEY: wandering_hint,
+        OTHERS_KEY: others_tonight(current_place, others or []),
         "may_be_away": may_be_away,
         REACHABLE_KEY: candidates,
     }
@@ -223,7 +241,7 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
                     current_place: str | None, where_i_go: str, opening_or_action: str | None = None,
                     wandering_hint: dict | None = None, may_be_away: bool = False,
                     descriptions: dict[str, str] | None = None, drawn_toward: str | None = None,
-                    resident_name: str | None = None) -> dict[str, Any]:
+                    resident_name: str | None = None, others: list[dict] | None = None) -> dict[str, Any]:
     """Where an Opening takes the resident, read by the Narrator and landed by dice.
 
     `new_to_resident` is True when it landed in a place the resident did not know (not its
@@ -236,7 +254,7 @@ def resolve_opening(caller: Callable, dice, *, resident_id: str, character: dict
     result = interpret_wander(caller, dice, resident_id=resident_id, character=character, places=places,
                               current_place=current_place, where_i_go=where_i_go,
                               opening_or_action=opening_or_action, wandering_hint=wandering_hint,
-                              may_be_away=may_be_away, candidates=candidates, resident_name=resident_name)
+                              may_be_away=may_be_away, candidates=candidates, resident_name=resident_name, others=others)
     if result.get("impasse"):
         result["resolved_place"] = slips.NO_PLACE
     result["wander"]["new_to_resident"] = is_new_to(character, places, result["resolved_place"], current_place, drawn_toward)

@@ -410,9 +410,10 @@ def test_world_chroniclers_see_the_slip_outward_only(tmp_path, monkeypatch):
     assert "SEALED" not in text and "{tried}" not in text
     assert LABEL["world_episode_heading"] in text
     name = ep["residents"]["octopus"]["name"]
-    for kind in ("no_place", "nowhere_in_particular"):
-        assert LABEL["world_episode_note"].replace(vctx.SEALED_WORLD_SLOT, "").format(
-            kind=kind, name=name, outward_note="Seen octopus 1.") in text
+    notes = {slip["kind"]: slip["outward_note"] for slip in ep["slips"]}
+    assert notes["no_place"] == "Seen octopus 1."  # no place to name
+    for kind, note in notes.items():
+        assert LABEL["world_episode_note"].format(kind=kind, name=name, outward_note=note) in text
 
 
 def test_summary_names_and_counts_the_slips():

@@ -193,7 +193,7 @@ body_dry_footed = "dry-footed"
 body_amphibious = "amphibious"
 body_aquatic_only = "aquatic-only"
 body_deep_water = "deep-water"
-wander_user_intro = "Read this resident's drift against the corners they can reach, and name every place on the list that fits:"
+wander_user_intro = "Read where this resident's words carry them against the corners in `reachable_places`—whether straight to one familiar place, staying within where they already are, or drifting past an edge into every corner that fits:"
 wander_retry = "Your last list of places did not line up cleanly with `reachable_places` ({issue}). Copy at least one exact place name from `reachable_places` into `fitting_places` with no repeats, and return clean JSON matching the schema."
 
 [deep_sight]
@@ -231,6 +231,8 @@ caught_item = "{number}. {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
 wander_arrival = "Following your drift past the edge ({direction}), you came out into an unnamed stretch altogether new to you—meeting it fresh through whatever damp air, light, sound, scent, or ground reaches your body first."
 where_unfamiliar = "an unnamed stretch past the edges you know"
+# A place found by wandering, from the round after arrival until the growth Chronicler names it.
+where_wandered = "the unnamed stretch you wandered into ({words})"
 on_the_way = "**On your way:** You are passing through {place} on your way toward {destination} (with {next_step} next along the way). You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
 on_the_way_next = "**On your way:** You are passing through {place} on your way toward {destination}, just one stretch farther ahead. You may keep going toward {destination}, linger here with whatever met you, or turn aside another way."
 
@@ -245,8 +247,8 @@ narrator_lingering = "Paused their journey toward {destination} to linger at {pl
 narrator_turning_aside = "Turned aside from {destination} at {place}, aiming instead for {new_aim}."
 # Shown in journal_situation if the night settled while a resident was still partway to a destination.
 journal_paused_on_the_way = "You had been on your way toward **{destination}** when the night settled here at **{place}**."
-# PENDING-GEMINI wording: the retry note to the Narrator's Resolve call when a resident with an unblocked step came back at their current place.
-missed_move_retry = "PENDING-GEMINI: retry message added after the Narrator's Resolve reply when {name} (`{resident}`) had an unblocked step toward {step_target} this round (on the way toward {destination}) and yet came back at {place}; asks Resolve to return their outcome again, naming {step_target}. Fires at most once per resident per round."
+# Sent after the Narrator's Resolve reply when a resident with an unblocked step came back at their current place.
+missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though their way out toward {destination} was clear—no stumble, sudden jolt, or lingering company kept them back—and this round's step carries them to {step_target}. Return the full JSON again with `{resident}`'s `new_place` set to `{step_target}`, letting their `outcome` and `visible_activity` meet whatever air, ground, water, or company greets them as they reach {step_target} (keeping every other resident and happening as they were)."
 
 [slip]
 # Shown to the Narrator (Judge and Resolve) when a story step genuinely could not resolve.
@@ -267,7 +269,7 @@ evening_after_no_place = "**After last night's slip:** Last night ended in a mis
 
 # Shown in _gen_chronicler_world_episode (World Record & World Growth Chroniclers).
 world_episode_heading = "### Small lakeside slips tonight"
-world_episode_note = "- **`{kind}`:** {name} set out ({tried}) and met `{kind}` ({outward_note})."
+world_episode_note = "- **`{kind}` ({name}):** {outward_note}"
 
 # Shown in diviner.system (optional block `diviner_recent_slips`) for 1-2 nights after a slip.
 diviner_heading = "### A small slip still lingering in the lakeside's edges"

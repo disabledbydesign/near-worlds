@@ -1536,12 +1536,22 @@ def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) ->
     return _t({"block_text": load_block_text(prompts_dir), "block_text_used": set()}, key, **values)
 
 
+def place_label(character: dict, place: str | None, prompts_dir: Path | None = None) -> str | None:
+    """How a resident's own prompt names a place it knows, or None when its map does not hold it. A place
+    found by wandering and not yet named is an unnamed stretch, with the words that led there: those words
+    alone are a direction, and would read as still being on the way."""
+    words = resident_map.newly_wandered_words(character, place)
+    if words is not None:
+        return block_text_line("round.where_wandered", prompts_dir, words=words.strip().rstrip("."))
+    return resident_map.label_for(character, place)
+
+
 def _resident_place_label(ctx: dict, place: str, *, no_place_key: str = "slip.resident_where_no_place") -> str:
     """Do not expose a canonical location the resident has not named in their own map.
     `no_place` is shown in its `[slip]` wording, never as the bare value."""
     if place == slips.NO_PLACE:
         return _t(ctx, no_place_key)
-    return resident_map.label_for(ctx["characters"][ctx["resident_id"]], place) or "an unfamiliar place"
+    return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
 def _round_place_label(ctx: dict, rd: dict) -> str:
@@ -2319,20 +2329,6 @@ def render_world_presence_events(episode_slice: dict, block_text: dict) -> str:
     return "\n\n".join(sections)
 
 
-# Where `[slip] world_episode_note` still carries the resident's sealed wording. Gemini has been asked
-# for a line without it (brief 31); once that line is in block-text.toml, this has nothing to take out.
-SEALED_WORLD_SLOT = " ({tried})"
-
-
-def _world_slip_line(ctx: dict, slip: dict) -> str:
-    """One slip as the world Chroniclers see it: outward only. The sealed slot is taken out of the
-    template, never filled."""
-    label = ctx["block_text"]["slip"]
-    template = label["world_episode_note"].replace(SEALED_WORLD_SLOT, "")
-    outward = {**ctx, "block_text": {**ctx["block_text"], "slip": {**label, "world_episode_note": template}}}
-    return _t(outward, "slip.world_episode_note", kind=slip["kind"], name=slip["name"], outward_note=slip["outward_note"])
-
-
 def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     cd = ctx.get("chronicler_data") or {}
     ep_num = cd.get("episode", 1)
@@ -2372,7 +2368,9 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
     if turns := _world_unattended_turns(ctx, cd):
         lines.extend(["", *turns])
     if cd.get("slips"):
-        lines.extend(["", _t(ctx, "slip.world_episode_heading"), *(_world_slip_line(ctx, slip) for slip in cd["slips"])])
+        lines.extend(["", _t(ctx, "slip.world_episode_heading"), *(
+            _t(ctx, "slip.world_episode_note", kind=slip["kind"], name=slip["name"], outward_note=slip["outward_note"])
+            for slip in cd["slips"])])
 
     ctx["withheld"].append(
         "Host-PC day-on-venus readings, project names, and current labels (carries, woven_into_the_currents) withheld from World Chronicler"

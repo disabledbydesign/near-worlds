@@ -1676,9 +1676,9 @@ def validate_and_prepare_updates(
             for row in reused_residents["summary"]["resident_overview"]
         })
     else:
-        # Told at tonight's Opening (even by a resident that then stayed away), so never again.
-        for res_id in ep.get(slips.AFTER_NO_PLACE_TOLD_KEY) or []:
-            (next_ledger["residents"].get(res_id) or {}).pop(slips.AFTER_NO_PLACE_KEY, None)
+        # The cue speaks of "last night", so it holds for the very next night only, told or not.
+        for res_led in next_ledger["residents"].values():
+            res_led.pop(slips.AFTER_NO_PLACE_KEY, None)
     # ---- 1. Validate & apply each active resident's reply ----
     for res_id in active_ids if reused_residents is None else ():
         rep = resident_replies.get(res_id)
