@@ -267,7 +267,7 @@ def slots(placed, items=None):
 def test_slots_open_only_where_a_narrator_item_is_missing():
     # The reading answers the notice; the resident's own skipped words and witnessed beats open nothing.
     assert slots(["ep1-open", "ep1-r1-read-1", "ep1-r1-do", "ep1-r1-ex1-b2-do"]) == [
-        ("after_Q3", ["ep1-r1-ex1-b2-seen"]), ("after_Q4", ["ep1-r1-outcome"])]
+        ("after_Q1", ["ep1-arrival"]), ("after_Q3", ["ep1-r1-ex1-b2-seen"]), ("after_Q4", ["ep1-r1-outcome"])]
     assert slots(["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-do", "ep1-r1-outcome"]) == [
         ("lead_in", ["ep1-arrival", "ep1-r1-notice-1"])]
 
@@ -595,7 +595,8 @@ def pond(tmp_path):
             turns, infos[rid] = lived(rid, n, words)
             residents[rid]["episodes"].append({"episode": n, "details": {"resident_episode_transcript": turns, "journal": {}}})
         rec = {"episode": n, "perspective_mode": "multinatural", "time_of_day": "dusk", "sky_weather": "soft_mist", "residents": infos, "rounds": [
-            {"round": 1, "places_perceived": dict.fromkeys(WORDS, "The Study"), "judgments": {}, "exchanges": [],
+            {"round": 1, "places_perceived": dict.fromkeys(WORDS, "The Study"), "exchanges": [],
+             "judgments": {"action_judgments": [{**ATTEMPT["action_judgments"][0], "resident": rid} for rid in WORDS]},
              "resolved": {"outcomes": [{"resident": rid, "new_place": "The Study"} for rid in WORDS]}}]}
         folder = runs / f"episode-{n:03d}-x" / "episode"
         folder.mkdir(parents=True)
@@ -649,7 +650,7 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
 def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
     folder, done = go(pond, Fake())
     names = {p.name for p in folder.iterdir()}
-    assert {"01-choose-input.txt", "01-choose-schema.json", "01-choose-reply.json", "03-fit_lines-input.txt", "04-weave-scene-1-input.txt",
+    assert {"01-choose-input.txt", "01-choose-schema.json", "01-choose-reply.json", "03-weave-scene-1-input.txt",
             "reading.md", "story.md", "story.json", "run.json"} <= names
     saved = json.loads((folder / "story.json").read_text(encoding="utf-8"))
     quotes = [x for s in saved["scenes"] for x in s["segments"] if x["kind"] == "quote" and x["by"] == "self"]
@@ -663,6 +664,40 @@ def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
         go(pond, Fake(), dry_run=True)
     with pytest.raises(ValueError, match="outside"):
         vs.tell(pond[0], pond[1], pond[0] / "deep", 3, config.storyteller_settings(), Fake())
+
+
+def test_a_beat_is_told_once_in_the_residents_own_words():
+    items = told()["items"]
+    everything = [x["id"] for x in items if x["round"] == 1 and x["kind"] not in vs.NEVER_OPENS_A_SLOT and x["kind"] != "outcome"]
+    scenes = [{"placed": list(everything), "folded": ["ep1-r1-outcome"]}]
+    assert vs._once_each(items, scenes) == {
+        "ep1-r1-notice-1": "ep1-r1-read-1", "ep1-r1-ex1-b2-seen": "ep1-r1-ex1-b2-read", "ep1-r1-outcome": "ep1-r1-ex1-b2-do"}
+    assert scenes[0]["folded"] == [] and "ep1-r1-ex1-b2-seen" not in scenes[0]["placed"]
+    # Without the answer or the last action on the page, the Narrator's lines stay.
+    scenes = [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen"], "folded": ["ep1-r1-outcome"]}]
+    assert vs._once_each(items, scenes) == {} and scenes[0]["folded"] == ["ep1-r1-outcome"]
+
+
+@pytest.mark.parametrize("change", ["rolled", "startled", "moved", "no record"])
+def test_an_outcome_that_may_hold_news_is_kept(change):
+    rec = record()
+    first = rec["rounds"][0]
+    if change == "rolled":
+        first["judgments"] = ATTEMPT
+    if change == "startled":
+        first["resolved"]["outcomes"][0]["holding_reaction"] = {"reaction": "Fur up."}
+    if change == "moved":
+        first["resolved"]["outcomes"][0]["new_place"] = "The Study"
+    items = vs.timeline(night(record=None if change == "no record" else rec))["items"]
+    scenes = [{"placed": ["ep1-r1-ex1-b2-do"], "folded": ["ep1-r1-outcome"]}]
+    assert "ep1-r1-outcome" not in vs._once_each(items, scenes)
+
+
+def test_a_telling_takes_unchanged_replies_from_another(pond):
+    folder, _ = go(pond, Fake())
+    fake = Fake()
+    again, _ = go(pond, fake, reuse=folder)
+    assert fake.names() == [] and (again / "story.md").read_text(encoding="utf-8") == (folder / "story.md").read_text(encoding="utf-8")
 
 
 def test_an_undecided_moment_is_kept_and_no_choice_stops_a_story(pond):
@@ -766,7 +801,7 @@ def test_probe_sends_the_same_input_unless_wording_is_changed(pond, tmp_path):
     folder, _ = go(pond, Fake())
     fake = Fake()
     out = vs.probe(folder, "weave:1", 2, tmp_path / "same", fake)
-    assert (out / "input.txt").read_text(encoding="utf-8") == (folder / "04-weave-scene-1-input.txt").read_text(encoding="utf-8")
+    assert (out / "input.txt").read_text(encoding="utf-8") == (folder / "03-weave-scene-1-input.txt").read_text(encoding="utf-8")
     vs.probe(folder, "weave:1", 3, tmp_path / "same", fake)
     assert len(fake.sent) == 3 and (out / "sample-3.json").exists()   # the first two were already there
     prompt, labels = tmp_path / "p.md", tmp_path / "l.toml"
@@ -878,19 +913,9 @@ def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     assert "Kind." not in asked.text and "Second." in asked.text
 
 
-def test_an_arrival_opens_a_slot_only_on_a_real_move():
-    placed = ["ep1-open", "ep1-r1-read-1", "ep1-r1-do"]
-
-    def opened(origin, **more):
-        rec = record()
-        rec["residents"]["cat"].update({"opening_origin": origin} if origin else {})
-        return [s["slot"] for s in vs.open_slots(told(record=rec)["items"], placed, **more)]
-
-    assert opened("The Dock") == opened(None) == opened("The Dock", folded=["ep1-arrival"]) == ["after_Q3"]
-    assert opened("The Study") == ["after_Q1", "after_Q3"]
-    items = told()["items"]   # the opening closes one scene, and the next goes on in the same place
-    plan = vs.plan_slots(items, [{"placed": ["ep1-open"], "folded": []}, {"placed": ["ep1-r1-read-1", "ep1-r1-do"], "folded": []}], ())
-    assert "lead_in" not in [s["slot"] for s in plan[1]]
+def test_an_arrival_opens_a_slot_between_setting_out_and_being_there():
+    found = vs.open_slots(told()["items"], ["ep1-open", "ep1-r1-read-1", "ep1-r1-do"])
+    assert [(s["slot"], [x["id"] for x in s["items"]]) for s in found][0] == ("after_Q1", ["ep1-arrival"])
 
 
 @pytest.mark.parametrize("phase", ["sunset", "dusk", "late_evening", "deep_night", "predawn", "dawn"])

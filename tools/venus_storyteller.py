@@ -341,14 +341,8 @@ class _Night:
         text = _arrival(self.record, self.resident, self.places[0]) if self.record else None
         if text is None:
             self.unknown("arrival")
-        self.add("arrival", "narrator", "arrival", text, moved=self.moved())
+        self.add("arrival", "narrator", "arrival", text)
         self.round = 0
-
-    def moved(self) -> bool:
-        """Whether the opening took the resident somewhere else than where it began the evening."""
-        info = (self.record or {"residents": {}})["residents"].get(self.resident, {})
-        began, came_to = info.get("opening_origin"), info.get("opening_resolved_place")
-        return None not in (began, came_to) and began != came_to
 
     def start_round(self, turn: dict, reply: dict) -> None:
         self.witness()
@@ -423,7 +417,9 @@ class _Night:
         resolved = (rounds[self.round - 1].get("resolved") or {}) if 0 < self.round <= len(rounds) else {}
         mine = next((o for o in resolved.get("outcomes") or [] if o.get("resident") == self.resident), {})
         self.add(f"r{self.round}-startle", "narrator", "startle", (mine.get("holding_reaction") or {}).get("reaction"))
-        self.add(f"r{self.round}-outcome", "narrator", "outcome", turn.get("outcome"), after=True)
+        # With nothing rolled, the outcome only says again what this resident just did.
+        plain = bool(resolved) and not mine.get("holding_reaction") and not _expected_rolls(rounds[self.round - 1], self.resident)
+        self.add(f"r{self.round}-outcome", "narrator", "outcome", turn.get("outcome"), after=True, **({"nothing_rolled": True} if plain else {}))
         for event in resolved.get("room_events") or []:
             if mine.get("new_place") and event.get("place") == mine["new_place"]:
                 self.add(f"r{self.round}-room", "narrator", "room", event.get("event"), after=True)
@@ -521,8 +517,8 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
     """Where a scene needs connecting prose, and exactly the Narrator items missing there.
 
     A slot opens after a passage when a Narrator item between it and the next one is neither placed nor
-    answered by a placed reading, or when the night or the place changes; never with nothing to show, and not
-    for an arrival alone where the resident already was. An attempt that went another way comes with its
+    answered by a placed reading, or when the night or the place changes; never with nothing to show. An arrival counts:
+    an opening sets out, and the next passage is often already there. An attempt that went another way comes with its
     outcome. A scene that starts with the resident's own opening has no `lead_in`. Before the first passage and after the last one, only the round
     that passage belongs to is looked at: the rest of the night is not this scene's.
 
@@ -549,16 +545,13 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
     def same_round(a: dict, b: dict) -> bool:
         return a["round"] is not None and (a["episode"], a["round"]) == (b["episode"], b["round"])
 
-    def already_there(x: dict, here: dict | None) -> bool:
-        return x["kind"] == "arrival" and not x.get("moved") and here is not None and (x["episode"], x["place"]) == (here["episode"], here["place"])
-
     def slot(name: str, stretch: list[dict], here: dict | None, there: dict | None, night: bool, place: bool) -> list[dict]:
         found, near = missing(stretch), around(stretch)
         if there and (night or place):
             at = next((i for i, x in enumerate(found) if x["episode"] == there["episode"] and (night or x["round"] == there["round"])), len(found))
             follows = found[at]["id"] if at < len(found) else there["id"]
             found[at:at] = [{**x, "before": follows} for x in _landing([x for x in stretch if x["id"] not in used], there, found)]
-        if not (night or place and (found or near) or any(not already_there(x, here) for x in found)):
+        if not (found or night or place and near):
             return []
         return [{"slot": name, "items": _with_attempts(found, items), "around": near, "night_changes": night, "place_changes": place}]
 
@@ -1228,8 +1221,15 @@ class Stopped(RuntimeError):
 class Calls:
     """Sends each call, at most twice, and saves its exact input, schema and every raw reply as it arrives."""
 
-    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None):
+    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None, reuse: Path | None = None):
         self.caller, self.out, self.prompts, self.log = caller, out, prompts, []
+        # Replies saved by another telling, by their exact input: a call that has not changed is not sent again.
+        self.saved = {self._key(_read_json(p)["messages"], _read_json(p.with_name(p.name.replace("-material", "-schema")))): p.with_name(p.name.replace("-material", "-reply"))
+                      for p in sorted(reuse.glob("*-material.json"))} if reuse else {}
+
+    @staticmethod
+    def _key(messages: list[dict], schema: dict) -> str:
+        return json.dumps([messages, schema], ensure_ascii=False, sort_keys=True)
 
     def ask(self, name: str, kind: str, teller: Teller, material: dict) -> dict[str, Any]:
         """`name` names the files. Returns `replies` (those of the right shape, the latest last) and the `issues`
@@ -1249,9 +1249,12 @@ class Calls:
         vchron._write_json(base.with_name(base.name + "-material.json"), {
             "kind": kind, "name": teller.name, "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
         messages, raw = first, []
+        saved = self.saved.get(self._key(first, schema))
+        before = _read_json(saved) if saved and saved.exists() else []
+        entry["reused"] = bool(before)
         for attempt in ("", "-retry"):
             vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
-            raw.append(self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
             reply = _read_reply(raw[-1], schema)
             issues = [BROKEN] if reply is None else call.check(reply, material)
@@ -1361,6 +1364,31 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     reply = calls.must(f"arrange{tag}", "arrange", teller, material)
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
+
+
+def told_already(items: list[dict], scene: dict) -> dict[str, str]:
+    """The Narrator lines this scene's own placed words already tell, each with the passage that tells it: what a
+    placed reading answers, and the outcome of a round where nothing was rolled, nobody moved, and the resident's
+    last action is on the page. The resident's words stay; the Narrator's would tell the same beat again."""
+    placed = set(scene["placed"])
+    out = {x["answers"]: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and x["answers"]}
+    for x in items:
+        if x.get("nothing_rolled"):
+            did = [y for y in items if y["kind"] == "action" and (y["episode"], y["round"]) == (x["episode"], x["round"])]
+            if did and did[-1]["id"] in placed and did[-1]["place"] == x["place"]:
+                out[x["id"]] = did[-1]["id"]
+    return out
+
+
+def _once_each(items: list[dict], scenes: list[dict]) -> dict[str, str]:
+    """Take those lines out of every scene, in place. Returns them, with the passage that tells each."""
+    gone: dict[str, str] = {}
+    for scene in scenes:
+        gone |= told_already(items, scene)
+    for scene in scenes:
+        scene.update(placed=[i for i in scene["placed"] if i not in gone], folded=[i for i in scene["folded"] if i not in gone])
+    scenes[:] = [s for s in scenes if s["placed"] or s["folded"]]
+    return gone
 
 
 def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str, dict], names: dict[str, str], tag: str) -> list[dict]:
@@ -1478,14 +1506,15 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
     scenes = _arrange(calls, teller, kept, met, 1 if coda else 5, tag)
+    once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
-    plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]})
+    plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
     pages = _weave(calls, teller, scenes, plan, items, by_night, {x["id"]: x["mended"] for x in lines if x["mended"]}, coda)
     if polish:
         _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
-    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night,
+    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once,
             "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
 
 
@@ -1541,7 +1570,7 @@ def _whose_turn(story: Path, through: int, state: dict, settings: dict, resident
 
 
 def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict, caller: Callable, *, resident: str | None = None,
-         polish: bool = True, prompts: Path | None = None, dry_run: bool = False) -> tuple[Path | None, dict | None]:
+         polish: bool = True, prompts: Path | None = None, reuse: Path | None = None, dry_run: bool = False) -> tuple[Path | None, dict | None]:
     """Tell the installment that falls after night `through`. Returns the folder of its calls and its record;
     the record is None when the story had to stop, and both are None when it is nobody's turn.
 
@@ -1573,9 +1602,9 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
     others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
     folder = _new_folder(out, f"night-{through:03d}-{rid}")
-    calls = Calls(caller, folder, prompts)
+    calls = Calls(caller, folder, prompts, reuse)
     vchron._write_json(folder / "run.json", {"model": MODEL, "num_ctx": NUM_CTX, "through": through, "turn": turn, "polish": polish, "dry_run": dry_run,
-                                            "prompts": str(prompts) if prompts else "prompts/", "settings": settings})
+                                            "prompts": str(prompts) if prompts else "prompts/", "reuse": str(reuse) if reuse else None, "settings": settings})
 
     def pages(who: str, episodes: list[int], as_coda: bool) -> dict:
         everything = lines_of(who)
@@ -1643,7 +1672,6 @@ def _marked(scenes: list[dict]) -> str:
 def _left_out(told: dict) -> list[str]:
     """Every moment and passage that is not on the page, in full, and why."""
     out = []
-    answered = {x["answers"] for x in told["shown"] if x["by"] == "self"}
     for mo in told["moments"]:
         gone = [x for x in mo["items"] if x["id"] not in told["placed"] | told["material"]]
         if not gone:
@@ -1655,7 +1683,7 @@ def _left_out(told: dict) -> list[str]:
                 " (the attempt went another way)" if x.get("went_another_way") else
                 " (no name saved for whom it is about)" if _nameless(x) else
                 " (background)" if x["kind"] in NEVER_OPENS_A_SLOT else
-                " (a placed passage answers it)" if x["id"] in answered else
+                f" (`{told['once'][x['id']]}` already tells it)" if x["id"] in told["once"] else
                 " (not placed by `arrange`)" if x["by"] == "self" else " (not placed or folded in, and no open slot reached it)")
             rows.append(f"- `{x['id']}` {x['by']}, {x['kind']}{why}: {x['text'].strip()}")
         out.append("\n".join(rows))
@@ -1829,7 +1857,7 @@ def cmd_tell(args) -> int:
     through = args.through or max((e for nights in attendance(vchron.load_ledger(args.story)).values() for e in nights), default=0)
 
     def run(caller: Callable) -> tuple[Path | None, dict | None]:
-        return tell(args.story, args.runs, args.out, through, settings, caller, resident=args.resident, prompts=args.prompts,
+        return tell(args.story, args.runs, args.out, through, settings, caller, resident=args.resident, prompts=args.prompts, reuse=args.reuse,
                     polish=settings["polish_pass"] and not args.no_polish, dry_run=args.dry_run)
 
     if args.dry_run:
@@ -1871,6 +1899,7 @@ def main(argv=None) -> int:
     p.add_argument("--resident", help="tell it through this resident, whoever's turn it is")
     p.add_argument("--no-polish", action="store_true")
     p.add_argument("--prompts", type=Path, help="read storyteller-*.md from this folder first; files it lacks come from prompts/")
+    p.add_argument("--reuse", type=Path, help="another telling's night-NNN-<resident> folder: calls with exactly the same input take their replies from it")
     p.add_argument("--dry-run", action="store_true", help="stand-in replies instead of a model, to read every prompt")
     p.set_defaults(run=cmd_tell)
     p = sub.add_parser("probe", help="send one saved call again, with the same material")
