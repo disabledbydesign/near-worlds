@@ -615,6 +615,11 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
     except ValueError:
         print(f"The model did not return valid JSON; see {data / 'raw-response.json'}")
         return 1
+    import venus_shows_through as shows_through
+    output, _ = shows_through.read_and_reshape(
+        output, step2_packet, messages=messages, out=data,
+        reader=lambda m, s: vc.call_ollama(args.model, m, args.num_ctx, shows_through.TEMPERATURE, False, schema=s),
+        diviner=lambda m: vc.call_ollama(args.model, m, args.num_ctx, args.temperature, args.think, schema=night_schema(places_data, night)))
     terms = reading_terms(step2_packet, seed, va.load_settings()["handle"])
     sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)

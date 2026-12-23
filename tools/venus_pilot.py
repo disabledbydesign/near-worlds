@@ -15,6 +15,7 @@ import venus_activity as activity
 import venus_carry as carry
 import venus_currents as currents
 import venus_diviner as diviner
+import venus_shows_through as shows_through
 import venus_narrator as narrator
 import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
@@ -183,6 +184,11 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
                 currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.8, False, schema=schema))
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
+    result, _ = shows_through.read_and_reshape(
+        result, packet, messages=messages, out=out,
+        reader=caller or (lambda m, s: currents.call_ollama("gemma4:26b", m, NUM_CTX, shows_through.TEMPERATURE, False, schema=s)),
+        diviner=lambda m: (caller(m, schema) if caller is not None else
+                           currents.call_ollama("gemma4:26b", m, NUM_CTX, 0.8, False, schema=schema)))
     terms = diviner.reading_terms(packet, seed, activity.load_settings()["handle"])
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)

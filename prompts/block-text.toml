@@ -257,6 +257,12 @@ sign = "**From a neighbouring corner:** Just beyond here, {sign}—light enough 
 wish = "**A quiet pull toward elsewhere:** A passing thought of {friend} crosses your mind—wondering where they might be tonight, whether you feel like going to look for them or staying where you are."
 place = "**Catching faintly from farther off:** Somewhere beyond here, {hint}—light enough to wander toward if it pulls at you, or leave untouched."
 
+[shows_through]
+user_intro = "Read this piece of tonight's lakeside writing alongside the numbered list of the day's items, and see whether a particular real event still shows through:"
+piece_heading = "## The lakeside piece"
+day_heading = "## The day's items"
+diviner_retry = "A part of your last reply still sits too close to the bare current it grew from:\n{pieces}\n\nSet that phrasing aside and grow those pieces further into the lakeside's own matter—reach for damp wood, dark water, twilight air, mossy stone, reeds, lantern light, weather, small creatures, and odd shore things that belong wholly to this place on their own. Return your full JSON reply again with those pieces reshaped (adjusting `episode_weave` to fit if a happening changed) and everything else left as it was."
+
 [taken_up]
 # Private Narrator call that takes up whatever a resident sent when it could not be used in the ordinary way.
 user_intro = "Something this resident sent did not settle in the ordinary way. Read what they sent as it came, take them at their word, and tell what comes of it:"

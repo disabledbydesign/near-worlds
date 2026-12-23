@@ -167,6 +167,9 @@ class RehearsalModel:
             intention = place if who in HOUSEMATES else "I settle close by."
             return f"opening.{who}", {"where_i_go": intention, "my_opening": "I listen to the damp boards.",
                                      "parting_gesture": None}
+        if "would_be_recognised" in props:
+            return "shows_through", {"what_happens": "The boards creak.", "would_be_recognised": False,
+                                     "nearest_item": None, "what_shows": None}
         if "fitting_places" in props:
             data = json.loads(user.split("\n\n", 1)[1])
             who = data["resident"]
