@@ -193,7 +193,8 @@ class RehearsalModel:
                        for i in range(props["notices"].get("minItems", 0))]
             return f"round.{resident_from(system)}", {
                 "notices": notices, "what_i_do": "I tap twice." if n == 1 else "I listen.",
-                "move_to": None, "meanwhile": "I let my breath go."}
+                "move_to": None, "meanwhile": "I let my breath go.",
+                **({"from_elsewhere": "It barely tugs at me.", "do_i_follow": "stay"} if "do_i_follow" in props else {})}
         if "action_judgments" in props:
             cast = props["action_judgments"]["items"]["properties"]["resident"]["enum"]
             exchanges = []

@@ -253,9 +253,9 @@ missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {plac
 [from_elsewhere]
 # Placed in a solo resident's round input after "Where you are" and before "What your senses catch this round"
 # when the between-rounds roll brings a faint sign from a neighbour, a wish to look for a friend, or a place hint.
-sign = "**From a neighbouring corner:** Just beyond here, {sign}—light enough to follow, make of it what you will, or let pass."
-wish = "**A quiet pull toward elsewhere:** A passing thought of {friend} crosses your mind—wondering where they might be tonight, whether you feel like going to look for them or staying where you are."
-place = "**Catching faintly from farther off:** Somewhere beyond here, {hint}—light enough to wander toward if it pulls at you, or leave untouched."
+sign = "**From a neighbouring corner:** Just beyond here, {sign}."
+wish = "**Elsewhere tonight:** A passing thought of {friend} crosses your mind—wondering where they might be tonight."
+place = "**From farther off:** Somewhere beyond here, {hint}."
 
 [shows_through]
 user_intro = "Read this piece of tonight's lakeside writing alongside the numbered list of the day's items, and see whether a particular real event still shows through:"

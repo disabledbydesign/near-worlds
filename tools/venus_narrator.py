@@ -1341,7 +1341,12 @@ def run_episode(
         here = st["place"]
         journey = st.get("journey")  # never held somewhere else
         lines: list[str] = []
-        record: dict[str, Any] = {"tried": reply.get("move_to"),
+        move_to = reply.get("move_to")
+        came = st.get("from_elsewhere")
+        if came and reply.get("do_i_follow") == "follow" and not _usable_text(reply, "move_to"):
+            # It sets out without saying where: what it follows stands in, and the Narrator reads that as usual.
+            move_to = came["text"] or resident_state[came["who"]]["name"]
+        record: dict[str, Any] = {"tried": move_to,
                                   "journey_before": copy.deepcopy(journey) if journey else None}
 
         def plan_words(words: Any) -> dict:
@@ -1383,13 +1388,13 @@ def run_episode(
                 lines.append(journey_line("narrator_turning_aside", destination=journey["destination"], place=here,
                                           new_aim=plan.get("destination") or words.strip()))
         else:
-            plan = plan_words(reply.get("move_to"))
+            plan = plan_words(move_to)
         if plan["kind"] == "impasse":
             nav = plan.get("navigation") or {}
             wander = nav.get("wander") or {}
             tries = [wander.get("reply"), (wander.get("retried") or {}).get("first_reply"), (wander.get("retried") or {}).get("second_reply")]
             st["journey"] = None
-            t = take_it_up(res_id, stage=f"round{round_num}", round_num=round_num, sent=reply, words=reply.get("move_to"),
+            t = take_it_up(res_id, stage=f"round{round_num}", round_num=round_num, sent=reply, words=move_to,
                            earlier=[x for x in tries if x] if nav.get("impasse")
                            else [{"pull": nav.get("pull"), "place": plan.get("destination")}])
             return {**record, "kind": "taken_up", "reason": plan.get("reason"), "navigation": nav or None, "place": t["place"],
@@ -1812,7 +1817,7 @@ def run_episode(
             rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
             res = caller(f"{res_id}.round{round_num}", st["messages"],
-                         vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey"))))
+                         vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came)))
             reply = res["parsed"]
             if not _usable_text(reply, "what_i_do"):
                 # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).

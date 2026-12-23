@@ -82,9 +82,11 @@ def evening_schema(eligible_places: list[str]) -> dict:
     }
 
 
-def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False) -> dict:
+def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False, elsewhere: bool = False) -> dict:
     """A round's reply. While a journey is under way (brief 24 §3) `journey_choice` sits after
-    `notices` and before `what_i_do`, so the resident reacts to what met it, then commits."""
+    `notices` and before `what_i_do`, so the resident reacts to what met it, then commits.
+    When something came from elsewhere (never on a journey), the same place holds how it takes that and
+    whether it follows (brief 42): a line with no field to answer it was passed over."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
             "type": "array",
@@ -107,6 +109,9 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
     properties: dict[str, Any] = {"notices": notices_prop}
     if journey:
         properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
+    if elsewhere:
+        properties["from_elsewhere"] = {"type": "string"}
+        properties["do_i_follow"] = {"type": "string", "enum": ["follow", "stay"]}
     properties.update({
         "what_i_do": {"type": "string"},
         "move_to": move_prop,

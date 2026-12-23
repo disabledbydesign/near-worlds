@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import config  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_elsewhere as el  # noqa: E402
+import venus_night as vn  # noqa: E402
 import test_venus_taken_up as t  # noqa: E402
 
 CFG = {"chance_by_round": [1.0, 1.0, 1.0], "place_weight": 0.5,
@@ -106,3 +107,30 @@ def test_the_other_dice_do_not_change(tmp_path, monkeypatch, world):
         t.night(tmp_path / name, monkeypatch, residents=("octopus", "cat"), openings={"octopus": "The Porch"})
         logs.append(json.loads((tmp_path / name / "ep" / "dice-rolls.json").read_text(encoding="utf-8")))
     assert logs[0] == logs[1]
+
+
+def test_it_is_answered_in_its_own_two_fields_only_when_something_came(tmp_path, monkeypatch, world):
+    plain, asked = vn.round_schema(1, []), vn.round_schema(1, [], elsewhere=True)
+    assert "do_i_follow" not in plain["properties"]
+    assert list(asked["properties"]) == asked["required"] == ["notices", "from_elsewhere", "do_i_follow", "what_i_do", "move_to", "meanwhile"]
+    always(monkeypatch)
+    _, _, _, schemas = t.night(tmp_path, monkeypatch, residents=("octopus", "cat"), openings={"octopus": "The Porch"},
+                               rounds={"octopus": [{"move_to": "The Study"}, {}, {}]})
+    assert "do_i_follow" in schemas["octopus.round1"]["properties"] and "do_i_follow" not in schemas["octopus.round2"]["properties"]
+
+
+@pytest.mark.parametrize("choice, ends", [("follow", "The Study"), ("stay", "The Porch")])
+def test_following_without_saying_where_still_goes_and_staying_stays(tmp_path, monkeypatch, world, choice, ends):
+    always(monkeypatch)
+    monkeypatch.setattr(el, "_texts", lambda values, used: [s for s in ["a soft tapping"] if s not in used])
+    asked = []
+
+    def navigate(label, data):
+        asked.append(data["where_i_go"])
+        return {"pull": "x", "on_the_lakeside": True, "left_behind": None, "reason": "x",
+                "fitting_places": [(data["wandering_hint"] or {}).get("comes_from") or data["where_i_go"]]}
+    ep, _, _, _ = t.night(tmp_path, monkeypatch, residents=("octopus", "cat"), openings={"octopus": "The Porch"}, navigate=navigate,
+                          rounds={"octopus": [{"from_elsewhere": "It tugs.", "do_i_follow": choice}, {}, {}]})
+    assert ("a soft tapping" in asked) == (choice == "follow")
+    assert ep["rounds"][0]["movements"]["octopus"]["tried"] == ("a soft tapping" if choice == "follow" else None)
+    assert ep["residents"]["octopus"]["ending_place"] == ends
