@@ -3,7 +3,6 @@ import collections
 import datetime as dt
 import json
 import random
-import re
 import sys
 from pathlib import Path
 
@@ -154,27 +153,15 @@ def contents(messages):
 
 # ---------- the whole chain ----------
 
-def test_names_never_reach_the_cards_end_to_end(tmp_path):
-    packet = vc.build_packet(RECORD, DAY)
-    terms = vc.name_terms(packet)
-    assert {"Harbour", "Trust", HANDLE} <= terms
-    leaky = shape_reply(s0={"the_pattern": ["nudge the Harbour letter", "step back", "nudge again"]},
-                        s1={"how_it_ended": f"handed on to {HANDLE}"},
-                        s2={"the_pattern": ["hold quiet", "wait on the commit", "hold quiet"]})
-    model = Model(shape=[leaky, shape_reply()], echo=True)  # Calls 2 and 3 copy whatever they are given
+def test_the_shape_is_taken_as_first_written_whatever_words_it_uses(tmp_path):
+    """No word matching on the shape: plain words that desk work also uses cost no second call.
+    Whether the day shows is read in the Diviner's finished pieces (venus_shows_through.py)."""
+    plain = shape_reply(s0={"the_pattern": ["test a sideways route", "gather several threads", "fix a flicker"]})
+    model = Model(shape=[plain])
     result = run(tmp_path, model)
-
-    retry = model.calls["stretches"][1][0][-1]["content"]
-    assert retry == vc.fill("shape_leak_retry", offending_lines="\n".join(
-        ['- "nudge the Harbour letter"', f'- "handed on to {HANDLE}"', '- "wait on the commit"']))
-    assert model.calls["stretches"][1][0][-2] == {"role": "assistant", "content": json.dumps(leaky)}
-    cards = json.dumps(result["handoff"])
-    for term in terms:
-        assert not re.search(rf"(?<!\w){re.escape(term)}(?!\w)", cards, re.I), term
-        for key in ("vehicles", "venus_currents"):
-            assert not re.search(rf"(?<!\w){re.escape(term)}(?!\w)", contents(model.calls[key][0][0]), re.I), (key, term)
-    assert result["checks"]["shape_leak_check"]["outcome"] == "clean_after_retry"
+    assert len(model.calls["stretches"]) == 1
     assert result["checks"]["problems"] == []
+    assert json.loads((tmp_path / "out" / "1-shape-reply.json").read_text(encoding="utf-8")) == plain
 
 
 def test_handoff_metadata_and_files(tmp_path):
@@ -224,22 +211,6 @@ def test_blind_walls_between_the_calls(tmp_path):
 
 
 # ---------- retries ----------
-
-def test_leak_still_there_after_the_retry_is_logged(tmp_path):
-    leaky = shape_reply(s0={"how_it_ended": "the test passed"})
-    model = Model(shape=[leaky, leaky])
-    result = run(tmp_path, model)
-    leak = result["checks"]["shape_leak_check"]
-    assert leak["found"] == [{"string": "the test passed", "words": ["test"]}]
-    assert leak["outcome"] == "still_leaking" and len(model.calls["stretches"]) == 2
-    assert "shape_still_leaking" in result["checks"]["problems"]
-
-
-def test_leak_check_is_whole_word_and_any_case(tmp_path):
-    terms = vc.name_terms(vc.build_packet(RECORD, DAY))
-    stretches = shape_reply(s0={"the_pattern": ["Fix it", "a harbour-side drift", "testy pause"]})["stretches"]
-    assert [leak["string"] for leak in vc.shape_leaks(stretches, terms)] == ["Fix it", "a harbour-side drift"]
-
 
 def test_chosen_mismatch_gets_one_retry(tmp_path):
     def wrong(messages):
@@ -573,34 +544,6 @@ def test_model_input_text_is_the_messages_verbatim():
     text = vc.model_input_text(messages)
     assert messages[0]["content"] in text and messages[1]["content"] in text
     assert "record_ref" not in text
-
-
-def test_a_project_named_like_a_prompt_verb_does_not_flag_the_prompt_s_own_word():
-    """A day term that is also one of the shape prompt's own words (here "Drift") is not a leak;
-    other day terms and desk-work words still are."""
-    stretches = [{"the_pattern": ["Drift between two looks", "settle on one"], "how_it_ended": "rested near Zephyrine"},
-                 {"the_pattern": ["loop around a commit"], "how_it_ended": "thinned out"}]
-    leaks = vc.shape_leaks(stretches, {"Drift", "Zephyrine"})
-    assert [leak["string"] for leak in leaks] == ["rested near Zephyrine", "loop around a commit"]
-    assert "drift" in vc.shape_prompt_words()
-
-
-def test_acronyms_match_only_as_written_so_the_plain_word_it_does_not_count():
-    terms = {"IT", "Harbour"}
-    assert vc._term_hits("it settles on the sill", terms) == []
-    assert vc._term_hits("the IT desk hums", terms) == ["IT"]
-    assert vc._term_hits("the harbour bell", terms) == ["Harbour"]
-
-
-def test_a_capitalised_word_that_only_opens_a_sentence_is_not_a_name():
-    packet = {"items": [
-        {"where": "Keyboard pet", "text": "Mark the old rows. Still waiting on the Harbour build. Decided to move the IT notes."},
-        {"where": "", "text": "Harbour: tidy. Looked into it again."},
-        {"where": "", "text": "Stand-up notes\n\nSeveral sessions' work\n  Under the old plan"},
-    ]}
-    terms = vc.record_terms(packet)
-    assert {"Harbour", "IT", "Keyboard"} <= terms
-    assert not terms & {"Mark", "Still", "Decided", "Looked", "Several", "Under"}
 
 
 def _night(day, *domains):
