@@ -88,14 +88,14 @@ def test_claude_memory_files_changed_in_window(tmp_path):
     assert [(i["thread"], i["text"]) for i in mem] == [("C:/work/essay", "Chose the shorter title")]
 
 
-def test_excluded_folder_and_excluded_sessions_are_skipped(tmp_path):
+def test_excluded_sessions_are_skipped(tmp_path):
     write_jsonl(tmp_path / "a" / "s.jsonl", claude_rows("C:/Users/x/Private Notes/notes"))
     (tmp_path / "a" / "memory").mkdir()
     (tmp_path / "a" / "memory" / "m.md").write_text("never read", encoding="utf-8")
     write_jsonl(tmp_path / "b" / "s.jsonl", claude_rows("C:/Users/x/code/ak980-pet"))
-    record = va.collect(settings(claude_projects=str(tmp_path), exclude_paths=["code/ak980-pet"]), SINCE, UNTIL)
+    record = va.collect(settings(claude_projects=str(tmp_path), exclude_paths=["private notes", "code/ak980-pet"]), SINCE, UNTIL)
     assert record["items"] == [] and record["status"] == "quiet"
-    assert record["sources"]["claude_code"]["skipped"] == {"excluded_folder": 2, "excluded_path": 1}
+    assert record["sources"]["claude_code"]["skipped"] == {"excluded_path": 3}
 
 
 def test_codex_titles_archives_and_reviewers(tmp_path):

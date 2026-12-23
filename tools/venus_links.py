@@ -421,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run:
         import venus_chronicler as vchron
         vctx.require_ready_prompts()
-        caller = vchron._default_ollama_caller(args.model, 8192, 0.2, False)
+        caller = vchron._default_ollama_caller(args.model, 65536, 0.2, False)
     print(tag(args.worldbuilding, args.story, args.out, caller, limit=args.limit))
     return 0
 

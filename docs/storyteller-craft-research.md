@@ -1,6 +1,6 @@
 # Telling a Multinatural Story from Sealed Simulation Logs: Research Notes
 
-**Status:** Started 2026-12-21 for the Human, paired with [storyteller-design-plan.md](storyteller-design-plan.md). Mirrors the research-to-mechanics approach of [metaphor-craft-research.md](metaphor-craft-research.md). **Not yet implemented**; Reviewed 2026-12-21: exact-assembly is checked, one citation is corrected and two sources are added (marked below); revisions to the design are in the plan's §9.
+**Status:** Started 2026-12-21 for the Human, paired with [storyteller-design-plan.md](storyteller-design-plan.md). Mirrors the research-to-mechanics approach of [metaphor-craft-research.md](metaphor-craft-research.md). **Not yet implemented**; Reviewed 2026-12-21: the deterministic assembly pattern is checked, one citation is corrected and two sources are added (marked below); revisions to the design are in the plan's §9.
 
 ---
 
@@ -185,7 +185,7 @@ Work on multi-pass LLM revision and creative-writing benchmarks (e.g., *Chain of
 
 ## Pre-Implementation Follow-ups (For Later Research / Semantic Scholar Pass)
 
-- **exact-assembly review (done 2026-12-21; plan §9.7):** Inspect the separate exact-assembly tooling for reusable deterministic copy-paste, span-splicing, or diff-logged editing utilities before writing `tools/venus_storyteller.py`.
+- **Exact-assembly pattern review (done 2026-12-21; plan §9.7):** Check deterministic copy-paste, span-splicing, or ID-slot assembly utilities before writing `tools/venus_storyteller.py`.
 - **Optional Semantic Scholar deep-dives (on Mac with Semantic Scholar API)** *(2026-12-21: sifting searched. Searches on turning multi-agent simulations into novels and on follow-ups to editing AI prose were rate-limited and are still open. None of these blocks the build)*:
   - Pull exact sifting-pattern catalogues from Kreminski et al. (2019–2022, e.g., *Story Sifting in Felt* and *Sifting Heuristics*) to check if any additional domain-agnostic patterns (such as *missed connections* or *unanswered gestures*) translate cleanly to our lakeside logs.
   - Check recent 2024–2026 *Chain of Revisions* / *TTCW* follow-up papers on localized revision prompts for 20B–30B open-weights models to sharpen Pass 3's exact wording before live `pilot6` trials.

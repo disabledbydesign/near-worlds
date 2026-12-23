@@ -1,12 +1,9 @@
 """Read Controlled Drift's data for tools/venus_activity.py. Read-only.
 
-Runs under Controlled Drift's own Python environment and uses its own reader. Since 2026-12-16
-Drift's live store is SQLite on the remote server, reached through Drift's server (store.json backend
-"remote"); this script never opens the database file, never sees a key and only reads. It
-refuses to run if the store setting says Anytype, because Anytype is now a frozen copy and
-would quietly feed old tasks into the episodes, unless `--backend anytype` asks for the frozen
-copy on purpose (pilots of days before 2026-12-16 11:19 use it; Drift's own setting is not
-changed). Prints JSON:
+Runs under Controlled Drift's own Python environment and uses its own reader. Reads from
+the active SQLite or remote store (store.json backend "remote" or "sqlite"); this script
+never opens credentials and only reads. It refuses to run on a legacy frozen Anytype copy
+unless `--backend anytype` asks for it on purpose. Prints JSON:
 tasks changed in the window, plus goals, strategies, projects and the current focus
 period as standing context.
 """
@@ -68,8 +65,8 @@ def main():
         os.environ["CD_STORAGE_BACKEND"] = args.backend   # this process only
     backend = cd_paths.backend_name()
     if backend not in ("remote", "sqlite") and args.backend != "anytype":
-        raise SystemExit(f"Controlled Drift's store setting is {backend!r}; its live data is on the remote server "
-                         "(backend 'remote'). Not reading the frozen Anytype copy.")
+        raise SystemExit(f"Controlled Drift's store setting is {backend!r}; expected 'remote' or 'sqlite'. "
+                         "Not reading a legacy frozen copy without --backend anytype.")
     from gsdo_anytype import fetch_all_objects, get_space_id
 
     since, until = when(args.since), when(args.until)

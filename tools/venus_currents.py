@@ -30,6 +30,7 @@ import copy
 import contextlib
 import datetime as dt
 import json
+import os
 import random
 import re
 import sys
@@ -285,14 +286,20 @@ _RUN = None  # the saved-reply run while a script is inside resumable()
 def resumable():
     """Save each model reply as it arrives, so rerunning the same command after a halt reuses them.
 
-    Uses venus's shared test_outputs helper and does nothing on machines without it. The saved copies
-    are deleted when the block ends normally, so a finished trial is never reused."""
+    Uses an optional test_outputs.py helper from [venus].test_outputs_dir (or VENUS_TEST_OUTPUTS_DIR)
+    and does nothing when none is configured. Saved copies are deleted when the block ends normally,
+    so a finished trial is never reused."""
     global _RUN
-    folder = Path.home() / "local-test-tools"
+    configured = os.environ.get("VENUS_TEST_OUTPUTS_DIR") or va.load_settings().get("test_outputs_dir") or ""
+    if not configured:
+        yield
+        return
+    folder = va.expand(configured)
     if not (folder / "test_outputs.py").is_file():
         yield
         return
-    sys.path.append(str(folder))
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
     import test_outputs
     with test_outputs.session("ak980-pet") as run:
         _RUN = run

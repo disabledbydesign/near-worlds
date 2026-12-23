@@ -290,7 +290,7 @@ About 1.5 hours, plus the CPU-only dedup sweep. Wording for 3, 4, 5, 6 and §5.6
 **The Human's idea (2026-12-21):** break the making of a good, less literal metaphor into steps, so the call that finds the picture never sees the work. Gemma conserves whatever material is in front of it. A picture-finding call that only receives how the day felt has no building nouns to conserve.
 
 **Trial** (`private/trials/widedays/run_widedays.py` → `private/replays/p6-widedays`):
-- **Days.** Five contrasting days, from a step-1 record of mid-November to mid-December with Drift read from SQLite on the remote server:
+- **Days.** Five contrasting days, from a step-1 record of mid-November to mid-December with Drift read from its SQLite store:
   1. theming a file manager and a clock
   2. a broken display cable, the PC hibernating, choosing a cursor
   3. application paperwork and security notes

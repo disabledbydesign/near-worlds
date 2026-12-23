@@ -24,7 +24,7 @@ Redesign the Storyteller from a single-episode, omniscient third-person summary 
 ## 2. Pre-Implementation Research Required
 
 > [!IMPORTANT]
-> **Done 2026-12-21; see §9.7.** Original note: **Research exact-assembly before building the splicer:** Check the separate exact-assembly tooling (not yet reviewed in this workspace) for deterministic copy-pasting, passage-splicing, or light-edit verification utilities that can be adapted here (respecting `AGENTS.md`: check licences if applicable and keep unrelated project details/local paths out of this repository). See also the companion research synthesis and Semantic Scholar follow-ups in [storyteller-craft-research.md](storyteller-craft-research.md).
+> **Done 2026-12-21; see §9.7.** Original note: **Check deterministic assembly patterns before building the splicer:** Evaluate deterministic copy-pasting, passage-splicing, or light-edit verification patterns that can be adapted here. See also the companion research synthesis in [storyteller-craft-research.md](storyteller-craft-research.md).
 
 ---
 
@@ -466,7 +466,7 @@ All raw prompts, Passage Banks, schemas, and per-pass JSON replies stay in `<run
 
 ## 7. Staged Verification Plan (When Ready to Build)
 
-1. **Pre-build steps:** exact-assembly review done (§9.7); weave test done (§9.9). **Next, before any code: Gemini revises the prompt drafts in §6.4 from the brief in §9.11.** Claude checks them against §9, and the Human reads them.
+1. **Pre-build steps:** assembly pattern review done (§9.7); weave test done (§9.9). **Next, before any code: Gemini revises the prompt drafts in §6.4 from the brief in §9.11.** Claude checks them against §9, and the Human reads them.
 2. **Unit tests (`tests/test_venus_storyteller.py` + existing `context`/`chronicler`/`replay` suites):**
    - Passage Bank boilerplate stripping, journal paragraph splitting, interrupted-attempt flagging.
    - Strict POV visibility (`VisibilityError` on cross-resident blocks; `lookup_episodes` rejects episodes the resident didn't live in).
@@ -548,8 +548,8 @@ Archived `notices` carry `source_text` (the Diviner's own prose) and `happening`
 - Singular `they` for companions has been in `resident-part.md` since `pilot6`; expect `quote_edits` for pronouns mainly on `pilot6` text.
 - **For Gemini:** §6.4's tone revision already cleared the machinery wording. What remains is in §9.11.
 
-### 9.7 exact-assembly review: done
-Its `assemble-exact` command fills ID slots in a skeleton with verified source text and rejects unknown, missing or repeated IDs. Adapt that small pattern. The rest is built for a different kind of document and is not needed.
+### 9.7 Exact-assembly pattern review: done
+An `assemble-exact` pattern fills ID slots in a skeleton with verified source text and rejects unknown, missing or repeated IDs. Adapt that small pattern here.
 
 ### 9.8 Pace, and one open question
 - **Pace accepted by the Human:** repeating `pilot6`'s attendance to 30 nights, regular residents settle at one story every five nights, each covering five. Pass 1 may skip freely. More than one story on some nights, or a cap on how far back a story reaches, can be added if this reads as too thin.

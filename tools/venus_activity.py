@@ -9,15 +9,15 @@ Reads, without changing anything, a short account of each piece of work:
     opening request and the assistant's final reply in the window, each capped
   - Claude Code memory files that changed in the window
   - git commits in the configured roots: message and files changed
-  - Controlled Drift (SQLite on the remote server): tasks done, created or changed in the window (name,
+  - Controlled Drift (optional): tasks done, created or changed in the window (name,
     status, project), plus goals, strategies, projects and the current focus period
 
 Every item keeps a reference to where it came from, so the full detail can be found.
 Writes a private record (record.json) and a readable report (report.md) to the output
 folder in config (default private/venus-activity/, which git ignores).
 
-Hard rules, not configurable: anything whose path contains "excluded_folder" is skipped, and
-common secret patterns are redacted from all text.
+Paths matching `exclude_paths` (set in `config.local.toml`) are skipped, and common
+secret patterns are redacted from all text.
 """
 from __future__ import annotations
 
@@ -42,7 +42,8 @@ DEFAULTS = {
     "codex_home": "~/.codex",
     "antigravity_summaries": "~/.gemini/antigravity/conversation_summaries.db",
     "controlled_drift": "",
-    "controlled_drift_backend": "",  # "" = whatever Drift itself is set to; "anytype" reads the frozen copy on purpose
+    "controlled_drift_backend": "",  # "" = use configured backend; "anytype" reads a legacy frozen copy on purpose
+    "test_outputs_dir": "",
     "git_roots": [],
     "skip_dir_names": [".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"],
     "exclude_paths": [],
@@ -79,24 +80,20 @@ def expand(path: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(path)))
 
 
-def is_excluded_folder(path) -> bool:
-    return "excluded_folder" in str(path).lower()
-
-
 class Rules:
     """Exclusion checks and redaction shared by every source; counts what they caught."""
 
     def __init__(self, exclude_paths):
         self.exclude = [p.lower().replace("\\", "/") for p in exclude_paths if p]
-        self.skipped = {"excluded_folder": 0, "excluded_path": 0}
+        self.skipped = {"excluded_path": 0}
         self.redactions = 0
 
-    def blocked(self, path) -> str | None:
+    def is_excluded(self, path) -> bool:
         text = str(path).replace("\\", "/").lower()
-        if is_excluded_folder(text):
-            self.skipped["excluded_folder"] += 1
-            return "excluded_folder"
-        if any(e in text for e in self.exclude):
+        return any(e in text for e in self.exclude)
+
+    def blocked(self, path) -> str | None:
+        if self.is_excluded(path):
             self.skipped["excluded_path"] += 1
             return "excluded_path"
         return None
@@ -341,7 +338,7 @@ def find_repos(roots, skip_names, depth=3):
                 dirnames[:] = []
             if ".git" in dirnames:
                 repos.append(here)
-            dirnames[:] = [d for d in dirnames if d not in skip_names and not is_excluded_folder(d)]
+            dirnames[:] = [d for d in dirnames if d not in skip_names]
     return sorted(set(repos))
 
 
@@ -364,7 +361,7 @@ def collect_git(settings, since, until, rules: Rules, items: list) -> dict:
             files = []
             for row in stats.strip().splitlines():
                 added, removed, name = (row.split("\t", 2) + ["", ""])[:3]
-                if not is_excluded_folder(name):
+                if not rules.is_excluded(name):
                     files.append({"path": name, "added": added, "removed": removed})
             items.append({"source": "git", "thread": thread_label(repo), "kind": "commit",
                           "time": stamp(parse_time(when)), "ref": f"{repo.name}@{sha[:10]}",
@@ -401,7 +398,7 @@ def collect_controlled_drift(settings, since, until, rules: Rules, items: list, 
     if data.get("tasks_total") and not data.get("tasks_with_change_dates"):
         # Without change dates "no tasks in the window" is not a finding, and a Quiet report would be false.
         raise RuntimeError(f"Drift's store returned {data['tasks_total']} tasks but none with a change date, so "
-                           "task activity cannot be read (the remote server does not expose modified_at/created_at yet)")
+                           "task activity cannot be read (the remote store does not expose modified_at/created_at yet)")
     return {"tasks": kinds, "objects_in_space": data["object_count"],
             "standing": {k: len(v) for k, v in data["standing"].items()}}
 
