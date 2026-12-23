@@ -102,6 +102,27 @@ returning_thread_match_threshold = 0.75
 [place_details]
 near_duplicate_check = false
 
+# Links between saved records (tools/venus_links.py): what a new place or thing is joined to for a resident.
+# Multinatural mode only. The Human has not confirmed the details; they are all here and in that module.
+[place_meeting]
+# How often code deals a turning card (prompts/world-building/cues.toml) when a place first meets a resident.
+# 0 = never. Off until the Human has read the same meeting with and without one.
+card_chance = 0.0
+# What the Narrator reads of the place a resident is in: "manifests" (all but how the two webs entangle),
+# "whole", or "what_it_has_become" alone.
+narrator_reads = "manifests"
+# true: step 1 is told only "this place", never its name. The Human has not seen that prompt yet.
+step_1_unnamed = false
+
+[links]
+# How many of a resident's own memories of one linked thing are shown, newest first.
+memories_shown = 4
+# How many words of a thing's saved line stand as its label in a writer's list.
+label_words = 12
+# Lasting threads of the world that belong to no one place: id = the name a writer sees.
+[links.threads]
+venus = "Venus"
+
 # The Diviner (step 3). tools/venus_diviner.py
 [diviner]
 # Off for the first Wave C1 pass (Pilot 7 plan A2): when on, code hands each fresh beginning

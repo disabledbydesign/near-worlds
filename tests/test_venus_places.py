@@ -226,8 +226,8 @@ def test_the_closeness_check_never_costs_the_call_its_changes(sandbox, monkeypat
     (story / vplaces.STATE_PATH).write_text(vplaces.dump(details), encoding="utf-8")
     monkeypatch.setattr(vchron.config, "place_details_settings", lambda: {"near_duplicate_check": True})
     monkeypatch.setattr(vchron.vm, "OllamaEmbedder", lambda **kw: FakeEmbedder())
-    said = {"unsound": {"append": [{**KNOT, "resident": "The Octopus"}], "revise": []},
-            "close": {"append": [{**KNOT, "as_met": "The bell under the rail is green."}], "revise": []}}
+    said = {"unsound": {"append": [{**KNOT, "links": [], "resident": "The Octopus"}], "revise": []},
+            "close": {"append": [{**KNOT, "links": [], "as_met": "The bell under the rail is green."}], "revise": []}}
     model = scripted(override=lambda label: said[first] if label == vplaces.LABEL else
                      said[second] if label == vplaces.LABEL + ".retry" else None)
     summary = vchron.run_chronicler(ep_dir=ep_dir, divination=div, worldbuilding=wb, story_dir=story, apply=True, no_embed=True,

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_chronicler as vchron  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
-from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir  # noqa: E402
+from test_venus_chronicler import _copy_world_sandbox, _stage_structured_maps, _synthetic_episode_dir, fill_links  # noqa: E402
 
 NO_SIGNAL = {"active_signal_for_diviner": None, "pending_reply_for_away_anglerfish": None}
 
@@ -71,7 +71,7 @@ def scripted(record=None, growth=None, seen=None, calls=None, override=None):
             parsed = world_pass_reply(label, record, growth)
         if parsed is None:
             parsed = resident_and_story_reply(label)
-        return {"parsed": parsed, "raw": {}, "seconds": 0.01}
+        return {"parsed": fill_links(copy.deepcopy(parsed), schema), "raw": {}, "seconds": 0.01}
     return caller
 
 
@@ -214,7 +214,8 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     assert (chron / "chronicler-record-world-prompt.txt").read_text(encoding="utf-8") == \
         (chron / "chronicler-record-world-call-01-input.txt").read_text(encoding="utf-8")
     assert "===== system =====" in (chron / "chronicler-record-world-call-02-input.txt").read_text(encoding="utf-8")
-    assert json.loads((chron / "chronicler-record-world-call-01-reply.json").read_text(encoding="utf-8")) == record
+    assert json.loads((chron / "chronicler-record-world-call-01-reply.json").read_text(encoding="utf-8")) == fill_links(
+        copy.deepcopy(record), json.loads((chron / "chronicler-record-world-schema.json").read_text(encoding="utf-8")))
     assert json.loads((chron / "chronicler-growth-world-call-01-reply.json").read_text(encoding="utf-8")) == growth
     assert json.loads((chron / "chronicler-growth-world-reply.json").read_text(encoding="utf-8"))["open_mysteries"]["append"] == [mystery_text]
     calls_index = json.loads((chron / "chronicler-growth-world-calls.json").read_text(encoding="utf-8"))
@@ -1000,7 +1001,8 @@ def test_generated_world_schemas_and_fake_replies_follow_property_order(sandbox)
         seen[label] = messages
         reply = world_pass_reply(label, record=record)
         if reply is None:
-            return {"parsed": resident_and_story_reply(label), "seconds": 0}
+            return {"parsed": fill_links(resident_and_story_reply(label), schema), "seconds": 0}
+        reply = fill_links(copy.deepcopy(reply), schema)
         order = orders[label.removesuffix(".verify")]
         assert list(schema["properties"]) == list(reply) == order
         if label == vworld.RECORD_LABEL:

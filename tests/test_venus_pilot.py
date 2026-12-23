@@ -253,7 +253,7 @@ def _cut_off_night(monkeypatch, root, error):
         pilot.run('test', '2026-01-01')
 
 
-@pytest.mark.parametrize('error', [KeyboardInterrupt(), pilot.urllib.error.URLError('refused')])
+@pytest.mark.parametrize('error', [KeyboardInterrupt(), pilot.currents.urllib.error.URLError('refused')])
 def test_a_cut_off_night_is_continued_by_the_same_command(setup_pilot, monkeypatch, error):
     _, root = setup_pilot
     _cut_off_night(monkeypatch, root, error)
@@ -283,7 +283,7 @@ def test_a_cut_off_night_is_continued_by_the_same_command(setup_pilot, monkeypat
 
 def test_a_lost_connection_reported_as_another_error_is_still_a_cut_off():
     wrapped = RuntimeError('Ollama connection failed')
-    wrapped.__cause__ = pilot.urllib.error.URLError('refused')
+    wrapped.__cause__ = pilot.currents.urllib.error.URLError('refused')
     assert pilot._was_cut_off(wrapped) and not pilot._was_cut_off(RuntimeError('draft failed validation'))
 
 

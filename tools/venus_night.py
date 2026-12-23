@@ -82,11 +82,13 @@ def evening_schema(eligible_places: list[str]) -> dict:
     }
 
 
-def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False, elsewhere: bool = False) -> dict:
+def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False, elsewhere: bool = False,
+                 place_answer: bool = False) -> dict:
     """A round's reply. While a journey is under way (brief 24 §3) `journey_choice` sits after
     `notices` and before `what_i_do`, so the resident reacts to what met it, then commits.
     When something came from elsewhere (never on a journey), the same place holds how it takes that and
-    whether it follows (brief 42): a line with no field to answer it was passed over."""
+    whether it follows (brief 42): a line with no field to answer it was passed over.
+    With `place_answer` (multinatural mode, a place just written for them) they first say what it is to them."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
             "type": "array",
@@ -106,7 +108,7 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
         notices_prop = {"type": "array", "maxItems": 0}
 
     move_prop: dict[str, Any] = {"type": ["string", "null"]}
-    properties: dict[str, Any] = {"notices": notices_prop}
+    properties: dict[str, Any] = {**({"what_this_place_is_to_me": {"type": "string"}} if place_answer else {}), "notices": notices_prop}
     if journey:
         properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
     if elsewhere:
@@ -136,7 +138,7 @@ def exchange_schema() -> dict:
     }
 
 
-def journal_schema(resident_id: str | None = None) -> dict:
+def journal_schema(resident_id: str | None = None, link_choices: list[dict] = ()) -> dict:
     props: dict[str, Any] = {
         "entry": {"type": "string"},
         "thoughts_on_others": {
@@ -156,11 +158,15 @@ def journal_schema(resident_id: str | None = None) -> dict:
     if resident_id == "anglerfish":
         props["deep_signal"] = {"type": ["string", "null"]}
         required.append("deep_signal")
-    return {
+    schema = {
         "type": "object",
         "properties": props,
         "required": required,
     }
+    if link_choices:  # multinatural mode: what this journal is joined to (venus_links)
+        import venus_links
+        venus_links.add_field(schema, link_choices)
+    return schema
 
 
 # ============================================================================

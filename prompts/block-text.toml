@@ -209,6 +209,7 @@ kind_journal = "your journal"
 kind_perceived = "what you noticed"
 kind_continuing = "your continuing encounter"
 kind_exchange = "an exchange"
+kind_place_version = "what a place was to you then"
 
 [round]
 where = "**Where you are:** {place}."
@@ -664,6 +665,45 @@ telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({t
 # Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
 # output-token cap: sent once, after the reply, before giving up.
 parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."
+
+[links]
+# The list a writer picks a record's links from (tools/venus_links.py), and how a linked place is laid out for
+# the meeting of two webs. {place}: the resident's own name for it. {text}: what it is for them.
+choices_heading = "## What a record can be joined to"
+choices_intro = "For `links`, pick only from the exact backticked choices below—include only what the record itself is about or happens with, never something merely like it (an empty list `[]` is fine)."
+neighbour_line = "- {place}, which opens onto this place: {text}"
+place_line = "- {place}: {text}"
+
+[place_meeting]
+# A place becoming what it is for one resident (tools/venus_meeting.py).
+# ---- What they have already done there, for the meeting of two webs. {name}: "the Cat". ----
+first_time = "- This is {name}'s first time here."
+known_place = "- This place is already familiar to {name}, though no particular memory of it is saved yet."
+
+# ---- Shown to the resident in their round, once, when it has just been written. {text}: it, told about them by name. ----
+resident_heading = "### How this place meets you as you arrive"
+resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you. Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays."
+
+# First under "Return JSON with" in that round only (resident_intro's own words).
+answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."
+
+# ---- Shown to the Narrator under that resident's own map. {name}: "the Cat"; {place}: their own name for the place. ----
+narrator_here_heading = "#### What {place} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
+narrator_relationship = "- {how_they_entangle} {how_it_manifests}"
+narrator_manifests = "- {how_it_manifests}"
+narrator_line = "- {text}"
+narrator_answer = "- **In {name}'s own words** (where this differs from the lines above, this is what holds for {name}): {answer}"
+narrator_neighbours_heading = "#### What the places opening onto here are for {name}\nDraw on these only if {name} looks, listens, or steps toward them, and keep them strictly to {name}."
+narrator_neighbour = "- {place}: {text}"
+
+# ---- Added to first contact, multinatural mode only. ----
+contact_notes = "What {name} already knows of {place} (let this colour how the catch meets their senses here, without reciting it):\n{items}"
+contact_relationships = "Who {name} is close to, and how (\"you\" means {name}; let these bonds shape what catches their senses without naming feelings):\n{items}"
+contact_views = "What {name} is already meeting tonight (\"you\" means {name}; let the new catch sit alongside this in their senses):\n{items}"
+
+# How an earlier version of a place reads once it is a memory. {place}: their own name for it.
+memory = "{text}"
+memory_answer = "{text} {answer}"
 
 [chronicler_places]
 # User prompt lead-in and input section headings for chronicler.places (Stage 1).

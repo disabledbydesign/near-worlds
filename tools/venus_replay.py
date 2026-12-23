@@ -20,6 +20,8 @@ import venus_diviner as diviner
 import venus_dice as vdice
 import venus_narrator as narrator
 import venus_pilot as pilot
+import venus_links as vlinks
+import venus_relationships as vrel
 import venus_places as vplaces
 from venus_world_passes import PRESENCE_LABEL
 
@@ -206,7 +208,7 @@ def _reused_episodes(reuse, pilot_dir, episodes, runs, skipped, *, reuse_pilot=F
                               if item["root"] == "worldbuilding"]
             written_resident_states = [Path(item["rel_path"]) for item in manifest["files"]
                                        if item["root"] == "story" and item["rel_path"].startswith("state/")
-                                       and item["rel_path"] not in ("state/ledger.json", "state/world.md", vplaces.STATE_PATH)]
+                                       and item["rel_path"] not in ("state/ledger.json", "state/world.md", vplaces.STATE_PATH, vlinks.STATE_PATH, vrel.STATE_PATH)]
             if any(p.parent != Path("characters") or p.suffix != ".toml" for p in written_sheets):
                 raise ValueError("Saved archive contains unexplained worldbuilding changes")
             if any(p.parent != Path("state") or p.suffix != ".md" for p in written_resident_states):

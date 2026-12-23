@@ -20,9 +20,22 @@ import venus_narrator as vnarr  # noqa: E402
 import venus_night as vn  # noqa: E402
 
 
+def fill_links(reply, schema):
+    """A stub reply that picks no links wherever the schema asks for some (tools/venus_links.py)."""
+    if isinstance(reply, dict) and isinstance(schema, dict):
+        if "links" in (schema.get("required") or []):
+            reply.setdefault("links", [])
+        for name, part in (schema.get("properties") or {}).items():
+            fill_links(reply.get(name), part)
+    elif isinstance(reply, list) and isinstance(schema, dict):
+        for item in reply:
+            fill_links(item, schema.get("items"))
+    return reply
+
+
 def _with_continuity(caller):
     """Adapt legacy scenario content to the resident growth contract."""
-    def wrapped(label, messages, schema):
+    def answer(label, messages, schema):
         if label == "chronicler.places":
             return {"parsed": {"append": [], "revise": []}, "raw": {}, "seconds": 0.1}
         if label.startswith("chronicler.record.world"):
@@ -84,6 +97,9 @@ def _with_continuity(caller):
                                 "set_aside": [], "search_quiet_notes": [], "lookup_episodes": [], "lookup_map_history": []}
             return result
         return result
+    def wrapped(label, messages, schema):
+        reply = answer(label, messages, schema)
+        return {**reply, "parsed": fill_links(copy.deepcopy(reply["parsed"]), schema)}
     return wrapped
 
 

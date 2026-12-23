@@ -86,7 +86,10 @@ CANONICAL_KEY = "canonical_place"
 NEWLY_WANDERED_KEY = "newly_wandered"
 # The place additions (state/place-details.json ids) a map item came from: also code bookkeeping.
 DETAILS_KEY = "place_details"
-PRIVATE_KEYS = (CANONICAL_KEY, DETAILS_KEY)
+# What the place has become for this resident (venus_meeting.py), as the current version. Each reader is given its
+# part of it on purpose; the numbered map, its history and every other reader never see it.
+VERSION_KEY = "place_version"
+PRIVATE_KEYS = (CANONICAL_KEY, DETAILS_KEY, VERSION_KEY)
 
 
 def labelled_places(character: dict[str, Any], valid_places: set[str]) -> list[tuple[str, str | None]]:
@@ -160,6 +163,18 @@ def add_place_detail(entry: dict[str, Any], resident: str, *, episode_id: str, d
     return item["id"]
 
 
+def entry_at(character: dict[str, Any], place: str) -> dict[str, Any] | None:
+    """The map entry itself for a real place, whatever this resident calls it."""
+    label = label_for(character, place)
+    return next((item for item in (character.get("world") or {}).get("known_places") or []
+                 if isinstance(item, dict) and item.get("place") == label), None) if label is not None else None
+
+
+def version_at(character: dict[str, Any], place: str) -> dict[str, Any] | None:
+    """What this place has become for the resident, if they have a version of it."""
+    return (entry_at(character, place) or {}).get(VERSION_KEY)
+
+
 def is_newly_wandered(entry: Any) -> bool:
     return isinstance(entry, dict) and bool(entry.get(NEWLY_WANDERED_KEY))
 
@@ -182,6 +197,7 @@ def model_view(value: Any) -> Any:
 def history_baseline(place: dict[str, Any]) -> dict[str, Any] | None:
     """The first map-history record for an entry code added itself (seed baseline or a wandered place)."""
     source = place.get("source")
+    place = {key: value for key, value in place.items() if key != VERSION_KEY}
     if source == "seed":
         return {"id": place["id"], "operation": "baseline", "source": "seed", "episode_ids": [], "before": [], "after": copy.deepcopy(place)}
     if source == WANDERED_SOURCE:
@@ -340,6 +356,9 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             link = next((p[CANONICAL_KEY] for p in before if p.get(CANONICAL_KEY)), None)
             if link:
                 new.update({"source": WANDERED_SOURCE, CANONICAL_KEY: link})
+            version = next((p[VERSION_KEY] for p in before if p.get(VERSION_KEY)), None)
+            if version:
+                new[VERSION_KEY] = version
         else:
             new = copy.deepcopy(before[0])
             # Revising a wandered place is the Chronicler taking it up: no longer newly wandered.
@@ -374,4 +393,7 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             raise ValueError("new place requires an evidenced observation")
         history.append({"id": value["id"], "operation": "append", "parents": [], "episode_ids": sorted(set(refs)), "before": [], "after": copy.deepcopy(value)})
         slots.append(value)
+    for row in history:  # the version has its own history, as memories
+        for place in [*(row["before"] if isinstance(row["before"], list) else [row["before"]]), row["after"]]:
+            place.pop(VERSION_KEY, None)
     return [p for p in slots if p is not None], history

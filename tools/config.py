@@ -164,6 +164,28 @@ def place_details_settings() -> dict:
     return settings
 
 
+def links_settings() -> dict:
+    """Merged [links] config: how saved records are linked and how much of a linked thing is shown."""
+    settings = {"memories_shown": 4, "label_words": 12, "threads": {}, **_merged_section("links")}
+    for name in ("memories_shown", "label_words"):
+        if type(settings[name]) is not int or settings[name] < 1:
+            raise ValueError(f"[links].{name} must be a whole number of 1 or more")
+    return settings
+
+
+def place_meeting_settings() -> dict:
+    """Merged [place_meeting] config: how a place becomes what it is for one resident."""
+    settings = {"card_chance": 0.0, "narrator_reads": "manifests", "step_1_unnamed": False, **_merged_section("place_meeting")}
+    if settings["narrator_reads"] not in ("manifests", "whole", "what_it_has_become"):
+        raise ValueError("[place_meeting].narrator_reads must be manifests, whole or what_it_has_become")
+    if not isinstance(settings["step_1_unnamed"], bool):
+        raise ValueError("[place_meeting].step_1_unnamed must be true or false")
+    chance = settings["card_chance"]
+    if type(chance) not in (int, float) or not 0 <= chance <= 1:
+        raise ValueError("[place_meeting].card_chance must be between 0 and 1")
+    return settings
+
+
 PHENOMENON_FADE_ENV = "VENUS_PHENOMENON_FADE"
 
 

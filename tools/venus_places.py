@@ -84,7 +84,7 @@ def apply_reply(details: dict, reply: dict, *, episode: int, slugs: dict[str, st
 
     def note(place: str, number: int, addition: dict, line: dict, new: bool) -> None:
         written.append({"place": place, "number": number, "id": addition["id"], "resident": line["resident"],
-                        "as_met": line["as_met"], "new": new})
+                        "as_met": line["as_met"], "new": new, **({"links": item["links"]} if "links" in item else {})})
 
     for item in reply["revise"]:
         addition = additions_at(details, item["place"])[item["number"] - 1]
@@ -185,6 +185,9 @@ def input_text(ctx: dict) -> tuple[str, str, dict]:
     if data.get("storyteller_lines"):
         lines += ["", _t(ctx, "storyteller_lines_heading"), "", _t(ctx, "storyteller_lines_intro"), "",
                   *(f"- {line}" for line in data["storyteller_lines"])]
+    if data.get("link_choices"):
+        import venus_links
+        lines += ["", venus_links.choices_text(data["link_choices"], ctx["block_text"])]
     return "\n".join(lines), "tonight's visited places, outward account and visible actions", {"places": list(data["visited"])}
 
 
@@ -207,8 +210,8 @@ def diviner_text(ctx: dict) -> tuple[str, str, dict]:
 
 
 def resident_view(character: dict, place: str) -> list[list[str]]:
-    """What one resident's own map holds of a place, one list of lines per part. A resident's own version of
-    the place, once they have one, joins as another part."""
+    """What one resident's own map holds of a place, one list of lines per part. What the place has become for them
+    is read apart from this (venus_meeting.narrator_lines)."""
     label = resident_map.label_for(character, place)
     entry = next((entry for entry in (character.get("world") or {}).get("known_places") or []
                   if isinstance(entry, dict) and entry.get("place") == label), {})
@@ -281,6 +284,10 @@ def narrator_text(ctx: dict) -> tuple[str, str, dict]:
                      here.get(resident): (view.get("here_words") or {}).get(resident)}
             for place in dict.fromkeys(p for p in (here.get(resident), toward.get(resident)) if p):
                 own += _resident_block(ctx, resident, place, call, words[place])
+                if place == here.get(resident) and ctx.get("perspective_mode") == "multinatural":
+                    import venus_meeting
+                    own += venus_meeting.narrator_lines(call, ctx["characters"][resident], vctx.display_name(names[resident]), place,
+                                                        ctx["places_toml"], ctx["block_text"])
         if own:
             lines += ["", _n(ctx, "resident_maps_heading"), *own]
     return "\n".join(lines), f"seed.md places + story/{STATE_PATH} + residents' own maps", meta
@@ -343,8 +350,9 @@ def updated_lines_text(ctx: dict, updated: list[dict], name: str) -> str:
 
 # ---- The call ----
 
-def reply_schema(visited: dict[str, list[str]], details: dict, names: dict[str, str]) -> dict:
-    """Flat lists. Places are those visited, residents those who were at any of them (`check_reply` pairs them)."""
+def reply_schema(visited: dict[str, list[str]], details: dict, names: dict[str, str], link_choices: list[dict] = ()) -> dict:
+    """Flat lists. Places are those visited, residents those who were at any of them (`check_reply` pairs them).
+    With `link_choices` (multinatural mode), each line also picks what it is joined to (venus_links)."""
     text = {"type": "string"}
     place = {"type": "string", "enum": list(visited)}
     resident = {"type": "string", "enum": list(dict.fromkeys(names[r] for there in visited.values() for r in there))}
@@ -356,11 +364,17 @@ def reply_schema(visited: dict[str, list[str]], details: dict, names: dict[str, 
     revise = ({"type": "array", "items": items(place=place, number={"type": "integer", "enum": list(range(1, most + 1))},
                                                resident=resident, as_met=text)}
               if most else {"type": "array", "maxItems": 0})
-    return items(append={"type": "array", "items": items(place=place, resident=resident, as_met=text)}, revise=revise)
+    schema = items(append={"type": "array", "items": items(place=place, resident=resident, as_met=text)}, revise=revise)
+    if link_choices:
+        import venus_links
+        for op in schema["properties"].values():
+            if "items" in op:
+                venus_links.add_field(op["items"], link_choices)
+    return schema
 
 
 def check_reply(reply: dict, visited: dict[str, list[str]], details: dict, names: dict[str, str], ctx: dict,
-                check_story_dates: Callable[[str, list[str], list[str]], None]) -> list[str]:
+                check_story_dates: Callable[[str, list[str], list[str]], None], link_choices: list[dict] = ()) -> list[str]:
     errors: list[str] = []
     for op in ("append", "revise"):
         for item in reply[op]:
@@ -379,7 +393,7 @@ def check_reply(reply: dict, visited: dict[str, list[str]], details: dict, names
                 elif item["number"] not in range(1, count + 1):
                     errors.append(_t(ctx, "retry_invalid_number", place=place, as_met=as_met, number=item["number"], count=count))
     check_story_dates(LABEL, [item["as_met"] for op in ("append", "revise") for item in reply[op]], errors)
-    return errors or vgrowth.validate_schema(reply, reply_schema(visited, details, names))
+    return errors or vgrowth.validate_schema(reply, reply_schema(visited, details, names, link_choices))
 
 
 class NearDuplicateLines:

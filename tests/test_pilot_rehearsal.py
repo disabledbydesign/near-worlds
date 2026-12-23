@@ -21,6 +21,7 @@ import venus_replay as replay
 from venus_growth_contract import validate_schema
 from test_growth_integration import empty_reply
 from test_venus_narrator import first_contact_stub
+from test_venus_chronicler import fill_links
 from test_world_passes import empty_growth, empty_record, source
 
 
@@ -119,6 +120,7 @@ class RehearsalModel:
     def call(self, model, messages, num_ctx, temperature, think, *, schema=None):
         assert model == "gemma4:26b" and num_ctx == pilot.NUM_CTX and not think
         label, reply = self.reply(messages, schema)
+        fill_links(reply, schema)
         errors = validate_schema(reply, schema)
         assert not errors, (label, errors)
         size = pilot.diviner.prompt_size(messages)["prompt_tokens_approx"]

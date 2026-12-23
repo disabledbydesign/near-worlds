@@ -475,6 +475,15 @@ def perceived_records(
     return out
 
 
+def own_account(record: dict) -> str:
+    """What this resident noticed and how they took it, from the fields saved beside the finished `text`: no labels,
+    nothing they did themselves, no word on how clear a gesture was. A record from before those fields gives its text."""
+    rows = record.get("account")
+    if rows is None:
+        return record["text"]
+    return " ".join(text for row in rows for text in (row["noticed"], row["how_i_took_it"]) if text)
+
+
 def exchange_record(
     episode: int,
     resident_id: str,
@@ -522,6 +531,8 @@ def exchange_record(
         "characters": sorted({resident_id, *others}),
         "tags": [],
         "source": exchange_id,
+        "account": [{"noticed": str(beat["other_did"]).strip(), "how_i_took_it": str(beat.get("i_read") or "").strip()}
+                    for beat in beats if beat.get("other_did")],
         "text": " ".join(lines),
     }
 

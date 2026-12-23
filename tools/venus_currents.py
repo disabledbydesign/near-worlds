@@ -320,6 +320,18 @@ def resumable():
             _RUN = None
 
 
+# The model could not be reached: the run was cut off, and nothing is wrong with what it made.
+CUT_OFF = (urllib.error.URLError, ConnectionError, TimeoutError)
+
+
+def was_cut_off(exc: BaseException | None) -> bool:
+    while exc is not None:
+        if isinstance(exc, CUT_OFF):
+            return True
+        exc = exc.__cause__  # the chronicler reports a lost connection as its own error
+    return False
+
+
 def keep(label: str, make):
     """A value such as a fresh dice seed that a rerun has to get back unchanged."""
     return make() if _RUN is None else _RUN.call({"keep": label}, make)

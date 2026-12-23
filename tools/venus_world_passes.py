@@ -31,6 +31,7 @@ import venus_currents as vc
 import venus_dice as vdice
 import venus_failure_dossier as vdossier
 import venus_growth_contract as vgrowth
+import venus_links as vlinks
 import venus_numbered_targets as vtargets
 import venus_reply_parts as vparts
 from venus_memory import OllamaEmbedder
@@ -658,7 +659,8 @@ class WorldPasses:
                  block_text: dict, check_story_dates: Callable[[str, list[str], list[str]], None],
                  happening_turns: list[str] | None = None, linger_places: set[str] | None = None,
                  phenomenon_fade_after_unseen: int | None = None, entry_embedder: OllamaEmbedder | None = None,
-                 episode_slice: dict | None = None) -> None:
+                 episode_slice: dict | None = None, link_choices: list[dict] = ()) -> None:
+        self.link_choices = link_choices  # what an entry can be joined to (venus_links); empty in situated mode
         self.record_prompt, self.growth_prompt = record_prompt.strip(), growth_prompt.strip()
         # G6: code fades a phenomenon unseen for this many episodes (config default,
         # overridable by VENUS_PHENOMENON_FADE) unless the entry set a shorter span.
@@ -813,6 +815,7 @@ class WorldPasses:
             *self._happening_links(active),
             self.labels["anchors_heading"] + "\n\n" + render_anchor_vocabulary(self.places, self.residents, self.block_text),
             self._episodes_section(),
+            *([vlinks.choices_text(self.link_choices, self.block_text)] if self.link_choices else []),
         ])
         return [{"role": "system", "content": system},
                 {"role": "user", "content": self._fill("record_request", episode=self.episode)}]
@@ -868,9 +871,15 @@ class WorldPasses:
                 {"role": "user", "content": self._fill("growth_request", episode=self.episode)}]
 
     def record_schema(self) -> dict:
-        return record_schema(self.place_names, self.reach_ids, self.residents,
-                             has_entries=bool(active_world_entries(self.entries)),
-                             faded_ids=[entry["id"] for entry in faded_world_entries(self.entries)])
+        schema = record_schema(self.place_names, self.reach_ids, self.residents,
+                               has_entries=bool(active_world_entries(self.entries)),
+                               faded_ids=[entry["id"] for entry in faded_world_entries(self.entries)])
+        if self.link_choices:
+            ops = schema["properties"]["world_entries"]["properties"]
+            for op in ("append", "revise", "revive"):
+                if "items" in ops[op]:
+                    vlinks.add_field(ops[op]["items"], self.link_choices)
+        return schema
 
     def growth_schema(self) -> dict:
         return growth_schema(has_mysteries=bool(active_items(self.mysteries)), has_themes=bool(active_items(self.themes)),

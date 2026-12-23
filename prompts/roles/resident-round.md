@@ -2,7 +2,7 @@ Respond to this round as {name}, staying strictly inside what your senses caught
 
 Return JSON with:
 
-- `notices`: an array with one object per numbered thing you caught above (empty array `[]` if nothing unusual reached you). Each object has:
+{place_answer_field}- `notices`: an array with one object per numbered thing you caught above (empty array `[]` if nothing unusual reached you). Each object has:
   - `notice`: its integer number.
   - `how_i_read_it`: how you make sense of it—what you guess or believe it is, filtered through your nature, mood, and blind spots (faint or strange impressions naturally invite hunches, guesses, or misreadings; do not assume you know the truth). A few sentences.
   - `why`: what, if anything, it stirs in your body and mood right now—curiosity, amusement, warmth, indifference, or wariness—and what in you leans in, shrugs it off, or pulls back. One or two sentences.

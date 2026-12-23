@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import sys
-import urllib.error
 import uuid
 from pathlib import Path
 
@@ -128,16 +127,7 @@ def status(name: str) -> None:
 # What a night leaves while it runs, so a cut-off one can be continued: the pilot's world as the night found
 # it, and the day's activity record. Both go when the night ends, however it ends.
 RUNNING = "running"
-# The model could not be reached: the night was cut off, and nothing is wrong with what it made.
-CUT_OFF = (urllib.error.URLError, ConnectionError, TimeoutError)
-
-
-def _was_cut_off(exc: BaseException | None) -> bool:
-    while exc is not None:
-        if isinstance(exc, CUT_OFF):
-            return True
-        exc = exc.__cause__  # the chronicler reports a lost connection as its own error
-    return False
+_was_cut_off = currents.was_cut_off  # the model could not be reached: the night was cut off
 
 
 @contextlib.contextmanager

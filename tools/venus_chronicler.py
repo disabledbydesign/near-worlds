@@ -74,8 +74,11 @@ import venus_chronicler_drafts as vdrafts  # noqa: E402
 import venus_failure_dossier as vdossier  # noqa: E402
 import venus_consolidation as vconsol  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_links as vlinks  # noqa: E402
+import venus_meeting as vmeet  # noqa: E402
 import venus_places as vplaces  # noqa: E402
 import venus_reach as vreach  # noqa: E402
+import venus_relationships as vrel  # noqa: E402
 import venus_reply_parts as vparts  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
 from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops, entry_age_nights,
@@ -2228,8 +2231,8 @@ def _apply_to_world(
         ("story", "state/world.md", prepared["world_md"]),
         ("story", "state/ledger.json", json.dumps(prepared["next_ledger"], ensure_ascii=False, indent=1) + "\n"),
     ]
-    if prepared.get("place_details"):
-        targets.append(("story", vplaces.STATE_PATH, prepared["place_details"]))
+    for rel_path, text in prepared.get("place_state", {}).items():
+        targets.append(("story", rel_path, text))
     for res_id, md_text in sorted(prepared["resident_states_md"].items()):
         targets.append(("story", f"state/{res_id}.md", md_text))
     for res_id, toml_text in sorted(prepared["rendered_char_tomls"].items()):
@@ -2265,10 +2268,12 @@ def _apply_to_world(
             snap_path = before_dir / root_key / rel_path
             _atomic_write_text(snap_path, live_path.read_text(encoding="utf-8"))
     # Memory files can already exist; snapshot them as well as newly created files.
-    mem_rel = str(mem_path.relative_to(story_dir)).replace("\\", "/")
-    manifest_files.append({"root": "story", "rel_path": mem_rel, "existed_before": mem_path.exists()})
-    if mem_path.exists():
-        _atomic_write_text(before_dir / "story" / mem_rel, mem_path.read_text(encoding="utf-8"))
+    # A record can belong to an earlier night (a place's replaced version), so every file they go into counts.
+    for path in sorted({mem_path, *(vm.episode_file(story_dir, record["episode"]) for record in memory_records)}):
+        mem_rel = path.relative_to(story_dir).as_posix()
+        manifest_files.append({"root": "story", "rel_path": mem_rel, "existed_before": path.exists()})
+        if path.exists():
+            _atomic_write_text(before_dir / "story" / mem_rel, path.read_text(encoding="utf-8"))
     _write_json(before_dir / "manifest.json", {
         "episode": episode_num,
         "created_memory_file": not mem_path.exists(),
@@ -2991,6 +2996,9 @@ def run_chronicler(
     shared_rules, characters = vctx.load_characters(wb)
     # Places found by wandering tonight join each wanderer's own map before any pass reads it.
     wandered_added = apply_wandered_places(characters, ep)
+    # So does what a place became for them tonight; an older version of it becomes a memory.
+    versions_changed, older_versions, versions_unplaced = vmeet.apply_versions(characters, ep, vctx.load_block_text())
+    memory_records += older_versions
     original_char_texts = {
         res_id: (wb / "characters" / f"{res_id}.toml").read_text(encoding="utf-8")
         for res_id in characters
@@ -3088,6 +3096,17 @@ def run_chronicler(
         resident_slices[res_id] = r_slice
         _resident_prompt(res_id)
 
+    place_details = vplaces.load(sdir)
+    names = {rid: cast[rid]["name"] if rid in cast else rid for rid in characters}
+    # What each record written tonight is joined to (tools/venus_links.py), by pass group: multinatural mode only.
+    link_state, linking = vlinks.load(sdir), perspective_mode == "multinatural"
+    link_picks: dict[str, dict[str, list[str]]] = {
+        group: copy.deepcopy(((reuse.get(group) or {}).get("summary") or {}).get("link_picks", {}).get(group, {}))
+        for group in ("places", "world", "resident")}
+
+    def _world_link_choices(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
+        return vlinks.world_choices(all_places, names, place_details, entries) if linking else []
+
     if reused_world is None:
         world_slice = build_world_chronicler_slice(ep, div, cast, valid_places, prior_ledger, places=places_data)
         prior_episodes = ((prior_ledger.get("continuity") or {}).get("world") or {}).get("episodes") or []
@@ -3101,8 +3120,6 @@ def run_chronicler(
         }
 
     check_entry_meaning = not no_embed if embed_world_entries is None else embed_world_entries
-    place_details = vplaces.load(sdir)
-    names = {rid: cast[rid]["name"] if rid in cast else rid for rid in characters}
     opening_places = _opening_places(ep)
     visited, round_starts = vplaces.night_places(ep, opening_places, valid_places)
     places_data_tonight = None
@@ -3120,7 +3137,8 @@ def run_chronicler(
             entries, places_data, audience="narrator", active_places=visited, resident_names=names,
             resident_places={rid: ep["residents"][rid].get("ending_place") or opening_places[rid] for rid in opening_places})
         prompt = vctx.assemble_context(vplaces.LABEL, worldbuilding=wb, story_dir=sdir, characters_override=characters,
-                                       chronicler_data={**places_data_tonight, "world_entries": prose},
+                                       chronicler_data={**places_data_tonight, "world_entries": prose,
+                                                        "link_choices": _world_link_choices(entries)},
                                        perspective_mode=perspective_mode)
         _atomic_write_text(chron_dir / f"{vplaces.STEM}-prompt.md", prompt.render_annotated(base_dir=chron_dir))
         return prompt
@@ -3167,7 +3185,8 @@ def run_chronicler(
             places=places_data, residents={rid: cast[rid]["name"] if rid in cast else rid for rid in characters},
             recent_window=_recent_window(), block_text=block_text, check_story_dates=_check_story_dates,
             entry_embedder=entry_embedder, episode_slice=world_slice,
-            linger_places={place for h in world_slice.get("lingering_happenings") or [] for place in h["places"]})
+            linger_places={place for h in world_slice.get("lingering_happenings") or [] for place in h["places"]},
+            link_choices=_world_link_choices((prior_ledger.get("world_state") or {}).get("world_entries") or []))
     else:
         continuity["world"] = copy.deepcopy(reused_world["ledger"]["continuity"]["world"])
     role_dir = REPO / "prompts" / "roles"
@@ -3249,6 +3268,9 @@ def run_chronicler(
             },
         }
         call_timings.update(world_run["timings"])
+        if linking:
+            link_picks["world"] = vlinks.entry_picks(world_passes.entries, world_record_reply["world_entries"],
+                                                     world_passes.entries_after(world_record_reply), world_passes.link_choices)
         for number, (issues, attempts, dropped) in enumerate(world_run.get("growth_partial") or [], 1):
             contained_failures.extend(_partly_contained(
                 chron_dir, vworld.GROWTH_LABEL.replace(".", "-"), number, label=vworld.GROWTH_LABEL, scope="world_growth",
@@ -3293,6 +3315,7 @@ def run_chronicler(
         _atomic_write_text(chron_dir / f"{vplaces.STEM}-prompt.txt", places_prompt.verbatim)
         visited = places_data_tonight["visited"]
         check_ctx = {"block_text": block_text, "block_text_used": set()}
+        link_choices = _world_link_choices(standing)
         closeness = None
         if config.place_details_settings()["near_duplicate_check"] and check_entry_meaning:
             embedding_cfg = config.embedding_settings()
@@ -3304,8 +3327,8 @@ def run_chronicler(
             caller, vplaces.LABEL,
             [{"role": "system", "content": places_prompt.verbatim.strip()},
              {"role": "user", "content": block_text["chronicler_places"]["user_intro"].format(episode=episode_num)}],
-            vplaces.reply_schema(visited, place_details, names),
-            lambda reply: (vplaces.check_reply(reply, visited, place_details, names, check_ctx, _check_story_dates)
+            vplaces.reply_schema(visited, place_details, names, link_choices),
+            lambda reply: (vplaces.check_reply(reply, visited, place_details, names, check_ctx, _check_story_dates, link_choices)
                            or (closeness.check(reply, first=not places_attempts) if closeness else [])),
             attempts=places_attempts, retry_section="chronicler_places")
         call_timings[vplaces.LABEL] = sec
@@ -3330,6 +3353,10 @@ def run_chronicler(
         place_details, place_lines = vplaces.apply_reply(
             place_details, places_reply, episode=episode_num, slugs=slugs,
             sources=["narrator_account", "visible_actions"])
+        if linking and reused_places is None:
+            for line in place_lines:
+                saved = link_picks["places"].setdefault(vlinks.key("addition", line["id"]), [])
+                saved += [t for t in vlinks.picked(line.get("links"), link_choices) if t not in saved]
     # Each resident's own Chronicler reads their map with tonight's new lines already on it.
     gathered: dict[str, dict[str, Any]] = {}
     if reused_residents is None:
@@ -3412,6 +3439,11 @@ def run_chronicler(
         ), resident=True)
         r_schema["properties"]["relationship_updates"] = vgrowth.relationship_schema(
             r_slice["eligible_relationship_targets"], existing=set(characters[res_id].get("relationships") or {}))
+        link_choices = vlinks.resident_choices(characters[res_id], res_id, names, all_places, place_details,
+                                               met=r_slice["met_tonight"]) if linking else []
+        if link_choices:
+            for op in ("append", "revise"):
+                vlinks.add_field(r_schema["properties"]["world_knowledge"]["properties"][op]["items"], link_choices)
         growth_job = _format_resident_record_job(growth_resident_job, cast[res_id]["name"])
         growth_prompt = _resident_growth_prompt(resident_prompts[res_id], growth_job, r_slice.get("journal") or {})
         growth_prompt += "\n\n" + _resident_episode_context(r_slice)
@@ -3453,6 +3485,8 @@ def run_chronicler(
             growth_prompt += "\nThe place list is above its soft guide; combine genuinely overlapping places when helpful. Nothing is cut automatically."
         visible_ids = [r["id"] for r in recent_history(continuity["residents"][res_id].get("episodes") or [], limit=_recent_window())]
         growth_prompt += "\n\nAvailable episode IDs: " + json.dumps(sorted(set(visible_ids) | recalled_ids)) + "\n\n" + _render_history(continuity["residents"][res_id], resident=True)
+        if link_choices:
+            growth_prompt += "\n\n" + vlinks.choices_text(link_choices, block_text)
         _atomic_write_text(chron_dir / f"chronicler-growth-resident-{res_id}-prompt.txt", growth_prompt)
         msgs = [
             {"role": "system", "content": growth_prompt},
@@ -3541,6 +3575,15 @@ def run_chronicler(
         _atomic_write_text(chron_dir / f"{g_stem}-prompt.txt", actual_growth_prompt)
         call_timings[f"chronicler.resident.{res_id}"] = sec
         if parsed is not None:
+            for op in ("append", "revise") if link_choices else ():
+                for item in parsed["world_knowledge"][op]:
+                    link_picks["resident"][vlinks.knowledge_key(res_id, item["text"])] = vlinks.picked(
+                        item.pop(vlinks.FIELD, None), link_choices)
+            for line in opts["result"]["promotions"] if link_choices else ():
+                if line["field"] == "world_knowledge":  # a developing note names its residents by id
+                    note = next(note for note in private_notes if note["id"] == line["note_id"])
+                    link_picks["resident"][vlinks.knowledge_key(res_id, line["text"])] = [
+                        vlinks.key("resident", who) for who in note.get("related_residents") or []]
             resident_soft_adjustments.extend(f"{res_id}: {adjustment}" for adjustment in opts["soft_adjustments"])
             if opts["skipped_relationships"]:
                 skipped_relationships[res_id] = opts["skipped_relationships"]
@@ -3629,7 +3672,7 @@ def run_chronicler(
         block_text=block_text,
         reused_world=reused_world,
         reused_residents=reused_residents,
-        force_render=wandered_added | {rid for rid, gained in gathered.items() if gained["items"]},
+        force_render=wandered_added | versions_changed | {rid for rid, gained in gathered.items() if gained["items"]},
         code_map_history={rid: gained["history"] for rid, gained in gathered.items()},
     )
     if reused_story is not None:
@@ -3735,6 +3778,11 @@ def run_chronicler(
         call_timings[group.label] = result["seconds"]
         outcome = "folded" if result["records"] else "nothing_to_fold"
         if result["records"]:
+            if linking and group.kind == "world_knowledge":  # a folded line keeps the links of the lines it holds
+                before_links = {**link_state["records"], **link_picks["resident"]}
+                for item in result["reply"]["revise"]:
+                    link_picks["resident"][vlinks.knowledge_key(rid, item["text"])] = list(dict.fromkeys(
+                        t for i in item["replace"] for t in before_links.get(vlinks.knowledge_key(rid, task.lines[i - 1]), [])))
             vconsol.set_items(character, group, result["after_items"])
             scope.setdefault("growth_history", []).extend(result["records"])
             if result["map_history"]:
@@ -3767,13 +3815,29 @@ def run_chronicler(
         _atomic_write_text(preview_dir / "characters" / f"{res_id}.toml", toml_text)
 
     file_diffs: dict[str, str] = {}
-    if place_details != vplaces.load(sdir):
-        prepared["place_details"] = vplaces.dump(place_details)
-        _atomic_write_text(preview_dir / vplaces.STATE_PATH, prepared["place_details"])
-        live = sdir / vplaces.STATE_PATH
-        file_diffs[f"world/story/{vplaces.STATE_PATH}"] = _unified_diff(
-            live.read_text(encoding="utf-8") if live.exists() else "", prepared["place_details"],
-            f"world/story/{vplaces.STATE_PATH}")
+    # The night's archive keeps the versions in use where each resident was, and what could not be kept.
+    place_worlds: dict[str, Any] = {
+        "in_use": vmeet.in_use(characters, {rid: [p for p, there in visited.items() if rid in there] for rid in active_ids}) if linking else {},
+        "not_on_their_map": versions_unplaced, "not_met": ep.get("places_not_met") or [], "relationships_out_of_date": []}
+    place_state: list[tuple[str, str, bool]] = []
+    if linking:
+        for picks in link_picks.values():
+            for record, targets in picks.items():
+                vlinks.put(link_state, record, targets, add=record.startswith("addition:"))
+        vlinks.note_happenings(link_state, prepared["next_ledger"].get("live_happenings") or [])
+        relationships = vrel.load(sdir)
+        place_worlds["relationships_out_of_date"] = vrel.mark_out_of_date(relationships, vrel.sources(
+            all_places, vctx.seed_place_descriptions(seed_text), place_details,
+            (prepared["next_ledger"].get("world_state") or {}).get("world_entries") or [], names, happenings=True), episode_num)
+        place_state.append((vrel.STATE_PATH, vrel.dump(relationships), relationships != vrel.load(sdir)))
+    prepared["place_state"] = {rel_path: text for rel_path, text, changed in (
+        (vplaces.STATE_PATH, vplaces.dump(place_details), place_details != vplaces.load(sdir)),
+        (vlinks.STATE_PATH, vlinks.dump(link_state), link_state != vlinks.load(sdir)), *place_state) if changed}
+    for rel_path, text in prepared["place_state"].items():
+        _atomic_write_text(preview_dir / rel_path, text)
+        live = sdir / rel_path
+        file_diffs[f"world/story/{rel_path}"] = _unified_diff(
+            live.read_text(encoding="utf-8") if live.exists() else "", text, f"world/story/{rel_path}")
     if prepared["world_md"]:
         d = _unified_diff(existing_world_md, prepared["world_md"], "world/story/state/world.md")
         if d:
@@ -3844,7 +3908,7 @@ def run_chronicler(
                 **world_diagnostics,
                 "world_reply": world_reply,
                 "places_reply": places_reply,
-                "place_checks": places_checks,
+                "place_checks": places_checks, "link_picks": link_picks, "place_worlds": place_worlds,
                 "story_reply": story_reply,
                 "set_aside": set_aside,
                 "proposals": prepared["proposals"],
@@ -3871,7 +3935,7 @@ def run_chronicler(
             **world_diagnostics,
             "world_reply": world_reply,
             "places_reply": places_reply,
-            "place_checks": places_checks,
+            "place_checks": places_checks, "link_picks": link_picks, "place_worlds": place_worlds,
             "story_reply": story_reply,
             "set_aside": set_aside,
             "proposals": prepared["proposals"],
@@ -3919,7 +3983,7 @@ def run_chronicler(
         **world_diagnostics,
         "world_reply": world_reply,
         "places_reply": places_reply,
-        "place_checks": places_checks,
+        "place_checks": places_checks, "link_picks": link_picks, "place_worlds": place_worlds,
         "story_reply": story_reply,
         "set_aside": set_aside,
         "proposals": prepared["proposals"],

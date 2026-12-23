@@ -814,6 +814,10 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
         lines.append(f"\n### {entry['place']}")
         if entry.get("source") == resident_map.WANDERED_SOURCE and not entry.get("knowledge"):
             lines.append(f"- {_t(ctx, 'places_for_resident.wandered_unmapped_note')}")
+        version = entry.get(resident_map.VERSION_KEY) if ctx.get("perspective_mode") == "multinatural" else None
+        if version:  # what it has become for them, then their own answer
+            import venus_meeting
+            lines += [f"- {text}" for text in venus_meeting.own_words(version)]
         for item in entry.get("knowledge") or []:
             if item.get("description"):
                 lines.append(f"- {item['description']}")
@@ -1604,6 +1608,10 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         slot = {"sign": "sign", "wish": "friend", "place": "hint"}[elsewhere["kind"]]
         lines.append(_t(ctx, f"from_elsewhere.{elsewhere['kind']}", **{slot: elsewhere["text"]}))
+    if rd.get("place_version"):
+        import venus_meeting
+        lines += ["", *venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]),
+                                                    ctx["block_text"])]
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -1916,6 +1924,7 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
     sensing_only = config.narrator_settings()["first_contact_sensing_only"]
     lines = [_t(ctx, "first_contact.heading")]
     dropped_by_resident: dict[str, list[str]] = {}
+    known = set() if ctx.get("perspective_mode") == "multinatural" else {catch["resident"] for catch in catches}
     for catch in catches:
         rid = catch["resident"]
         character = ctx["characters"][rid]
@@ -1934,6 +1943,13 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
             lines.append(_t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)))
         lines += [_t(ctx, "first_contact.good_at", items=_bullets(ctx, perception.get("good_at"))),
                   _t(ctx, "first_contact.poor_at", items=_bullets(ctx, perception.get("poor_at")))]
+        if rid not in known:  # multinatural mode: once for each resident, with their first catch
+            import venus_meeting
+            import venus_places
+            known.add(rid)
+            lines += venus_meeting.contact_lines(
+                character, display_name(ctx["cast"][rid]["name"]), catch["place"], ((ctx["narrator_data"].get("views") or {}).get(rid) or []),
+                ctx["block_text"], {who: entry["name"] for who, entry in ctx["cast"].items()}, [line for part in venus_places.resident_view(character, catch["place"]) for line in part])
     if dropped_by_resident:
         ctx["withheld"].append("Startle, alarm and feeling-shape body lines withheld from first contact (sensing only): "
                                + "; ".join(f"{rid}: {len(d)}" for rid, d in dropped_by_resident.items()))
@@ -2663,6 +2679,8 @@ def assemble_context(
         fills["{Name}"] = full_name
         fills["{name}"] = display_name(full_name)
         fills["{name's}"] = display_name(full_name) + "'s"
+        fills["{place_answer_field}"] = (block_text["place_meeting"]["answer_field"] + "\n"
+                                         if (round_data or {}).get("place_version") else "")
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}

@@ -45,6 +45,10 @@ import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_journeys as journeys  # noqa: E402
+import venus_links as vlinks  # noqa: E402
+import venus_meeting as vmeet  # noqa: E402
+import venus_places as vplaces  # noqa: E402
+import venus_relationships as vrel  # noqa: E402
 import venus_reach as vreach
 import venus_resident_map as resident_map  # noqa: E402
 import venus_taken_up as tu  # noqa: E402
@@ -661,8 +665,8 @@ def _withhold_private_shared_cues(resolved, established, notices, replies, publi
 
 
 def translate_first_contact(catches: list[dict], *, round_num: int, caller: ModelCaller,
-                            system: dict, ctx_paths: dict, out_dir: Path | None) -> tuple[dict, list[dict]]:
-    prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches})
+                            system: dict, ctx_paths: dict, out_dir: Path | None, views: dict | None = None) -> tuple[dict, list[dict]]:
+    prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches, "views": views or {}})
     intro = vctx.assemble_context("narrator.first_contact_system", **ctx_paths)
     messages = [{"role": "system", "content": intro.verbatim.strip()}, {"role": "user", "content": prompt.verbatim.strip()}]
     valid = {}
@@ -1193,6 +1197,7 @@ def run_episode(
 
     # Memory store + optional embedder
     stored_memories = vm.load_memory_store(story_dir)
+    place_details = vplaces.load(story_dir)
     ecfg, mcfg = config.embedding_settings(), config.memory_settings()
     skip_embed = no_embed or dry_run or not stored_memories
     if replaying_openings:
@@ -1269,6 +1274,49 @@ def run_episode(
         journey = mv.get("journey_before") or {}
         return (mv["tried"] if mv.get("navigation") and not arrived
                 else journey.get("words") or journey.get("destination_label"))
+
+    # Multinatural mode: what a place becomes for a resident the first time they are in it (venus_meeting).
+    named_places = vrel.load(story_dir) if perspective_mode == "multinatural" else None
+    meetings_missed: list[dict[str, Any]] = []
+
+    def meet_place(res_id: str, round_num: int) -> dict[str, Any] | None:
+        """The version written now, or None when the resident has one already, nothing can be written, or the call failed:
+        then the night goes on with the place as it is. A lost connection is not a failed call: it cuts the night off. Tried once a night for each resident and place."""
+        st, place = resident_state[res_id], tu.on_map(resident_state[res_id]["place"])
+        if named_places is None or not place or place in st.setdefault("places_met", set()):
+            return None
+        st["places_met"].add(place)
+        missed = {"resident": res_id, "place": place, "round": round_num}
+        why = vmeet.wants_meeting(characters[res_id], place, named_places)
+        if why == "changed":  # an update must start from what is already there, and has no wording yet
+            meetings_missed.append({**missed, "reason": "changed, waiting on wording"})
+            return None
+        if why is None:
+            if not resident_map.version_at(characters[res_id], place):
+                meetings_missed.append({**missed, "reason": "not on their map" if resident_map.entry_at(characters[res_id], place) is None
+                                        else "its relationships have not been named yet"})
+            return None
+        try:
+            version = vmeet.meet(
+                caller=caller, label=f"narrator.meet.{res_id}.r{round_num}", system=vrel.system_prompt(wb), resident=res_id,
+                name=vctx.display_name(st["name"]), character=characters[res_id], place=place, relationships=named_places,
+                links=vlinks.load(story_dir), memories=[*stored_memories, *candidate_memories],
+                entries=(vchron.load_ledger(story_dir).get("world_state") or {}).get("world_entries") or [], details=place_details,
+                places_toml=places_toml, block_text=vctx.load_block_text(),
+                residents={r: entry["name"] for r, entry in cast.items() if r in characters},
+                company=[o for o in active_ids if o != res_id and _together(resident_state[o], st)],
+                mood=", ".join([st["mood"], *(c["name"] for c in st["conditions"])]) + ".",
+                doing=st.get("last_doing") or (st.get("opening") or {}).get("my_opening") or st["visible_activity"],
+                episode=episode_num, round_num=round_num, seed=dice.seed, out_dir=out_dir)
+        except vrel.CallFailed as exc:
+            meetings_missed.append({**missed, "reason": str(exc)})
+            return None
+        if res_id == "anglerfish":
+            version = resident_map.entry_at(characters[res_id], place)[resident_map.VERSION_KEY] = vreach.withhold_topside(version, topside_cues)
+        st.setdefault("place_versions", []).append({"place": place, "why": why, "version": version})
+        if verbose:
+            print(f"  [Meeting] {st['name']:14} @ {place} ({why})")
+        return version
 
     from_elsewhere: list[dict[str, Any]] = []
 
@@ -1717,6 +1765,9 @@ def run_episode(
         if verbose:
             print(f"\n--- Round {round_num} ---")
 
+        # 2-. What each place becomes for whoever is in it for the first time (multinatural mode).
+        just_met = {res_id: meet_place(res_id, round_num) for res_id in active_ids}
+
         # 2a. Catching rolls for every active resident
         round_notices: dict[str, list[dict]] = {}
         round_catch_details: dict[str, list[dict]] = {}
@@ -1771,7 +1822,8 @@ def run_episode(
                    for rid, notices in round_notices.items() for n in notices]
         if catches:
             translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
-                                                              system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir)
+                                                              system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir,
+                                                              views={r: _active_continuing_views_at_contact(r, continuing_views) for r in active_ids})
             first_contact_fallbacks.extend(fallbacks)
             for rid, notices in round_notices.items():
                 for notice in notices:
@@ -1811,6 +1863,7 @@ def run_episode(
                 "taken_up": st.pop("untold_taken_up", None),
                 "from_elsewhere": came,
                 "somewhere": st.get("somewhere"),
+                "place_version": just_met[res_id],
             }
             mem_rnd = recall_for(
                 res_id, place,
@@ -1830,8 +1883,10 @@ def run_episode(
             rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
             res = caller(f"{res_id}.round{round_num}", st["messages"],
-                         vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came)))
+                         vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
+                                         place_answer=bool(just_met[res_id])))
             reply = res["parsed"]
+            said = reply.get(vmeet.ANSWER) if isinstance(reply, dict) and just_met[res_id] else None
             if not _usable_text(reply, "what_i_do"):
                 # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).
                 t = take_it_up(res_id, stage=f"round{round_num}", round_num=round_num, sent=_as_sent(res),
@@ -1843,6 +1898,10 @@ def run_episode(
                          "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else ""}
             if res_id == "anglerfish":
                 reply = vreach.withhold_topside(reply, topside_cues)
+                said = vreach.withhold_topside(said, topside_cues) if isinstance(said, str) else said
+            if isinstance(said, str) and said.strip():
+                just_met[res_id][vmeet.ANSWER] = said.strip()  # their own answer stays, on their own map
+            st["last_doing"] = reply["what_i_do"]
             record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
             st["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
@@ -1879,6 +1938,7 @@ def run_episode(
                     "caught": n["caught"],
                     "source": n["happening"],
                     "source_text": n["source_text"],
+                    "account": [{"noticed": n["text"].strip(), "how_i_took_it": " ".join(x for x in (reading, why) if x)}],
                     "text": " ".join(mem_parts),
                 })
 
@@ -2544,9 +2604,16 @@ def run_episode(
                 "somewhere": st.get("somewhere"),
             },
         )
-        st["messages"].append({"role": "user", "content": jrn_p.verbatim.strip()})
-        j_res = caller(f"{res_id}.journal", st["messages"], vn.journal_schema(res_id))
-        j_reply = j_res["parsed"]
+        link_choices = [] if perspective_mode != "multinatural" else vlinks.resident_choices(
+            characters[res_id], res_id, {r: entry["name"] for r, entry in cast.items() if r in characters}, all_places,
+            place_details, met=st.get("last_seen") or ())
+        journal_input = jrn_p.verbatim.strip()
+        if link_choices:
+            journal_input += "\n\n" + vlinks.choices_text(link_choices, vctx.load_block_text())
+        st["messages"].append({"role": "user", "content": journal_input})
+        j_res = caller(f"{res_id}.journal", st["messages"], vn.journal_schema(res_id, link_choices))
+        j_reply = dict(j_res["parsed"])
+        links = vlinks.picked(j_reply.pop(vlinks.FIELD, None), link_choices)
         if res_id == "anglerfish":
             j_reply = vreach.withhold_topside(j_reply, topside_cues)
         record_resident_turn(res_id, "journal", "journal", jrn_p.verbatim.strip(), j_reply)
@@ -2560,7 +2627,7 @@ def run_episode(
         mentioned = [vctx.slug(t["who"]) for t in j_reply.get("thoughts_on_others") or [] if t.get("who")]
         candidate_memories.append(vm.journal_record(
             episode_num, res_id, j_reply, place=st["place"], characters=mentioned
-        ))
+        ) | ({vlinks.FIELD: links} if link_choices else {}))
 
     for (res_id, happening_id), view in continuing_views.items():
         text = view["experience"]
@@ -2603,6 +2670,7 @@ def run_episode(
                 **({"wandering_hint": resident_state[r]["wandering_hint"]} if resident_state[r].get("wandering_hint") else {}),
                 **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
                 **({"wandered_places": resident_state[r]["wandered_places"]} if resident_state[r].get("wandered_places") else {}),
+                **({"place_versions": copy.deepcopy(resident_state[r]["place_versions"])} if resident_state[r].get("place_versions") else {}),
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"], resident_state[r].get("somewhere")),
                 **({"somewhere": resident_state[r]["somewhere"]} if resident_state[r].get("somewhere") else {}),
@@ -2624,6 +2692,7 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
+        **({"places_not_met": meetings_missed} if meetings_missed else {}),
         "from_elsewhere": from_elsewhere,
         "taken_up": taken_up,
         "rejected_judge_exchanges": [
@@ -3225,6 +3294,9 @@ def _render_chronicler_detail_section(chronicler_summary: dict) -> list[str]:
             *_json_block(chronicler_summary.get("story_reply") or {}),
             "",
         ]
+    if any((chronicler_summary.get("place_worlds") or {}).values()):
+        out += ["### What places have become for residents (versions in use tonight, and what was missed or is out of date)", "",
+                *_json_block(chronicler_summary["place_worlds"]), ""]
     val_hdr = "6D" if chronicler_summary.get("story_reply") is not None else "6C"
     diff_hdr = "6E" if chronicler_summary.get("story_reply") is not None else "6D"
     out += [

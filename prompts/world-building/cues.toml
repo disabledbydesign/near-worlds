@@ -1,0 +1,39 @@
+# One note at most goes into {what_is_added} in two-webs-meet.md, under note_heading, and turn_field
+# is then filled in, so the note is answered first. With no note, both placeholders are empty.
+[added]
+note_heading = "## What is different this time"
+turn_field = """First, answer the note under "What is different this time":
+
+- `the_turn`: in 2-3 sentences, what that note makes happen here, between this {kind} and {name}. Let it shape everything you write after this.
+
+"""
+
+# Code sometimes deals one (never the same card twice running for one resident). None with a sharing note
+# other than turns_away, and none when mimicry succeeds. borrowed_presence needs a companion in the input.
+[turning_cards]
+reversal = "This {kind} takes {name} in the very way {name} takes the world in. Turn {name}'s own way of sensing, their habits and what they feel tonight right back around: work out what {name} is to this {kind}, and what it does toward them because of it."
+keeps_pace = "This {kind} falls into the exact tempo and stillness of {name}'s body, answering each pause or shift with one of its own. Work out how it keeps step with {name}, and what it wants of their company."
+makes_way = "This {kind} arranges itself around {name}'s ease: it holds back whatever {name} is wary of tonight, and turns toward them the side of itself that their body likes best. Work out how it makes room for {name}."
+contrary = "This {kind} refuses whatever {name}'s body handles easily, and turns awkward right where {name} is clumsiest. Work out the harmless, dryly inconvenient way it gets sideways of what {name} meant to do."
+home_element = "This {kind} behaves as the very medium {name}'s body is most at home moving through, even where such a medium does not belong. Work out how it carries or holds {name}'s body that way."
+borrowed_presence = "This {kind} carries the unmistakable bodily presence and manner of one of {name}'s companions, though that companion is not here. Work out whose manner it carries, and how it behaves toward {name} with it."
+waits_for_their_knack = "This {kind} is caught half-way through one of its own habits, missing the exact knack {name}'s body does best, and paused right where {name} can answer it. Work out how it is paused, and what small answer from {name} it waits on."
+
+# After a sharing roll. {their_version} is what {whose_world} has there, from {whose_world}'s own record. turns_away deals a card instead.
+[sharing]
+works = "For this moment {name} shares {whose_world}'s way of being here, and what is real for {whose_world} is real for {name} too: {their_version} Let {name} meet it plainly, by its own name, through {name}'s own body and relationships."
+something_extra = "{name} shares {whose_world}'s way of being here so fully that what is real for {whose_world} is now real for {name} too, and will stay: {their_version} Let {name} meet it plainly, by its own name, through {name}'s own body and relationships, and work out what it becomes now that it is also theirs."
+partway = "For one breath, something of {whose_world}'s world reaches {name} here: {passing_quality}. Work out where it touches what {name} finds, and how it slips away again."
+goes_differently = "{whose_world}'s way of being here and {name}'s have met, and made something that neither had before. {whose_world}'s way: {their_way} Work out what new thing the two ways have made together. That is what {name} finds here."
+comic_mishap = "This {kind} turns toward {name} in exactly the form that trips up what {name} is trying to do, harmlessly and a little drily. Work out what form that is, and how {name}'s own body gets caught up in it."
+# The Inkblob, moving as a thing does:
+mimicry_of_a_thing = "{name} has taken on the way this {kind} moves, and it meets them as one of its own. Work out what it does with its own kind, and what {name} feels from inside that shape."
+
+# A comparison that won its roll, when step 2 runs again for the thing it was about.
+[comparison]
+took_hold = "{name} said what they met here was like this: \"{their_words}\" It is so now. {comparison} is what is really here. Let {name} find it there, whole, and work out how it answers them."
+
+# Shown to resolve, beside what step 2 wrote.
+[narrator_resolve]
+sharing_kin_outcome = "For {whose_world}'s `outcome` (rolled 20 — seeing kin): because {who_arrives} stepped so completely into {whose_world}'s world here, for one clear breath {whose_world} sees and senses {who_arrives} as one of {whose_world}'s own kind. Show {who_arrives}'s real body part for part as a creature of {whose_world}'s own kind—keeping every real part {who_arrives} actually has, in its exact number, colour, feel, and way of moving, only made in the body and build of {whose_world}'s kind rather than a faint likeness or an ordinary twin—so {who_arrives} stands there as a strange, unmistakable kin who is still at once recognisable as {who_arrives}. Write it strictly through {whose_world}'s own senses, let the glimpse pass with the moment without saying why, and leave how {whose_world} feels about it to {whose_world}."
+comparison_took_hold = "For {name}'s `outcome` (comparison taken hold — \"{comparison}\"): what {name} likened it to is now what is really there for {name}—no longer a likeness, but how the world physically meets {name}'s senses right now. Write that into {name}'s `outcome` and continuing view strictly through {name}'s own senses, without announcing the shift and without putting it into `room_events`."
