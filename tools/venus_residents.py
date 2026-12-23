@@ -199,7 +199,7 @@ def reaching_places(arrived: list, places: dict, *, vantage=None) -> dict:
     """For each place, the arrived happenings that reach it, with what reaches it fully and at the edge."""
     reaching = {}
     for h in arrived:
-        for s in vreach.expand_sensing(h.get("how_it_can_be_sensed") or [], places, vantage=vantage):
+        for s in vreach.expand_sensing(h.get("how_it_can_be_sensed") or [], places, vantage=vantage, home=h.get("where")):
             reaching.setdefault(s.get("from"), []).append({"happening": h.get("name"), "what": s.get("what", ""),
                                                            "edge": s.get("edge", "")})
     return reaching
