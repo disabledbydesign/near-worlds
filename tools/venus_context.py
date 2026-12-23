@@ -43,6 +43,8 @@ MOODS_FILE = "moods.toml"                # optional: a frame and good-at / poor-
 # Who may set a standing condition (`set_by` in conditions.toml): code (tired, from the late-night
 # flag), the narrator during an episode, or the resident's growth chronicler across episodes.
 CONDITION_ROLES = ("code", "narrator", "growth")
+# Roles that always work inside one resident's view, and get exactly that resident's visibility tags.
+RESIDENT_ROLES = ("resident", "resident_chronicler", "storyteller")
 MOOD_KEYS = ("frame", "good_at", "poor_at")
 
 
@@ -2541,9 +2543,10 @@ def compute_effective_audience(
     audiences: dict[str, dict] | None = None,
 ) -> set[str]:
     """Visibility tags for one context: every role gets all_roles and its own role; a resident (or
-    per-resident chronicler) also gets each tag in context-map.toml [audiences] whose rule it meets."""
+    per-resident chronicler, or the storyteller telling that resident's story) also gets each tag in
+    context-map.toml [audiences] whose rule it meets."""
     tags = {"all_roles", role}
-    if role in ("resident", "resident_chronicler"):
+    if role in RESIDENT_ROLES:
         for tag, rule in (audiences or {}).items():
             if "home_place" in rule and rule["home_place"] in (home_places or []):
                 tags.add(tag)
@@ -2605,7 +2608,7 @@ def assemble_context(
         raise KeyError(f"Unknown context {context_name!r} in context-map.toml")
     ctx_spec = cmap["contexts"][context_name]
     role = ctx_spec["role"]
-    if role in ("resident", "resident_chronicler") and not resident_id:
+    if role in RESIDENT_ROLES and not resident_id:
         raise ValueError(f"Context {context_name!r} requires resident_id")
 
     seed_text = (wb / "seed.md").read_text(encoding="utf-8")
@@ -2643,7 +2646,7 @@ def assemble_context(
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
-    if resident_id == "anglerfish" and role in ("resident", "resident_chronicler"):
+    if resident_id == "anglerfish" and role in RESIDENT_ROLES:
         deep_place = cmap["blocks"].get("anglerfish_deep_sight", {}).get("place")
         for happening in (divination or {}).get("happenings") or []:
             protected.update(venus_reach.topside_sensing(

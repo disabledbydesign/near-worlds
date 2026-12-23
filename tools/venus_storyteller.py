@@ -1,8 +1,10 @@
-"""The Storyteller's code that needs no model (docs/storyteller-design-plan.md, §9 first).
+"""The Storyteller (docs/storyteller-design-plan.md, §9 first): an installment told through one resident.
 
 It reads one resident's saved nights, puts everything that resident lived in order, decides where new
 connecting prose is needed, places the resident's own words unchanged, and chooses whose story comes next.
-Nothing here calls a model, and nothing is found by searching the text of a prompt or a reply.
+Models choose, arrange and write only the connecting lines ("The calls" below; wording in prompts/roles/
+storyteller-*.md and prompts/block-text.toml [storyteller]). Nothing is found by searching the text of a
+prompt or a reply.
 
 What a night gives, and from where:
   - `state/ledger.json`   the resident's turns, notices, outcomes, journal and continuing views;
@@ -14,6 +16,8 @@ kept apart in `happening_names`, for the title step. Dice never enter an item ei
 roll is `landed_as_written`, one flag for each round.
 
     python tools/venus_storyteller.py inspect --story <folder> --runs <folder> --resident cat --through 3 [--out <folder>]
+    python tools/venus_storyteller.py tell --story <folder> --runs <folder> --out <folder> [--through 3] [--resident cat] [--no-polish] [--prompts <folder>] [--dry-run]
+    python tools/venus_storyteller.py probe --from <folder of one telling> --call weave:2 --samples 3 --out <folder> [--prompt <file>] [--prompts <folder>] [--labels <file>]
 """
 from __future__ import annotations
 
@@ -22,13 +26,18 @@ import copy
 import json
 import re
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
 import venus_context as vctx  # noqa: E402
+import venus_currents as vcurrents  # noqa: E402
+import venus_dice as vdice  # noqa: E402
+import venus_growth_contract as vgrowth  # noqa: E402
 
 STATE_FILE = "storyteller.json"
 STATE_BEFORE = "state-before.json"   # beside each installment: the state as it was before that installment
@@ -65,7 +74,8 @@ BEAT_FIELDS = {"what_they_did": STORY, "beat": IGNORED, "speaker": IGNORED, "lis
                "also_present": IGNORED, "comm": IGNORED, "how_it_landed": IGNORED, "triggers_holding": IGNORED,
                "holding_ignored": IGNORED, "listener_reply": IGNORED}
 
-NEVER_OPENS_A_SLOT = frozenset(("witnessed",))
+# Background a slot may show beside its own items, but which opens none and is never placed.
+NEVER_OPENS_A_SLOT = frozenset(("witnessed", "room"))
 
 
 # ============================================================================
@@ -244,7 +254,10 @@ class _Night:
             "episode": self.n, "resident": self.resident, "items": [], "background": [],
             "views": [{k: v[k] for k in ("happening_id", "status", "experience", "what_remains_open") if k in v} for v in night["views"]],
             "landed_as_written": landed_as_written(self.record, night.get("rolls"), self.resident, strict=strict),
-            "happening_names": {}, "unknown": [], "unhandled": [],
+            "happening_names": {}, "unknown": [], "unhandled": [], "sky": vdice.episode_sky(self.record or {}),
+            "mood": (self.record or {"residents": {}})["residents"].get(self.resident, {}).get("starting_mood"),
+            "perspective_mode": (self.record or {}).get("perspective_mode"),
+            "names": {rid: r.get("name") or rid for rid, r in ((self.record or {}).get("residents") or {}).items()},
         }
         self.ids: set[str] = set()
 
@@ -281,7 +294,24 @@ class _Night:
                 "happening_id": happening_id, "exchange_id": f"ep{self.n}-{exchange}" if exchange else None, **more}
         if by == "narrator":
             item["mentions_storyteller"] = mentions_storyteller(text, self.name)
+            item["nearby"] = self.nearby(more)
         self.out["items"].append(item)
+
+    def nearby(self, more: dict) -> list[str] | None:
+        """Who else was in the same place as this round began, and anyone the line itself is about."""
+        if self.record is None:
+            return None
+        rounds, at = self.record.get("rounds") or [], max(self.round - 1, 0)
+
+        def stood(rid: str) -> str | None:
+            if at == 0 or at > len(rounds):
+                return self.record["residents"][rid].get("opening_resolved_place")
+            return next((o.get("new_place") for o in (rounds[at - 1].get("resolved") or {}).get("outcomes") or []
+                         if o.get("resident") == rid), None)
+
+        here = stood(self.resident)
+        company = {rid for rid in self.record["residents"] if here and stood(rid) == here}
+        return sorted((company | {more.get("who"), more.get("toward")}) - {self.resident, None})
 
     def check(self, turn_id: Any, where: str, data: Any, fields: dict[str, str]) -> dict:
         """The data as a dict, with its background kept and anything not in the table reported."""
@@ -303,6 +333,9 @@ class _Night:
 
     # ---- the turns ----
     def opening(self, turn: dict, reply: dict) -> None:
+        for d in (self.record or {"residents": {}})["residents"].get(self.resident, {}).get("departures_seen") or []:
+            if d.get("shown") and d.get("gesture"):   # a housemate leaving, before this resident chose its own way
+                self.add(f"parting-{d['leaver']}", "narrator", "parting", d["gesture"], who=d["leaver"])
         self.add("open", "self", "opening", reply.get("my_opening"))
         self.round = 1   # the arrival is what the first round opens on
         text = _arrival(self.record, self.resident, self.places[0]) if self.record else None
@@ -335,7 +368,8 @@ class _Night:
                      answers=f"{r}-notice-{number}", happening_id=happenings.get(number))
             self.add(f"{r}-felt-{number}", "self", "feeling", n.get("why"), happening_id=happenings.get(number))
         self.elsewhere(turn_id, r, reply)
-        self.add(f"{r}-do", "self", "action", reply.get("what_i_do"))
+        self.add(f"{r}-do", "self", "action", reply.get("what_i_do"),
+                 went_another_way=self.out["landed_as_written"].get(self.round) is False)
         self.add(f"{r}-body", "self", "body", reply.get("meanwhile"))
 
     def elsewhere(self, turn_id: Any, r: str, reply: dict) -> None:
@@ -379,7 +413,14 @@ class _Night:
 
     def outcome(self, turn: dict, reply: dict) -> None:
         self.witness()
+        rounds = (self.record or {}).get("rounds") or []
+        resolved = (rounds[self.round - 1].get("resolved") or {}) if 0 < self.round <= len(rounds) else {}
+        mine = next((o for o in resolved.get("outcomes") or [] if o.get("resident") == self.resident), {})
+        self.add(f"r{self.round}-startle", "narrator", "startle", (mine.get("holding_reaction") or {}).get("reaction"))
         self.add(f"r{self.round}-outcome", "narrator", "outcome", turn.get("outcome"), after=True)
+        for event in resolved.get("room_events") or []:
+            if mine.get("new_place") and event.get("place") == mine["new_place"]:
+                self.add(f"r{self.round}-room", "narrator", "room", event.get("event"), after=True)
 
     def journal(self, turn: dict, reply: dict) -> None:
         self.witness()
@@ -444,38 +485,99 @@ def _placed(items: list[dict], placed: list[str]) -> list[int]:
     return order
 
 
-def open_slots(items: list[dict], placed: list[str]) -> list[dict[str, Any]]:
+def _landing(stretch: list[dict], there: dict, found: list[dict]) -> list[dict]:
+    """The line that brings the resident to where `there` happens, when nothing in the slot already does.
+    Needed when the moment that held the arrival was not kept."""
+    if there["place"] is None or there["kind"] in ("opening", "outcome", "journal"):   # an opening sets out, an outcome lands, a journal looks back
+        return []
+    if any(x["kind"] in ("arrival", "outcome") and (x["episode"], x["place"]) == (there["episode"], there["place"]) for x in found):
+        return []
+    saved = next((x for x in stretch if x["kind"] == "arrival" and (x["episode"], x["place"]) == (there["episode"], there["place"])), None)
+    return [saved or {"id": f"{there['id']}-place", "episode": there["episode"], "round": there["round"], "by": "narrator",
+                      "kind": "arrival", "text": f"You settled in at {there['place']}.", "place": there["place"],
+                      "happening_id": None, "exchange_id": None}]
+
+
+def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] = (), folded: Iterable[str] = (),
+               used: Iterable[str] = (), lead: tuple[bool, bool] = (False, False), until: str | None = None) -> list[dict[str, Any]]:
     """Where a scene needs connecting prose, and exactly the Narrator items missing there.
 
     A slot opens after a passage when a Narrator item between it and the next one is neither placed nor
     answered by a placed reading, or when the night or the place changes. A scene that starts with the
     resident's own opening has no `lead_in`. Before the first passage and after the last one, only the round
     that passage belongs to is looked at: the rest of the night is not this scene's.
+
+    `left_out`: items of moments that were not kept, which reach a slot only when `folded` in. `used`: items
+    another scene already tells. `lead`: whether the night and the place change as the scene opens. `until`:
+    the first passage of the next scene. `around` holds the background of each open slot.
     """
+    folded, used, left_out = set(folded), set(used), set(left_out)
+    if not placed and folded:
+        found = [x for x in items if x["id"] in folded - used]
+        return [{"slot": "lead_in", "items": found, "around": [], "night_changes": lead[0], "place_changes": lead[1]}]
     order = _placed(items, placed)
+    end = next((i for i, x in enumerate(items) if x["id"] == until), len(items))
     answered = {items[i]["answers"] for i in order}
+    first, last = items[order[0]], items[order[-1]]
 
     def missing(stretch: Iterable[dict]) -> list[dict]:
-        return [x for x in stretch if x["by"] == "narrator" and x["kind"] not in NEVER_OPENS_A_SLOT and x["id"] not in answered]
+        return [x for x in stretch if x["by"] == "narrator" and x["id"] not in used and (x["id"] in folded or (
+            x["kind"] not in NEVER_OPENS_A_SLOT and x["id"] not in answered and x["id"] not in left_out))]
+
+    def around(stretch: Iterable[dict]) -> list[dict]:
+        return [x for x in stretch if x["kind"] in NEVER_OPENS_A_SLOT and x["id"] not in left_out | used]
 
     def same_round(a: dict, b: dict) -> bool:
         return a["round"] is not None and (a["episode"], a["round"]) == (b["episode"], b["round"])
 
-    first, last = items[order[0]], items[order[-1]]
+    def slot(name: str, stretch: list[dict], there: dict | None, night: bool, place: bool, always: bool = False) -> list[dict]:
+        found = missing(stretch)
+        if there and (night or place):
+            at = next((i for i, x in enumerate(found) if x["episode"] == there["episode"] and (night or x["round"] == there["round"])), len(found))
+            before = found[at]["id"] if at < len(found) else there["id"]
+            found[at:at] = [{**x, "before": before} for x in _landing([x for x in stretch if x["id"] not in used], there, found)]
+        if not (found or night or place or always):
+            return []
+        return [{"slot": name, "items": found, "around": around(stretch), "night_changes": night, "place_changes": place}]
+
+    leading = [x for x in items[:order[0]] if same_round(x, first) or x["id"] in folded]
     slots = []
     if first["kind"] != "opening":
-        slots.append({"slot": "lead_in", "items": missing(x for x in items[:order[0]] if same_round(x, first)),
-                      "night_changes": False, "place_changes": False})
+        slots += slot("lead_in", leading, first, *lead, always=True)
+    elif missing(leading):
+        slots += slot("lead_in", leading, None, lead[0], False)
     for q, (a, b) in enumerate(zip(order, [*order[1:], None]), 1):
         if b is None:
-            found, night, place = missing(x for x in items[a + 1:] if same_round(x, last)), False, False
+            slots += slot(f"after_Q{q}", [x for i, x in enumerate(items) if i > a and (i < end and same_round(x, last) or x["id"] in folded)], None, False, False)
         else:
             here, there = items[a], items[b]
-            found, night = missing(items[a + 1:b]), here["episode"] != there["episode"]
-            place = None not in (here["place"], there["place"]) and here["place"] != there["place"]
-        if found or night or place:
-            slots.append({"slot": f"after_Q{q}", "items": found, "night_changes": night, "place_changes": place})
+            slots += slot(f"after_Q{q}", items[a + 1:b], there, *_crossing(here, there))
     return slots
+
+
+def _crossing(here: dict, there: dict) -> tuple[bool, bool]:
+    """Whether the night, and the place, change between two passages."""
+    return here["episode"] != there["episode"], None not in (here["place"], there["place"]) and here["place"] != there["place"]
+
+
+def plan_slots(items: list[dict], scenes: list[dict], left_out: Iterable[str]) -> list[list[dict]]:
+    """The open slots of every scene (each with `placed` and `folded` ids), nothing told twice."""
+    on_page = [p for s in scenes for p in s["placed"]]
+    folded_anywhere = {f for s in scenes for f in s["folded"]}
+    answered = {x["answers"] for x in items if x["id"] in set(on_page)}
+    by_id = {x["id"]: x for x in items}
+    used, before, plan = {*on_page, *answered} - folded_anywhere, None, []
+    for i, scene in enumerate(scenes):
+        own = [x for x in items if x["id"] in {*scene["placed"], *scene["folded"]}]
+        first = by_id[scene["placed"][0]] if scene["placed"] else own[0]
+        lead = _crossing(before, first) if before else (True, False)
+        until = next((s["placed"][0] for s in scenes[i + 1:] if s["placed"]), None)
+        elsewhere = folded_anywhere - set(scene["folded"])
+        slots = open_slots(items, scene["placed"], left_out=left_out, folded=scene["folded"], used=used | elsewhere, lead=lead, until=until)
+        used |= {x["id"] for s in slots for x in [*s["items"], *s["around"]]}
+        before = own[-1]
+        plan.append(slots)
+    return plan
 
 
 def slot_schema(slots: list[dict]) -> dict[str, Any]:
@@ -487,7 +589,7 @@ def slot_schema(slots: list[dict]) -> dict[str, Any]:
 def splice(items: list[dict], placed: list[str], slots: list[dict], texts: dict[str, str]) -> list[dict[str, Any]]:
     """The scene in order: placed passages exactly as saved, and the text of each open slot between them.
     A slot left blank adds nothing. A text for a slot that is not open, or a missing one, is an error."""
-    order, names = _placed(items, placed), [s["slot"] for s in slots]
+    order, names = _placed(items, placed) if placed else [], [s["slot"] for s in slots]
     if set(texts) != set(names):
         raise ValueError(f"Slot texts must be exactly: {', '.join(names) or 'none'} (got: {', '.join(texts) or 'none'})")
 
@@ -684,6 +786,967 @@ def withdraw(story_dir: Path, episode: int, settings: dict) -> list[dict[str, An
 
 
 # ============================================================================
+# Moments: how `choose` and `arrange` see the nights
+# ============================================================================
+
+def _moment_key(x: dict) -> tuple[int, Any]:
+    """An evening's opening, one of its rounds, or its journal. The arrival belongs with the opening that led to it."""
+    if x["kind"] in ("parting", "opening", "arrival"):
+        return x["episode"], "opening"
+    return x["episode"], "journal" if x["kind"] == "journal" else x["round"]
+
+
+def moments(nights: list[dict], first: int = 1) -> list[dict[str, Any]]:
+    """The nights (timelines) as numbered moments, in order, each with its items and that night's sky."""
+    found: dict[tuple, list[dict]] = {}
+    for night in nights:
+        for x in night["items"]:
+            found.setdefault(_moment_key(x), []).append(x)
+    started, out = set(), []
+    for number, ((episode, part), items) in enumerate(found.items(), first):
+        out.append({"moment": number, "episode": episode, "part": f"round {part}" if type(part) is int else f"the {part}",
+                    "place": next((x["place"] for x in items if x["place"]), None) or NO_PLACE, "items": items,
+                    "opens_night": episode not in started})
+        started.add(episode)
+    return out
+
+
+NO_PLACE = "place not recorded"
+FOLD_ONLY = ("arrival", "outcome", "startle", "parting")   # never placed; an attempt that went another way is not either
+
+
+def _placeable(x: dict) -> bool:
+    return x["kind"] not in (*FOLD_ONLY, *NEVER_OPENS_A_SLOT) and not x.get("went_another_way")
+
+
+def sky_lines(night: dict) -> tuple[str, str] | None:
+    """The night's rolled phase and the rest of its sky, as this resident could know it: no weather in the Deep."""
+    text = vctx.episode_phase_text(night["sky"], night["resident"])
+    if not text:
+        return None
+    phase, _, rest = text.partition(" — ")   # both parts are our own wording, block-text.toml [episode_sky]
+    if night["resident"] != "anglerfish":
+        rest += " " + vctx.load_block_text()["episode_sky"]["weather_" + night["sky"]["sky_weather"]]
+    return phase, rest
+
+
+# ============================================================================
+# The calls: what each is shown, the shape of its reply, and what code checks
+# ============================================================================
+# Each call is built from `material`, plain data saved beside the call, so `probe` can build it again with
+# other wording. `t` fills a line of block-text.toml [storyteller].
+
+def _list_of(values: Iterable[str], **more: Any) -> dict:
+    values = list(values)
+    return {"type": "array", "items": {"type": "string", "enum": values}, **more} if values else {"type": "array", "items": {"type": "string"}, "maxItems": 0}
+
+
+def _object(**properties: Any) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+YES_NO = {"type": "string", "enum": ["yes", "no"]}
+TEXT = {"type": "string"}
+
+
+def _dates(where: str, *texts: str | None) -> list[str]:
+    """The Chronicler's own guard against dates, clock times and personal paths."""
+    errors: list[str] = []
+    vchron._check_story_dates(where, [x for x in texts if x], errors)
+    return errors
+
+
+def _start_of(text: str) -> str:
+    words = text.split()
+    return " ".join(words[:12]) + ("…" if len(words) > 12 else "")
+
+
+# ---- compare ----
+def _show_compare(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("compare_user_intro"), t("compare_other_heading", other_name=m["other_name"]), *m["theirs"],
+                        t("compare_self_heading"), "\n".join(t("compare_passage_item", **p) for p in m["passages"])])
+
+
+def _shape_compare(m: dict) -> dict:
+    return _object(comparison={"type": "string", "enum": ["differ", "much_the_same"]},
+                   showing_passages=_list_of(p["letter"] for p in m["passages"]), what_differs={"type": ["string", "null"]})
+
+
+def _check_compare(reply: dict, m: dict) -> list[str]:
+    if reply["comparison"] == "differ" and not reply["showing_passages"]:
+        return ["The accounts are said to differ, but no letter shows where."]
+    return []
+
+
+# ---- choose ----
+CHOOSE_LINES = {"parting": "choose_companion_did_line", "gesture": "choose_companion_did_line", "witnessed": "choose_companion_did_line",
+                "arrival": "choose_outcome_line", "outcome": "choose_outcome_line", "startle": "choose_startled_line"}
+
+
+def _show_choose(t: Callable, m: dict) -> str:
+    out = [t("choose_lookup_opened_intro" if m["opened"] else "choose_user_intro")]
+    for mo in m["moments"]:
+        lines = [t("choose_moment_heading", **{k: mo[k] for k in ("moment", "episode", "part", "place")})]
+        if mo["sky"]:
+            lines.append(t("choose_sky_line", sky_line=mo["sky"]))
+        if mo["met"]:
+            lines.append(t(f"choose_readers_met_{mo['met']}"))
+        lines += [t(x["label"], text=x["text"], companion=x["companion"]) for x in mo["lines"]]
+        out.append("\n".join(lines))
+    if not m["opened"]:
+        out.append(t("choose_older_index_heading") + "\n"
+                   + ("\n".join(t("choose_older_index_item", **o) for o in m["older"]) or t("choose_older_index_none")))
+    return "\n\n".join(out)
+
+
+def _shape_choose(m: dict) -> dict:
+    numbers, older = [mo["moment"] for mo in m["moments"]], [o["episode"] for o in m["older"]]
+    return _object(moments={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+                       moment={"type": "integer", "enum": numbers}, keep=YES_NO, why=TEXT)},
+                   open_older_nights={"type": "array", "items": {"type": "integer", **({"enum": older} if older else {})}, "maxItems": len(older)})
+
+
+def _check_choose(reply: dict, m: dict) -> list[str]:
+    given = [x["moment"] for x in reply["moments"]]
+    issues = [f"Moment {mo['moment']} has {'no entry' if mo['moment'] not in given else 'more than one entry'}."
+              for mo in m["moments"] if given.count(mo["moment"]) != 1]
+    if not issues and not m["opened"] and all(x["keep"] == "no" for x in reply["moments"]):
+        issues.append("Every moment is marked `no`, so there would be no story.")
+    return issues
+
+
+# ---- arrange ----
+def _show_arrange(t: Callable, m: dict) -> str:
+    out = [t("arrange_user_intro")]
+    for mo in m["moments"]:
+        lines = [t("arrange_moment_heading", **{k: mo[k] for k in ("moment", "episode", "part", "place")})]
+        if mo["met"] == "same":
+            lines.append(t("arrange_readers_met_same"))
+        elif mo["met"]:
+            lines.append(t("arrange_readers_met_differ", passage_ids=", ".join(f"`{i}`" for i in mo["differs_in"])))
+        out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"]) for x in mo["items"])]))
+    return "\n\n".join(out)
+
+
+def _shape_arrange(m: dict) -> dict:
+    items = [x for mo in m["moments"] for x in mo["items"]]
+    return _object(scenes={"type": "array", "minItems": 1, "maxItems": m["most_scenes"], "items": _object(
+        tense={"type": "string", "enum": ["present", "past"]}, shape={"type": "string", "enum": ["full_scene", "brief_bridge"]},
+        placed_ids=_list_of(x["id"] for x in items if x["placeable"]), fold_in_ids=_list_of(x["id"] for x in items if x["by"] == "narrator"))})
+
+
+def _check_arrange(reply: dict, m: dict) -> list[str]:
+    items = [x for mo in m["moments"] for x in mo["items"]]
+    by_id, at = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}
+    issues, seen, last = [], set(), -1
+    for n, scene in enumerate(reply["scenes"], 1):
+        if not scene["placed_ids"] and not scene["fold_in_ids"]:
+            issues.append(f"Scene {n} holds no passage and no Narrator line.")
+        for i in [*scene["placed_ids"], *scene["fold_in_ids"]]:
+            if i in seen:
+                issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is used more than once.")
+            seen.add(i)
+        for i in scene["placed_ids"]:
+            if by_id[i]["tense"] != scene["tense"]:
+                issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is in the {by_id[i]['tense']} tense, but scene {n} is in the {scene['tense']}.")
+            if at[i] < last:
+                issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) comes earlier in the evenings than the passage placed before it.")
+            last = max(last, at[i])
+    return issues
+
+
+# ---- fit_lines ----
+def _show_fit_lines(t: Callable, m: dict) -> str:
+    out = [t("fit_lines_user_intro"), t("fit_lines_heading")]
+    for x in m["lines"]:
+        line = t("fit_lines_item_marked" if x["marked"] is True else "fit_lines_item", line=x["line"], text=x["text"],
+                 companions="not recorded" if x["companions"] is None else ", ".join(x["companions"]) or "nobody else")
+        out.append(line + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else ""))
+    return "\n\n".join(out)
+
+
+def _shape_fit_lines(m: dict) -> dict:
+    numbers = [x["line"] for x in m["lines"]]
+    return _object(lines={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        line={"type": "integer", "enum": numbers}, needs_mending=YES_NO, mended={"type": ["string", "null"]})})
+
+
+def _line_issue(reply: dict, number: int) -> str | None:
+    """What keeps this line's answer from being used, if anything."""
+    given = [x for x in reply["lines"] if x["line"] == number]
+    if len(given) != 1:
+        return f"Line {number} has {'more than one entry' if given else 'no entry'}."
+    if given[0]["needs_mending"] == "no":
+        return None
+    if not (given[0]["mended"] or "").strip():
+        return f"Line {number} is marked for mending, but `mended` is empty."
+    return next(iter(_dates(f"Line {number}", given[0]["mended"])), None)
+
+
+def _check_fit_lines(reply: dict, m: dict) -> list[str]:
+    return [issue for x in m["lines"] if (issue := _line_issue(reply, x["line"]))]
+
+
+# ---- weave and coda ----
+def _show_scene(intro: str) -> Callable:
+    def show(t: Callable, m: dict) -> str:
+        out = [t(intro)]
+        if m["previous"]:
+            out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
+        out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"]), t("scene_body_heading")]
+        for part in m["parts"]:
+            if "slot" not in part:
+                out.append(t(f"scene_placed_{part['by']}", label=part["label"], text=part["text"].strip().replace("\n", "\n> ")))
+                continue
+            out.append(t("scene_slot_heading", slot_name=part["slot"]))
+            for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
+                if stretch["sky"]:
+                    out.append(t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1]))
+                if stretch["material"]:
+                    out.append("\n".join([t("scene_slot_material_heading"), *(t("scene_slot_material_item", text=x) for x in stretch["material"])]))
+        return "\n\n".join(out)
+    return show
+
+
+def _slot_names(m: dict) -> list[dict]:
+    return [part for part in m["parts"] if "slot" in part]
+
+
+def _shape_scene(m: dict) -> dict:
+    return slot_schema(_slot_names(m))
+
+
+def _check_scene(reply: dict, m: dict) -> list[str]:
+    issues = [f"`{s['slot']}` is empty." for s in _slot_names(m) if not reply[s["slot"]].strip()]
+    return issues + [e for s in _slot_names(m) for e in _dates(f"`{s['slot']}`", reply[s["slot"]])]
+
+
+# ---- polish ----
+def _show_polish(t: Callable, m: dict) -> str:
+    out = [t("polish_user_intro")]
+    for n, scene in enumerate(m["scenes"], 1):
+        out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"]))
+        for x in scene["segments"]:
+            if x["by"] == "weave":
+                out.append(t("polish_weave_segment", segment_id=x["id"], text=x["text"]))
+            else:
+                out.append(t(f"polish_quote_{x['by']}", passage_id=x["id"], text=x["text"].strip().replace("\n", "\n> ")))
+    return "\n\n".join(out)
+
+
+def _shape_polish(m: dict) -> dict:
+    segments = [x for s in m["scenes"] for x in s["segments"]]
+    weaves, quotes = [x["id"] for x in segments if x["by"] == "weave"], [x["id"] for x in segments if x["by"] != "weave"]
+    return _object(
+        needs_mending=YES_NO,
+        weave_revisions={"type": "array", "maxItems": len(weaves), "items": _object(
+            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue=TEXT, revised_text=TEXT)},
+        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, find=TEXT, replace=TEXT, why=TEXT)})
+
+
+def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
+    """The mends that can land, by segment id, and what is wrong with the others."""
+    texts = {x["id"]: x["text"] for s in m["scenes"] for x in s["segments"]}
+    done: dict[str, dict] = {}
+    issues: list[str] = []
+    if reply["needs_mending"] == "no":
+        return done, issues
+    for r in reply["weave_revisions"]:
+        id_, problems = r["segment_id"], _dates(f"`{r['segment_id']}`", r["revised_text"])
+        if not r["revised_text"].strip():
+            problems.append(f"`{id_}` has an empty `revised_text`.")
+        if id_ in done:
+            problems.append(f"`{id_}` is revised more than once.")
+        issues += problems
+        if not problems:
+            done[id_] = {"text": r["revised_text"].strip(), "issue": r["issue"]}
+    for e in reply["quote_edits"]:
+        id_, find, new = e["passage_id"], e["find"], e["replace"]
+        now = done.get(id_, {"text": texts[id_], "edits": []})
+        changed = sum(max(len(x["find"]), len(x["replace"])) for x in [*now["edits"], e])
+        problem = (f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
+                   f"The edits to `{id_}` change too much of it." if changed > m["most_changed"] * len(texts[id_]) else
+                   next(iter(_dates(f"`{id_}`", new)), None))
+        if problem:
+            issues.append(problem)
+        else:
+            done[id_] = {"text": now["text"].replace(find, new), "edits": [*now["edits"], e]}
+    return done, issues
+
+
+# ---- title and record ----
+def _show_title(t: Callable, m: dict) -> str:
+    return "\n\n".join([
+        t("title_user_intro"), t("title_story_heading"), m["story"],
+        t("title_recent_heading") + "\n" + ("\n".join(t("title_recent_item", title=x) for x in m["recent"]) or t("title_recent_none")),
+        t("title_seeds_heading") + "\n" + ("\n".join(t("title_seeds_item", happening_name=x) for x in m["seeds"]) or t("title_seeds_none"))])
+
+
+def _check_title(reply: dict, m: dict) -> list[str]:
+    title = reply["title"].strip()
+    issues = _dates("The title", title)
+    if not 2 <= len(title.split()) <= 5:
+        issues.append(f"“{title}” is not 2 to 5 words long.")
+    if title.casefold() in {x.casefold() for x in m["recent"]}:
+        issues.append(f"“{title}” is already the title of another story.")
+    return issues
+
+
+def _show_record(t: Callable, m: dict) -> str:
+    return "\n\n".join([
+        t("record_user_intro"), t("record_story_heading"), m["story"],
+        t("record_happenings_heading") + "\n" + ("\n".join(t("record_happenings_item", **h) for h in m["happenings"]) or t("record_happenings_none"))])
+
+
+def _shape_record(m: dict) -> dict:
+    ids = [h["happening_id"] for h in m["happenings"]]
+    return _object(happenings={"type": "array", "minItems": len(ids), "maxItems": len(ids), "items": _object(
+        happening_id={"type": "string", **({"enum": ids} if ids else {})}, how_it_appeared=TEXT)}, reader_summary=TEXT)
+
+
+def _check_record(reply: dict, m: dict) -> list[str]:
+    given = [h["happening_id"] for h in reply["happenings"]]
+    issues = [f"`{h['happening_id']}` needs exactly one entry." for h in m["happenings"] if given.count(h["happening_id"]) != 1]
+    if not reply["reader_summary"].strip():
+        issues.append("`reader_summary` is empty.")
+    return issues + _dates("The notes", reply["reader_summary"], *(h["how_it_appeared"] for h in reply["happenings"]))
+
+
+@dataclass(frozen=True)
+class Call:
+    show: Callable[[Callable, dict], str]
+    shape: Callable[[dict], dict]
+    check: Callable[[dict, dict], list[str]]
+    temperature: float = 0.4   # choosing and checking; the calls that write prose run warmer
+
+
+CALLS = {
+    "compare": Call(_show_compare, _shape_compare, _check_compare),
+    "choose": Call(_show_choose, _shape_choose, _check_choose),
+    "arrange": Call(_show_arrange, _shape_arrange, _check_arrange),
+    "fit_lines": Call(_show_fit_lines, _shape_fit_lines, _check_fit_lines),
+    "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
+    "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
+    "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
+    "title": Call(_show_title, lambda m: _object(title=TEXT), _check_title, 0.7),
+    "record": Call(_show_record, _shape_record, _check_record),
+}
+BROKEN = "The reply broke off, or did not come as the JSON asked for."
+
+
+# ============================================================================
+# Sending a call
+# ============================================================================
+
+@dataclass(frozen=True)
+class Teller:
+    """Whose story it is, and the world files that say who they are."""
+    resident: str
+    name: str
+    mode: str
+    worldbuilding: Path
+    story: Path
+
+
+def _labels(name: str, override: Path | None = None) -> Callable:
+    """Fills a [storyteller] line of block-text.toml, or of `override` where that file has it."""
+    text = vctx.load_block_text()["storyteller"]
+    if override:
+        text = {**text, **tomllib.loads(override.read_text(encoding="utf-8"))["storyteller"]}
+    ctx = {"block_text": {"storyteller": text}, "block_text_used": set()}
+    return lambda key, **values: vctx._t(ctx, f"storyteller.{key}", **{"name": vctx.display_name(name), **values})
+
+
+def _prompt_text(path: Path, name: str) -> str:
+    return vctx.fill_placeholders(path.read_text(encoding="utf-8").strip(), {"{name}": vctx.display_name(name)})
+
+
+def _reworded(blocks: list[dict], name: str, folder: Path) -> list[dict]:
+    """The system prompt's blocks, with each one `folder` has a file for (by the same file name) taken from there."""
+    return [{**b, "text": _prompt_text(folder / b["file"], name), "from": str(folder)}
+            if b["file"] and (folder / b["file"]).is_file() else b for b in blocks]
+
+
+def _check_prompts_folder(folder: Path | None) -> None:
+    if folder and not any(Path(folder).glob("storyteller-*.md")):
+        raise ValueError(f"No storyteller-*.md in {folder}")
+
+
+def _messages(blocks: list[dict], user: str) -> list[dict[str, str]]:
+    return [{"role": "system", "content": "\n\n".join(b["text"] for b in blocks)}, {"role": "user", "content": user}]
+
+
+def _read_reply(response: dict, schema: dict) -> dict | None:
+    if response.get("done_reason") == "length":
+        return None
+    try:
+        reply = json.loads(vcurrents._content(response))
+    except ValueError:
+        return None
+    return None if vgrowth.validate_schema(reply, schema) else reply
+
+
+class Stopped(RuntimeError):
+    """A call the story cannot do without had no usable answer, even after its retry."""
+
+
+class Calls:
+    """Sends each call, at most twice, and saves its exact input, schema and every raw reply as it arrives."""
+
+    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None):
+        self.caller, self.out, self.prompts, self.log = caller, out, prompts, []
+
+    def ask(self, name: str, kind: str, teller: Teller, material: dict) -> dict[str, Any]:
+        """`name` names the files. Returns `replies` (those of the right shape, the latest last) and the `issues`
+        left in the latest; none means it can be used whole."""
+        call, t = CALLS[kind], _labels(teller.name)
+        prompt = vctx.assemble_context(f"storyteller.{kind}", resident_id=teller.resident, perspective_mode=teller.mode,
+                                       worldbuilding=teller.worldbuilding, story_dir=teller.story)
+        blocks = [{"id": b.block_id, "file": Path(b.source).name if b.kind == "file" else None, "text": b.text, "from": "prompts/"}
+                  for b in prompt.blocks]
+        if self.prompts:
+            blocks = _reworded(blocks, teller.name, self.prompts)
+        schema, first = call.shape(material), _messages(blocks, call.show(t, material))
+        base = self.out / f"{len(self.log) + 1:02d}-{name}"
+        entry = {"name": name, "kind": kind, "file": base.name, "replies": [], "issues": [], "first_issues": []}
+        self.log.append(entry)
+        vchron._write_json(base.with_name(base.name + "-schema.json"), schema)
+        vchron._write_json(base.with_name(base.name + "-material.json"), {
+            "kind": kind, "name": teller.name, "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
+        messages, raw = first, []
+        for attempt in ("", "-retry"):
+            vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
+            raw.append(self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
+            reply = _read_reply(raw[-1], schema)
+            issues = [BROKEN] if reply is None else call.check(reply, material)
+            if reply is not None:
+                entry["replies"].append(reply)
+            entry["issues"] = issues
+            if not issues:
+                break
+            entry["first_issues"] = entry["first_issues"] or issues
+            messages = [*first, *([{"role": "assistant", "content": vcurrents._content(raw[-1])}] if reply is not None else []),
+                        {"role": "user", "content": t(f"retry_{kind}", issues="\n".join(f"- {i}" for i in issues))}]
+        return entry
+
+    def must(self, name: str, kind: str, teller: Teller, material: dict) -> dict:
+        entry = self.ask(name, kind, teller, material)
+        if entry["issues"]:
+            raise Stopped(f"`{entry['file']}` had no usable answer after its retry:\n" + "\n".join(f"- {i}" for i in entry["issues"]))
+        return entry["replies"][-1]
+
+
+# ============================================================================
+# The steps
+# ============================================================================
+
+def _compare(calls: Calls, teller: Teller, told: list[dict], shared: list[dict], others: OtherAccounts, names: dict[int, str],
+             shown: dict[int, set[str]], tag: str) -> tuple[dict[int, dict], list[dict]]:
+    """For each moment readers have met: whether this side of it differs, and in which of this resident's passages.
+    This is the only step that is handed `others`. What it says in words comes back apart, for the review page."""
+    met: dict[int, dict] = {}
+    review = []
+    for share in shared:
+        own = set(share["own_passage_ids"])
+        for mo in told:
+            mine = [x for x in mo["items"] if x["id"] in own]
+            keys = {x[k] for x in mine for k in ("happening_id", "exchange_id")} - {None}
+            theirs = [x for x in others.by_installment[share["installment"]] if x["by"] == "self" and {x["happening_id"], x["exchange_id"]} & keys]
+            # Their whole account of the same moment if readers saw any of it; or else what readers saw of it at another time.
+            here = [x for x in theirs if _moment_key(x) == _moment_key(mo["items"][0])]
+            seen = [x for x in theirs if x["id"] in shown[share["installment"]]]
+            theirs = here if any(x in seen for x in here) else seen
+            if not mine or not theirs:
+                continue
+            passages = [{"letter": chr(65 + i), "text": x["text"].strip()} for i, x in enumerate(mine)]
+            entry = calls.ask(f"compare{tag}-moment-{mo['moment']}-story-{share['installment']}", "compare", teller, {
+                "other_name": vctx.display_name(names[share["installment"]]), "theirs": [x["text"].strip() for x in theirs], "passages": passages})
+            usable = entry["replies"][-1] if not entry["issues"] else {"comparison": "differ", "showing_passages": [p["letter"] for p in passages], "what_differs": None}
+            ids = [x["id"] for x, p in zip(mine, passages) if p["letter"] in usable["showing_passages"]]
+            before = met.get(mo["moment"], {"as": "differ", "ids": []})
+            same = "same" in (before["as"], "same" if usable["comparison"] == "much_the_same" else "")
+            met[mo["moment"]] = {"as": "same" if same else "differ", "ids": [] if same else [*before["ids"], *(i for i in ids if i not in before["ids"])]}
+            review.append({"moment": mo["moment"], "installment": share["installment"], "comparison": usable["comparison"],
+                           "passages": ids, "what_differs": usable["what_differs"]})
+    return met, review
+
+
+def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, dict], older: list[dict], opened: bool) -> dict:
+    def line(x: dict) -> dict:
+        label = ("choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_line") if x["by"] == "self" \
+            else CHOOSE_LINES.get(x["kind"], "choose_reached_senses_line")
+        return {"label": label, "text": x["text"].strip(), "companion": nights[x["episode"]]["names"].get(x.get("who"), "")}
+
+    def index(night: dict) -> dict:
+        places = [p for x in night["items"] if (p := x["place"])]
+        note = next((x["text"].strip() for x in night["items"] if x["id"].endswith("-j-lingers")), "")
+        return {"episode": night["episode"], "places": ", then ".join(dict.fromkeys(places)) or NO_PLACE, "note": note}
+
+    return {"opened": opened, "older": [index(n) for n in older], "moments": [
+        {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
+         "sky": " — ".join(sky) if mo["opens_night"] and (sky := sky_lines(nights[mo["episode"]])) else None,
+         "lines": [line(x) for x in mo["items"]]} for mo in told]}
+
+
+def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, dict], older: list[dict], met: dict[int, dict],
+            most_lookups: int, tag: str) -> list[dict]:
+    """Every moment with `keep` and `why`, those of any older night that was asked for included, in order of nights.
+    A moment without a usable decision is kept."""
+    closed, batch, out, lookups = {n["episode"]: n for n in older}, told, [], 0
+    while True:
+        offered = list(closed.values()) if lookups < most_lookups else []
+        entry = calls.ask(f"choose{tag}" + (f"-older-{lookups}" if lookups else ""), "choose", teller,
+                          _choose_material(batch, nights, met, offered, opened=lookups > 0))
+        decided = {x["moment"]: x for reply in entry["replies"] for x in reply["moments"]}
+        batch = [{**mo, "keep": decided.get(mo["moment"], {}).get("keep", "yes"),
+                  "why": decided.get(mo["moment"], {}).get("why", "No usable decision, so it is kept.")} for mo in batch]
+        if not lookups and all(mo["keep"] == "no" for mo in batch):
+            batch = [{**mo, "keep": "yes", "why": f"Kept, because everything was marked no. {mo['why']}"} for mo in batch]
+        out += batch
+        wanted = sorted({e for e in (entry["replies"][-1]["open_older_nights"] if entry["replies"] else []) if e in closed}) if offered else []
+        if not wanted:
+            return sorted(out, key=lambda mo: (mo["episode"], mo["moment"]))
+        lookups += 1
+        batch = moments([closed.pop(e) for e in wanted], first=len(out) + 1)
+
+
+def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str) -> list[dict]:
+    def label(x: dict) -> str:
+        if x["by"] == "self":
+            return "arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}"
+        return "arrange_narrator_placeable" if _placeable(x) else "arrange_narrator_fold_only"
+
+    material = {"most_scenes": most_scenes, "moments": [
+        {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
+         "differs_in": met.get(mo["moment"], {}).get("ids", []),
+         "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x)}
+                   for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT]} for mo in kept]}
+    reply = calls.must(f"arrange{tag}", "arrange", teller, material)
+    return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
+
+
+def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str, dict], names: dict[str, str], tag: str) -> list[dict]:
+    """What became of each placed Narrator line. One that cannot be mended leaves the page, and its scene in
+    `scenes` gets it as material instead."""
+    lines, asked = [], []
+    for scene in scenes:
+        for i, id_ in enumerate(scene["placed"]):
+            if by_id[id_]["by"] == "narrator":
+                x = by_id[id_]
+                asked.append((scene, id_))
+                lines.append({"line": len(lines) + 1, "text": x["text"].strip(), "marked": x["mentions_storyteller"],
+                              "companions": None if x["nearby"] is None else [vctx.display_name(names.get(r, r)) for r in x["nearby"]],
+                              "previous": by_id[scene["placed"][i - 1]]["text"].strip() if i else None})
+    if not lines:
+        return []
+    entry = calls.ask(f"fit_lines{tag}", "fit_lines", teller, {"lines": lines})
+    results = []
+    for (scene, id_), line in zip(asked, lines):
+        reply = next((r for r in reversed(entry["replies"]) if not _line_issue(r, line["line"])), None)
+        given = next((x for x in reply["lines"] if x["line"] == line["line"]), None) if reply else None
+        broken = any(x["line"] == line["line"] and x["needs_mending"] == "yes" for r in entry["replies"] for x in r["lines"])
+        result = {"id": id_, "original": by_id[id_]["text"], "mark": line["marked"], "mended": None, "result": "left as it was"}
+        if given and given["needs_mending"] == "yes":
+            result.update(result="mended", mended=given["mended"].strip())
+        elif not given and (broken or line["marked"] is True):
+            result["result"] = "left the page: no usable mend"
+            scene["placed"].remove(id_)
+            scene["folded"].append(id_)
+        results.append(result)
+    return results
+
+
+def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens: int | None) -> list[dict]:
+    """A slot's material by night, each new night under its own sky. `opens`: the night that starts here, if one does."""
+    found = sorted([*slot["items"], *slot["around"]], key=lambda x: (x["episode"], order[x["id"]] if x["id"] in order else order[x["before"]] - 0.5))
+    episodes = sorted({x["episode"] for x in found} | ({opens} if opens else set()))
+    return [{"sky": sky_lines(nights[e]) if e == opens else None, "material": [x["text"].strip() for x in found if x["episode"] == e]} for e in episodes]
+
+
+def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
+           mended: dict[str, str], coda: bool) -> list[dict]:
+    """The scenes as segments: placed passages, and the prose written for each open slot."""
+    by_id, order, out = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}, []
+    for n, (scene, slots) in enumerate(zip(scenes, plan), 1):
+        on_page = [by_id[i] for i in scene["placed"]]
+        shown = on_page or slots[0]["items"]
+        slot = {s["slot"]: s for s in slots}
+
+        def open_slot(name: str, there: dict | None) -> list[dict]:
+            if name not in slot:
+                return []
+            opens = there["episode"] if there and slot[name]["night_changes"] else None
+            return [{"slot": name, "stretches": _stretches(slot[name], nights, order, opens)}]
+
+        parts = open_slot("lead_in", shown[0])
+        for q, x in enumerate(on_page, 1):
+            parts.append({"label": f"Q{q}", "by": x["by"], "text": mended.get(x["id"], x["text"])})
+            parts += open_slot(f"after_Q{q}", on_page[q] if q < len(on_page) else None)
+        places = list(dict.fromkeys(x["place"] for x in shown if x["place"]))
+        material = {"scene": n, "place": ", then ".join(places) or NO_PLACE, "tense": scene["tense"], "parts": parts,
+                    "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out else None}
+        texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
+        segments = splice(items, scene["placed"], slots, texts)
+        for s in segments:
+            if s["kind"] == "weave":
+                s["segment_id"] = f"s{n}-{s['slot']}"
+            elif s["passage_id"] in mended:
+                s.update(original=s["text"], text=mended[s["passage_id"]])
+        night = nights[shown[0]["episode"]]
+        company = {r for x in shown for r in (x.get("who"), x.get("toward"))} - {None, teller.resident}
+        out.append({"episodes": sorted({x["episode"] for x in shown}), "places": places, "tense": scene["tense"], "shape": scene["shape"],
+                    **night["sky"], "mood": night["mood"], "companions": sorted(company), "segments": segments})
+    return out
+
+
+def _page(segments: list[dict]) -> str:
+    return "\n\n".join(s["text"].strip() for s in segments)
+
+
+def _pages(scenes: list[dict]) -> str:
+    return "\n\n* * *\n\n".join(_page(s["segments"]) for s in scenes)
+
+
+def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str) -> None:
+    """Small mends, made in place. Each changed segment keeps its text from before."""
+    material = {"most_changed": most_changed, "scenes": [{"tense": s["tense"], "segments": [
+        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "text": x["text"]} for x in s["segments"]]} for s in scenes]}
+    entry = calls.ask(f"polish{tag}", "polish", teller, material)
+    done = polished(entry["replies"][-1], material)[0] if entry["replies"] else {}
+    for x in (x for s in scenes for x in s["segments"]):
+        mend = done.get(x.get("segment_id") or x["passage_id"])
+        if mend:
+            x.update(mend, before_polish=x["text"])
+
+
+def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
+              settings: dict, polish: bool, coda: bool) -> dict[str, Any]:
+    """One resident's pages, from the nights to the finished scenes. A coda is one scene, told the same way."""
+    tag, told = "-coda" if coda else "", moments(nights)
+    met, review = _compare(calls, teller, told, *told_before, tag)
+    by_night = {n["episode"]: n for n in [*older, *nights]}
+    told = _choose(calls, teller, told, by_night, older, met, settings["max_lookup_rounds"], tag)
+    kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
+    by_id = {x["id"]: x for x in items}
+    names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
+    scenes = _arrange(calls, teller, kept, met, 1 if coda else 5, tag)
+    lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
+    plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]})
+    pages = _weave(calls, teller, scenes, plan, items, by_night, {x["id"]: x["mended"] for x in lines if x["mended"]}, coda)
+    if polish:
+        _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
+    placed = {i for s in scenes for i in s["placed"]}
+    material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
+    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night,
+            "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
+
+
+# ============================================================================
+# Telling an installment
+# ============================================================================
+
+def _evenings(episodes: list[int]) -> str:
+    if len(episodes) == 1:
+        return f"Evening {episodes[0]}"
+    if len(episodes) > 2 and episodes == list(range(episodes[0], episodes[-1] + 1)):
+        return f"Evenings {episodes[0]} to {episodes[-1]}"
+    return f"Evenings {', '.join(map(str, episodes[:-1]))} and {episodes[-1]}"
+
+
+def _happenings(told: dict) -> list[dict]:
+    """The happenings on these pages: by id, with this resident's own line about each, and its name for the title step."""
+    names = {k: v for n in told["nights"].values() for k, v in n["happening_names"].items()}
+    first = {}
+    for x in told["shown"]:
+        if x["happening_id"]:
+            first.setdefault(x["happening_id"], x["text"].strip())
+    return [{"happening_id": id_, "hint": text, "name": names.get(id_)} for id_, text in first.items()]
+
+
+def _title_and_record(calls: Calls, told: dict, recent: list[str], episodes: list[int]) -> dict[str, Any]:
+    story, happenings = _pages(told["scenes"]), _happenings(told)
+    entry = calls.ask("title", "title", told["teller"], {"story": story, "recent": recent, "seeds": [h["name"] for h in happenings if h["name"]]})
+    title = entry["replies"][-1]["title"].strip() if not entry["issues"] else f"{told['teller'].name}, {_evenings(episodes)}"
+    entry = calls.ask("record", "record", told["teller"], {
+        "story": story, "happenings": [{k: h[k] for k in ("happening_id", "hint")} for h in happenings]})
+    record = entry["replies"][-1] if not entry["issues"] else None
+    how = {h["happening_id"]: h["how_it_appeared"] for h in record["happenings"]} if record else {}
+    return {"title": title, "record_missing": record is None, "reader_summary": record["reader_summary"] if record else None,
+            "happenings_shown": [{"happening_id": h["happening_id"], "name": h["name"], "how_it_appeared": how.get(h["happening_id"])} for h in happenings]}
+
+
+def _world_of(story: Path) -> Path:
+    """The world files beside this story folder (a pilot has its own), or else the configured ones."""
+    beside = Path(story).resolve().parent / "worldbuilding"
+    return beside if beside.is_dir() else config.story_paths()["worldbuilding"]
+
+
+def _whose_turn(story: Path, through: int, state: dict, settings: dict, resident: str | None) -> dict[str, Any] | None:
+    nights = attendance(vchron.load_ledger(story))
+    if resident is None:
+        return select_pov(through, nights, state, settings)
+    untold = {rid: [e for e in seen if state["last_pov_episode"].get(rid, 0) < e <= through] for rid, seen in nights.items()}
+    if not untold.get(resident):
+        raise ValueError(f"{resident!r} has no untold nights through {through}")
+    here = sorted(rid for rid, seen in nights.items() if through in seen and untold[rid])
+    return {"pov_resident": resident, "untold": untold[resident], "coda": _select_coda(through, resident, here, untold, state, settings)}
+
+
+def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict, caller: Callable, *, resident: str | None = None,
+         polish: bool = True, prompts: Path | None = None, dry_run: bool = False) -> tuple[Path | None, dict | None]:
+    """Tell the installment that falls after night `through`. Returns the folder of its calls and its record;
+    the record is None when the story had to stop, and both are None when it is nobody's turn.
+
+    `out` keeps its own state (`state/storyteller.json`), so telling night after night into one folder lets each
+    installment know the ones before it. Telling the latest night again redoes that installment.
+    """
+    story, out = Path(story).resolve(), Path(out).resolve()
+    if any(out == Path(p).resolve() or Path(p).resolve() in out.parents for p in (story, runs) if p):
+        raise ValueError("--out must be outside the story and runs folders")
+    _check_prompts_folder(prompts)
+    state = load_state(out, settings)
+    if any(i["dry_run"] != dry_run for i in state["installments"]):
+        raise ValueError(f"{out} holds {'real' if dry_run else 'dry-run'} installments; use another --out")
+    latest = max((i["episode"] for i in state["installments"]), default=0)
+    if latest > through:
+        raise ValueError(f"{out} already holds an installment told after night {latest}")
+    redo = latest == through
+    if redo:
+        state = state_before_latest(out, settings)
+    turn = _whose_turn(story, through, state, settings, resident)
+    if turn is None:
+        return None, None
+
+    def lines_of(rid: str) -> list[dict]:
+        return [timeline(n) for n in load_nights(story, rid, runs, through)]
+
+    rid, coda, installments = turn["pov_resident"], turn["coda"], state["installments"]
+    names = {i["installment"]: i["pov_name"] for i in installments}
+    shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
+    others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
+    folder = _new_folder(out, f"night-{through:03d}-{rid}")
+    calls = Calls(caller, folder, prompts)
+    vchron._write_json(folder / "run.json", {"model": MODEL, "num_ctx": NUM_CTX, "through": through, "turn": turn, "polish": polish, "dry_run": dry_run,
+                                            "prompts": str(prompts) if prompts else "prompts/", "settings": settings})
+
+    def pages(who: str, episodes: list[int], as_coda: bool) -> dict:
+        everything = lines_of(who)
+        nights = [n for n in everything if n["episode"] in episodes]
+        name = next((r["name"] for r in load_nights(story, who, runs, through) if r["name"]), None) or \
+            vctx.extract_cast_entries((_world_of(story) / "seed.md").read_text(encoding="utf-8"))[who]["name"]
+        mode = next((n["perspective_mode"] for n in reversed(nights) if n["perspective_mode"]), None) or config.perspective_mode()
+        shared, accounts = overlap(nights, installments, others)
+        older = [] if as_coda else [n for n in everything if n["episode"] not in episodes]
+        return _tell_one(calls, Teller(who, name, mode, _world_of(story), story), nights, older, (shared, accounts, names, shown), settings, polish, as_coda)
+
+    try:
+        told = pages(rid, turn["untold"], False)
+        notes = _title_and_record(calls, told, [i["title"] for i in installments][-settings["recent_ledger_installments"]:] if settings["recent_ledger_installments"] else [], turn["untold"])
+    except Stopped as stop:
+        vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
+        return folder, None
+    closing, coda_failure = None, None
+    if coda:
+        try:
+            closing = pages(coda["resident"], [coda["episode"]], True)
+        except Stopped as stop:   # the story stands without its closing scene, and that night stays untold
+            coda_failure = str(stop)
+
+    installment = {
+        "episode": through, "pov_resident": rid, "pov_name": told["teller"].name, "episodes_covered": turn["untold"],
+        "lookup_episodes_used": sorted({x["episode"] for x in told["shown"]} - set(turn["untold"])), **notes,
+        "perspective_mode": told["teller"].mode, "places_visited": list(dict.fromkeys(p for s in told["scenes"] for p in s["places"])),
+        "companions_seen": sorted({c for s in told["scenes"] for c in s["companions"]}),
+        "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
+        "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
+        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run}
+    story_md = story_text(installment, told, closing)
+    files = {"story.md": story_md, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
+                                                            ensure_ascii=False, indent=1) + "\n"}
+    for name, text in {**files, "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
+        vchron._atomic_write_text(folder / name, text)
+    save = redo_latest if redo else save_installment
+    return folder, save(out, out / "episodes", installment, files, settings)
+
+
+# ============================================================================
+# The pages, for readers and for review
+# ============================================================================
+
+def story_text(installment: dict, told: dict, closing: dict | None, pages: Callable[[list[dict]], str] = _pages) -> str:
+    out = [f"# {installment['title']}", f"*{told['teller'].name}, {_evenings(installment['episodes_covered']).lower()}*", pages(told["scenes"])]
+    if closing:
+        out += ["* * *", f"*{closing['teller'].name}*", pages(closing["scenes"])]
+    return "\n\n".join(out) + "\n"
+
+
+def _marked(scenes: list[dict]) -> str:
+    def show(x: dict) -> str:
+        text = x["text"].strip()
+        if x["kind"] == "weave":
+            was = f"\n\n**[before polish ({x['issue']}): {x['before_polish']}]**" if "before_polish" in x else ""
+            return f"**[woven]** {text}{was}"
+        notes = [f"**[mended: {x['original'].strip()}]**"] if "original" in x else []
+        notes += [f"**[quote edit: {x['before_polish'].strip()}]**"] if "before_polish" in x else []
+        return " ".join([*(["**[Narrator]**"] if x["by"] == "narrator" else []), text, *notes])
+    return "\n\n* * *\n\n".join("\n\n".join(show(x) for x in s["segments"]) for s in scenes)
+
+
+def _left_out(told: dict) -> list[str]:
+    """Every moment and passage that is not on the page, in full, and why."""
+    out = []
+    answered = {x["answers"] for x in told["shown"] if x["by"] == "self"}
+    for mo in told["moments"]:
+        gone = [x for x in mo["items"] if x["id"] not in told["placed"] | told["material"]]
+        if not gone:
+            continue
+        rows = [f"### Moment {mo['moment']}, evening {mo['episode']}, {mo['part']} ({mo['place']})\n",
+                f"**Not kept.** {mo['why']}\n" if mo["keep"] == "no" else f"**Kept, but without these.** {mo['why']}\n"]
+        for x in gone:
+            why = "" if mo["keep"] == "no" else (
+                " (the attempt went another way)" if x.get("went_another_way") else
+                " (background)" if x["kind"] in NEVER_OPENS_A_SLOT else
+                " (a placed passage answers it)" if x["id"] in answered else
+                " (not placed by `arrange`)" if x["by"] == "self" else " (not placed or folded in, and no open slot reached it)")
+            rows.append(f"- `{x['id']}` {x['by']}, {x['kind']}{why}: {x['text'].strip()}")
+        out.append("\n".join(rows))
+    return out or ["Nothing."]
+
+
+def _choices(entry: dict) -> str:
+    out = [f"### {entry['file']}"]
+    if entry["first_issues"]:
+        out.append("Retried, because:\n" + "\n".join(f"- {i}" for i in entry["first_issues"]))
+    if entry["issues"]:
+        out.append("Still wrong after the retry:\n" + "\n".join(f"- {i}" for i in entry["issues"]))
+    out.append("```json\n" + json.dumps(entry["replies"][-1] if entry["replies"] else None, ensure_ascii=False, indent=1) + "\n```")
+    return "\n\n".join(out)
+
+
+def reading_text(installment: dict, told: dict, closing: dict | None, log: list[dict], coda_failure: str | None) -> str:
+    """The review page: the story with its seams showing, what is missing from it, and what every call chose."""
+    out = [story_text(installment, told, closing, _marked).rstrip()]
+    if coda_failure:
+        out.append(f"**The closing scene was left out.** {coda_failure}")
+    if installment["record_missing"]:
+        out.append("**The notes for our records are missing** (`record` had no usable answer).")
+    for part in (told, closing):
+        if not part:
+            continue
+        who = part["teller"].name
+        out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
+        unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
+        if unclear:
+            out.append("The saved files cannot say: " + "; ".join(unclear))
+        out += [f"## To raise: {who}", "Names the Diviner gave these evenings' happenings, and every Narrator line used, to read against them. "
+                "Code does not compare them; a line that uses a name has been left as it is.",
+                "\n".join(f"- name: {name}" for n in part["nights"].values() for name in dict.fromkeys(n["happening_names"].values())),
+                "\n".join(f"- `{x['id']}`: {x['text'].strip()}" for x in part["shown"] if x["by"] == "narrator")]
+        if part["review"]:
+            out += [f"## Moments readers had met: {who}", "\n".join(
+                f"- Moment {r['moment']}, against installment {r['installment']}: {r['comparison']} ({', '.join(r['passages']) or 'no passages'}). {r['what_differs'] or ''}"
+                for r in part["review"])]
+    return "\n\n".join([*out, "## What each call chose", *(_choices(e) for e in log)]) + "\n"
+
+
+# ============================================================================
+# Callers, and trying one call again
+# ============================================================================
+
+MODEL, NUM_CTX = "gemma4:26b", 65536   # the context every other call uses, so the model is not loaded again
+
+
+def ollama(call: dict, messages: list[dict], schema: dict, temperature: float) -> dict:
+    print(f"  {call['name']} ...", flush=True)
+    return vcurrents.call_ollama(MODEL, messages, NUM_CTX, temperature, False, schema=schema)
+
+
+def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float) -> dict:
+    """A plausible reply without a model, so a dry run shows every prompt with real material."""
+    kind, m = call["kind"], call["material"]
+    if kind == "compare":
+        reply = {"comparison": "differ", "showing_passages": [m["passages"][-1]["letter"]], "what_differs": "(stand-in)"}
+    elif kind == "choose":   # leaves out each second round and every journal but the last
+        last = max(mo["moment"] for mo in m["moments"])
+        reply = {"moments": [{"moment": mo["moment"], "keep": "no" if mo["part"] == "round 2" or mo["part"] == "the journal" and mo["moment"] != last else "yes",
+                              "why": "(stand-in)"} for mo in m["moments"]], "open_older_nights": []}
+    elif kind == "arrange":   # a scene for each night, one Narrator line in each, and the last journal alone
+        scenes: dict[tuple, dict] = {}
+        for mo in m["moments"]:
+            for x in mo["items"]:
+                scene = scenes.setdefault((mo["episode"], x["tense"]), {"tense": x["tense"], "shape": "full_scene", "placed_ids": [], "fold_in_ids": []})
+                first_line = x["by"] == "narrator" and not any("-seen" in i or "-notice-" in i for i in scene["placed_ids"])
+                if x["placeable"] and (x["by"] == "self" or first_line):
+                    scene["placed_ids"].append(x["id"])
+        reply = {"scenes": list(scenes.values())[:m["most_scenes"]]}
+    elif kind == "fit_lines":
+        reply = {"lines": [{"line": x["line"], "needs_mending": "yes" if x["marked"] is True else "no",
+                            "mended": f"(stand-in mend) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
+    elif kind == "polish":
+        reply = {"needs_mending": "no", "weave_revisions": [], "quote_edits": []}
+    elif kind == "title":
+        reply = {"title": f"Stand-In Title {len(m['recent']) + 1}"}
+    elif kind == "record":
+        reply = {"happenings": [{"happening_id": h["happening_id"], "how_it_appeared": "(stand-in)"} for h in m["happenings"]], "reader_summary": "(stand-in)"}
+    else:
+        reply = {name: f"(stand-in prose for {name})" for name in schema["required"]}
+    return {"message": {"content": json.dumps(reply, ensure_ascii=False)}, "done_reason": "stop"}
+
+
+def _saved_call(folder: Path, which: str) -> Path:
+    """The material file of one call: `arrange`, `weave:2` (scene 2), `compare:5` (moment 5), or its number, `07`."""
+    kind, _, part = which.partition(":")
+    found = [p for p in sorted(Path(folder).glob("*-material.json"))
+             if (stem := p.name.removesuffix("-material.json").partition("-"))[0] == which or stem[2] == kind and not part
+             or part and (stem[2] == f"{kind}-scene-{part}" or stem[2].startswith(f"{kind}-moment-{part}-"))]
+    if not found and not part:
+        found = [p for p in sorted(Path(folder).glob("*-material.json")) if p.name.partition("-")[2].startswith(f"{kind}-")]
+    if len(found) != 1:
+        there = ", ".join(p.name.removesuffix("-material.json") for p in sorted(Path(folder).glob("*-material.json")))
+        raise ValueError(f"--call {which} matches {len(found)} calls; this folder has: {there or 'none'}")
+    return found[0]
+
+
+def probe(source: Path, which: str, samples: int, out: Path, caller: Callable, *, prompt: Path | None = None, prompts: Path | None = None,
+          labels: Path | None = None) -> Path:
+    """Send one saved call again, with the same material and, if given, other wording. Without other wording the
+    input is exactly the one that was sent. Samples already in `out` are kept, and only missing ones are asked for."""
+    path = _saved_call(source, which)
+    saved, schema = _read_json(path), _read_json(path.with_name(path.name.replace("-material.json", "-schema.json")))
+    blocks, kind = saved["blocks"], saved["kind"]
+    _check_prompts_folder(prompts)
+    if prompts:
+        blocks = _reworded(blocks, saved["name"], prompts)
+    if prompt:
+        blocks = [{**b, "text": _prompt_text(prompt, saved["name"]), "from": str(prompt)} if b["id"] == f"storyteller_{kind}" else b for b in blocks]
+    user = CALLS[kind].show(_labels(saved["name"], labels), saved["material"]) if labels else saved["messages"][1]["content"]
+    messages = _messages(blocks, user)
+    text, given = vcurrents.model_input_text(messages), out / "input.txt"
+    if given.exists() and given.read_text(encoding="utf-8") != text:
+        raise ValueError(f"{out} holds samples of another input; use another --out")
+    vchron._atomic_write_text(given, text)
+    vchron._write_json(out / "probe.json", {"from": path.name, "folder": str(source), "prompt": str(prompt) if prompt else None,
+                                          "prompts": str(prompts) if prompts else None, "labels": str(labels) if labels else None,
+                                          "blocks": {b["id"]: b["from"] for b in blocks}})
+    page = [f"# {path.name.removesuffix('-material.json')}, tried again"]
+    before = path.with_name(path.name.replace("-material.json", "-reply.json"))
+    replies = [("As it was told", _read_json(before)[-1])] if before.exists() else []
+    for n in range(1, samples + 1):
+        sample = out / f"sample-{n}.json"
+        if not sample.exists():
+            vchron._write_json(sample, caller({"name": f"{which} sample {n}", "kind": kind, "material": saved["material"]}, messages, schema, saved["temperature"]))
+        replies.append((f"Sample {n}", _read_json(sample)))
+    for heading, response in replies:
+        reply = _read_reply(response, schema)
+        issues = [BROKEN] if reply is None else CALLS[kind].check(reply, saved["material"])
+        body = f"```\n{vcurrents._content(response)}\n```" if reply is None or kind not in ("weave", "coda") else "\n\n".join(f"**{k}**\n\n{v}" for k, v in reply.items())
+        page += [f"## {heading}", *(["Would be sent back: " + " ".join(issues)] if issues else []), body]
+    vchron._atomic_write_text(out / "samples.md", "\n\n".join(page) + "\n")
+    return out
+
+
+# ============================================================================
 # Command line
 # ============================================================================
 
@@ -713,6 +1776,33 @@ def cmd_inspect(args) -> int:
     return 0
 
 
+def cmd_tell(args) -> int:
+    settings = config.storyteller_settings()
+    through = args.through or max((e for nights in attendance(vchron.load_ledger(args.story)).values() for e in nights), default=0)
+
+    def run(caller: Callable) -> tuple[Path | None, dict | None]:
+        return tell(args.story, args.runs, args.out, through, settings, caller, resident=args.resident, prompts=args.prompts,
+                    polish=settings["polish_pass"] and not args.no_polish, dry_run=args.dry_run)
+
+    if args.dry_run:
+        folder, record = run(stand_in)
+    else:
+        with vcurrents.resumable():
+            folder, record = run(ollama)
+    if folder is None:
+        print(f"Nobody has a story to tell after night {through}.")
+        return 0
+    print(f"{record['title']}: {folder / 'reading.md'}" if record else f"No installment: {folder / 'failure.md'}")
+    return 0 if record else 1
+
+
+def cmd_probe(args) -> int:
+    with vcurrents.resumable():
+        out = probe(args.source, args.call, args.samples, args.out, ollama, prompt=args.prompt, prompts=args.prompts, labels=args.labels)
+    print(f"Saved: {out / 'samples.md'}")
+    return 0
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -724,7 +1814,28 @@ def main(argv=None) -> int:
     p.add_argument("--resident", required=True)
     p.add_argument("--through", type=int, required=True, help="the last night to read")
     p.add_argument("--out", type=Path, help="also save the timeline in this folder")
-    return cmd_inspect(parser.parse_args(argv))
+    p.set_defaults(run=cmd_inspect)
+    p = sub.add_parser("tell", help="tell the next installment; never writes into the story or runs folders")
+    p.add_argument("--story", type=Path, required=True, help="a story folder, with state/ledger.json in it")
+    p.add_argument("--runs", type=Path, help="the folder of saved runs, episode-NNN-*/episode/episode.json")
+    p.add_argument("--out", type=Path, required=True, help="where installments and their state are kept, night after night")
+    p.add_argument("--through", type=int, help="the night the story is told after (default: the latest)")
+    p.add_argument("--resident", help="tell it through this resident, whoever's turn it is")
+    p.add_argument("--no-polish", action="store_true")
+    p.add_argument("--prompts", type=Path, help="read storyteller-*.md from this folder first; files it lacks come from prompts/")
+    p.add_argument("--dry-run", action="store_true", help="stand-in replies instead of a model, to read every prompt")
+    p.set_defaults(run=cmd_tell)
+    p = sub.add_parser("probe", help="send one saved call again, with the same material")
+    p.add_argument("--from", dest="source", type=Path, required=True, help="the night-NNN-<resident> folder of one telling")
+    p.add_argument("--call", required=True, help="arrange, weave:2 (scene 2), compare:5 (moment 5), or a call's number, such as 07")
+    p.add_argument("--samples", type=int, default=3)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--prompt", type=Path, help="another role prompt for this call")
+    p.add_argument("--prompts", type=Path, help="a folder of other storyteller-*.md files")
+    p.add_argument("--labels", type=Path, help="a TOML file with a [storyteller] table; lines it lacks stay as they are")
+    p.set_defaults(run=cmd_probe)
+    args = parser.parse_args(argv)
+    return args.run(args)
 
 
 if __name__ == "__main__":

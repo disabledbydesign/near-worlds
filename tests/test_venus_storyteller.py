@@ -1,4 +1,4 @@
-"""The Storyteller's code without a model. Every record here is invented."""
+"""The Storyteller's code, with stand-ins for the model. Every record here is invented."""
 import copy
 import json
 import sys
@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import config  # noqa: E402
+import venus_context as vctx  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_storyteller as vs  # noqa: E402
@@ -512,3 +513,310 @@ def test_wrong_settings_are_refused(monkeypatch, key, value):
     monkeypatch.setattr(config, "_merged_section", lambda section: {key: value})
     with pytest.raises(ValueError, match=key):
         config.storyteller_settings()
+
+
+# ---- what S2 added to the timeline and the slots --------------------------------------
+
+def test_partings_startles_and_room_events_join_the_night():
+    rec = record()
+    rec["residents"]["cat"]["departures_seen"] = [
+        {"leaver": "octopus", "shown": "place", "gesture": "The Octopus waves an arm."}, {"leaver": "inkblob", "shown": None, "gesture": "Unseen."}]
+    first = rec["rounds"][0]["resolved"]
+    first["outcomes"][0]["holding_reaction"] = {"reaction": "Your fur jumps.", "touched": "fur"}
+    first["room_events"] = [{"place": "The Dock", "event": "A plank floats off."}, {"place": "The Study", "event": "Elsewhere."}]
+    ids = [x["id"] for x in told(record=rec)["items"]]
+    assert ids[:2] == ["ep1-parting-octopus", "ep1-open"]
+    at = ids.index("ep1-r1-outcome")
+    assert ids[at - 1:at + 2] == ["ep1-r1-startle", "ep1-r1-outcome", "ep1-r1-room"] and "ep1-r2-room" not in ids
+    assert not vs._placeable({"kind": "startle"}) and not vs._placeable({"kind": "room"}) and vs._placeable({"kind": "gesture"})
+
+
+def of_moment(items, *parts):
+    return {x["id"] for x in items if vs._moment_key(x)[1] in parts}
+
+
+def test_a_moment_left_out_reaches_no_slot_unless_folded_in():
+    items = told()["items"]
+    out = of_moment(items, 1)   # round 1 was not kept
+    placed = ["ep1-open", "ep1-r2-body"]
+    found = vs.open_slots(items, placed, left_out=out)
+    assert [x["id"] for x in found[0]["items"]] == ["ep1-arrival", "ep1-r2-came"] and found[0]["around"] == []
+    found = vs.open_slots(items, placed, left_out=out, folded=["ep1-r1-notice-1"])
+    assert [x["id"] for x in found[0]["items"]] == ["ep1-arrival", "ep1-r1-notice-1", "ep1-r2-came"]
+    # Alone, such a moment opens nothing.
+    assert [s["slot"] for s in vs.open_slots(items, ["ep1-r1-do", "ep1-r1-body"], left_out=out)] == ["lead_in"]
+
+
+def test_a_night_or_place_crossed_through_left_out_moments_still_arrives():
+    first, second = told(), told(episode=2)
+    items = first["items"] + second["items"]
+    out = {x["id"] for x in second["items"] if vs._moment_key(x)[1] in ("opening",)} | of_moment(first["items"], "journal", 2)
+    found = vs.open_slots(items, ["ep1-r1-ex1-b2-do", "ep2-r1-do", "ep2-r2-outcome"], left_out=out)
+    assert found[1]["night_changes"] and [x["id"] for x in found[1]["items"]] == ["ep1-r1-outcome", "ep2-arrival", "ep2-r1-notice-1"]
+    moved = vs.open_slots(first["items"], ["ep1-r1-do", "ep1-j-p1"], left_out=of_moment(first["items"], 1, 2))
+    assert moved[-1]["place_changes"] and moved[-1]["items"] == []   # a journal looks back; nobody arrives
+    later = [{**x, "place": "the reeds"} if x["id"] == "ep1-r2-do" else x for x in first["items"]]
+    moved = vs.open_slots(later, ["ep1-r1-do", "ep1-r2-do"], left_out=of_moment(later, 1, 2))
+    assert [x["text"] for x in moved[1]["items"]] == ["You settled in at the reeds."]
+
+
+def test_scenes_never_tell_the_same_item_twice():
+    items = told()["items"]
+    scenes = [{"placed": ["ep1-r1-do"], "folded": []}, {"placed": ["ep1-r1-ex1-b2-do"], "folded": ["ep1-r1-notice-1"]}, {"placed": [], "folded": ["ep1-r2-came"]}]
+    plan = vs.plan_slots(items, scenes, ())
+    ids = [[x["id"] for s in slots for x in s["items"]] for slots in plan]
+    assert ids == [["ep1-arrival", "ep1-r1-ex1-b2-seen"], ["ep1-r1-notice-1", "ep1-r1-outcome"], ["ep1-r2-came"]]
+    assert plan[0][0]["night_changes"] and not plan[1][0]["night_changes"]
+
+
+# ---- telling, with stand-ins -----------------------------------------------------------
+
+def lived(rid, episode, words):
+    turns = [turn("opening", "opening", {"my_opening": f"{words} opening {episode}.", "where_i_go": "x", "parting_gesture": None}),
+             turn("round-1", "round", round_reply(f"{words} deed.", [reading(1, f"{words} reading.", f"{words} feeling.")]),
+                  notices=[notice(1, "Something taps.", f"episode-{episode:03d}/happening-1")]),
+             {"turn_id": "round-1-outcome", "kind": "outcome", "outcome": "You tap, and it answers."},
+             turn("journal", "journal", {"entry": f"{words} journal.", "what_lingers": f"{words} lingers.", "thoughts_on_others": []})]
+    info = {"name": f"The {rid.capitalize()}", "opening": {"where_i_go": "x"}, "opening_resolved_place": "The Study", "starting_mood": "calm",
+            "ending_place": "The Study", "ending_place_perceived": "The Study", "resident_episode_transcript": turns}
+    return turns, info
+
+
+WORDS = {"cat": "CATWORDS", "octopus": "OCTOWORDS"}
+
+
+@pytest.fixture
+def pond(tmp_path):
+    """Four evenings of a cat and an octopus in one room, meeting the same happenings."""
+    story, runs = tmp_path / "story", tmp_path / "runs"
+    residents = {rid: {"episodes": []} for rid in WORDS}
+    for n in range(1, 5):
+        infos = {}
+        for rid, words in WORDS.items():
+            turns, infos[rid] = lived(rid, n, words)
+            residents[rid]["episodes"].append({"episode": n, "details": {"resident_episode_transcript": turns, "journal": {}}})
+        rec = {"episode": n, "perspective_mode": "multinatural", "time_of_day": "dusk", "sky_weather": "soft_mist", "residents": infos, "rounds": [
+            {"round": 1, "places_perceived": dict.fromkeys(WORDS, "The Study"), "judgments": {}, "exchanges": [],
+             "resolved": {"outcomes": [{"resident": rid, "new_place": "The Study"} for rid in WORDS]}}]}
+        folder = runs / f"episode-{n:03d}-x" / "episode"
+        folder.mkdir(parents=True)
+        (folder / "episode.json").write_text(json.dumps(rec), encoding="utf-8")
+        (folder / "dice-rolls.json").write_text('{"rolls": []}', encoding="utf-8")
+    (story / "state").mkdir(parents=True)
+    (story / "state/ledger.json").write_text(json.dumps({"continuity_format": "stage2-v1", "continuity": {"residents": residents}}), encoding="utf-8")
+    return story, runs, tmp_path / "out"
+
+
+class Fake:
+    """The stand-in, with some calls answered otherwise; keeps everything that was sent."""
+
+    def __init__(self, **answers):
+        self.answers, self.sent = answers, []
+
+    def __call__(self, call, messages, schema, temperature):
+        self.sent.append((call["name"], "\n".join(m["content"] for m in messages)))
+        reply = json.loads(vs.stand_in(call, messages, schema, temperature)["message"]["content"])
+        change = self.answers.get(call["kind"])
+        if change:
+            reply = change(reply, call["material"]) if callable(change) else change
+        return {"message": {"content": reply if isinstance(reply, str) else json.dumps(reply)}, "done_reason": "stop"}
+
+    def names(self):
+        return [name for name, _ in self.sent]
+
+
+def go(pond, caller, through=3, **more):
+    story, runs, out = pond
+    return vs.tell(story, runs, out, through, config.storyteller_settings(), caller, **more)
+
+
+def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
+    before = {p: p.read_bytes() for folder in pond[:2] for p in folder.rglob("*") if p.is_file()}
+    go(pond, Fake(record=lambda r, m: {"happenings": [{**h, "how_it_appeared": "SECRETHOW"} for h in r["happenings"]], "reader_summary": "SECRETSUMMARY"}))
+    fake = Fake(compare={"comparison": "differ", "showing_passages": ["A"], "what_differs": "SECRETDIFFERS"})
+    folder, done = go(pond, fake, 4)
+    assert done["pov_resident"] == "octopus" and done["installment"] == 2
+    compared = [text for name, text in fake.sent if name.startswith("compare")]
+    others = "\n".join(text for name, text in fake.sent if not name.startswith("compare"))
+    assert compared and all("CATWORDS" in text and "OCTOWORDS" in text for text in compared)
+    assert "OCTOWORDS" in others and "CATWORDS" not in others
+    everything = "\n".join(text for _, text in fake.sent)
+    assert not any(secret in everything for secret in ("SECRETHOW", "SECRETSUMMARY", "SECRETDIFFERS", "SECRET-SOURCE"))
+    assert "SECRETDIFFERS" in (folder / "reading.md").read_text(encoding="utf-8")
+    assert [name for name, text in fake.sent if "SECRET-NAME" in text] == ["title"]   # the Diviner's name for a happening
+    assert before == {p: p.read_bytes() for folder in pond[:2] for p in folder.rglob("*") if p.is_file()}
+
+
+def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
+    folder, done = go(pond, Fake())
+    names = {p.name for p in folder.iterdir()}
+    assert {"01-choose-input.txt", "01-choose-schema.json", "01-choose-reply.json", "03-fit_lines-input.txt", "04-weave-scene-1-input.txt",
+            "reading.md", "story.md", "story.json", "run.json"} <= names
+    saved = json.loads((folder / "story.json").read_text(encoding="utf-8"))
+    quotes = [x for s in saved["scenes"] for x in s["segments"] if x["kind"] == "quote" and x["by"] == "self"]
+    assert "CATWORDS opening 1." in [x["text"] for x in quotes]
+    assert done["episodes_covered"] == [1, 2, 3] and done["places_visited"] == ["The Study"]
+    reading = (folder / "reading.md").read_text(encoding="utf-8")
+    assert "**[woven]**" in reading and "**Not kept.**" in reading and "CATWORDS lingers." in reading
+    again, redone = go(pond, Fake())
+    assert again != folder and redone["installment"] == 1 and redone["earlier_versions"] == [done["folder"]]
+    with pytest.raises(ValueError, match="use another --out"):
+        go(pond, Fake(), dry_run=True)
+    with pytest.raises(ValueError, match="outside"):
+        vs.tell(pond[0], pond[1], pond[0] / "deep", 3, config.storyteller_settings(), Fake())
+
+
+def test_an_undecided_moment_is_kept_and_no_choice_stops_a_story(pond):
+    folder, done = go(pond, Fake(choose="not json"))
+    assert done and "No usable decision, so it is kept." in (folder / "reading.md").read_text(encoding="utf-8")
+    assert (folder / "01-choose-retry-input.txt").exists() and not (folder / "02-choose-input.txt").exists()
+
+
+@pytest.mark.parametrize("kind, answer", [("arrange", "broken"), ("weave", lambda r, m: {k: " " for k in r}), ("weave", lambda r, m: {k: "At 10:30 pm." for k in r})])
+def test_a_failed_arrangement_or_weave_leaves_a_note_and_the_state_alone(pond, kind, answer):
+    fake = Fake(**{kind: answer})
+    folder, done = go(pond, fake)
+    assert done is None and kind in (folder / "failure.md").read_text(encoding="utf-8")
+    assert fake.names().count(fake.names()[-1]) == 2   # one retry, then it stops
+    assert not (pond[2] / "state").exists() and not (folder / "story.md").exists()
+
+
+def test_the_smaller_calls_fall_back(pond):
+    fake = Fake(polish="broken", title={"title": "One"}, record="broken")
+    folder, done = go(pond, fake)
+    assert done["title"] == "The Cat, Evenings 1 to 3" and done["record_missing"] and done["reader_summary"] is None
+    assert fake.names().count("polish") == 2
+    quiet = Fake()
+    go((*pond[:2], pond[2].parent / "quiet"), quiet, polish=False)
+    assert "polish" not in quiet.names()
+
+
+def test_an_older_night_is_opened_in_a_call_of_its_own(pond):
+    story, runs, out = pond
+    go(pond, Fake(), 2, resident="cat")
+    fake = Fake(choose=lambda r, m: {**r, "open_older_nights": [] if m["opened"] else [1]})
+    folder, done = vs.tell(story, runs, out, 3, config.storyteller_settings(), fake, resident="cat")
+    assert done["episodes_covered"] == [3] and done["lookup_episodes_used"] == [1]
+    first, second = (text for name, text in fake.sent if name.startswith("choose"))
+    assert "CATWORDS opening 1." not in first and "**Evening 2:**" in first
+    assert "CATWORDS opening 1." in second and "CATWORDS opening 3." not in second
+
+
+# ---- single calls -----------------------------------------------------------------------
+
+def arranged(*scenes):
+    material = {"most_scenes": 5, "moments": [{"moment": 1, "episode": 1, "part": "round 1", "place": "x", "met": None, "differs_in": [], "items": [
+        {"id": i, "text": i, "by": by, "tense": tense, "placeable": ok, "label": "x"} for i, by, tense, ok in (
+            ("a", "self", "present", True), ("try", "self", "present", False), ("n", "narrator", "present", True), ("out", "narrator", "present", False), ("j", "self", "past", True))]}]}
+    reply = {"scenes": [{"tense": t, "shape": "full_scene", "placed_ids": p, "fold_in_ids": f} for t, p, f in scenes]}
+    return vs._shape_arrange(material), vs._check_arrange(reply, material)
+
+
+def test_arranging_offers_only_what_may_be_used_and_checks_the_rest():
+    shape, issues = arranged(("present", ["a", "n"], ["out"]), ("past", ["j"], []))
+    fields = shape["properties"]["scenes"]["items"]["properties"]
+    assert fields["placed_ids"]["items"]["enum"] == ["a", "n", "j"] and fields["fold_in_ids"]["items"]["enum"] == ["n", "out"]
+    assert issues == []
+    for scenes in ([("present", ["n", "a"], [])], [("present", ["a", "j"], [])], [("present", ["n"], ["n"])], [("present", [], [])]):
+        assert len(arranged(*scenes)[1]) == 1
+
+
+def test_a_line_that_cannot_be_mended_leaves_the_page_for_its_slot():
+    items = told()["items"]
+    by_id = {x["id"]: x for x in items}
+    by_id["ep1-r1-ex1-b2-seen"]["mentions_storyteller"] = True
+
+    class Asked:
+        def ask(self, name, kind, teller, material):
+            self.material = material
+            return {"replies": [{"lines": [{"line": 1, "needs_mending": "no", "mended": None}, {"line": 2, "needs_mending": "yes", "mended": ""}]}], "issues": ["x"]}
+
+    asked, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-notice-1", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-do"], "folded": []}]
+    lines = vs._fit_lines(asked, None, scenes, by_id, {"inkblob": "The Inkblob", "octopus": "The Octopus"}, "")
+    assert [x["result"] for x in lines] == ["left as it was", "left the page: no usable mend"]
+    assert scenes == [{"placed": ["ep1-r1-do", "ep1-r1-notice-1", "ep1-r1-ex1-b2-do"], "folded": ["ep1-r1-ex1-b2-seen"]}]
+    assert asked.material["lines"][1]["companions"] == ["the Inkblob"] and asked.material["lines"][0]["previous"] == "I tap the plank."
+    text = vs._show_fit_lines(vs._labels("The Cat"), {"lines": [{**x, "marked": m} for x, m in zip(asked.material["lines"], ("unknown", True))]})
+    assert text.count("**[Names the Cat]**") == 1
+
+
+def test_only_mends_that_land_are_kept():
+    material = {"most_changed": 0.2, "scenes": [{"tense": "present", "segments": [
+        {"id": "s1-lead_in", "by": "weave", "text": "Old."}, {"id": "q", "by": "self", "text": "It hums and it hums, a long low sound in the boards under the window."}]}]}
+    edit = lambda find, new: {"passage_id": "q", "find": find, "replace": new, "why": "x"}   # noqa: E731
+    reply = {"needs_mending": "yes", "weave_revisions": [{"segment_id": "s1-lead_in", "issue": "echo", "revised_text": "New."}],
+             "quote_edits": [edit("It hums", "They hum"), edit("hums", "hum"), edit("nowhere", "x"), edit("a long low sound in the boards", "quiet")]}
+    done, issues = vs.polished(reply, material)
+    assert done["s1-lead_in"]["text"] == "New." and done["q"]["text"].startswith("They hum and it hum,")
+    assert len(issues) == 2   # one phrase is not there, and the last edit is too much
+    assert vs.polished({**reply, "needs_mending": "no"}, material) == ({}, [])
+
+
+def test_the_new_sky_stands_between_the_nights_in_a_slot():
+    nights = {n: {**told(episode=n), "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}} for n in (1, 2)}
+    items = [x for n in nights.values() for x in n["items"]]
+    slot = vs.open_slots(items, ["ep1-r2-body", "ep2-r1-do"])[1]
+    parts = vs._stretches(slot, nights, {x["id"]: i for i, x in enumerate(items)}, 2)
+    assert [bool(p["sky"]) for p in parts] == [False, True] and parts[0]["material"] == ["You slip through the door."]
+    phase, line = parts[1]["sky"]
+    assert phase == "Dusk" and "mist" in line
+    assert "mist" not in vs.sky_lines({**nights[1], "resident": "anglerfish"})[1]
+
+
+def test_probe_sends_the_same_input_unless_wording_is_changed(pond, tmp_path):
+    folder, _ = go(pond, Fake())
+    fake = Fake()
+    out = vs.probe(folder, "weave:1", 2, tmp_path / "same", fake)
+    assert (out / "input.txt").read_text(encoding="utf-8") == (folder / "04-weave-scene-1-input.txt").read_text(encoding="utf-8")
+    vs.probe(folder, "weave:1", 3, tmp_path / "same", fake)
+    assert len(fake.sent) == 3 and (out / "sample-3.json").exists()   # the first two were already there
+    prompt, labels = tmp_path / "p.md", tmp_path / "l.toml"
+    prompt.write_text("Hum as {name}.", encoding="utf-8")
+    labels.write_text('[storyteller]\nweave_user_intro = "Fill, {name}:"\n', encoding="utf-8")
+    changed = vs.probe(folder, "weave:1", 1, tmp_path / "new", fake, prompt=prompt, labels=labels)
+    text = (changed / "input.txt").read_text(encoding="utf-8")
+    assert "Hum as the Cat." in text and "Fill, the Cat:" in text and "CATWORDS opening 1." in text and "Step inside" not in text
+    with pytest.raises(ValueError, match="another --out"):
+        vs.probe(folder, "weave:1", 1, tmp_path / "same", fake, prompt=prompt)
+    with pytest.raises(ValueError, match="matches"):
+        vs.probe(folder, "weave", 1, tmp_path / "many", fake)
+
+
+def test_prompts_can_come_from_another_folder_with_the_rest_from_prompts(pond, tmp_path):
+    folder = tmp_path / "wording"
+    folder.mkdir()
+    with pytest.raises(ValueError, match="No storyteller"):
+        go(pond, Fake(), prompts=folder)
+    (folder / "storyteller-choose.md").write_text("Choose for {name}.", encoding="utf-8")
+    fake = Fake()
+    out, _ = go(pond, fake, prompts=folder)
+    sent = dict(fake.sent)
+    assert sent["choose"].startswith("Choose for the Cat.") and "You are laying out the scenes" in sent["arrange"]
+    assert json.loads((out / "run.json").read_text(encoding="utf-8"))["prompts"] == str(folder)
+    blocks = json.loads((out / "01-choose-material.json").read_text(encoding="utf-8"))["blocks"]
+    assert blocks[0]["from"] == str(folder) and blocks[1]["from"] == "prompts/"
+
+
+# ---- what each storyteller context may see -----------------------------------------------
+
+@pytest.mark.parametrize("resident, sees, never", [
+    ("cat", {"seed_lakeside_environment", "places_for_resident"}, {"places_for_anglerfish", "seed_sky_deep_conversation"}),
+    ("octopus", {"seed_lakeside_environment", "places_for_resident"}, {"places_for_anglerfish", "seed_sky_deep_conversation"}),
+    ("anglerfish", {"places_for_anglerfish", "seed_sky_deep_conversation"}, {"seed_lakeside_environment", "places_for_resident"})])
+@pytest.mark.parametrize("kind", ["weave", "coda"])
+def test_a_storyteller_sees_what_its_resident_sees(resident, sees, never, kind):
+    prompt = vctx.assemble_context(f"storyteller.{kind}", resident_id=resident, perspective_mode="multinatural")
+    own = vctx.assemble_context("resident.system", resident_id=resident, perspective_mode="multinatural")
+    assert set(prompt.effective_audience) - {"storyteller"} == set(own.effective_audience) - {"resident"}
+    ids = {b.block_id for b in prompt.blocks}
+    assert sees <= ids and not never & ids and "storyteller_mode_situated_knowledge" not in ids
+    assert "{" not in prompt.blocks[0].text
+
+
+def test_a_storyteller_needs_a_resident_and_a_wrong_block_is_refused():
+    with pytest.raises(ValueError):
+        vctx.assemble_context("storyteller.choose")
+    context_map = copy.deepcopy(vctx.load_context_map())
+    context_map["contexts"]["storyteller.weave"]["blocks"].append({"id": "seed_sky_deep_conversation"})
+    with pytest.raises(vctx.VisibilityError):
+        vctx.assemble_context("storyteller.weave", resident_id="cat", context_map=context_map)

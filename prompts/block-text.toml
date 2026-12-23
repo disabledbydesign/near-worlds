@@ -664,3 +664,96 @@ telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({t
 # Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
 # output-token cap: sent once, after the reply, before giving up.
 parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."
+
+# The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
+[storyteller]
+# --- User-message lead-ins (one per call) ---
+compare_user_intro = "Compare these two accounts of the same moment and say whether {name}'s side brings something different:"
+choose_user_intro = "Read through {name}'s evenings in order and decide which numbered moments belong in the story:"
+arrange_user_intro = "Arrange these kept moments from {name}'s evenings into scenes, choosing which passages sit on the page and which Narrator lines are folded into the connecting text:"
+fit_lines_user_intro = "Check these placed Narrator lines for {name}'s story, mending only the ones that do not sit naturally in {name}'s first-person telling:"
+weave_user_intro = "Step inside {name}'s senses and fill every open slot in this scene:"
+coda_user_intro = "Drop into the dark water for {name}'s closing scene and fill every open slot:"
+polish_user_intro = "Read {name}'s assembled pages once by lamplight and return only the small mends needed:"
+title_user_intro = "Read {name}'s finished story and choose a quiet title:"
+record_user_intro = "Read {name}'s finished story and write brief notes for our records:"
+
+# --- 1. compare labels ---
+compare_other_heading = "## What readers already saw ({other_name}'s side)"
+compare_self_heading = "## {name}'s account of the same moment"
+compare_passage_item = "- **{letter}:** {text}"
+
+# --- 2. choose labels ---
+choose_moment_heading = "### Moment {moment} — Evening {episode}, {part} ({place})"
+choose_sky_line = "- **Sky and weather:** {sky_line}"
+choose_own_words_line = "- **{name}'s own words:** {text}"
+choose_attempt_went_other_line = "- **{name}'s attempt (went another way):** {text}"
+choose_reached_senses_line = "- **Reached {name}'s senses:** {text}"
+choose_companion_did_line = "- **{companion} visibly did:** {text}"
+choose_outcome_line = "- **How it turned out:** {text}"
+choose_startled_line = "- **Before {name} could choose (startled):** {text}"
+choose_readers_met_differ = "- **Readers have met this moment through another creature's eyes — the two accounts differ.**"
+choose_readers_met_same = "- **Readers have met this moment through another creature's eyes — the two accounts are much the same.**"
+choose_older_index_heading = "## Earlier evenings {name} lived (request in `open_older_nights` only if something above reaches back to them)"
+choose_older_index_none = "None—these are {name}'s earliest evenings."
+choose_older_index_item = "- **Evening {episode}:** {places} — {note}"
+choose_lookup_opened_intro = "Here are the numbered moments from the earlier evening(s) you asked to open. Decide which of these moments to keep, and return `open_older_nights: []`:"
+
+# --- 3. arrange labels ---
+arrange_moment_heading = "### Moment {moment} — Evening {episode}, {part} ({place})"
+arrange_readers_met_differ = "- **Readers have met this moment before; {name}'s side differs in:** {passage_ids}"
+arrange_readers_met_same = "- **Readers have met this moment before (much the same).**"
+arrange_passage_present = "- `{id}` ({name}'s words, in the moment — present tense): {text}"
+arrange_passage_past = "- `{id}` ({name}'s words, looking back — past tense): {text}"
+arrange_passage_attempt_other = "- `{id}` ({name}'s attempt — went another way; do not place, fold in how it turned out instead): {text}"
+arrange_narrator_placeable = "- `{id}` (Narrator line — can be placed or folded in): {text}"
+arrange_narrator_fold_only = "- `{id}` (Narrator line — fold in only): {text}"
+
+# --- 4. fit_lines labels ---
+fit_lines_heading = "## Placed Narrator lines for {name}'s story"
+fit_lines_item = "{line}. {text}\n   *(Present nearby: {companions})*"
+fit_lines_item_marked = "{line}. **[Names {name}]** {text}\n   *(Present nearby: {companions})*"
+fit_lines_context_line = "   *(Just before this on the page: {prev_line})*"
+
+# --- 5 & 5b. weave and coda labels ---
+scene_heading = "## Scene {scene_num} — {place} (Tense: {tense})"
+scene_previous_breath = "### Where the scene before came to rest\n{last_paragraph}"
+scene_body_heading = "### The scene, with its passages already in place"
+scene_placed_self = "**{label}** ({name}'s own words — kept untouched):\n> {text}"
+scene_placed_narrator = "**{label}** (what a companion visibly did — kept untouched):\n> {text}"
+scene_slot_heading = "`{slot_name}` (open — write this slot)"
+scene_slot_new_dusk = "**A new dusk or dawn opens here ({phase}):** {sky_line}"
+scene_slot_material_heading = "What happened here, not yet on the page:"
+scene_slot_material_item = "- {text}"
+
+# --- 6. polish labels ---
+polish_scene_heading = "## Scene {scene_num} (Tense: {tense})"
+polish_weave_segment = "**Connecting passage (`{segment_id}`):**\n{text}"
+polish_quote_self = "**{name}'s own words (`{passage_id}`):**\n> {text}"
+polish_quote_narrator = "**Placed companion line (`{passage_id}`):**\n> {text}"
+
+# --- 7. title labels ---
+title_story_heading = "## {name}'s finished story"
+title_recent_heading = "## Recent titles (choose a different shape and phrasing)"
+title_recent_none = "None yet—this is the first installment."
+title_recent_item = "- {title}"
+title_seeds_heading = "## Possible seeds (optional—take, bend, or ignore)"
+title_seeds_none = "None listed—draw straight from {name}'s pages."
+title_seeds_item = "- {happening_name}"
+
+# --- 8. record labels ---
+record_story_heading = "## {name}'s finished story"
+record_happenings_heading = "## Happenings on these pages"
+record_happenings_none = "None listed—return `happenings: []` and write `reader_summary`."
+record_happenings_item = "- `{happening_id}` ({hint})"
+
+# --- Retry lines (one per call: name the issue, point to valid material, offer a safe way out) ---
+retry_compare = "Something in your comparison did not line up with {name}'s lettered passages:\n{issues}\nChoose `\"differ\"` or `\"much_the_same\"`, and list only letters shown under `## {name}'s account of the same moment` (or `[]` if `much_the_same`). Return the full JSON again."
+retry_choose = "A couple of entries in your choices did not match the numbered moments above:\n{issues}\nInclude one entry for every moment numbered under `### Moment ...` (`\"yes\"` or `\"no\"`, plus one plain sentence why), and list only episode numbers from `## Earlier evenings {name} lived` in `open_older_nights` (or `[]` if none). Return the full JSON again."
+retry_arrange = "Something in your scene arrangement did not match the allowed IDs or tense rules:\n{issues}\nKeep present-tense and past-tense passages in separate scenes, pick `placed_ids` only from passages allowed to be placed, leave interrupted attempts out of `placed_ids` (folding in their outcome under `fold_in_ids`), and use `[]` where a scene needs no placed or folded-in IDs. Return the full JSON again."
+retry_fit_lines = "One of your mended lines could not be applied cleanly:\n{issues}\nInclude every line number from `## Placed Narrator lines for {name}'s story`, keep any line that needs no change as `needs_mending: \"no\"` with `mended: null`, and keep mended lines in {name}'s first person with no spoken words or dates. Return the full JSON again."
+retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The scene, with its passages already in place` with non-empty prose in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
+retry_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill every named open slot shown under `### The scene, with its passages already in place` with a brief paragraph in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
+retry_polish = "One of your small mends could not land cleanly:\n{issues}\nIn `weave_revisions`, target only `segment_id`s marked `Connecting passage`; in `quote_edits`, copy the exact short phrase from the placed passage into `find` while leaving the rest untouched—or set `needs_mending: \"no\"` with empty lists where the pages already hold. Return the full JSON again."
+retry_title = "Your title did not fit the cover-page rules:\n{issues}\nReturn a single quiet title of 2 to 5 concrete words drawn from `## {name}'s finished story`, distinct from `## Recent titles`, with no dates or clock times. Return the full JSON again."
+retry_record = "Something in your record notes did not match the listed happenings:\n{issues}\nInclude one entry for each happening ID under `## Happenings on these pages` (or `[]` if none are listed) and a 2 to 3 sentence `reader_summary` grounded in `## {name}'s finished story`. Return the full JSON again."

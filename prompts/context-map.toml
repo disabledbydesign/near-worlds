@@ -231,20 +231,20 @@ description = "This resident's standing knowledge, familiar anchors (including t
 kind = "generator"
 source = "character_self"
 heading = "## Who you are"
-visibility = ["resident", "resident_chronicler", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator", "storyteller"]
 description = "This resident's full cast entry verbatim from seed.md §6 (body, habits, communication, reactive states)"
 
 [blocks.character_personality]
 kind = "generator"
 source = "character_personality"
-visibility = ["resident", "resident_chronicler", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator", "storyteller"]
 optional = true
 description = "Starting temperament and Chronicler-grown emergent personality traits from <char>.toml [personality]"
 
 [blocks.character_body_vocab]
 kind = "generator"
 source = "character_body_vocab"
-visibility = ["resident", "resident_chronicler", "narrator"]
+visibility = ["resident", "resident_chronicler", "narrator", "storyteller"]
 optional = true
 description = "Researched species physical vocabulary (or Inkblob's living form vocabulary) from world/worldbuilding/characters/<char>.toml"
 
@@ -888,4 +888,160 @@ blocks = [
   { id = "ontology_situated_knowledge", mode = "situated_knowledge" },
   { id = "continuity_multinatural", mode = "multinatural" },
   { id = "continuity_check_narrator_job" },
+]
+
+# --- The Storyteller (tools/venus_storyteller.py). One resident at a time: a storyteller context gets that
+# resident's own tags and nothing of anybody else's. The user message is built there from saved nights.
+
+[blocks.storyteller_compare]
+kind = "file"
+source = "roles/storyteller-compare.md"
+visibility = ["storyteller"]
+description = "Storyteller: whether a second account of a moment readers have met differs"
+
+[blocks.storyteller_choose]
+kind = "file"
+source = "roles/storyteller-choose.md"
+visibility = ["storyteller"]
+description = "Storyteller: which numbered moments belong in the story"
+
+[blocks.storyteller_arrange]
+kind = "file"
+source = "roles/storyteller-arrange.md"
+visibility = ["storyteller"]
+description = "Storyteller: the kept moments as scenes, with what is placed and what is folded in"
+
+[blocks.storyteller_fit_lines]
+kind = "file"
+source = "roles/storyteller-fit-lines.md"
+visibility = ["storyteller"]
+description = "Storyteller: placed Narrator lines mended into the resident's first person"
+
+[blocks.storyteller_weave]
+kind = "file"
+source = "roles/storyteller-weave.md"
+visibility = ["storyteller"]
+description = "Storyteller: the open slots of one scene"
+
+[blocks.storyteller_coda]
+kind = "file"
+source = "roles/storyteller-coda.md"
+visibility = ["storyteller"]
+description = "Storyteller: the open slots of a closing scene in the Deep"
+
+[blocks.storyteller_polish]
+kind = "file"
+source = "roles/storyteller-polish.md"
+visibility = ["storyteller"]
+description = "Storyteller: small mends to the finished pages"
+
+[blocks.storyteller_title]
+kind = "file"
+source = "roles/storyteller-title.md"
+visibility = ["storyteller"]
+description = "Storyteller: a title"
+
+[blocks.storyteller_record]
+kind = "file"
+source = "roles/storyteller-record.md"
+visibility = ["storyteller"]
+description = "Storyteller: how each happening appeared, and a summary, for our records"
+
+[blocks.storyteller_mode_multinatural]
+kind = "file"
+source = "roles/storyteller-mode-multinatural.md"
+visibility = ["storyteller"]
+description = "Storyteller: how the resident's world is held on the page (multinatural mode)"
+
+[blocks.storyteller_mode_situated_knowledge]
+kind = "file"
+source = "roles/storyteller-mode-situated-knowledge.md"
+visibility = ["storyteller"]
+description = "Storyteller: how the resident's world is held on the page (situated_knowledge mode)"
+
+[contexts."storyteller.compare"]
+role = "storyteller"
+description = "Storyteller call: whether a second account of a moment readers have met differs"
+blocks = [
+  { id = "storyteller_compare" },
+]
+
+[contexts."storyteller.choose"]
+role = "storyteller"
+description = "Storyteller call: which numbered moments belong in the story"
+blocks = [
+  { id = "storyteller_choose" },
+  { id = "seed_tone_guardrails" },
+]
+
+[contexts."storyteller.arrange"]
+role = "storyteller"
+description = "Storyteller call: the kept moments as scenes, with what is placed and what is folded in"
+blocks = [
+  { id = "storyteller_arrange" },
+]
+
+[contexts."storyteller.fit_lines"]
+role = "storyteller"
+description = "Storyteller call: placed Narrator lines mended into the resident's first person"
+blocks = [
+  { id = "storyteller_fit_lines" },
+]
+
+[contexts."storyteller.weave"]
+role = "storyteller"
+description = "Storyteller call: the open slots of one scene"
+blocks = [
+  { id = "storyteller_weave" },
+  { id = "storyteller_mode_multinatural", mode = "multinatural" },
+  { id = "storyteller_mode_situated_knowledge", mode = "situated_knowledge" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_lakeside_environment", when = "study_resident" },
+  { id = "places_for_resident", when = "surface_world" },
+  { id = "places_for_anglerfish", when = "anglerfish" },
+  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
+]
+
+[contexts."storyteller.coda"]
+role = "storyteller"
+description = "Storyteller call: the open slots of a closing scene in the Deep"
+blocks = [
+  { id = "storyteller_coda" },
+  { id = "storyteller_mode_multinatural", mode = "multinatural" },
+  { id = "storyteller_mode_situated_knowledge", mode = "situated_knowledge" },
+  { id = "seed_vibe_tone" },
+  { id = "seed_lakeside_environment", when = "study_resident" },
+  { id = "places_for_resident", when = "surface_world" },
+  { id = "places_for_anglerfish", when = "anglerfish" },
+  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
+]
+
+[contexts."storyteller.polish"]
+role = "storyteller"
+description = "Storyteller call: small mends to the finished pages"
+blocks = [
+  { id = "storyteller_polish" },
+  { id = "seed_tone_guardrails" },
+]
+
+[contexts."storyteller.title"]
+role = "storyteller"
+description = "Storyteller call: a title"
+blocks = [
+  { id = "storyteller_title" },
+]
+
+[contexts."storyteller.record"]
+role = "storyteller"
+description = "Storyteller call: how each happening appeared, and a summary, for our records"
+blocks = [
+  { id = "storyteller_record" },
 ]
