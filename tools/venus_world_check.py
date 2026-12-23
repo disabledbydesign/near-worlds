@@ -293,7 +293,7 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--only", help="comma-separated case ids")
     parser.add_argument("--model", default="gemma4:26b")
-    parser.add_argument("--num-ctx", type=int, default=16384)
+    parser.add_argument("--num-ctx", type=int, default=65536)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--sheet", action="store_true")
     parser.add_argument("--round", default="round-6", help="folder holding cases.json and the replies")

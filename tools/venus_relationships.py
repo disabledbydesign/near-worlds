@@ -341,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run:
         import venus_narrator
         vctx.require_ready_prompts()
-        caller = venus_narrator._default_ollama_caller(args.model, 16384, 0.8, False)
+        caller = venus_narrator._default_ollama_caller(args.model, 65536, 0.8, False)
     report = run(args.worldbuilding, args.story, args.out, caller, only=args.only, happenings=args.happenings)
     for name, keys in report.items():
         print(f"{name}: {len(keys)}" + ("" if name != "failed" else "".join(f"\n  {line}" for line in keys)))
