@@ -72,8 +72,8 @@ def take_up(caller: Callable, *, label: str, words: dict[str, str], resident_id:
             places: dict, current_place: str | None, somewhere: str | None, what_they_sent: Any, earlier_readings: list,
             candidates: list[dict], others: list[dict], round_num: int) -> dict[str, Any]:
     """Ask what comes of what a resident sent. `words` is the `[taken_up]` table. After a retry that still
-    cannot be used, the resident stays where it was (or, with no starting place, somewhere unnamed) and the
-    record says so in `unusable`."""
+    cannot be used, the resident stays where it was and is told that nothing happened (or, with no starting
+    place, is somewhere unnamed), and the record says so in `unusable`."""
     names = list(dict.fromkeys([c["place"] for c in candidates] + ([current_place] if on_map(current_place) else [])))
     payload = {
         "resident": resident_id, "resident_name": resident_name,
@@ -96,7 +96,9 @@ def take_up(caller: Callable, *, label: str, words: dict[str, str], resident_id:
     if first:
         record["first_try"] = first
     if issue := _problem(reply, names):
-        return {**record, "reply": copy.deepcopy(reply), "unusable": issue, "what_comes_of_it": None, "open_mystery": None,
+        return {**record, "reply": copy.deepcopy(reply), "unusable": issue, "open_mystery": None,
+                # Still somewhere they know: they tried, and nothing happened. Theirs to wonder about.
+                "what_comes_of_it": words["nothing_happened"] if current_place else None,
                 "place": current_place or SOMEWHERE_ELSE,
                 "somewhere": None if on_map(current_place) else somewhere or words["somewhere_unnamed"]}
     away = reply["place"] == SOMEWHERE_ELSE

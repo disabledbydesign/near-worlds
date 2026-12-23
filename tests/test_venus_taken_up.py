@@ -246,10 +246,13 @@ def test_a_broken_exchange_reply_closes_the_moment(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("bad", ["not a reply", gone("Atlantis"), gone(lived=" "), gone(somewhere=None)])
 def test_a_reply_that_twice_cannot_be_used_leaves_them_where_they_were(tmp_path, monkeypatch, bad):
-    ep, calls, _, _ = night(tmp_path, monkeypatch, rounds={"octopus": [{"move_to": NOWHERE_WORDS}, {}, {}]}, take=lambda label, data: bad)
+    ep, calls, prompts, _ = night(tmp_path, monkeypatch, rounds={"octopus": [{"move_to": NOWHERE_WORDS}, {}, {}]}, take=lambda label, data: bad)
     [t] = ep["taken_up"]
     assert calls.count("narrator.taken_up.round1.octopus") == 2 and t["unusable"] and t["first_try"]["issue"]
     assert end(ep) == "The Study" and t["open_mystery"] is None
+    # They tried, and nothing happened: the round is told from there.
+    assert note(ep, lived=fill("nothing_happened")) in prompts["narrator.judge.r1"]
+    assert note(ep, lived=fill("nothing_happened")) in prompts["narrator.resolve.r1"]
 
 
 def test_a_broken_reply_is_asked_for_again_first(monkeypatch):

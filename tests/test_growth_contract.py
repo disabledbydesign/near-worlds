@@ -154,6 +154,18 @@ def test_map_rename_uses_episode_experience_and_preserves_history():
         resident_map.apply_edits(old, edit, resident="cat", episode=1, allowed=set(), known_residents=set())
 
 
+def test_map_rename_may_rest_on_the_details_added_with_it():
+    import pytest
+    old = resident_map.baseline_map("cat", ["past the reeds"])
+    visited = {"kind": "visited", "description": "You found warm moss.", "experiences": SOURCE}
+    edit = {"append": [], "revise": [{"replace": [1], "place": "the warm hollow", "knowledge": {"append": [visited], "revise": []}}]}
+    result, history = resident_map.apply_edits(old, edit, resident="cat", episode=1, allowed={"episode-001"}, known_residents=set())
+    assert result[0]["place"] == "the warm hollow" and history[-1]["episode_ids"] == ["episode-001"]
+    with pytest.raises(ValueError, match="on the place revision itself"):  # a bare rename still needs evidence
+        resident_map.apply_edits(old, {"append": [], "revise": [{"replace": [1], "place": "x"}]}, resident="cat", episode=1,
+                                 allowed={"episode-001"}, known_residents=set())
+
+
 TWO = SOURCE + [{"episode_id": "episode-002", "experience": "You tried once more."}]
 
 

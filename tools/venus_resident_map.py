@@ -314,7 +314,10 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
             if "place" in change and change["place"] != new["place"]:
                 if not isinstance(change["place"], str) or not change["place"].strip():
                     raise ValueError("renaming requires a nonempty place")
-                _source_refs(change, allowed)
+                # The evidence may sit on the rename itself or on the details added with it; `refs` below
+                # still refuses a rename with neither.
+                if change.get("experiences") or change.get("episode_id"):
+                    _source_refs(change, allowed)
                 new["place"] = change["place"].strip()
             for key in ("knowledge", "spatial_relationships"):
                 if key in change:
@@ -323,7 +326,7 @@ def apply_edits(current: list[dict[str, Any]], edits: dict[str, Any], *, residen
                                            f"Place {targets[0]}'s numbered `{key}` list")
         refs = _source_refs(change, allowed) if change.get("episode_id") or change.get("experiences") else sorted({r for h in history[start_history:] for r in h.get("episode_ids", [])})
         if not refs:
-            raise ValueError("place revision has no changes or supporting episode")
+            raise ValueError("place revision has no changes or supporting episode; add `experiences` on the place revision itself")
         history.append({"id": new["id"], "operation": "revise", "parents": [x["id"] for x in before], "episode_ids": refs, "before": before, "after": copy.deepcopy(new)})
         slots[targets[0]-1] = new
         for index in targets[1:]: slots[index-1] = None

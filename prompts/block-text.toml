@@ -255,6 +255,9 @@ missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {plac
 user_intro = "Something this resident sent did not settle in the ordinary way. Read what they sent as it came, take them at their word, and tell what comes of it:"
 retry = "Your last reply could not be used ({issue}). Set `place` to an exact name from `reachable_places`, `current_place`, or `\"somewhere_else\"` (with a short phrase in `somewhere` only when `place` is `\"somewhere_else\"`), include `what_comes_of_it`, and return clean JSON matching the schema."
 
+# What came of it when the Narrator's reply could not be used twice. Never offered to the Narrator as a choice.
+nothing_happened = "You reached for it, and the evening went on as if you hadn't. You are still right where you were."
+
 # Shown to the Narrator (Judge and Resolve) when a turn was already taken up.
 narrator_note = "**Already taken up for {name}** (what met their senses): \"{what_comes_of_it}\" Carry the round onward cleanly from where that leaves them, building on it rather than contradicting or repeating it."
 
