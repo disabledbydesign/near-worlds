@@ -38,6 +38,7 @@ import venus_carry as vcarry  # noqa: E402
 import venus_continuity_checks as continuity_checks
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
+import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
@@ -1001,7 +1002,8 @@ def unattended_turns(dice: vdice.Dice, happenings: list[dict], places: dict, *,
 
 def _navigate_move(*, resident_id: str, resident_name: str | None, character: dict, places: dict,
                    descriptions: dict[str, str], current_place: str | None, move_to: str, what_i_do: str | None,
-                   round_num: int, others: list[dict], caller: "ModelCaller", dice: vdice.Dice) -> dict[str, Any]:
+                   round_num: int, others: list[dict], caller: "ModelCaller", dice: vdice.Dice,
+                   hint: dict | None = None) -> dict[str, Any]:
     """Where a round's `move_to` heads: the Narrator reads the resident's words against the places it
     could reach (where it is, its neighbours and its known places, within the body) and dice pick
     among those that fit. A neighbour is then a one-step move; a known place farther away, a journey.
@@ -1009,7 +1011,7 @@ def _navigate_move(*, resident_id: str, resident_name: str | None, character: di
     here = tu.on_map(current_place)
     return navigation.interpret_wander(
         caller, dice, resident_id=resident_id, resident_name=resident_name, character=character, places=places,
-        current_place=here, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=None,
+        current_place=here, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=hint,
         may_be_away=False, others=others, label=f"narrator.navigation.round{round_num}.{resident_id}",
         candidates=navigation.reachable_places(character, places, here, descriptions=descriptions,
                                                mode="round" if here else "opening"))
@@ -1256,6 +1258,34 @@ def run_episode(
             st.setdefault("wandered_places", []).append(
                 {"place": entry["place"], "canonical_place": entry["canonical_place"], "id": entry["id"]})
 
+    from_elsewhere: list[dict[str, Any]] = []
+
+    def something_from_elsewhere(res_id: str, round_num: int, *, alone: bool) -> dict | None:
+        """Brief 39: what a resident who is alone catches from beyond its place this round, as its turn shows it.
+        Not on a journey, not off the map, and not while startled."""
+        st = resident_state[res_id]
+        st["from_elsewhere"] = None
+        rounds_alone = st.get("rounds_alone", 0)
+        st["rounds_alone"] = rounds_alone + 1 if alone else 0
+        if not alone or st.get("journey") or st.get("holding_reaction") or not tu.on_map(st["place"]):
+            return None
+        used = st.setdefault("elsewhere_used", set())
+        record = elsewhere.roll(res_id, st["place"], characters=characters, signs=shared.get(elsewhere.SIGNS_KEY) or {},
+                                places=places_toml, others=others_for(res_id),
+                                rounds_alone=rounds_alone, used=used, seed=dice.seed, episode=episode_num, round_num=round_num)
+        if record is None:
+            return None
+        from_elsewhere.append({"resident": res_id, **record})
+        if not record["came"]:
+            return None
+        elsewhere.mark_used(used, record)
+        st["from_elsewhere"] = record
+        text = record["text"]
+        if record["kind"] == elsewhere.WISH:
+            text = resident_state[record["who"]]["name"]
+            text = "the " + text[4:] if text.startswith("The ") else text  # it stands mid-sentence
+        return {"kind": record["kind"], "text": vreach.withhold_topside(text, topside_cues) if res_id == "anglerfish" else text}
+
     taken_up: list[dict[str, Any]] = []
 
     def take_it_up(res_id: str, *, stage: str, round_num: int, sent: Any, words: Any = None, earlier: list = (),
@@ -1322,6 +1352,7 @@ def run_episode(
             nav = _navigate_move(resident_id=res_id, resident_name=st["name"], character=character, places=places_toml,
                                  descriptions=place_descriptions, current_place=here, move_to=words,
                                  what_i_do=reply.get("what_i_do"), round_num=round_num, others=others_for(res_id),
+                                 hint=elsewhere.for_navigation(st.get("from_elsewhere"), here),
                                  caller=caller, dice=dice)
             if nav.get("impasse"):
                 return {"kind": "impasse", "destination": None, "reason": nav["impasse"], "navigation": nav}
@@ -1748,6 +1779,7 @@ def run_episode(
                 for o in others_here_ids
             ]
             place_events = list(room_events_by_place.get(place, []))
+            came = something_from_elsewhere(res_id, round_num, alone=not others_here_ids)
             rd_data = {
                 "place": place,
                 "continuing_views": _active_continuing_views_at_contact(res_id, continuing_views),
@@ -1761,6 +1793,7 @@ def run_episode(
                 "journey": (journeys.round_view(st["journey"], character=characters[res_id], places=places_toml)
                             if st.get("journey") else None),
                 "taken_up": st.pop("untold_taken_up", None),
+                "from_elsewhere": came,
                 "somewhere": st.get("somewhere"),
             }
             mem_rnd = recall_for(
@@ -2560,6 +2593,7 @@ def run_episode(
             for r in active_ids
         },
         "rounds": rounds_log,
+        "from_elsewhere": from_elsewhere,
         "taken_up": taken_up,
         "rejected_judge_exchanges": [
             {"round": rlog["round"], **rejection}
@@ -3296,6 +3330,10 @@ def render_transcript(
                       *(item["line"] for item in info["places_glimpsed"]), ""]
         if info.get("wandering_hint"):
             lines += ["Wandering hint in the opening prompt", "", info["wandering_hint"]["line"], ""]
+        came = [x for x in ep.get("from_elsewhere") or [] if x["resident"] == r and x["came"]]
+        if came:
+            lines += ["From elsewhere, in the round prompts: " + "; ".join(
+                f"round {x['round']}, {x['kind']}" + (f" ({x['who']})" if x["who"] else f" ({x['from_place']})") for x in came), ""]
         for pg in [p for p in ep.get("parting_gestures") or [] if p.get("watcher") == r]:
             lv = pg["leaver"]
             lv_nm = (ep["residents"].get(lv) or {}).get("name", lv)

@@ -94,6 +94,21 @@ def wandering_settings() -> dict:
     return settings
 
 
+def elsewhere_settings() -> dict:
+    """Merged [from_elsewhere] config: how often a resident who is alone catches something from elsewhere, and what."""
+    settings = {"chance": 0.3, "chance_per_round_alone": 0.15, "chance_cap": 0.75, "place_weight": 0.5,
+                "friend_weight_by_closeness": [0.15, 0.25, 0.5, 0.75], "distance_factor": 0.6,
+                **_merged_section("from_elsewhere")}
+    weights = settings["friend_weight_by_closeness"]
+    if not isinstance(weights, list) or len(weights) != 4:
+        raise ValueError("[from_elsewhere].friend_weight_by_closeness must list four numbers, for closeness 0 to 3")
+    numbers = {k: v for k, v in settings.items() if k != "friend_weight_by_closeness"} | dict(enumerate(weights))
+    for key, value in numbers.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+            raise ValueError(f"[from_elsewhere] {key} must be a number from 0 to 1")
+    return settings
+
+
 def continuity_settings() -> dict:
     """The shared recent-journal and Chronicler episode window, and the Chronicler's soft-guide escalation."""
     settings = {"recent_episodes": 3, "growth_verification_calls": 3, "max_inline_experiences": 3, "entry_age_long_ago_after": 10,

@@ -152,14 +152,15 @@ def test_schema_is_pull_then_fitting_places_then_reason_with_the_listed_names():
         "properties": {
             "pull": {"type": "string"},
             "on_the_lakeside": {"type": "boolean"},
+            "left_behind": {"anyOf": [{"type": "string", "enum": ["The Porch", "The Woods"]}, {"type": "null"}]},
             "fitting_places": {"type": "array", "uniqueItems": True,
                                "items": {"type": "string", "enum": ["The Porch", "The Woods"]}},
             "reason": {"type": "string"},
         },
-        "required": ["pull", "on_the_lakeside", "fitting_places", "reason"],
+        "required": ["pull", "on_the_lakeside", "left_behind", "fitting_places", "reason"],
         "additionalProperties": False,
     }
-    assert list(schema["properties"]) == ["pull", "on_the_lakeside", "fitting_places", "reason"]
+    assert list(schema["properties"]) == ["pull", "on_the_lakeside", "left_behind", "fitting_places", "reason"]
     away = navigation.wander_schema(["The Porch"], may_be_away=True)
     assert away["properties"]["fitting_places"]["items"]["enum"] == ["The Porch", "away"]
 
@@ -265,6 +266,17 @@ def test_not_on_the_lakeside_outweighs_any_place_named_beside_it():
         _caller({"pull": "x", "on_the_lakeside": False, "fitting_places": ["The Porch"], "reason": "x"}, seen=seen),
         dice, resident_id="cat", character=CAT, places=WORLD, current_place="The Study", where_i_go="into the green dark")
     assert len(seen) == 1 and result["impasse"] == "no corner of the lakeside" and not dice.log
+
+
+@pytest.mark.parametrize("behind, named, rolled", [
+    ("The Porch", ["The Porch", "The Study"], ["The Study"]),   # past the Porch is not the Porch
+    (None, ["The Porch", "The Study"], ["The Porch", "The Study"]),
+    ("The Porch", ["The Porch"], ["The Porch"])])               # nothing else named: it stays
+def test_the_place_left_behind_is_never_where_they_land(behind, named, rolled):
+    result = navigation.resolve_opening(
+        _caller({"pull": "x", "on_the_lakeside": True, "left_behind": behind, "fitting_places": named, "reason": "x"}),
+        vdice.Dice(seed=1), resident_id="cat", character=CAT, places=WORLD, current_place="The Study", where_i_go="past the Porch")
+    assert result["wander"]["fitting_places"] == rolled and result["wander"]["left_behind"] == behind
 
 
 def test_an_empty_list_is_an_answer_and_is_not_asked_again():

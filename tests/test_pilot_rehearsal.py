@@ -174,7 +174,7 @@ class RehearsalModel:
             place = data["where_i_go"] if data["where_i_go"] in listed else data["current_place"]
             assert place in listed
             self.positions[who] = place
-            return f"navigation.{who}", {"pull": "A quiet corner close by.", "on_the_lakeside": True, "fitting_places": [place],
+            return f"navigation.{who}", {"pull": "A quiet corner close by.", "on_the_lakeside": True, "left_behind": None, "fitting_places": [place],
                                          "reason": "Staying near."}
         if "translations" in props:
             parsed = first_contact_stub(messages)["parsed"]

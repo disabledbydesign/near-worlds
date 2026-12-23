@@ -1600,6 +1600,11 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     if journey_line:
         lines.append(journey_line)
     lines.extend(_taken_up_lines(ctx, rd))
+    elsewhere = rd.get("from_elsewhere")
+    if elsewhere:
+        lines.append("")
+        slot = {"sign": "sign", "wish": "friend", "place": "hint"}[elsewhere["kind"]]
+        lines.append(_t(ctx, f"from_elsewhere.{elsewhere['kind']}", **{slot: elsewhere["text"]}))
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 

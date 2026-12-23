@@ -30,6 +30,7 @@ BODY_AND_HABITAT_KEY = "body_and_habitat"
 REACHABLE_KEY = "reachable_places"
 OTHERS_KEY = "others_tonight"
 ON_THE_LAKESIDE = "on_the_lakeside"  # false: the words reach for no corner of the map (brief 36)
+LEFT_BEHIND = "left_behind"  # the place the words go past or away from: never where they lead (brief 39)
 AWAY = "away"
 
 
@@ -117,12 +118,14 @@ def others_tonight(current_place: str | None, others: list[dict[str, Any]]) -> l
 
 
 def wander_schema(names: list[str], may_be_away: bool) -> dict:
-    """The reply shape (brief 24 §2): `pull`, `on_the_lakeside`, `fitting_places`, `reason`, in that order."""
+    """The reply shape (brief 24 §2): `pull`, `on_the_lakeside`, `left_behind`, `fitting_places`,
+    `reason`, in that order."""
     return {
         "type": "object",
         "properties": {
             "pull": {"type": "string"},
             ON_THE_LAKESIDE: {"type": "boolean"},
+            LEFT_BEHIND: {"anyOf": [{"type": "string", "enum": list(names)}, {"type": "null"}]},
             "fitting_places": {
                 "type": "array",
                 "uniqueItems": True,
@@ -130,7 +133,7 @@ def wander_schema(names: list[str], may_be_away: bool) -> dict:
             },
             "reason": {"type": "string"},
         },
-        "required": ["pull", ON_THE_LAKESIDE, "fitting_places", "reason"],
+        "required": ["pull", ON_THE_LAKESIDE, LEFT_BEHIND, "fitting_places", "reason"],
         "additionalProperties": False,
     }
 
@@ -161,7 +164,9 @@ def _fitting(parsed: Any, allowed: list[str]) -> tuple[list[str], Any]:
     for name in sent if isinstance(sent, list) else []:
         if isinstance(name, str) and name in allowed and name not in usable:
             usable.append(name)
-    return usable, sent
+    behind = parsed.get(LEFT_BEHIND) if isinstance(parsed, dict) else None
+    # "Past the Dock" is not the Dock. Should it be the only place named, it stays: the reply is unclear.
+    return [name for name in usable if name != behind] or usable, sent
 
 
 def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dict, places: dict,
@@ -229,7 +234,7 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
         "resolved_place": landed,
         "pull": parsed.get("pull") if isinstance(parsed.get("pull"), str) else None,
         "reason": parsed.get("reason") if isinstance(parsed.get("reason"), str) else None,
-        "wander": {"landed": landed, REACHABLE_KEY: names, "fitting_places": fitting,
+        "wander": {"landed": landed, REACHABLE_KEY: names, "fitting_places": fitting, LEFT_BEHIND: parsed.get(LEFT_BEHIND),
                    "roll": {"seq": roll.get("seq"), "kind": roll.get("kind"), "outcome": roll.get("outcome")}},
     }
     if retried:
