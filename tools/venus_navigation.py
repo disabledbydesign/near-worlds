@@ -176,12 +176,16 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
                      current_place: str | None, where_i_go: str, opening_or_action: str | None,
                      wandering_hint: dict | None, may_be_away: bool, candidates: list[dict],
                      resident_name: str | None = None, others: list[dict] | None = None, label: str | None = None,
-                     block_text: dict | None = None) -> dict[str, Any]:
+                     block_text: dict | None = None,
+                     beyond: Callable[[str], list[dict]] | None = None) -> dict[str, Any]:
     """Ask the private Narrator which listed places fit a wander, and roll one among them.
 
     Every option comes from `candidates` (see `reachable_places`), so the landing always holds.
     An empty list is an answer. One retry when it names something not listed or cannot be read; then
     `navigation_impasse`.
+
+    `beyond` gives the candidates again with the places next to a named one added. When the words go past
+    a place whose far side is not listed, the Narrator is asked once more with that ground on the list.
     """
     names = [c["place"] for c in candidates]
     if not names:
@@ -208,6 +212,17 @@ def interpret_wander(caller: Callable, dice, *, resident_id: str, character: dic
     label = label or f"narrator.navigation.opening.{resident_id}"
     response = caller(label, messages, schema)
     parsed = response.get("parsed")
+    behind = parsed.get(LEFT_BEHIND) if isinstance(parsed, dict) and parsed.get(ON_THE_LAKESIDE) is not False else None
+    if beyond and isinstance(behind, str) and behind in names and behind != current_place:
+        wider = beyond(behind)
+        if {c["place"] for c in wider} - set(names):
+            result = interpret_wander(
+                caller, dice, resident_id=resident_id, character=character, places=places, current_place=current_place,
+                where_i_go=where_i_go, opening_or_action=opening_or_action, wandering_hint=wandering_hint,
+                may_be_away=may_be_away, candidates=wider, resident_name=resident_name, others=others,
+                label=f"{label}.beyond", block_text=block_text)
+            result["wander"]["before_looking_beyond"] = parsed
+            return result
     fitting, sent = _fitting(parsed, allowed, current_place)
     retried = None
     if isinstance(parsed, dict) and (parsed.get(ON_THE_LAKESIDE) is False or not fitting and sent == []):

@@ -302,3 +302,33 @@ def test_a_reply_that_cannot_be_used_twice_is_an_impasse():
 def test_the_navigation_prompt_asks_for_places_from_the_list():
     text = navigation.PROMPT.read_text(encoding="utf-8")
     assert "resolved_place" not in text and "`others_tonight`" in text and "`fitting_places`" in text and "`reachable_places`" in text
+
+
+# ---- past a place, into ground beyond it ----
+
+def _round_words(character, here, words, *replies, seen):
+    import venus_narrator as vn
+    return vn._navigate_move(resident_id="cat", resident_name="The Cat", character=character, places=WORLD,
+                             descriptions=DESCRIPTIONS, current_place=here, move_to=words, what_i_do="I go.",
+                             round_num=2, others=[], caller=_caller(*replies, seen=seen), dice=vdice.Dice(seed=3))
+
+
+def test_past_a_place_opens_the_ground_beyond_it():
+    walker = _resident(["The Study", "The Porch", "The Woods"])
+    seen = []
+    first = {"pull": "x", "on_the_lakeside": True, "left_behind": "The Woods", "fitting_places": ["The Woods"], "reason": "x"}
+    result = _round_words(walker, "The Study", "past the Woods", first, {**first, "fitting_places": ["The Creek", "The Cave"]}, seen=seen)
+    assert [label for label, _, _ in seen] == ["narrator.navigation.round2.cat", "narrator.navigation.round2.cat.beyond"]
+    listed = [{p["place"] for p in _payload(m)[1]["reachable_places"]} for _, m, _ in seen]
+    assert "The Creek" not in listed[0] and {"The Creek", "The Cave"} <= listed[1]
+    assert result["resolved_place"] in ("The Creek", "The Cave")
+    assert result["wander"]["before_looking_beyond"] == first
+
+
+def test_the_second_look_only_happens_when_there_is_more_ground_to_list():
+    first = {"pull": "x", "on_the_lakeside": True, "left_behind": None, "fitting_places": ["The Porch"], "reason": "x"}
+    seen = []
+    _round_words(CAT, "The Study", "the Porch", first, seen=seen)
+    # Everything next to the Study is already listed from the Porch.
+    _round_words(CAT, "The Porch", "past the Study", {**first, "left_behind": "The Study", "fitting_places": ["The Woods"]}, seen=seen)
+    assert len(seen) == 2

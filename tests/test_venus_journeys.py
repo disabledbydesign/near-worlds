@@ -89,9 +89,19 @@ def test_a_known_place_farther_away_starts_a_journey_along_the_body_valid_route(
                        "route": ["Dock", "Surface", "Deep"], "started_round": 2, "steps_taken": []}
 
 
-def test_an_unknown_far_place_is_unmatched_and_a_place_past_the_body_is_an_impasse():
-    # Neither known nor next door (the call never lists such a place).
-    assert journeys.plan_toward("Creek", character=SWIMMER, places=WORLD, current_place="Surface") == {"kind": "unmatched", "named": "Creek"}
+def test_an_unknown_far_place_is_a_journey_whose_name_is_never_shown():
+    stranger = _resident(["Porch", "Woods"])
+    plan = journeys.plan_toward("Creek", character=stranger, places=WORLD, current_place="Porch")
+    assert plan["kind"] == "journey" and plan["route"] == ["Woods", "Creek"]
+    journey = journeys.new_journey(plan, character=stranger, places=WORLD, current_place="Porch", round_num=1,
+                                   words="past the Woods")
+    assert journey["words"] == "past the Woods" and "Creek" not in journey["destination_label"]
+    view = journeys.round_view({**journey, "route": ["Creek"]}, character=stranger, places=WORLD)
+    assert "Creek" not in str(view)
+
+
+def test_a_place_off_the_map_is_unmatched_and_a_place_past_the_body_is_an_impasse():
+    assert journeys.plan_toward("Nowhere", character=SWIMMER, places=WORLD, current_place="Surface") == {"kind": "unmatched", "named": "Nowhere"}
     # A neighbour the body cannot enter, and a known place with no way across.
     assert journeys.plan_toward("Dock", character=SWIMMER, places=WORLD, current_place="Surface")["kind"] == "impasse"
     shore = _resident(["Near Shore", "Far Shore"])
@@ -197,7 +207,7 @@ def _step_target(text):
 
 
 def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place=None, judge_roll=None,
-               max_rounds=5, resident="octopus", start="The Study", holding=False, lands=None):
+               max_rounds=5, resident="octopus", start="The Study", holding=False, lands=None, behind=None):
     """One resident's night. `rounds[n-1]` is its round-n reply (journey_choice included as given);
     `resolve_place(round, here, target)` is Resolve's new_place (default: the step's target, else here).
     `lands` says which place the stubbed navigation call reads in a `move_to`; other words must be a listed name."""
@@ -222,8 +232,11 @@ def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place
         elif label.startswith("narrator.navigation.round"):
             data = json.loads(messages[-1]["content"].split("\n\n", 1)[1])
             place = (lands or {}).get(data["where_i_go"], data["where_i_go"])
-            assert place in schema["properties"]["fitting_places"]["items"]["enum"], place
-            reply = {"pull": "That way.", "fitting_places": [place], "reason": "It fits."}
+            listed = schema["properties"]["fitting_places"]["items"]["enum"]
+            passed = (behind or {}).get(data["where_i_go"])
+            assert place in listed or passed and not label.endswith(".beyond"), place
+            reply = {"pull": "That way.", "left_behind": passed, "fitting_places": [place if place in listed else passed],
+                     "reason": "It fits."}
         elif label == f"{resident}.opening":
             reply = {"where_i_go": start, "my_opening": "I settle in.", "parting_gesture": None}
         elif label.startswith(f"{resident}.round"):
@@ -463,6 +476,24 @@ def test_a_round_wander_into_an_unknown_place_joins_the_map_but_a_place_passed_t
     rounds = [{"move_to": "The Deep"}] + [{"journey_choice": "continue"}] * 4
     ep, _, _, _ = _run_night(tmp_path / "b", monkeypatch, rounds=rounds)
     assert "The Grotto" in _places(ep) and "wandered_places" not in ep["residents"]["octopus"]
+
+
+def test_a_journey_to_unknown_ground_beyond_joins_the_map_on_arrival_and_is_never_named(tmp_path, monkeypatch):
+    characters, places = _standin(), vctx.load_places(config.story_paths()["worldbuilding"])
+    octopus = characters["octopus"]
+    allowed, known = journeys.body_allows(octopus, places), journeys.known_labels(octopus, places)
+    start, past, found = next(
+        (a, b, c) for b in known for a in navigation.neighbours_of(places, b) for c in navigation.neighbours_of(places, b)
+        if a in known and allowed(a) and allowed(b) and allowed(c) and c not in known and c != a
+        and len(navigation.route(places, a, c, allowed)) == 2)
+    words = "past there, after the smell of cold roots"
+    ep, _, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=[{"move_to": words}, {"journey_choice": "continue"}, {}],
+                                   start=start, max_rounds=3, lands={words: found}, behind={words: past})
+    assert ep["rounds"][0]["movements"]["octopus"]["kind"] == "journey" and _places(ep)[1] == found
+    [kept] = ep["residents"]["octopus"]["wandered_places"]
+    assert kept["place"] == words and kept["canonical_place"] == found
+    later = {label: text for label, text in prompts.items() if label.startswith(("octopus.round", "octopus.journal"))}
+    assert "octopus.round2" in later and not [label for label, text in later.items() if found in text]
 
 
 def test_no_route_for_the_body_is_taken_up_and_resolve_cannot_move_them(tmp_path, monkeypatch):

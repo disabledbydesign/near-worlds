@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import sys
+import urllib.error
 import uuid
 from pathlib import Path
 
@@ -122,6 +125,79 @@ def status(name: str) -> None:
     _print_migration_reminder()
 
 
+# What a night leaves while it runs, so a cut-off one can be continued: the pilot's world as the night found
+# it, and the day's activity record. Both go when the night ends, however it ends.
+RUNNING = "running"
+# The model could not be reached: the night was cut off, and nothing is wrong with what it made.
+CUT_OFF = (urllib.error.URLError, ConnectionError, TimeoutError)
+
+
+def _was_cut_off(exc: BaseException | None) -> bool:
+    while exc is not None:
+        if isinstance(exc, CUT_OFF):
+            return True
+        exc = exc.__cause__  # the chronicler reports a lost connection as its own error
+    return False
+
+
+@contextlib.contextmanager
+def _only_one(root: Path):
+    """Hold the pilot for one run. The lock goes with the program, so a killed run never leaves it behind."""
+    with (root / "running.lock").open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError("This pilot is already running a night") from None
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _set_aside(out: Path, prefix: str) -> Path:
+    aside = out.with_name(f"{prefix}-{out.name}")
+    if aside.exists():
+        aside = out.with_name(f"{prefix}-{out.name}-{uuid.uuid4().hex[:8]}")
+    out.rename(aside)
+    return aside
+
+
+def _keep_world(root: Path) -> None:
+    """Copy the pilot's world before the night touches it."""
+    kept = _inside(root / RUNNING, root)
+    if kept.exists():
+        shutil.rmtree(kept)
+    for key in ("worldbuilding", "story"):
+        shutil.copytree(root / "world" / key, kept / key)
+
+
+def _put_world_back(root: Path) -> None:
+    kept = _inside(root / RUNNING, root)
+    for key in ("worldbuilding", "story"):
+        if not (kept / key).is_dir():
+            raise ValueError(f"Cannot continue the night: {kept / key} is missing")
+    for key in ("worldbuilding", "story"):
+        target = _inside(root / "world" / key, root)
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(kept / key, target)
+
+
+def _night_over(root: Path, data: dict) -> None:
+    """Record that no night is under way, then drop what was kept for continuing it."""
+    data.pop(RUNNING, None)
+    _write(root / "pilot.json", data)
+    shutil.rmtree(_inside(root / RUNNING, root), ignore_errors=True)
+
+
 def collect_day(day: dt.date, out: Path, strict: bool = True) -> dict:
     start, end = currents.day_window(day)
     record = activity.collect(activity.load_settings(), start, end)
@@ -214,25 +290,57 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
     root = _pilot(name)
     if not (root / "pilot.json").is_file():
         raise ValueError("Pilot does not exist")
+    with contextlib.nullcontext() if dry_run else _only_one(root):
+        _run_night(root, name, day, date, dry_run, confirm_mode_change, diagnostics_root)
+
+
+def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, confirm_mode_change: bool,
+               diagnostics_root: Path | None) -> None:
+    """One night. Cut off (killed, or the model out of reach), it is continued by the same command: the world
+    goes back to how the night found it, and replies already saved are used again (`currents.resumable`)."""
     _check_tree(root)
     if not dry_run:
         _inside(config.embedding_settings()["cache_dir"], config.REPO / "private")
     wb = _inside(root / "world" / "worldbuilding", root)
     story = _inside(root / "world" / "story", root)
-    perspective_mode = chronicler.check_mode_change(story, confirm_mode_change=confirm_mode_change)
     data = json.loads((root / "pilot.json").read_text(encoding="utf-8"))
-    if day in data["days"]:
+    cut_off = data.get(RUNNING)
+    continuing = bool(cut_off) and cut_off["day"] == day and not dry_run
+    if day in data["days"] and not continuing:
         raise ValueError(f"Day {day} was already used")
+    if cut_off and not continuing:
+        raise ValueError(f"The night of {cut_off['day']} was cut off; run that day again to finish it first")
+    if continuing:
+        half = _inside(root / cut_off["folder"], root)
+        if half.exists():
+            aside = _set_aside(half, "cut-off")
+            shutil.copytree(root / "world", aside / "world-when-cut-off", dirs_exist_ok=True)
+        _put_world_back(root)
+        print(f"Continuing the night of {day}, which was cut off", flush=True)
+    perspective_mode = chronicler.check_mode_change(story, confirm_mode_change=confirm_mode_change)
     episode = chronicler.next_episode_number(story)
     suffix = f"-dry-run-{uuid.uuid4().hex[:8]}" if dry_run else ""
     out = _inside(root / "runs" / f"episode-{episode:03d}-{day}{suffix}", root)
+    if out.exists():
+        _set_aside(out, "cut-off")  # cut off before the day was written down
     out.mkdir(parents=True, exist_ok=False)
-    if not dry_run:
+    if not dry_run and not continuing:
+        _keep_world(root)
         data["days"].append(day)
+        data[RUNNING] = {"day": day, "episode": episode, "folder": str(out.relative_to(root))}
         _write(root / "pilot.json", data)
     narrated = False
     try:
-        record = collect_day(date, out / "activity", strict=not dry_run)
+        kept_day = root / RUNNING / "activity"
+        if continuing and (kept_day / "record.json").is_file():
+            shutil.copytree(kept_day, out / "activity")
+            record = json.loads((kept_day / "record.json").read_text(encoding="utf-8"))
+        else:
+            record = collect_day(date, out / "activity", strict=not dry_run)
+            if not dry_run and (out / "activity").is_dir():
+                partial = kept_day.with_name("activity-partial")
+                shutil.copytree(out / "activity", partial, dirs_exist_ok=True)
+                partial.rename(kept_day)
         reading = run_currents(record, date, out / "currents", dry_run)
         if not dry_run and not (out / "currents" / currents.HANDOFF_FILE).exists():
             _write(out / "currents" / currents.HANDOFF_FILE, reading)
@@ -262,30 +370,29 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
                                            confirm_mode_change=confirm_mode_change)
     except Exception as exc:
         applied = not dry_run and int(chronicler.load_ledger(story).get("last_episode", 0)) >= episode
-        if applied:
+        if _was_cut_off(exc) and not dry_run and not applied:
+            print(f"The night of {day} was cut off; run the same command to continue it", file=sys.stderr)
+        elif applied:
             if episode not in data["episodes"]:
                 data["episodes"].append(episode)
-            _write(root / "pilot.json", data)
+            _night_over(root, data)
         elif narrated:
             # The episode itself ran; a chronicler stop is a hold. Keep the day and the folder
             # so the held episode can be reviewed and its chronicler finished, never rerun.
             data.setdefault("held", []).append({"day": day, "episode": episode, "folder": str(out.relative_to(root)), "error": str(exc)})
-            _write(root / "pilot.json", data)
+            _night_over(root, data)
         elif not dry_run:
-            failed = out.with_name("failed-" + out.name)
-            if failed.exists():
-                failed = out.with_name("failed-" + out.name + "-" + uuid.uuid4().hex[:8])
-            out.rename(failed)
+            failed = _set_aside(out, "failed")
             data["days"].remove(day)
             data.setdefault("failed_attempts", []).append({"day": day, "folder": str(failed.relative_to(root)), "error": str(exc)})
-            _write(root / "pilot.json", data)
+            _night_over(root, data)
         raise
     if dry_run:
         print("Dry run: later prompts use empty placeholder handoffs; no episode was completed.")
     elif not isinstance(result, dict) or result.get("mode") != "applied" or not result.get("validation", {}).get("passed"):
         data.setdefault("held", []).append({"day": day, "episode": episode, "folder": str(out.relative_to(root)),
                                             "error": "Chronicler held the episode"})
-        _write(root / "pilot.json", data)
+        _night_over(root, data)
         raise RuntimeError("Chronicler held the episode; no further steps run")
     else:
         data["episodes"].append(episode)
@@ -297,7 +404,7 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         if night_taken:
             data.setdefault("taken_up", []).append({"day": day, "episode": episode, "count": len(night_taken),
                                                      "summary": tu.summary(night_taken)})
-        _write(root / "pilot.json", data)
+        _night_over(root, data)
         report(name, diagnostics_root=diagnostics_root)
         print(f"Taken up by the Narrator: {tu.summary(night_taken)}")
         print(f"Completed episode {episode} for {day}: {out}")

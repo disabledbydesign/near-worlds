@@ -236,3 +236,69 @@ def test_what_was_taken_up_is_counted_in_the_run_and_status(setup_pilot, monkeyp
     assert f'Taken up by the Narrator: {line}' in capsys.readouterr().out
     pilot.status('test')
     assert f'Taken up by the Narrator in episode 1: {line}' in capsys.readouterr().out
+
+
+def _cut_off_night(monkeypatch, root, error):
+    """A night that changes the world, then stops with `error` in the chronicler."""
+    stub_steps(monkeypatch, root)
+    def collect(day, out, strict=True):
+        pilot._write(out / 'record.json', {'items': ['first reading']})
+        return {'items': ['first reading']}
+    monkeypatch.setattr(pilot, 'collect_day', collect)
+    def chron(**kwargs):
+        (root / 'world' / 'story' / 'marker').write_text('half changed')
+        raise error
+    monkeypatch.setattr(pilot.chronicler, 'run_chronicler', chron)
+    with pytest.raises(type(error)):
+        pilot.run('test', '2026-01-01')
+
+
+@pytest.mark.parametrize('error', [KeyboardInterrupt(), pilot.urllib.error.URLError('refused')])
+def test_a_cut_off_night_is_continued_by_the_same_command(setup_pilot, monkeypatch, error):
+    _, root = setup_pilot
+    _cut_off_night(monkeypatch, root, error)
+    data = json.loads((root / 'pilot.json').read_text())
+    assert data['running']['day'] == '2026-01-01' and 'held' not in data and 'failed_attempts' not in data
+    with pytest.raises(ValueError, match='was cut off'):
+        pilot.run('test', '2026-01-02')
+
+    calls = stub_steps(monkeypatch, root)
+    monkeypatch.setattr(pilot, 'collect_day', lambda *a, **k: pytest.fail('the day was already collected'))
+    seen = []
+    current = pilot.run_currents
+    def currents(record, *args):
+        seen.append((record, (root / 'world' / 'story' / 'marker').read_text()))
+        return current(record, *args)
+    monkeypatch.setattr(pilot, 'run_currents', currents)
+    pilot.run('test', '2026-01-01')
+    assert seen == [({'items': ['first reading']}, 'story')]  # the same day, and the world as the night found it
+    assert calls == ['currents', 'diviner', 'narrator', 'chronicler']
+    assert json.loads((root / 'pilot.json').read_text()) == {'days': ['2026-01-01'], 'episodes': [1]}
+    assert not (root / 'running').exists()
+    aside = root / 'runs' / 'cut-off-episode-001-2026-01-01'
+    assert (aside / 'world-when-cut-off' / 'story' / 'marker').read_text() == 'half changed'
+    with pytest.raises(ValueError, match='already used'):
+        pilot.run('test', '2026-01-01')
+
+
+def test_a_lost_connection_reported_as_another_error_is_still_a_cut_off():
+    wrapped = RuntimeError('Ollama connection failed')
+    wrapped.__cause__ = pilot.urllib.error.URLError('refused')
+    assert pilot._was_cut_off(wrapped) and not pilot._was_cut_off(RuntimeError('draft failed validation'))
+
+
+def test_a_night_cut_off_twice_still_starts_from_the_world_it_found(setup_pilot, monkeypatch):
+    _, root = setup_pilot
+    _cut_off_night(monkeypatch, root, KeyboardInterrupt())
+    _cut_off_night(monkeypatch, root, KeyboardInterrupt())
+    stub_steps(monkeypatch, root)
+    pilot.run('test', '2026-01-01')
+    assert (root / 'world' / 'story' / 'marker').read_text() == 'story'
+
+
+def test_only_one_night_runs_at_a_time(setup_pilot, monkeypatch):
+    _, root = setup_pilot
+    stub_steps(monkeypatch, root)
+    with pilot._only_one(root), pytest.raises(ValueError, match='already running'):
+        pilot.run('test', '2026-01-01')
+    pilot.run('test', '2026-01-01')

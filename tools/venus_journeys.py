@@ -64,8 +64,8 @@ def plan_toward(place: str, *, character: dict, places: dict, current_place: str
     """The round's movement toward a canonical place.
 
     kind: `stay` (already there), `step` (a neighbour within the body: `step_target` is that place),
-    `journey` (a known place farther away: `route` and its first step), `impasse` (no route the body
-    can take), or `unmatched` (a place the resident does not know that is not next to it).
+    `journey` (a place farther away, known or lying past one it knows: `route` and its first step),
+    `impasse` (no route the body can take), or `unmatched` (not a place on the map).
     """
     world = _world(places)
     if current_place not in world or place not in world:
@@ -76,8 +76,6 @@ def plan_toward(place: str, *, character: dict, places: dict, current_place: str
     neighbour = place in navigation.neighbours_of(places, current_place)
     if neighbour and allowed(place):
         return {"kind": "step", "destination": place, "step_target": place}
-    if not neighbour and place not in known_labels(character, places):
-        return {"kind": "unmatched", "named": place}
     steps = navigation.route(places, current_place, place, allowed)
     if not steps:
         return {"kind": "impasse", "destination": place,
@@ -85,12 +83,16 @@ def plan_toward(place: str, *, character: dict, places: dict, current_place: str
     return {"kind": "journey", "destination": place, "step_target": steps[0], "route": steps}
 
 
-def new_journey(plan: dict, *, character: dict, places: dict, current_place: str, round_num: int) -> dict[str, Any]:
-    """The journey record for a `journey` plan, before its first step is taken."""
+def new_journey(plan: dict, *, character: dict, places: dict, current_place: str, round_num: int,
+                words: str | None = None) -> dict[str, Any]:
+    """The journey record for a `journey` plan, before its first step is taken. A destination the resident
+    does not know is never named to it; the `words` that set it out are kept for its map on arrival."""
     destination = plan["destination"]
+    label = label_for(character, places, destination)
     return {
         "destination": destination,
-        "destination_label": label_for(character, places, destination) or destination,
+        "destination_label": label or vctx.block_text_line("round.where_unfamiliar"),
+        **({} if label else {"words": words}),
         "origin": current_place,
         "route": list(plan["route"]),
         "started_round": round_num,

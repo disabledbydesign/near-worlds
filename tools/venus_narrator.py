@@ -1009,12 +1009,16 @@ def _navigate_move(*, resident_id: str, resident_name: str | None, character: di
     among those that fit. A neighbour is then a one-step move; a known place farther away, a journey.
     From somewhere else it is read as an Opening with no starting place: the known places and those next to them."""
     here = tu.on_map(current_place)
+
+    def candidates(include: tuple = ()) -> list[dict]:
+        return navigation.reachable_places(character, places, here, descriptions=descriptions,
+                                           mode="round" if here else "opening", include=include)
+
     return navigation.interpret_wander(
         caller, dice, resident_id=resident_id, resident_name=resident_name, character=character, places=places,
         current_place=here, where_i_go=move_to, opening_or_action=what_i_do, wandering_hint=hint,
         may_be_away=False, others=others, label=f"narrator.navigation.round{round_num}.{resident_id}",
-        candidates=navigation.reachable_places(character, places, here, descriptions=descriptions,
-                                               mode="round" if here else "opening"))
+        candidates=candidates(), beyond=lambda passed: candidates(tuple(navigation.neighbours_of(places, passed))))
 
 
 def _usable_text(reply: Any, key: str) -> bool:
@@ -1401,7 +1405,7 @@ def run_episode(
                     "narrator_line": None, "notes": taken_up_note(res_id, t)}
         if plan["kind"] == "journey":
             st["journey"] = journeys.new_journey(plan, character=character, places=places_toml,
-                                                 current_place=here, round_num=round_num)
+                                                 current_place=here, round_num=round_num, words=move_to)
         if plan["kind"] in ("step", "journey"):
             lines.append(journey_line("narrator_setting_out", origin=here, destination=plan["destination"],
                                       step_target=plan["step_target"]))
@@ -2301,7 +2305,8 @@ def run_episode(
                 # Twice the step did not land: what it sent goes to the Narrator to take up.
                 settled = resolved["outcomes"][out_idx]
                 t = take_it_up(r_id, stage=f"step{round_num}", round_num=round_num, sent=round_replies[r_id], landed=target,
-                               words=round_replies[r_id].get("move_to") if target == mv.get("destination") else None,
+                               words=(round_replies[r_id].get("move_to") or (mv.get("journey_before") or {}).get("words"))
+                               if target == mv.get("destination") else None,
                                earlier=[{k: o.get(k) for k in ("new_place", "outcome")} for o in (settled, retried) if o])
                 entry.update(moved=t["place"] == target, taken_up=t["place"])
                 movements[r_id] = {**mv, "kind": "taken_up", "place": t["place"]}
@@ -2360,13 +2365,14 @@ def run_episode(
             out["new_place"] = destination
             # A round's wander that arrives somewhere the resident did not know (not a place merely passed
             # through on a journey) is an arrival like an Opening's: kept on its map, unnamed at first.
-            found = bool(mv.get("navigation")) and destination == mv.get("destination") and navigation.is_new_to(
+            led_by = mv["tried"] if mv.get("navigation") else (mv.get("journey_before") or {}).get("words")
+            found = bool(led_by) and destination == mv.get("destination") and navigation.is_new_to(
                 characters[r_id], places_toml, destination, st["place"], st["opening_origin"])
             st["place"] = out["new_place"]
             if st["place"] != tu.SOMEWHERE_ELSE:
                 st["somewhere"] = None
             if found:
-                keep_wandered_place(r_id, mv["tried"])
+                keep_wandered_place(r_id, led_by)
                 st["wander_arrival_round"] = round_num + 1
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out.get("visible_activity") or ""
