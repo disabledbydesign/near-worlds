@@ -1160,6 +1160,22 @@ blocks = [
   { id = "storyteller_record" },
 ]
 
+[blocks.storyteller_images]
+kind = "file"
+source = "roles/storyteller-images.md"
+visibility = ["storyteller"]
+description = "Storyteller: a second look at returning images"
+
+[contexts."storyteller.images"]
+role = "storyteller"
+description = "Storyteller call: returning images"
+blocks = [
+  { id = "storyteller_images" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
+]
+
 [blocks.storyteller_paragraphs_revisit]
 kind = "file"
 source = "roles/storyteller-paragraphs-revisit.md"

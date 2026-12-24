@@ -38,6 +38,7 @@ import venus_context as vctx  # noqa: E402
 import venus_currents as vcurrents  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
+import venus_memory as vmemory  # noqa: E402
 import venus_voice as vvoice  # noqa: E402
 import venus_words as vwords  # noqa: E402
 
@@ -1563,6 +1564,27 @@ def _check_paragraphs(reply: dict, m: dict) -> list[str]:
     return [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
 
 
+def _show_images(t: Callable, m: dict) -> str:
+    out = [t("images_user_intro"), t("images_page", page=m["page"])]
+    for pair in m["pairs"]:
+        out.append(t("images_pair", number=pair["number"], earlier=pair["earlier"], later=pair["later"],
+                     material="\n".join(pair["material"])))
+    return "\n\n".join(out)
+
+
+def _shape_images(m: dict) -> dict:
+    numbers = [p["number"] for p in m["pairs"]]
+    return _object(pairs={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        number={"type": "integer", "enum": numbers}, same_image=YES_NO, changed=YES_NO,
+        holds_later=YES_NO, action={"type": "string", "enum": ["leave", "trim", "replace", "drop"]},
+        find=TEXT, replace=TEXT)})
+
+
+def _check_images(reply: dict, m: dict) -> list[str]:
+    given = [p["number"] for p in reply["pairs"]]
+    return [f"Pair {p['number']} needs one answer." for p in m["pairs"] if given.count(p["number"]) != 1]
+
+
 def _show_title(t: Callable, m: dict) -> str:
     return "\n\n".join([
         t("title_prompt"), t("title_story_heading"), m["story"],
@@ -1625,6 +1647,7 @@ CALLS = {
     "paragraphs": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "paragraphs_revisit": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "echoes": Call(_show_echoes, _shape_echoes, _check_echoes),
+    "images": Call(_show_images, _shape_images, _check_images),
     "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
@@ -1700,8 +1723,9 @@ class Stopped(RuntimeError):
 class Calls:
     """Sends each call, at most twice, and saves its exact input, schema and every raw reply as it arrives."""
 
-    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None, reuse: Path | None = None):
+    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None, reuse: Path | None = None, embedder=None, dry_run: bool = False):
         self.caller, self.out, self.prompts, self.log = caller, out, prompts, []
+        self.embedder, self.dry_run = embedder, dry_run
         # Replies saved by another telling, by their exact input: a call that has not changed is not sent again.
         self.saved = {self._key(_read_json(p)["messages"], _read_json(p.with_name(p.name.replace("-material", "-schema")))): p.with_name(p.name.replace("-material", "-reply"))
                       for p in sorted(reuse.glob("*-material.json"))} if reuse else {}
@@ -2267,6 +2291,97 @@ def _echoes(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> list[
     return done
 
 
+def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dict], plan: list[list[dict]],
+            installments: Iterable[dict], recent: int, tag: str) -> list[dict]:
+    """Embeddings point to pairs; only the later passage can change."""
+    page = [x for scene in scenes for x in scene["segments"]]
+    old = []
+    for story in list(installments)[-recent:] if recent else []:
+        try:
+            saved = _read_json(calls.out.parent / "episodes" / story["folder"] / "story.json")
+            old.extend(x["text"] for scene in saved.get("scenes", []) for x in scene.get("segments", []) if x.get("text"))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    if not page or not (old or len(page) > 1):
+        return []
+    texts = old + [x["text"] for x in page]
+    try:
+        if calls.dry_run:
+            vectors = [[1.0] for _ in texts]
+        elif calls.embedder is None:
+            return []
+        else:
+            vectors = calls.embedder.embed(texts, use_cache=False)
+        if len(vectors) != len(texts):
+            raise ValueError("Embedding count did not match the passages")
+        pairs = []
+        for j, segment in enumerate(page, len(old)):
+            ranked = sorted(((vmemory.cosine_similarity(vectors[i], vectors[j]), i) for i in range(j)), reverse=True)
+            for score, i in ranked[:2]:
+                if score >= 0.75:
+                    pairs.append({"earlier_index": i, "later_index": j - len(old), "score": score})
+        pairs = sorted(pairs, key=lambda p: (-p["score"], p["later_index"], p["earlier_index"]))[:24]
+    except Exception as exc:
+        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                          "issues": [f"Could not find image pairs: {exc}"], "first_issues": []})
+        return []
+    if not pairs:
+        return []
+    contexts = {x["id"]: [y["text"] for y in mo["items"] if y["id"] != x["id"]] for mo in moments_ for x in mo["items"]}
+    for n, slots in enumerate(plan, 1):
+        for slot in slots:
+            contexts[f"s{n}-{slot['slot']}"] = [x["text"] for x in slot["items"]]
+    for number, pair in enumerate(pairs, 1):
+        segment = page[pair["later_index"]]
+        id_ = segment.get("segment_id") or segment.get("passage_id")
+        pair.update(number=number, earlier=texts[pair["earlier_index"]], later=segment["text"], material=contexts.get(id_, []))
+    material = {"page": _pages(scenes), "pairs": pairs}
+    try:
+        entry = calls.ask(f"images{tag}", "images", teller, material)
+    except Exception as exc:
+        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                          "issues": [f"The image call did not finish: {exc}"], "first_issues": []})
+        return []
+    if entry["issues"]:
+        return []
+    answers = {p["number"]: p for p in entry["replies"][-1]["pairs"]}
+    protected = {id(s["segments"][-1]) for s in scenes if s["segments"]}
+    protected.update(id(page[p["earlier_index"] - len(old)]) for p in pairs if p["earlier_index"] >= len(old))
+    # A later answer, outcome, or movement can depend on what came before it.
+    protected.update(id(x) for x in page if x.get("must_keep") or x.get("has_outcome") or
+                     x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting"))
+    changes = []
+    for j, segment in enumerate(page):
+        related = [(p, answers[p["number"]]) for p in pairs if p["later_index"] == j]
+        if not related or id(segment) in protected or any(a["same_image"] == "yes" and a["changed"] == "yes" or
+                                                          a["holds_later"] == "yes" for _, a in related):
+            continue
+        for pair, answer in related:
+            if answer["same_image"] != "yes" or answer["changed"] != "no":
+                continue
+            old_text, action, find, replace = segment["text"], answer["action"], answer["find"], answer["replace"]
+            if action == "drop" and segment.get("source_kind") in ("reading", "thought", "feeling"):
+                new = ""
+            elif action in ("trim", "replace") and find and old_text.count(find) == 1:
+                if action == "trim" and replace or action == "replace" and (not replace or not any(replace in t for t in pair["material"])):
+                    continue
+                new = old_text.replace(find, replace)
+                if not new.strip():
+                    continue
+            else:
+                continue
+            if new == old_text:
+                continue
+            segment["before_images"] = old_text
+            segment["text"] = new
+            changes.append({"id": segment.get("segment_id") or segment.get("passage_id"), "before": old_text,
+                            "after": new, "earlier": pair["earlier"], "action": action})
+            break
+    for scene in scenes:
+        scene["segments"][:] = [x for x in scene["segments"] if x["text"].strip()]
+    return changes
+
+
 def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[list[dict]], let_go: dict[str, str] | None = None) -> dict:
     """Count quoted material on the page; facts given to a writer cannot be counted as prose kept."""
     let_go = let_go or {}
@@ -2336,6 +2451,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before)
     echoes = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
+    images = _images(calls, teller, pages, told, plan, installments, settings["recent_ledger_installments"], tag) if settings["echo_pass"] else []
     if polish:
         _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
     for x in (x for x in items if x.get("must_keep")):
@@ -2345,7 +2461,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
         _paragraphs(calls, teller, pages, tag)
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
-    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes, "echoes": echoes,
+    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes, "echoes": echoes, "images": images,
             "tally": _tally([n for n in by_night.values() if n["episode"] in {x["episode"] for x in items}], items, placed, plan, let_go), "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
 
 
@@ -2454,7 +2570,9 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
     others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
     folder = _new_folder(out, f"night-{through:03d}-{rid}")
-    calls = Calls(caller, folder, prompts, reuse)
+    emb = config.embedding_settings()
+    embedder = vmemory.OllamaEmbedder(model=emb["model"], url=emb["url"], num_gpu=0) if caller is ollama and not dry_run else None
+    calls = Calls(caller, folder, prompts, reuse, embedder=embedder, dry_run=dry_run)
     vchron._write_json(folder / "run.json", {"model": MODEL, "num_ctx": NUM_CTX, "through": through, "turn": turn, "polish": polish, "dry_run": dry_run,
                                             "prompts": str(prompts) if prompts else "prompts/", "reuse": str(reuse) if reuse else None, "settings": settings, "seed": dice.seed})
 
@@ -2488,7 +2606,8 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         "companions_seen": sorted({c for s in told["scenes"] for c in s["companions"]}),
         "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
         "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
-        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending}
+        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending,
+        "image_changes": told["images"] + (closing["images"] if closing else [])}
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
@@ -2576,6 +2695,10 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
                 f"Open questions given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}.",
                 *(f"Wondering let go: “{x['text']}” ({x['why']})" for x in tally["wondering"].get("let_go", []))]
         out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
+        if part.get("images"):
+            out += [f"## Images revisited: {who}", "\n\n".join(
+                f"`{x['id']}` ({x['action']})\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
+                for x in part["images"])]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
             out.append("The saved files cannot say: " + "; ".join(unclear))
@@ -2631,6 +2754,9 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"joins": [{"passage": n, "opens_with": "attention_moves" if n % 2 else "runs_on"} for n in range(2, len(m["passages"]) + 1)]}
     elif kind == "echoes":
         reply = {"groups": [{"group": g["group"], "what_it_is": "names_a_thing", "strongest": [], "loses_its_sense": []} for g in m["groups"]]}
+    elif kind == "images":
+        reply = {"pairs": [{"number": p["number"], "same_image": "no", "changed": "no", "holds_later": "no",
+                            "action": "leave", "find": "", "replace": ""} for p in m["pairs"]]}
     elif kind == "polish":
         reply = {"needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":

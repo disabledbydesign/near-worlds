@@ -876,6 +876,10 @@ intro = "How {speaker}'s own actions and steadiness turned out this round. Keep 
 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
+images_user_intro = "Look at each pair, then answer for each one."
+images_page = "The page:\n\n{page}"
+images_pair = "Pair {number}\nEarlier: {earlier}\nLater: {later}\nOther words from this moment:\n{material}"
+retry_images = "Please look again: {issues}\nGive one answer for each pair."
 # --- User-message lead-ins (one per call) ---
 compare_user_intro = "Compare these two accounts of the same moment and say whether {name}'s side brings something different:"
 choose_user_intro = "Read through {name}'s evenings in order and decide which numbered moments belong in the story:"
