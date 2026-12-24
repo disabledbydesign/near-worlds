@@ -25,7 +25,7 @@ def navigation_payload(messages):
 
 
 def first_contact_stub(messages):
-    chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\n(?:What reaches in there: [^\n]*\n)?Happening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
+    chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\n(?:What reaches there: [^\n]*\n)?Happening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
     return {"parsed": {"translations": [{"resident": r, "happening": h, "strength": s, "text": f"TRANSLATION_{r.upper()}"} for r, h, s in chunks]}, "raw": {}, "seconds": 0.1}
 
 
@@ -662,7 +662,7 @@ def test_first_contact_example_input():
 
 ### cat (The Cat)
 Place: The Study
-What reaches in there: the sky through the window, toward the horizon and the water
+What reaches there: the sky through the window, toward the horizon and the water
 Happening: A ripple
 Strength: edge
 Caught text: A faint ripple.

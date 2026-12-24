@@ -1,23 +1,23 @@
-We are listening back over **{name}**'s finished story for human readers, checking describing words that turned up again and again on the page. A reader who meets the same mood-word a fourth time stops feeling it; lifting it out elsewhere is what lets it land in the few places it stays. Your job in this step is only to choose: **out of all these places, which few earn it?** Every line has already been read once without the word, and those lighter readings are shown to you ready-made, so there is nothing to rewrite.
+We are listening back over **{name}**'s finished story for human readers, checking describing words that turned up again and again on the page. A reader who meets the same word a fourth time stops feeling it; lifting it out elsewhere is what lets it land in the few places it stays. Your job in this step is only to choose: **out of all these places, which few earn it?** A version without the word is already written out under each later place, so there is nothing to rewrite.
 
 # What you are given
 
 Numbered groups (`### 1. "..."`, `### 2. "..."`, and so on), one for each describing word that keeps coming back. Under each heading:
 
 - **Where a reader first meets it:** the first passage with the word. The word always stays there.
-- **The later places**, in page order. Each starts with its exact ID, then the passage **as it stands**, then the same passage **without the word**.
+- **The later places**, in page order. Each starts with its exact ID, then **As it stands**, then **Without it** (the same passage with the word taken out).
 
 # How to decide
 
 Work through each group in order:
 
-1. **Say what the word is (`what_it_is`).**
-   - `"colours_a_moment"`: a mood, a quality, a texture, a way of picturing something.
-   - `"names_a_thing"`: here the word mostly tells one ordinary thing from another (a *wooden* desk, a *front* paw). The whole group stays as it stands.
-2. **Choose the strongest later places (`strongest`), up to {most_kept}.** First come any where the word returns changed, bent into a new meaning, scale or relation; a return that changes is one of the finest things on these pages. Then any line whose whole picture rests on it. Fewer is fine, and so is none.
-3. **Look over the lighter readings (`loses_its_sense`).** List any later place where the passage without the word no longer makes sense, or says something that is no longer true. Most read well.
+1. **Say what the word does (`what_it_is`).**
+   - `"colours_a_moment"`: a mood, a quality, a texture, or a way of describing how something feels or looks.
+   - `"names_a_thing"`: here the word mostly tells one ordinary thing from another (a *wooden* desk, a *front* paw). When you choose `"names_a_thing"`, the whole group stays as it stands, so leave `strongest` and `loses_its_sense` empty (`[]`).
+2. **Choose the strongest later places (`strongest`), up to {most_kept}.** First come any later places where the word returns changed—used of a different kind of thing, at a different scale, or in a new sense. Then any line whose main image or feeling rests on it. Fewer is fine, and so is `[]`.
+3. **Check each line without the word (`loses_its_sense`).** List any later place where the **Without it** line no longer makes sense, or no longer means what the original passage said. Most read fine, so `[]` is often right.
 
-Everywhere else, the lighter reading goes onto the page.
+Everywhere else, the **Without it** line goes onto the page.
 
 # What to return
 
@@ -26,6 +26,6 @@ Return JSON with this field:
    - `group`: the exact group number from the heading.
    - `what_it_is`: `"colours_a_moment"` or `"names_a_thing"`.
    - `strongest`: the exact IDs of up to {most_kept} later places where the word stays because it does the most there, or `[]`.
-   - `loses_its_sense`: the exact IDs of later places whose lighter reading no longer makes sense, or `[]`.
+   - `loses_its_sense`: the exact IDs of later places whose **Without it** line no longer makes sense or changes the meaning, or `[]`.
 
 Write in English. Return only valid JSON.

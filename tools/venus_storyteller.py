@@ -555,7 +555,8 @@ class _Night:
                     if mv.get("place") in {here, there} - {None}:
                         beside = (mv.get("now_beside") or "").strip()
                         facts.append({"label": "scene_slot_moved_beside" if beside else "scene_slot_moved", "who": self.out["names"].get(mv["who_or_what"], mv["who_or_what"]), "text": mv["how"].rstrip(" ."),
-                                      "how": mv["how"].rstrip(" ."), "from_where": mv["from_where"], "to_where": mv["to_where"], "beside": beside})
+                                      "how": mv["how"].rstrip(" ."), "from_where": mv["from_where"], "to_where": mv["to_where"], "beside": beside,
+                                      "told_by": [x["id"] for x in self.out["items"] if x["round"] == number and x["kind"] == "action"] if mv["who_or_what"] == self.resident else []})
                 passed = (((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("passing") or {})
                 if passed.get("felt") and passed.get("normal_for_me"):   # a small thing it took for something else
                     facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
@@ -677,11 +678,12 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
         for side in (here, *stretch, there):
             unfinished = side and there and same_round(side, there)   # how a round ended is not told before its next passage
             for fact in (side or {}).get("facts", []):
-                if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED):
+                # The teller's own words on the page already tell its own move; the Narrator's note of it may differ.
+                if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED) and not set(placed) & set(fact.get("told_by") or []):
                     facts.append(fact)
         # Someone or something shifted within the place, between one round's passages and the next. A small call decides
         # whether a reader would lose them without a line.
-        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved")] if here and there and not same_round(here, there) else []
+        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved") and f in facts] if here and there and not same_round(here, there) else []
         if not (found or night or shifts or place and any(f.get("moved") for f in facts)):
             return []
         return [{"slot": name, "items": _with_attempts(found, items), "around": near, "facts": facts,
@@ -791,6 +793,8 @@ def introduce(items: list[dict], scenes: list[dict], plan: list[list[dict]], loo
             name, look = looks[rid]
             fact = {"label": "scene_slot_new_to_readers", "who": name, "text": look}
             slot = _slot_before(slots, order, q)
+            if q and _sets_out(order[q - 1]) and order[q - 1].get("place") == order[q].get("place") and all(x["kind"] == "arrival" for x in slot["items"]):
+                slot["items"] = []   # it has just set its own scene there: "You settled in" would ask for something to happen
             slot["facts"] = [fact, *slot.get("facts", [])]
             slot["introduces"] = [*slot.get("introduces", []), rid]
             break
@@ -2118,10 +2122,11 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
 def _page(segments: list[dict]) -> str:
     """The passages as paragraphs: one that runs on joins the paragraph before it, and verse keeps its lines."""
     out: list[str] = []
+    verse = lambda text: re.search(r"[^\s][^\S\n]*\n[^\S\n]*[^\s]", text.split("\n\n")[-1])
     for s in segments:
-        text = s["text"].strip()
+        text = re.sub(r"\n\s*\n", "\n\n", s["text"].strip())
         if out and s.get("opens_with") == "runs_on":
-            out[-1] += ("\n" if "\n" in text or "\n" in out[-1] else " ") + text
+            out[-1] += ("\n" if verse(text) or verse(out[-1]) else " ") + text
         else:
             out.append(text)
     return "\n\n".join(out)

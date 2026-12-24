@@ -774,9 +774,23 @@ def test_a_moment_readers_have_met_is_known_again_by_one_thing_anyone_could_see(
     go(pond, Fake())
     fake = Fake(choose=lambda r, m: {**r, "moments": [{**x, "keep": "yes"} for x in r["moments"]]})
     go(pond, fake, 4)
-    offered = [text for name, text in fake.sent if name.startswith("compare") and "What anyone standing there could have seen" in text]
+    offered = [text for name, text in fake.sent if name.startswith("compare") and "What anyone there could have noticed" in text]
     assert offered
     assert any("will know it again by this" in text for name, text in fake.sent if name.startswith("weave"))
+
+
+def test_two_paragraphs_are_not_verse():
+    part = lambda text, how=None: {"text": text, "opens_with": how}
+    assert vs._page([part("One.\n\nTwo."), part("Three.", "runs_on")]) == "One.\n\nTwo. Three."
+    assert vs._page([part("one\ntwo"), part("three", "runs_on")]) == "one\ntwo\nthree"
+
+
+def test_a_tellers_own_words_tell_its_move_and_the_narrators_note_of_it_stays_out():
+    move = {"label": "scene_slot_moved", "who": "the Cat", "text": "a leap", "how": "a leap", "from_where": "the sill", "to_where": "the desk", "beside": "", "told_by": ["did"]}
+    line = lambda id_, round_, **more: {"id": id_, "episode": 1, "round": round_, "place": "The Study", "text": id_, "by": "self", "kind": "action", "answers": None, "facts": [move] if round_ == 1 else [], **more}
+    items = [line("did", 1), line("felt", 1, kind="reading"), line("next", 2)]
+    facts = lambda placed: [f for s in vs.open_slots(items, placed) for f in s["facts"]]
+    assert not facts(["did", "next"]) and facts(["felt", "next"]) == [move]
 
 
 def test_what_readers_know_a_moment_by_sits_in_its_own_place():
