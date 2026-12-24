@@ -283,7 +283,9 @@ def test_a_change_of_place_or_night_opens_a_slot():
     found = vs.open_slots(both, ["ep1-r2-outcome", "ep1-j-p1", "ep2-open"])
     assert [(s["slot"], s["place_changes"], s["night_changes"]) for s in found] == [
         ("lead_in", False, False), ("after_Q2", True, True)]
-    assert slots(["ep1-r2-body", "ep1-r2-outcome"]) == [("lead_in", ["ep1-r2-came"])]   # the placed outcome says where it went
+    transition = vs.open_slots(first["items"], ["ep1-r2-body", "ep1-r2-outcome"])
+    assert [s["slot"] for s in transition] == ["lead_in", "after_Q1"]
+    assert any(f.get("from_place") == "The Dock" and f.get("to_place") == "The Study" for f in transition[1]["facts"])
 
 
 def test_the_schema_requires_one_text_for_each_open_slot():
@@ -658,7 +660,8 @@ def test_a_night_or_place_crossed_through_left_out_moments_still_arrives():
     found = vs.open_slots(items, ["ep1-r1-ex1-b2-do", "ep2-r1-do", "ep2-r2-outcome"], left_out=out)
     assert found[1]["night_changes"] and [x["id"] for x in found[1]["items"]] == ["ep1-r1-outcome", "ep2-arrival", "ep2-r1-notice-1"]
     moved = vs.open_slots(first["items"], ["ep1-r1-do", "ep1-j-p1"], left_out=of_moment(first["items"], 1, 2))
-    assert [s["slot"] for s in moved] == ["lead_in"]   # a journal looks back; nobody arrives, so there is nothing to show
+    assert [s["slot"] for s in moved] == ["lead_in", "after_Q1"]
+    assert any(f.get("from_place") == "The Dock" and f.get("to_place") == "The Study" for f in moved[1]["facts"])
     later = [{**x, "place": "the reeds"} if x["id"] == "ep1-r2-do" else x for x in first["items"]]
     moved = vs.open_slots(later, ["ep1-r1-do", "ep1-r2-do"], left_out=of_moment(later, 1, 2))
     assert [x["text"] for x in moved[1]["items"]] == ["You settled in at the reeds."]
@@ -748,7 +751,7 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
     everything = "\n".join(text for _, text in fake.sent)
     assert not any(secret in everything for secret in ("SECRETHOW", "SECRETSUMMARY", "SECRETDIFFERS", "SECRET-SOURCE"))
     assert "SECRETDIFFERS" in (folder / "reading.md").read_text(encoding="utf-8")
-    assert [name for name, text in fake.sent if "SECRET-NAME" in text] == ["title"]   # the Diviner's name for a happening
+    assert not [name for name, text in fake.sent if "SECRET-NAME" in text]   # Diviner names are not title seeds
     assert before == {p: p.read_bytes() for folder in pond[:2] for p in folder.rglob("*") if p.is_file()}
 
 
@@ -821,13 +824,22 @@ def test_a_failed_arrangement_or_weave_leaves_a_note_and_the_state_alone(pond, k
 
 
 def test_the_smaller_calls_fall_back(pond):
-    fake = Fake(polish="broken", title={"title": "One"}, record="broken")
+    fake = Fake(polish="broken", record="broken")
     folder, done = go(pond, fake)
-    assert done["title"] == "The Cat, Evenings 1 to 3" and done["record_missing"] and done["reader_summary"] is None
+    assert done["title"] == done["title_one"] and done["title_two"]
+    assert done["record_missing"] and done["reader_summary"] is None
     assert fake.names().count("polish") == 2
     quiet = Fake()
     go((*pond[:2], pond[2].parent / "quiet"), quiet, polish=False)
     assert "polish" not in quiet.names()
+
+
+def test_title_step_without_two_titles_stops_and_leaves_state_alone(pond):
+    fake = Fake(title={"title": "One"})
+    folder, done = go(pond, fake)
+    assert done is None and "title" in (folder / "failure.md").read_text(encoding="utf-8")
+    assert fake.names().count("title") == 2
+    assert not (pond[2] / "state").exists() and not (folder / "story.md").exists()
 
 
 def test_an_older_night_is_opened_in_a_call_of_its_own(pond):
@@ -866,7 +878,10 @@ def test_a_kept_moment_that_reaches_no_scene_is_asked_for_again():
     material = {"moments": [{"moment": n, "part": part, "items": items} for n, part, items in (
         (1, "round 1", [item("a")]), (2, "round 2", [item("b")]), (3, "round 3", []), (4, "the journal", [item("j")]))]}
     reply = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["a"], "fold_in_ids": []}]}
-    assert vs._check_arrange(reply, material) == ["Moment 2 was kept, but none of its passages or lines are in a scene."]
+    assert vs._check_arrange(reply, material) == [
+        "Moment 2 was kept, but none of its passages or lines are in a scene.",
+        "Moment 4 was kept, but none of its passages or lines are in a scene.",
+    ]
 
 
 def test_a_line_that_cannot_be_mended_leaves_the_page_for_its_slot():
@@ -890,7 +905,8 @@ def test_a_line_that_cannot_be_mended_leaves_the_page_for_its_slot():
 
 def test_only_mends_that_land_are_kept():
     material = {"most_changed": 0.2, "scenes": [{"tense": "present", "segments": [
-        {"id": "s1-lead_in", "by": "weave", "text": "Old."}, {"id": "q", "by": "self", "text": "It hums and it hums, a long low sound in the boards under the window."}]}]}
+        {"id": "s1-lead_in", "by": "weave", "text": "Old."}, {"id": "q", "by": "self", "text": "It hums and it hums, a long low sound in the boards under the window."},
+        {"id": "last", "by": "weave", "text": "The evening ends."}]}]}
     edit = lambda find, new: {"passage_id": "q", "find": find, "replace": new, "why": "x"}   # noqa: E731
     reply = {"needs_mending": "yes", "weave_revisions": [{"segment_id": "s1-lead_in", "issue": "echo", "revised_text": "New."}],
              "quote_edits": [edit("It hums", "They hum"), edit("hums", "hum"), edit("nowhere", "x"), edit("a long low sound in the boards", "quiet")]}
@@ -1011,7 +1027,7 @@ def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     impression = item(line, "ep1-j-other-octopus")
     assert impression["about"] == "The Octopus" and vs._placeable(impression)
     t, about = vs._labels("The Cat"), "the Cat's own words about the Octopus"
-    assert about in vs._show_choose(t, vs._choose_material(vs.moments([line]), {1: line}, {}, [], False))
+    assert "the Cat's impression of the Octopus" in vs._show_choose(t, vs._choose_material(vs.moments([line]), {1: line}, {}, [], False))
     night_1 = {**line, "sky": {"time_of_day": "dusk", "sky_weather": "soft_mist", "venus_visible": True}}
     seen, pages = woven_inputs(line["items"], {1: night_1}, [{"tense": "past", "placed": ["ep1-j-other-octopus"]}])
     assert f"**Q1** ({about} — kept untouched):\n> Kind." in vs._show_scene("weave_user_intro")(t, seen[0])
@@ -1029,7 +1045,7 @@ def test_an_impression_says_whom_it_is_about_or_is_not_placed():
     vs._polish(asked, None, pages, 0.2, "")
     assert f"**{about} (`ep1-j-other-octopus`):**" in asked.text
     vs._arrange(asked, None, vs.moments([line]), {}, 5, "")
-    assert "`ep1-j-other-octopus` (the Cat's words about the Octopus, looking back — past tense): Kind." in asked.text
+    assert "`ep1-j-other-octopus` (the Cat's impression of the Octopus, looking back): Kind." in asked.text
     turns = transcript()
     turns[-1]["response"]["thoughts_on_others"] = [{"impression": "Kind."}]
     nameless = told(transcript=turns)
@@ -1096,3 +1112,39 @@ def test_a_storyteller_needs_a_resident_and_a_wrong_block_is_refused():
     context_map["contexts"]["storyteller.weave"]["blocks"].append({"id": "seed_sky_deep_conversation"})
     with pytest.raises(vctx.VisibilityError):
         vctx.assemble_context("storyteller.weave", resident_id="cat", context_map=context_map)
+
+
+def test_saved_movement_activity_and_wondering_reach_the_storyteller():
+    rec = record()
+    rec['residents']['other'] = {'name': 'A companion', 'opening_resolved_place': 'The Dock'}
+    rec['rounds'][1]['resolved']['outcomes'][0]['visible_activity'] = 'A body rests by the door.'
+    rec['rounds'][1]['resolved']['outcomes'].append({'resident': 'other', 'new_place': 'The Study', 'visible_activity': 'A companion waits by the door.'})
+    rec['rounds'][1]['resident_happening_views'] = [{'resident': 'cat', 'what_remains_open': 'Where does it go?'}]
+    turns = transcript()
+    turns[4]['response']['move_to'] = 'The Study'
+    line = told(record=rec, transcript=turns)
+    facts = item(line, 'ep1-r2-do')['facts']
+    assert {f.get('text') for f in facts} >= {'A body rests by the door.', 'A companion waits by the door.'}
+    assert any(f.get('intent') == 'The Study' and f.get('from_place') == 'The Dock' and f.get('to_place') == 'The Study' for f in facts)
+    assert any(f.get('who') == 'A companion' and f.get('from_place') == 'The Dock' and f.get('to_place') == 'The Study' for f in facts)
+    material = vs._choose_material(vs.moments([line]), {1: line}, {}, [], False)
+    prompt = vs._show_choose(vs._labels('The Cat'), material)
+    assert 'Where does it go?' in prompt and 'A companion waits by the door.' in prompt
+    slots = vs.open_slots(line['items'], ['ep1-r2-body', 'ep1-r2-outcome'])
+    transition = next(s for s in slots if s['slot'] == 'after_Q1')
+    stretches = vs._stretches(transition, {1: line}, {x['id']: i for i, x in enumerate(line['items'])}, None)
+    assert any(f.get('intent') == 'The Study' for s in stretches for f in s['material'])
+    turns[1]['response']['move_to'] = 'A place not reached'
+    stationary = told(record=rec, transcript=turns)
+    assert any(f.get('intent') == 'A place not reached' and not f.get('moved') for f in item(stationary, 'ep1-r1-do')['facts'])
+
+
+def test_scheduler_reads_each_sheet_threshold(pond):
+    story, _, _ = pond
+    characters = story.parent / 'worldbuilding' / 'characters'
+    characters.mkdir(parents=True, exist_ok=True)
+    (characters / 'octopus.toml').write_text('[storytelling]\nnights_needed = 2\n')
+    (characters / 'cat.toml').write_text('[storytelling]\nnights_needed = 5\n')
+    settings = {**SETTINGS, 'min_untold': 5, 'core_residents': []}
+    state = {'last_pov_episode': {}, 'core_turn_order': [], 'installments': []}
+    assert vs._whose_turn(story, 3, state, settings, None)['pov_resident'] == 'octopus'
