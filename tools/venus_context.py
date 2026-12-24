@@ -1781,7 +1781,8 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
             parts.append(_t(ctx, "journey.recap_part", destination=rd["journey"]["destination_label"]))
     elif ex:
         parts.append(f"Place: {_resident_place_label(ctx, ex['place'])}")
-        parts.append(f"With: {ex['with_who']}")
+        if ex.get("with_who"):   # not told who, when only the trace of a gesture reached it
+            parts.append(f"With: {ex['with_who']}")
     elif jd and jd.get("ending_place"):
         ending = _resident_place_label(ctx, jd["ending_place"])
         parts.append(f"Ending place: {ending}")
