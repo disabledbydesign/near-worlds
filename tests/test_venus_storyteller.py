@@ -1477,3 +1477,11 @@ def test_a_thing_is_known_only_as_far_as_it_had_been_met():
 def test_a_step_that_never_ran_is_said_first():
     log = [{"name": "images", "issues": ["no answer"], "replies": []}, {"name": "weave", "issues": ["short"], "replies": [{}]}, {"name": "ending", "issues": [], "replies": [{}]}]
     assert vs.did_not_run(log) == [{"step": "images", "why": "no answer"}]
+
+
+def test_a_body_settling_from_a_jolt_brings_the_jolt():
+    x = lambda i, kind, r, **k: {"id": i, "kind": kind, "episode": 1, "round": r, "text": i, "by": "self", **k}
+    items = [x("jolt", "action", 1, own_box="my_body_did"), x("settling", "body", 1), x("read", "reading", 1), x("jolt2", "action", 2, own_box="my_body_did"), x("do2", "action", 2)]
+    scenes = [{"placed": ["settling", "read", "do2"], "folded": []}]
+    vs._keep_wondering(items, scenes)
+    assert scenes[0]["placed"] == ["jolt", "settling", "read", "do2"]

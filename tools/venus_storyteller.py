@@ -2284,6 +2284,10 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
                         placed.add(was["id"])
                     elif was["id"] not in its_round["placed"]:
                         its_round["placed"] = [y["id"] for y in items if y["id"] in {*its_round["placed"], was["id"]}]
+        # A body still settling from a jolt needs the jolt, or a reader wonders what it is settling from.
+        for x in items:
+            if x.get("own_box") == JOLT and any(y["id"] in placed and y["kind"] in ("body", "feeling") and (y["episode"], y["round"], y.get("exchange_id")) == (x["episode"], x["round"], x.get("exchange_id")) for y in items):
+                placed.add(x["id"])
         # What a companion did stands before the reaction to it, or a reader meets the reaction to nothing.
         for x in items:
             if x["id"] in placed and x.get("exchange_id") and x.get("answers") and any(y["id"] == x["answers"] and _placeable(y) for y in items):
