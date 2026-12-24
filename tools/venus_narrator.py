@@ -45,6 +45,7 @@ import venus_misreading as vmis
 import venus_moments as vmom  # noqa: E402
 import venus_voice as vvoice
 import venus_wandering as vwand  # noqa: E402
+import venus_words as vwords  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
@@ -183,6 +184,14 @@ def standing_condition_key(name: str) -> str:
     """A condition name as the narrator's standing list is matched: case, spaces and hyphens set
     aside, so "At ease", "at-ease" and "at_ease" (or "drawn to") all meet the file's underscored name."""
     return re.sub(r"[\s_-]+", "_", name.strip().casefold()).strip("_")
+
+
+def _in_its_own_words(added: Any, others: list[str | None]) -> Any:
+    """A feeling copied word for word from what another resident carries loses its frame: it speaks of that one's body.
+    A standing condition then takes the file's plain frame; any other is refused for having none."""
+    if isinstance(added, dict) and isinstance(added.get("frame"), str) and added["frame"].strip() in {o.strip() for o in others if o}:
+        return {**added, "frame": ""}
+    return added
 
 
 def _with_standing_condition(added: Any, cond_defs: dict[str, dict], standing: dict[str, str]) -> Any:
@@ -1184,6 +1193,12 @@ def run_episode(
     reaches = places_toml.get("_reaches", {})
     vantage = vctx.load_block_text()["reach_vantage"]
     div = normalize_divination_places(divination, valid_places, reaches=reaches)
+    # Worn words rest tonight, in what the Diviner hands over and then in the Narrator's own lines, or they go round:
+    # into what a creature senses, what it carries, and the evening after. Counted apart: the Diviner's text is read whole.
+    from_diviner, resting = vwords.Resting(most=1), vwords.Resting()
+    div = from_diviner.fields(div, "venus_message", "sky_and_weather")
+    div["happenings"] = [{**from_diviner.fields(h, "what_begins"), **({"how_it_can_be_sensed": [from_diviner.fields(x, "what", "edge") for x in h["how_it_can_be_sensed"]]}
+                          if isinstance(h.get("how_it_can_be_sensed"), list) else {})} for h in div.get("happenings") or []]
     carry_diagnostics = []
     div["happenings"] = vcarry.play_happenings(
         div, vchron.load_ledger(story_dir).get("live_happenings") or [], episode_num,
@@ -1876,7 +1891,7 @@ def run_episode(
             for rid, notices in round_notices.items():
                 for notice in notices:
                     notice["source_text"] = notice["text"]
-                    notice["text"] = translations.get((rid, notice["happening"]), notice["source_text"])
+                    notice["text"] = resting.line(translations.get((rid, notice["happening"]), notice["source_text"]))
                     if rid == "anglerfish":
                         notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
 
@@ -2214,7 +2229,7 @@ def run_episode(
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
                     exchange_mediation_schema(first_instant=how == "body_first"),
                 )
-                med = med_res["parsed"]
+                med = resting.fields(med_res["parsed"], "what_they_did")
                 if listener == "anglerfish":
                     med = vreach.withhold_topside(med, topside_cues)
 
@@ -2576,6 +2591,7 @@ def run_episode(
             if found:
                 keep_wandered_place(r_id, led_by)
                 st["wander_arrival_round"] = round_num + 1
+            out.update(resting.fields(out, "outcome", "visible_activity", "holding_reaction"))
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out.get("visible_activity") or ""
             st["holding_reaction"] = out.get("holding_reaction")
@@ -2587,7 +2603,8 @@ def run_episode(
             existing_names = {c["name"] for c in st["conditions"]}
             existing_ids = {c.get("id") for c in st["conditions"]}
             for idx, added in enumerate(out.get("conditions_add") or [], 1):
-                added = _with_standing_condition(added, cond_defs, narrator_standing)
+                added = _in_its_own_words(added, [c.get("frame") for r, other in resident_state.items() if r != r_id for c in other["conditions"]])
+                added = resting.fields(_with_standing_condition(added, cond_defs, narrator_standing), "frame")
                 problem = None
                 if not isinstance(added, dict) or not isinstance(added.get("name"), str) or not added["name"].strip() or not isinstance(added.get("frame"), str) or not added["frame"].strip():
                     problem = "name and frame are required"
@@ -2821,6 +2838,7 @@ def run_episode(
         ],
         **({"resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
         "first_contact_fallbacks": first_contact_fallbacks,
+        "worn_words_rested": from_diviner.lifted + resting.lifted,
         "parting_gestures": parting_gestures,
         "unengaged_closing_turns": unengaged_closing_turns,
         "closing_turn_effects": closing_turn_effects,

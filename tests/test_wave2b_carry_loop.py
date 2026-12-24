@@ -9,7 +9,7 @@ from test_world_passes import empty_growth, empty_record, scripted, source
 import venus_replay as replay
 
 
-def _happening(name, place, sensing="Warm glass ticked softly."):
+def _happening(name, place, sensing="Window glass ticked softly."):
     return {"name": name, "kind": "a small sound", "where": place,
             "what_begins": f"{name} began at dusk.",
             "how_it_can_be_sensed": [{"from": place, "what": sensing, "edge": "A faint tick."}]}
@@ -119,10 +119,10 @@ def test_three_nights_keep_happening_identity_and_private_recall(tmp_path, monke
             assert all(marker not in prompt for marker in ("carried from", "still lingering", origin, "edge_only"))
         elif number == 2 and label.startswith("narrator.judge"):
             fresh, continued = prompt.split("### Still lingering from an earlier night", 1)
-            assert "Warm glass ticked softly." not in fresh
-            assert continued.count("Warm glass ticked softly.") == 1
+            assert "Window glass ticked softly." not in fresh
+            assert continued.count("Window glass ticked softly.") == 1
     record_input = prompts["chronicler.record.world"][0]["content"]
-    assert record_input.count("Warm glass ticked softly.") == 1
+    assert record_input.count("Window glass ticked softly.") == 1
     assert "lingering from Episode 1) -> numbered line #1" in record_input
     assert result["world_code_fades"]["skipped_live"][0]["id"] == "we-001"
     assert result["world_state"]["world_entries"][0]["experiences"] == source()

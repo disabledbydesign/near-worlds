@@ -39,6 +39,7 @@ import venus_currents as vcurrents  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_voice as vvoice  # noqa: E402
+import venus_words as vwords  # noqa: E402
 
 STATE_FILE = "storyteller.json"
 STATE_BEFORE = "state-before.json"   # beside each installment: the state as it was before that installment
@@ -1429,52 +1430,17 @@ def _roots(text: str) -> dict[str, str]:
     return {_root(w): w for w in re.findall(r"[a-z]{4,}", text.lower()) if w not in PLAIN_WORDS}
 
 
-# What may not follow a lifted word: a joining word, or the start of another thing ("steady myself", "heavy, my paws cold").
-NOT_NAMED = (r"(?!(?:and|or|as|with|of|against|in|on|to|than|for|at|by|from|but|like|into|over|under|through|enough|between|"
-             r"is|was|are|were|a|an|the|my|their|its|his|her|our|your|I|we|they|it|he|she|you|\w+sel(?:f|ves))\b)")
-BEFORE_NAMED = r"\b(?:a|an|the|that|this|these|those|its|my|their|her|his|our|your|of|with|in|into|and|or|by|from|as|same)"
-
-
-RETURNING_WORDS = Path(__file__).resolve().parents[1] / "prompts" / "returning-words.toml"
-
-
-def lighter(text: str, describes: str) -> str | None:
-    """The text with one describing word lifted out wherever that leaves the sentence whole, or None where it never does.
-    Only words go: a silent, heavy landing -> a silent landing; limbs heavy and warm -> limbs warm."""
-    out = text
-    forms = {describes, describes + "ly", describes + "ally", describes.removesuffix("y") + "ily"}
-    for word in sorted({w for w in re.findall(r"[A-Za-z]{4,}", text) if w.lower() in forms}, key=len, reverse=True):
-        w, start = re.escape(word), r"(?:^|(?<=[.!?] )|(?<=[.!?][\"”’] ))"
-        if word.lower().endswith("ly"):
-            out = re.sub(rf"(?<=\w) {w}(?= \w|[.,;!?])", "", out)
-            continue
-        out = re.sub(rf", {w} as [^,.;:!?—]+(?=[,.;:!?—])", "", out)            # ", heavy as a passing cloud"
-        out = re.sub(rf"\b{w} and {NOT_NAMED}(?=\w)", "", out)                              # "limbs heavy and warm"
-        out = re.sub(rf", {w}(?=, \w+ \w)", "", out)                             # "a dark, heavy, soft shape"
-        out = re.sub(rf"(?<=\w), {w} {NOT_NAMED}(?=\w)", " ", out)                          # "a silent, heavy landing"
-        out = re.sub(rf"({BEFORE_NAMED}) {w}, {NOT_NAMED}(?=\w)", r"\1 ", out, flags=re.I)                           # "a heavy, unseen thing"
-        out = re.sub(rf"(?<=\w) and {w}(?=[,.;:!?—]| (?!(?:\w+sel(?:f|ves)|a|an|the|my|their|its|his|her|our|your)\b))", "", out)                  # "slow and heavy"
-        out = re.sub(rf"({BEFORE_NAMED}) {w} {NOT_NAMED}(?=\w)", r"\1 ", out, flags=re.I)   # "a heavy landing"
-        out = re.sub(rf"{start}{w} {NOT_NAMED}(?=\w)", "", out)                   # "Heavy rain falls."
-    if out == text:
-        return None
-    article = lambda m: m[1][0] + ("n" if re.match(r"(?!uni(?!n|m)|us[eu]|eu|one\b)[aeiou]", m[2], re.I) else "") + " " + m[2]
-    out = re.sub(r"\b(an?|An?) (\w+)", article, out)
-    out = re.sub(r"(^|(?<!\.)[.!?][\"”’]? +)([a-z])", lambda m: m[1] + m[2].upper(), out) if text[:1].isupper() else out
-    return re.sub(r" {2,}", " ", out).strip()
-
-
 def find_echoes(scenes: list[dict], most: int = 8) -> list[dict]:
     """Describing words that come back in several passages, each later one with the text as it reads without it. Only
     candidates; a small call decides."""
     page = [{"id": x.get("segment_id") or x["passage_id"], "text": x["text"], "must_keep": x.get("must_keep", False)}
             for s in scenes for x in s["segments"]]
-    words = {_root(w): w for w in tomllib.loads(RETURNING_WORDS.read_text(encoding="utf-8"))["words"]}
+    words = {_root(w): w for w in vwords.returning_words()}
     often = []
     for root, word in words.items():
         has = [dict(x) for x in page if root in _roots(x["text"])]
         for x in has[1:]:
-            x["without"] = None if x["must_keep"] else lighter(x["text"], word)
+            x["without"] = None if x["must_keep"] else vwords.lighter(x["text"], word)
         if len(has) >= 3 and (can := sum(bool(x["without"]) for x in has[1:])):
             often.append((can, {"image": word, "passages": has}))
     return [{"group": n, **g} for n, (_, g) in enumerate(sorted(often, key=lambda x: -x[0])[:most], 1)]
@@ -1513,7 +1479,7 @@ def echoes_lifted(reply: dict, m: dict) -> list[dict]:
         if not answer or answer["what_it_is"] == "names_a_thing":
             continue
         for x in g["passages"][1:]:
-            if x["without"] and x["id"] not in {*answer["strongest"], *answer["loses_its_sense"]} and (now := lighter(texts[x["id"]], g["image"])):
+            if x["without"] and x["id"] not in {*answer["strongest"], *answer["loses_its_sense"]} and (now := vwords.lighter(texts[x["id"]], g["image"])):
                 was, is_now = sentences(texts[x["id"]]), sentences(now)
                 if len(was) != len(is_now) or any(a != b and a not in sentences(first[x["id"]]) for a, b in zip(was, is_now)):
                     continue   # a sentence gives up one word at most: "a steady, rhythmic lick" must not end as "a lick"

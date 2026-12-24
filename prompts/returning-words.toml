@@ -1,9 +1,10 @@
 # Words that colour a moment and go flat when a page leans on them. When one keeps coming back, the last step of a story
 # keeps it where it does the most and lifts it out of the other places. Only words listed here are ever lifted, with
 # the form that ends in -ly (heavy: heavily). Add a line's word or cut one freely. Leave out any word that is also a thing or
-# a doing (dark, light, quiet, still): lifted out, those leave a hole in the sentence.
+# a doing (dark, light, quiet, still): lifted out, those leave a hole in the sentence. Leave out
+# "slow" too: a slow blink is not just a blink.
 words = [
-    "heavy", "dense", "massive", "solid", "rhythmic", "steady", "slow", "soft", "gentle", "deep", "sharp", "sudden",
+    "heavy", "dense", "massive", "solid", "rhythmic", "steady", "soft", "gentle", "deep", "sharp", "sudden",
     "quick", "frantic", "strange", "faint", "subtle", "tiny", "silent", "thick", "vast", "ancient", "warm", "grounding",
     "trembling", "shimmering", "electric", "mechanical", "unseen", "deliberate", "familiar", "single", "bright", "pale",
 ]

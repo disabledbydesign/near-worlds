@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import venus_storyteller as vs  # noqa: E402
+import venus_words as vw  # noqa: E402
 
 HEAVY = ("A heavy lamp sways.", "A dark, heavy fog rolls in.", "The kettle ticks, heavy as a bell.", "Its heavy lid settles.")
 
@@ -38,7 +39,7 @@ def answer(strongest=(), broken=(), what="colours_a_moment"):
     ("I breathe out and steady myself.", "steady", None),
 ])
 def test_a_word_is_lifted_only_where_the_sentence_stays_whole(text, root, reads):
-    assert vs.lighter(text, root) == reads
+    assert vw.lighter(text, root) == reads
 
 
 def test_a_word_and_its_kin_are_one_image():
@@ -50,8 +51,8 @@ def test_a_word_and_its_kin_are_one_image():
 
 def test_every_word_on_the_list_can_be_lifted():
     import tomllib
-    for word in tomllib.loads(vs.RETURNING_WORDS.read_text(encoding="utf-8"))["words"]:
-        assert vs.lighter(f"I cross with a {word} landing.", word) == "I cross with a landing."
+    for word in tomllib.loads(vw.RETURNING_WORDS.read_text(encoding="utf-8"))["words"]:
+        assert vw.lighter(f"I cross with a {word} landing.", word) == "I cross with a landing."
 
 
 def test_it_stays_first_and_where_it_does_the_most():
