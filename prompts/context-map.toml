@@ -1160,6 +1160,19 @@ blocks = [
   { id = "storyteller_record" },
 ]
 
+[blocks.storyteller_continuity]
+kind = "file"
+source = "roles/storyteller-continuity.md"
+visibility = ["storyteller"]
+description = "Storyteller: a look across saved evenings and tellings"
+
+[contexts."storyteller.continuity"]
+role = "storyteller"
+description = "Storyteller call: whether the tellings fit"
+blocks = [
+  { id = "storyteller_continuity" },
+]
+
 [blocks.storyteller_ending]
 kind = "file"
 source = "roles/storyteller-ending.md"

@@ -876,6 +876,9 @@ intro = "How {speaker}'s own actions and steadiness turned out this round. Keep 
 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
+continuity_intro = "Look at each pair of pages beside what was saved."
+continuity_case = "## Look {number}: {kind}\n\nEarlier:\n{earlier}\n\nNow:\n{current}\n\nSaved evenings:\n{facts}\n\nHow these creatures tell:\n{settings}"
+retry_continuity = "Please look again: {issues}\nGive one answer for each numbered look."
 ending_intro = "Listen to the end of this story."
 ending_settings = "## This creature's telling\n{text}"
 ending_scene = "## Last scene\n{text}"

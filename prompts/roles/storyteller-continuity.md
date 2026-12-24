@@ -1,0 +1,3 @@
+These are finished pages and the saved evenings behind them. Look for places where they cannot both be true. A creature may notice its own account changing; that is fine. Different creatures can attend to different things.
+
+For each numbered look, answer `contradiction`, `current_notices`, and `earlier_notices`. Then say whether there is a `large_omission`, and `omitted_by`. If something large is left out, say separately in `current_in_character` and `earlier_in_character` whether that fits the creature's telling notes. Use `not_applicable` where there is no omission. In `detail`, say what you saw, or leave it empty. When the pages or facts cannot tell you, answer `unknown`. Return JSON only.

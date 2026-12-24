@@ -136,6 +136,65 @@ def test_changed_image_classification_is_saved_on_the_passage(tmp_path):
     assert scenes[0]["segments"][1]["image_changed"]
 
 
+def _continuity_part(tmp_path, two_nights=True):
+    person = SimpleNamespace(resident="a", name="A", worldbuilding=tmp_path / "worldbuilding",
+                             character={"storytelling": {"for_joining": "Quietly."}})
+    nights = {n: {"episode": n, "unknown": [], "items": [{"by": "narrator", "text": f"Saved fact {n}.", "facts": []}]} for n in (1, 2)}
+    scenes = [{"episodes": [n], "segments": [{"text": f"Current page {n}."}]} for n in ((1, 2) if two_nights else (1,))]
+    return {"teller": person, "nights": nights, "scenes": scenes}
+
+
+def test_continuity_checks_actual_prior_pages_and_saved_evening_facts_once(tmp_path):
+    folder = tmp_path / "episodes" / "older"
+    folder.mkdir(parents=True)
+    (folder / "story.json").write_text(json.dumps({"scenes": [{"episodes": [1], "segments": [{"text": "Earlier page."}]}]}))
+    sheet = tmp_path / "worldbuilding" / "characters" / "b.toml"
+    sheet.parent.mkdir(parents=True)
+    sheet.write_text('[storytelling]\nfor_joining = "Quickly."\n')
+    class Calls:
+        out = tmp_path / "run"
+        log = []
+        def ask(self, name, kind, teller, material):
+            self.material = material
+            return {"issues": [], "replies": [json.loads(vs.stand_in({"kind": kind, "material": material}, [], {}, 0)["message"]["content"])]}
+    calls, part = Calls(), _continuity_part(tmp_path)
+    prior = [{"episode": 1, "folder": "older", "pov_resident": "b", "pov_name": "B", "episodes_covered": [1]}]
+    older = {"b": [{"episode": 1, "unknown": [], "items": [{"by": "narrator", "text": "Earlier saved fact.", "facts": []}]}]}
+    result = vs._continuity(calls, [part], prior, older)
+    assert result["status"] == "checked" and len(result["findings"]) == 2
+    cross = next(x for x in calls.material["checks"] if x["kind"] == "same evening")
+    assert "Earlier page." in cross["earlier"] and cross["facts"]["earlier"]["saved_lines"] == ["Earlier saved fact."]
+    assert cross["facts"]["current"]["saved_lines"] == ["Saved fact 1."]
+    assert cross["settings"]["earlier"]["for_joining"] == "Quickly."
+    assert part["scenes"][0]["segments"][0]["text"] == "Current page 1."
+
+
+def test_continuity_missing_pages_or_facts_are_unknown_and_never_invented(tmp_path):
+    class Calls:
+        out, log = tmp_path / "run", []
+        def ask(self, *args):
+            pytest.fail("There are no comparable saved pages and facts")
+    prior = [{"episode": 1, "folder": "missing", "pov_resident": "b", "episodes_covered": [1]}]
+    result = vs._continuity(Calls(), [_continuity_part(tmp_path, False)], prior, {})
+    assert result["status"] == "unknown" and result["unknown"][0]["reason"] == "The earlier pages are missing."
+    folder = tmp_path / "episodes" / "missing"
+    folder.mkdir(parents=True)
+    (folder / "story.json").write_text(json.dumps({"scenes": [{"episodes": [1], "segments": [{"text": "Earlier."}]}]}))
+    result = vs._continuity(Calls(), [_continuity_part(tmp_path, False)], prior, {})
+    assert result["status"] == "unknown" and result["unknown"][0]["reason"] == "The saved evening is missing."
+
+
+def test_continuity_failure_leaves_the_page_untouched(tmp_path):
+    class Calls:
+        out, log = tmp_path / "run", []
+        def ask(self, *args):
+            return {"issues": ["broken"], "replies": []}
+    part = _continuity_part(tmp_path)
+    result = vs._continuity(Calls(), [part], [], {})
+    assert result["status"] == "failed" and not result["findings"]
+    assert [s["segments"][0]["text"] for s in part["scenes"]] == ["Current page 1.", "Current page 2."]
+
+
 def test_each_saved_journal_piece_can_be_chosen_on_its_own():
     # The shape follows resident_episode_transcript journal replies in the pilot.
     saved = night()

@@ -1681,6 +1681,28 @@ def _check_ending(reply: dict, m: dict) -> list[str]:
     return issues
 
 
+def _show_continuity(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("continuity_intro"), *(t("continuity_case", number=x["number"], kind=x["kind"],
+        earlier=x["earlier"], current=x["current"], facts=json.dumps(x["facts"], ensure_ascii=False),
+        settings=json.dumps(x["settings"], ensure_ascii=False)) for x in m["checks"])])
+
+
+def _shape_continuity(m: dict) -> dict:
+    numbers = [x["number"] for x in m["checks"]]
+    uncertain = {"type": "string", "enum": ["yes", "no", "unknown"]}
+    likeness = {"type": "string", "enum": ["yes", "no", "unknown", "not_applicable"]}
+    return _object(checks={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        number={"type": "integer", "enum": numbers}, contradiction=uncertain, current_notices=uncertain,
+        earlier_notices=uncertain, large_omission=uncertain,
+        omitted_by={"type": "string", "enum": ["current", "earlier", "both", "neither", "unknown"]},
+        current_in_character=likeness, earlier_in_character=likeness, detail=TEXT)})
+
+
+def _check_continuity(reply: dict, m: dict) -> list[str]:
+    numbers = [x["number"] for x in reply["checks"]]
+    return [f"Look {x['number']} needs one answer." for x in m["checks"] if numbers.count(x["number"]) != 1]
+
+
 def _show_title(t: Callable, m: dict) -> str:
     return "\n\n".join([
         t("title_prompt"), t("title_story_heading"), m["story"],
@@ -1746,6 +1768,7 @@ CALLS = {
     "images": Call(_show_images, _shape_images, _check_images),
     "omissions": Call(_show_omissions, _shape_omissions, _check_omissions),
     "ending": Call(_show_ending, _shape_ending, _check_ending),
+    "continuity": Call(_show_continuity, _shape_continuity, _check_continuity),
     "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
@@ -2801,6 +2824,97 @@ def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
     return {"status": "checked", "choice": direction, "lands": reply["lands"], "selected": selected, "removed": removed}
 
 
+def _continuity_facts(night: dict | None) -> dict | None:
+    """Use the saved evening's movements and lines, with missing records left unknown."""
+    if not night or any(str(x).endswith(("-places", "-transcript")) for x in night.get("unknown", [])):
+        return None
+    facts, lines = [], []
+    for x in night.get("items", []):
+        if x.get("by") == "narrator":
+            lines.append(x["text"])
+        for fact in x.get("facts", []):
+            if fact not in facts:
+                facts.append(fact)
+    return {"saved_lines": lines, "facts": facts, "unknown": night.get("unknown", [])}
+
+
+def _continuity(calls: Calls, parts: list[dict], installments: Iterable[dict], prior_timelines: dict[str, list[dict]]) -> dict:
+    """One read of the finished story against its evenings and any earlier tellings."""
+    units, missing, checks = [], [], []
+    for part in parts:
+        episodes = sorted({ep for scene in part["scenes"] for ep in scene.get("episodes", [])})
+        for ep in episodes:
+            pages = [s for s in part["scenes"] if ep in s.get("episodes", [])]
+            unit = {"episode": ep, "resident": part["teller"].resident, "name": part["teller"].name,
+                    "page": _pages(pages), "facts": _continuity_facts(part["nights"].get(ep)),
+                    "settings": part["teller"].character.get("storytelling") or {}}
+            units.append(unit)
+            if unit["facts"] is None:
+                missing.append({"episode": ep, "resident": unit["resident"], "reason": "The saved evening is missing."})
+    def add(kind, first, second, source=None):
+        checks.append({"number": len(checks) + 1, "kind": kind,
+            "earlier": f"{first['name']}, evening {first['episode']}:\n{first['page']}",
+            "current": f"{second['name']}, evening {second['episode']}:\n{second['page']}",
+            "facts": {"earlier": first["facts"], "current": second["facts"]},
+            "settings": {"earlier": first["settings"], "current": second["settings"]},
+            "episodes": [first["episode"], second["episode"]], "source": source})
+    for i, first in enumerate(units):
+        for second in units[i + 1:]:
+            if first["episode"] != second["episode"] and first["facts"] is not None and second["facts"] is not None:
+                a, b = sorted((first, second), key=lambda x: x["episode"])
+                add("between evenings", a, b)
+    root = calls.out.parent / "episodes"
+    for prior in installments:
+        try:
+            story = _read_json(root / prior["folder"] / "story.json")
+        except (OSError, ValueError, KeyError, TypeError):
+            if any((u["episode"] in [*prior.get("episodes_covered", []), *prior.get("lookup_episodes_used", [])] and u["resident"] != prior.get("pov_resident")) or
+                   (u["episode"] == (prior.get("coda") or {}).get("episode") and u["resident"] != (prior.get("coda") or {}).get("resident")) for u in units):
+                missing.append({"story": prior.get("folder"), "reason": "The earlier pages are missing."})
+            continue
+        accounts = [(prior.get("pov_resident"), prior.get("pov_name") or prior.get("pov_resident"), story.get("scenes") or [])]
+        if prior.get("coda"):
+            accounts.append((prior["coda"].get("resident"), prior["coda"].get("resident"), story.get("coda_scenes") or []))
+        for who, name, scenes in accounts:
+            for unit in units:
+                if who == unit["resident"]:
+                    continue
+                ep = unit["episode"]
+                prior_scenes = [s for s in scenes if ep in s.get("episodes", [])]
+                if not prior_scenes:
+                    if (ep in [*prior.get("episodes_covered", []), *prior.get("lookup_episodes_used", [])] and who == prior.get("pov_resident")) or (ep == (prior.get("coda") or {}).get("episode") and who == (prior.get("coda") or {}).get("resident")):
+                        missing.append({"story": prior.get("folder"), "episode": ep, "reason": "The earlier scene is missing."})
+                    continue
+                prior_night = next((n for n in prior_timelines.get(who, []) if n["episode"] == ep), None)
+                prior_facts = _continuity_facts(prior_night)
+                if prior_facts is None or unit["facts"] is None:
+                    missing.append({"story": prior.get("folder"), "episode": ep, "reason": "The saved evening is missing."})
+                    continue
+                sheet = parts[0]["teller"].worldbuilding / "characters" / f"{who}.toml"
+                try:
+                    settings = (tomllib.loads(sheet.read_text(encoding="utf-8")).get("storytelling") or {})
+                except (OSError, ValueError):
+                    settings = {}
+                first = {"episode": ep, "resident": who, "name": name, "page": _pages(prior_scenes), "facts": prior_facts, "settings": settings}
+                add("same evening", first, unit, prior.get("folder"))
+    if not checks:
+        return {"status": "unknown" if missing else "nothing to compare", "findings": [], "unknown": missing}
+    material = {"checks": checks}
+    try:
+        entry = calls.ask("continuity", "continuity", parts[0]["teller"], material)
+    except Exception as exc:
+        calls.log.append({"name": "continuity", "kind": "continuity", "file": "continuity", "replies": [], "issues": [str(exc)], "first_issues": []})
+        return {"status": "failed", "findings": [], "unknown": missing}
+    if entry["issues"] or not entry["replies"]:
+        return {"status": "failed", "findings": [], "unknown": missing}
+    reply = entry["replies"][-1]
+    if _check_continuity(reply, material):
+        return {"status": "failed", "findings": [], "unknown": missing}
+    answers = {x["number"]: x for x in reply["checks"]}
+    return {"status": "checked", "unknown": missing, "findings": [
+        {"kind": x["kind"], "episodes": x["episodes"], "source": x["source"], **answers[x["number"]]} for x in checks]}
+
+
 # ============================================================================
 # Telling an installment
 # ============================================================================
@@ -2904,7 +3018,8 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     journal_ending = dice._pick("journal ending", rid, odds) if odds else None
     names = {i["installment"]: i["pov_name"] for i in installments}
     shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
-    others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
+    other_ids = {i["pov_resident"] for i in installments} | {i["coda"]["resident"] for i in installments if i.get("coda")}
+    others = {who: lines_of(who) for who in other_ids}
     folder = _new_folder(out, f"night-{through:03d}-{rid}")
     emb = config.embedding_settings()
     embedder = vmemory.OllamaEmbedder(model=emb["model"], url=emb["url"], num_gpu=0) if caller is ollama and not dry_run else None
@@ -2945,6 +3060,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         image_failed = any(e["kind"] == "images" and e["issues"] for e in calls.log)
         can_cut = omission_record["status"] != "failed" and not image_failed and bool(settings["echo_pass"] and (calls.embedder or calls.dry_run))
         ending_record = _ending(calls, parts[-1], can_cut=can_cut)
+        continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
         vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
@@ -2958,7 +3074,8 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
         "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
         "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending,
-        "image_changes": told["images"] + (closing["images"] if closing else []), "omissions": omission_record, "ending": ending_record}
+        "image_changes": told["images"] + (closing["images"] if closing else []), "omissions": omission_record, "ending": ending_record,
+        "continuity": continuity}
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "left-out.md": left_out, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
@@ -3036,6 +3153,14 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         out.append(f"**The closing scene was left out.** {coda_failure}")
     if installment["record_missing"]:
         out.append("**The notes for our records are missing** (`record` had no usable answer).")
+    if continuity := installment.get("continuity"):
+        out += ["## Evenings together", f"Status: {continuity['status']}."]
+        for f in continuity["findings"]:
+            out.append(f"- {f['kind']}, evenings {', '.join(map(str, f['episodes']))}: contradiction {f['contradiction']}; "
+                       f"noticed now {f['current_notices']}, noticed earlier {f['earlier_notices']}; "
+                       f"large omission {f['large_omission']} ({f['omitted_by']}); "
+                       f"fits the current teller {f['current_in_character']}, the earlier teller {f['earlier_in_character']}. {f['detail']}")
+        out += [f"- Unknown: {x.get('story', '')} {x.get('episode', '')} {x['reason']}" for x in continuity["unknown"]]
     for part in (told, closing):
         if not part:
             continue
@@ -3113,6 +3238,9 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
                                 "in_voice": None} for p in m["passages"]]}
     elif kind == "ending":
         reply = {"lands": "yes", "options": [{"number": x["number"], **{k: "no" for k in ENDING_LOSSES}} for x in m["options"]], "choice": 0}
+    elif kind == "continuity":
+        reply = {"checks": [{"number": x["number"], "contradiction": "unknown", "current_notices": "unknown", "earlier_notices": "unknown",
+                              "large_omission": "unknown", "omitted_by": "unknown", "current_in_character": "unknown", "earlier_in_character": "unknown", "detail": ""} for x in m["checks"]]}
     elif kind == "polish":
         reply = {"snags": {k: "no" for k in POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":
