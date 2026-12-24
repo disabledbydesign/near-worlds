@@ -9,7 +9,7 @@ First go through the snags. In `snags`, answer `"yes"` or `"no"` for each:
 - `gesture`: somebody does something with their body and nothing on the page brings it on. If {name} took something their own way, that is what brought it on, and it stays.
 - `image`: a picture moves at another speed, or with another force, than the thing it is a picture of.
 - `impossible`: something happens that a body or this place could not do.
-- `named_feeling`: a feeling is announced by name where the body beside it already shows it.
+- `named_feeling`: in a connecting passage, a feeling is announced by name where the body beside it already shows it. When {name} names a feeling themselves, that is theirs to say.
 - `vague_body`: some unnamed "it" works on the body, where the body part could simply move.
 - `trying`: something is only tried, though nothing stands in its way.
 - `two_events`: two happenings are squeezed into one sentence, and each wants its own.

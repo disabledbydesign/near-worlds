@@ -347,8 +347,8 @@ others_find = "- **What others find up close, which {name} has never worked out:
 
 [body_first]
 # A body that answers before it knows (tools/venus_misreading.py): one short turn on the first instant, then the whole gesture.
-ask = "**All at once, before you can tell what it is:** {instant}\n\nYour body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing your body did by itself, in the instant before you knew. One short sentence."
-ask_gathers = "**All at once, before anything can be told apart:** {instant}\n\nThe body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing the touched part did by itself, in that instant. One short sentence."
+ask = "**All at once, before you can tell what it is:** {instant}\n\nYour body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing your body did by itself, in the instant before you knew, told as it is happening. One short sentence."
+ask_gathers = "**All at once, before anything can be told apart:** {instant}\n\nThe body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing the touched part did by itself, in that instant, told as it is happening. One short sentence."
 then = "**Your body had already answered:** {did}\n\nNow you can make out the whole of it."
 then_gathers = "**One part had already answered:** {did}\n\nNow the whole of it arrives."
 
@@ -1026,6 +1026,10 @@ arrange_narrator_fold_only = "- `{id}` (Narrator line — fold in only): {text}"
 fit_lines_heading = "## Placed Narrator lines for {name}'s story"
 fit_lines_item = "{line}. {text}\n   *(Present nearby: {companions})*"
 fit_lines_item_marked = "{line}. **[Names {name}]** {text}\n   *(Present nearby: {companions})*"
+fit_lines_doer = "   *(This is {who}'s doing.)*"
+fit_lines_follows = "   *(Just after this on the page: {next_line})*"
+mend_names_a_feeling = "In `{id}` the feeling is named by the one who feels it. Leave those words as they are."
+mend_stutters = "The mend to `{id}` leaves the same word knocking against itself. Read the whole line again with the mend in it, or leave it."
 fit_lines_item_partial = "{line}. {text}\n   *(This is all that reached {name}. Whatever is missing from it, who it was included, stays missing.)*"
 fit_lines_item_partial_marked = "{line}. **[Names {name}]** {text}\n   *(This is all that reached {name}. Whatever is missing from it, who it was included, stays missing.)*"
 fit_lines_context_line = "   *(Just before this on the page: {prev_line})*"

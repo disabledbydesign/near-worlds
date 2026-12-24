@@ -876,8 +876,9 @@ def test_a_beat_is_told_once_in_the_residents_own_words():
     everything = [x["id"] for x in items if x["round"] == 1 and x["kind"] not in vs.NEVER_OPENS_A_SLOT and x["kind"] != "outcome"]
     scenes = [{"placed": list(everything), "folded": ["ep1-r1-outcome"]}]
     assert vs._once_each(items, scenes) == {
-        "ep1-r1-notice-1": "ep1-r1-read-1", "ep1-r1-ex1-b2-seen": "ep1-r1-ex1-b2-read", "ep1-r1-outcome": "ep1-r1-ex1-b2-do"}
-    assert scenes[0]["folded"] == [] and "ep1-r1-ex1-b2-seen" not in scenes[0]["placed"]
+        "ep1-r1-notice-1": "ep1-r1-read-1", "ep1-r1-outcome": "ep1-r1-ex1-b2-do"}
+    # What a companion did stays: the reaction to it does not show it.
+    assert scenes[0]["folded"] == [] and "ep1-r1-ex1-b2-seen" in scenes[0]["placed"]
     # Without the answer or the last action on the page, the Narrator's lines stay.
     scenes = [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen"], "folded": ["ep1-r1-outcome"]}]
     assert vs._once_each(items, scenes) == {} and scenes[0]["folded"] == ["ep1-r1-outcome"]
@@ -966,8 +967,8 @@ def test_arranging_offers_only_what_may_be_used_and_checks_the_rest():
     fields = shape["properties"]["scenes"]["items"]["properties"]
     assert fields["placed_ids"]["items"]["enum"] == ["a", "n", "j"] and fields["fold_in_ids"]["items"]["enum"] == ["n", "out"]
     assert issues == []
-    for scenes in ([("present", ["n", "a"], [])], [("present", ["a", "j"], [])], [("present", ["n"], ["n"])]):
-        assert len(arranged(*scenes)[1]) == 1
+    assert len(arranged(("present", ["a", "j"], []))[1]) == 1
+    assert arranged(("present", ["n", "a"], []))[1] == [] == arranged(("present", ["n"], ["n"]))[1]   # code puts order and doubles right
     assert "Scene 1 holds no passage and no Narrator line." in arranged(("present", [], []))[1]
 
 
@@ -1353,3 +1354,78 @@ def test_long_paragraph_gets_another_look_without_forced_breaks():
     assert parts[1]["opens_with"] == "runs_on"
     vs._breathe(Asked("attention_moves"), None, parts, 1, "")
     assert parts[1]["opens_with"] == "attention_moves"
+
+
+# ---- what the first pages of 2026-12-24 got wrong -----------------------------------------
+
+def test_a_slip_in_the_order_is_put_right_and_costs_no_story():
+    m = {"moments": [{"items": [{"id": i} for i in "abcdef"]}]}
+    got = vs._in_order({"scenes": [{"placed_ids": ["a", "c", "a"], "fold_in_ids": ["b"]}, {"placed_ids": ["b", "e", "d"], "fold_in_ids": ["f", "a"]}]}, m)
+    assert [s["placed_ids"] for s in got["scenes"]] == [["a", "b", "c"], ["d", "e"]] and [s["fold_in_ids"] for s in got["scenes"]] == [[], ["f"]]
+
+
+def test_most_wonderings_stay():
+    def most(n):
+        items = [{"id": f"w{i}", "text": "w", "by": "self", "tense": "present", "placeable": True, "kind": "wondering"} for i in range(n)]
+        return vs._shape_arrange({"most_scenes": 1, "moments": [{"moment": 1, "items": items}]})["properties"]["wonderings_let_go"]["maxItems"]
+    assert [most(n) for n in (1, 5, 6)] == [1, 1, 2]
+
+
+def test_a_reaction_brings_what_it_answers_onto_the_page():
+    items = told()["items"]
+    scenes = [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-read"], "folded": ["ep1-r1-ex1-b2-seen"]}]
+    vs._keep_wondering(items, scenes)
+    assert scenes[0]["placed"].index("ep1-r1-ex1-b2-seen") + 1 == scenes[0]["placed"].index("ep1-r1-ex1-b2-read") and not scenes[0]["folded"]
+
+
+def test_a_line_the_next_words_already_show_leaves_the_page():
+    items = told()["items"]
+    by_id = {x["id"]: x for x in items}
+
+    class Asked:
+        def ask(self, name, kind, teller, material):
+            self.lines = material["lines"]
+            return {"replies": [{"lines": [{"line": 1, "what_happens": "", "retell": vs.ALREADY, "told": None}]}], "issues": []}
+
+    asked, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-read"], "folded": []}]
+    lines = vs._fit_lines(asked, vs.Teller("cat", "The Cat", "", Path("."), Path(".")), scenes, by_id, {"inkblob": "The Inkblob"}, "")
+    assert scenes[0]["placed"] == ["ep1-r1-do", "ep1-r1-ex1-b2-read"] and scenes[0]["folded"] == [] and lines[0]["mended"] is None
+    assert asked.lines[0]["doer"] == "the Inkblob" and asked.lines[0]["follows"] == by_id["ep1-r1-ex1-b2-read"]["text"].strip()
+
+
+def test_the_outcome_follows_what_it_did_and_not_a_small_habit():
+    x = lambda i, kind, **k: {"id": i, "kind": kind, "episode": 1, "round": 1, "place": "p", "text": i, **k}
+    items = [x("habit", "action", own_box=True), x("felt", "feeling"), x("do", "action"), x("read", "reading"), x("outcome", "outcome")]
+    vs._place_outcomes(None, None, [{"placed": ["habit", "felt", "do"]}], items, [], "")
+    assert [i["id"] for i in items] == ["habit", "felt", "do", "outcome", "read"]
+
+
+def test_joining_words_leave_a_neighbours_passage_behind():
+    saved = "My tail tip flicks back and forth, betraying the sudden spike in my pulse."
+    assert vs.without_neighbours(f"The desk is dark.\n\n> {saved}", [saved]) == "The desk is dark."
+    assert vs.without_neighbours("The desk is dark.\n\nThe lamp ticks.", [saved]) == "The desk is dark.\n\nThe lamp ticks."
+
+
+def test_each_move_is_handed_to_one_gap():
+    move, other = {"label": "scene_slot_movement", "who": "a"}, {"label": "scene_slot_activity", "who": "b"}
+    plan = [[{"facts": [move]}, {"facts": [move, other]}], [{"facts": [other]}, {}]]
+    vs._facts_once(plan)
+    assert [[s["facts"] for s in slots] for slots in plan] == [[[move], [other]], [[], []]]
+
+
+def test_a_mend_neither_unnames_a_creatures_feeling_nor_stutters():
+    material = {"most_changed": 0.9, "scenes": [{"tense": "present", "segments": [
+        {"id": "q", "by": "self", "text": "A surge of predatory focus tightens in my stomach, and the boards hum."}, {"id": "last", "by": "weave", "text": "The evening ends."}]}]}
+    edit = lambda kind, find, new: {"needs_mending": "yes", "weave_revisions": [], "quote_edits": [{"passage_id": "q", "issue_kind": kind, "find": find, "replace": new, "why": "x"}]}   # noqa: E731
+    for reply in (edit("named_feeling", "predatory focus", "heat"), edit("jump", "predatory focus tightens", "tightening surge pulls")):
+        done, issues = vs.polished(reply, material)
+        assert done == {} and len(issues) == 1
+    assert vs.polished(edit("jump", "and the boards hum", "and the floor hums"), material)[0]["q"]["text"].endswith("the floor hums.")
+
+
+def test_a_move_waits_for_the_round_it_happens_in():
+    move = {"label": "scene_slot_movement", "who": "The Octopus", "from_place": "The Grotto", "to_place": "The Water's Surface", "moved": True}
+    at = lambda place, kind="body": {"place": place, "kind": kind}
+    assert vs._still_to_come(move, at("The Grotto")) and not vs._still_to_come(move, at("The Water's Surface"))
+    assert not vs._still_to_come(move, at("The Grotto", "outcome"))   # the outcome is where it lands
+    assert not vs._still_to_come({"label": "scene_slot_thing_missed"}, at("The Grotto"))

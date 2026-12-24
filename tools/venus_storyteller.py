@@ -573,7 +573,11 @@ class _Night:
                     stands.setdefault(mv["who_or_what"], (mv.get("place"), mv["from_where"]))
                     stood[mv["who_or_what"]] = (mv.get("place"), mv["to_where"])
                 stood = {who: at for who, at in stood.items() if who not in ending or ending[who] in (None, at[0])}
+                given_names = {str(u.get("name") or "").casefold() for u in (rd.get("resolved") or {}).get("happening_updates") or []} | {
+                    str(n).casefold() for n in self.out["happening_names"].values()}
                 for mv in moves:   # within a place this teller was in
+                    if str(mv["who_or_what"]).casefold() in given_names:
+                        continue   # the Diviner's name for it, which nobody by the lake has heard
                     if mv.get("place") in {here, there} - {None}:
                         beside = (mv.get("now_beside") or "").strip()
                         facts.append({"label": "scene_slot_moved_beside" if beside else "scene_slot_moved", "who": self.out["names"].get(mv["who_or_what"], mv["who_or_what"]), "text": mv["how"].rstrip(" ."),
@@ -672,6 +676,13 @@ def _with_attempts(found: list[dict], items: list[dict]) -> list[dict]:
 ROUND_ENDED = ("scene_slot_activity", "scene_slot_moved", "scene_slot_moved_beside")   # where a round left everyone
 
 
+def _still_to_come(fact: dict, there: dict) -> bool:
+    """Whether a fact of the round `there` belongs to has not happened yet as `there` begins: how the round ends, and
+    a move to anywhere but the place `there` is already in. An outcome is where a move lands, so it is led up to."""
+    return fact["label"] in ROUND_ENDED or bool(
+        fact["label"] == "scene_slot_movement" and fact.get("moved") and there["kind"] != "outcome" and fact["to_place"] != there["place"])
+
+
 def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] = (), folded: Iterable[str] = (),
                used: Iterable[str] = (), lead: tuple[bool, bool] = (False, False), until: str | None = None,
                before: dict | None = None) -> list[dict[str, Any]]:
@@ -718,7 +729,7 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
             for fact in (side or {}).get("facts", []):
                 # The teller's own words on the page already tell its own move, or what a companion did as they met; the
                 # Narrator's note of how somebody got there may differ. Where everyone ended up is still handed over.
-                if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED) and not (set(placed) | told_before) & set(fact.get("told_by") or []):
+                if fact not in facts and not (unfinished and _still_to_come(fact, there)) and not (set(placed) | told_before) & set(fact.get("told_by") or []):
                     facts.append(fact)
         # Someone or something shifted within the place, between one round's passages and the next. A small call decides
         # whether a reader would lose them without a line.
@@ -1268,10 +1279,13 @@ def _show_arrange(t: Callable, m: dict) -> str:
     return "\n\n".join(out)
 
 
+MOST_LET_GO = 3   # one wondering in this many may go. With no bound the arranger let go of every one (2026-12-24).
+
+
 def _shape_arrange(m: dict) -> dict:
     items = [x for mo in m["moments"] for x in mo["items"]]
     wondered = [x["id"] for x in items if x.get("kind") == "wondering" and not x.get("must_keep")]
-    let_go = {"wonderings_let_go": {"type": "array", "maxItems": len(wondered), "items": _object(
+    let_go = {"wonderings_let_go": {"type": "array", "maxItems": max(1, len(wondered) // MOST_LET_GO), "items": _object(
         id={"type": "string", "enum": wondered}, why=TEXT)}} if wondered else {}
     return _object(**let_go, scenes={"type": "array", "minItems": 1, "maxItems": m["most_scenes"], "items": _object(
         tense={"type": "string", "enum": ["present", "past"]}, shape={"type": "string", "enum": ["full_scene", "brief_bridge"]},
@@ -1280,21 +1294,16 @@ def _shape_arrange(m: dict) -> dict:
 
 def _check_arrange(reply: dict, m: dict) -> list[str]:
     items = [x for mo in m["moments"] for x in mo["items"]]
-    by_id, at = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}
-    issues, seen, last = [], set(), -1
+    by_id = {x["id"]: x for x in items}
+    issues, seen = [], set()
     for n, scene in enumerate(reply["scenes"], 1):
         if not scene["placed_ids"] and not scene["fold_in_ids"]:
             issues.append(f"Scene {n} holds no passage and no Narrator line.")
         for i in [*scene["placed_ids"], *scene["fold_in_ids"]]:
-            if i in seen:
-                issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is used more than once.")
             seen.add(i)
         for i in scene["placed_ids"]:
             if by_id[i]["tense"] != scene["tense"] and not (m.get("journal_ending") == "woven" and by_id[i].get("journal")):
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is in the {by_id[i]['tense']} tense, but scene {n} is in the {scene['tense']}.")
-            if at[i] < last:
-                issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) comes earlier in the evenings than the passage placed before it.")
-            last = max(last, at[i])
     for mo in m["moments"]:
         # Every moment the chooser kept must reach a scene.
         if mo["items"] and not any(x["id"] in seen for x in mo["items"]):
@@ -1349,19 +1358,24 @@ def _check_outcomes(reply: dict, m: dict) -> list[str]:
 
 
 # ---- fit_lines ----
+ALREADY = "already_there"   # the words after it show the same thing being done, so the line leaves the page
+
+
 def _show_fit_lines(t: Callable, m: dict) -> str:
     out = [t("fit_lines_user_intro"), *([t("scene_feeling_moves", ways=" ".join(m["feeling_moves"]))] if m.get("feeling_moves") else []), t("fit_lines_heading")]
     for x in m["lines"]:
+        doer = "\n" + t("fit_lines_doer", who=x["doer"]) if x.get("doer") else ""
         line = t(f"fit_lines_item{'_partial' if x.get('crooked') else ''}{'_marked' if x['marked'] is True else ''}", line=x["line"], text=x["text"],
                  companions="not recorded" if x["companions"] is None else ", ".join(x["companions"]) or "nobody else")
-        out.append(line + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else ""))
+        out.append(line + doer + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else "")
+                   + ("\n" + t("fit_lines_follows", next_line=x["follows"]) if x.get("follows") else ""))
     return "\n\n".join(out)
 
 
 def _shape_fit_lines(m: dict) -> dict:
     numbers = [x["line"] for x in m["lines"]]
     return _object(lines={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
-        line={"type": "integer", "enum": numbers}, what_happens=TEXT, retell=YES_NO, told={"type": ["string", "null"]})})
+        line={"type": "integer", "enum": numbers}, what_happens=TEXT, retell={"type": "string", "enum": ["yes", "no", ALREADY]}, told={"type": ["string", "null"]})})
 
 
 def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | None:
@@ -1369,7 +1383,7 @@ def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | Non
     given = [x for x in reply["lines"] if x["line"] == number]
     if len(given) != 1:
         return f"Line {number} has {'more than one entry' if given else 'no entry'}."
-    if given[0]["retell"] == "no":
+    if given[0]["retell"] in ("no", ALREADY):
         return None
     if not (told := (given[0]["told"] or "").strip()):
         return f"Line {number} is to be told afresh, but `told` is empty."
@@ -1519,6 +1533,12 @@ def _same_words(a: str, b: str) -> bool:
     return re.findall(r"\w+", a.casefold()) == re.findall(r"\w+", b.casefold())
 
 
+def _stutters(text: str) -> set[str]:
+    """Words that come twice within a few words of each other."""
+    words = re.findall(r"[a-z']{4,}", text.casefold())
+    return {w for i, w in enumerate(words) if w in words[i + 1:i + 4]}
+
+
 def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
     """The mends that can land, by segment id, and what is wrong with the others."""
     texts = {x["id"]: x["text"] for s in m["scenes"] for x in s["segments"]}
@@ -1557,6 +1577,8 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
         most = MOST_REWOVEN if id_ in narrators else m["most_changed"]   # its own words are touched least
         problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new and not only_dots else
                    f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
+                   _labels("")("mend_names_a_feeling", id=id_) if e.get("issue_kind") == "named_feeling" and id_ not in narrators else
+                   _labels("")("mend_stutters", id=id_) if _stutters(now["text"].replace(find, new)) - _stutters(now["text"]) else
                    f"The edits to `{id_}` change too much of it." if changed > most * len(texts[id_]) else
                    f"`{id_}` cannot be left empty." if not now["text"].replace(find, new).strip() else
                    next(iter(_dates(f"`{id_}`", new)), None))
@@ -2125,6 +2147,29 @@ def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, di
         batch = moments([closed.pop(e) for e in wanted], first=len(out) + 1)
 
 
+def _in_order(reply: dict, m: dict) -> dict:
+    """The same scenes with every passage once, in the order of the evening. That order is known, so a slip in it is put
+    right here: a passage set down too late joins the scene that holds its neighbours."""
+    at = {x["id"]: i for i, x in enumerate(x for mo in m["moments"] for x in mo["items"])}
+    when = lambda i: at.get(i, len(at))
+    scenes, had, last = [], set(), -1
+    for s in reply["scenes"]:
+        placed = sorted(dict.fromkeys(i for i in s["placed_ids"] if i not in had), key=when)
+        for i in [i for i in placed if when(i) < last]:
+            home = next((x for x in scenes if x["placed_ids"] and when(x["placed_ids"][-1]) > when(i)), scenes[-1])
+            home["placed_ids"] = sorted([*home["placed_ids"], i], key=when)
+            placed.remove(i)
+            had.add(i)
+        had |= set(placed)
+        last = max([last, *(when(i) for i in placed)])
+        scenes.append({**s, "placed_ids": placed})
+    folded: set[str] = set()
+    for s in scenes:
+        s["fold_in_ids"] = [i for i in dict.fromkeys(s["fold_in_ids"]) if i not in had | folded]
+        folded |= set(s["fold_in_ids"])
+    return {**reply, "scenes": [s for s in scenes if s["placed_ids"] or s["fold_in_ids"]]}
+
+
 def _with_every_moment(reply: dict, m: dict) -> dict:
     """The arrangement, with each kept moment that reached no scene given one of its own, in order. The last resort
     after a retry: a moment left out should not cost the whole installment."""
@@ -2172,7 +2217,7 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
     reply = _with_every_moment(entry["replies"][-1], material) if entry["issues"] and entry["replies"] and most_scenes > 1 else None
     if entry["issues"] and (reply is None or _check_arrange(reply, material)):
         calls.stop(entry)
-    reply = reply or entry["replies"][-1]
+    reply = _in_order(reply or entry["replies"][-1], material)
     let_go = {x["id"]: x["why"] for x in reply.get("wonderings_let_go") or []}
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"]),
              **({"let_go": let_go} if n == 0 and let_go else {})} for n, s in enumerate(reply["scenes"])]
@@ -2207,8 +2252,17 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
             if x["id"] in placed and x.get("own_box") and not x.get("part"):
                 was = next((y for y in reversed(items[:n]) if y.get("part") and y["episode"] == x["episode"]
                             and str(y["part"]).lower().removeprefix("the ") in x["text"].lower()), None)
-                if was:
-                    placed.add(was["id"])
+                if was:   # beside the rest of its own round, when a scene tells that
+                    its_round = next((s for s in scenes if s is not scene and any(
+                        (y["episode"], y["round"]) == (was["episode"], was["round"]) for y in items if y["id"] in s["placed"])), None)
+                    if its_round is None:
+                        placed.add(was["id"])
+                    elif was["id"] not in its_round["placed"]:
+                        its_round["placed"] = [y["id"] for y in items if y["id"] in {*its_round["placed"], was["id"]}]
+        # What a companion did stands before the reaction to it, or a reader meets the reaction to nothing.
+        for x in items:
+            if x["id"] in placed and x.get("exchange_id") and x.get("answers") and any(y["id"] == x["answers"] and _placeable(y) for y in items):
+                placed.add(x["answers"])
         placed -= {i for other in scenes if other is not scene for i in other["placed"]}
         scene["placed"] = [x["id"] for x in items if x["id"] in placed]
         scene["folded"] = [i for i in scene["folded"] if i not in placed]
@@ -2233,7 +2287,7 @@ def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: lis
     for x in list(items):
         if x["kind"] != "outcome" or x["id"] in told_already_by:
             continue
-        did = [y for y in items if y["kind"] == "action" and (y["episode"], y["round"]) == (x["episode"], x["round"])]
+        did = [y for y in items if y["kind"] == "action" and not y.get("own_box") and (y["episode"], y["round"]) == (x["episode"], x["round"])]
         later = [y for y in did if y.get("exchange_id") and y["id"] in placed]
         if not did or did[0].get("exchange_id") or did[0]["place"] != x["place"]:
             continue
@@ -2251,6 +2305,15 @@ def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: lis
         if a["belongs_after"] == "attempt":
             move(a["id"], a["after"])
     return asked
+
+
+def _facts_once(plan: list[list[dict]]) -> None:
+    """Hand each move, and each note of what somebody was doing, to one gap only, in place. Given to every gap of its
+    round, a single surfacing was told four times over (2026-12-24)."""
+    told: list[dict] = []
+    for slot in (s for slots in plan for s in slots):
+        slot["facts"] = [f for f in slot.get("facts") or [] if f not in told]
+        told += slot["facts"]
 
 
 def _leave_empty(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], by_id: dict[str, dict],
@@ -2282,12 +2345,13 @@ def told_already(items: list[dict], scene: dict) -> dict[str, str]:
     placed reading answers, a parting the resident had just seen when they wrote their placed opening, and the outcome of a round where nothing was rolled, nobody moved, and the resident's
     last action is on the page. The resident's words stay; the Narrator's would tell the same beat again."""
     placed = set(scene["placed"])
-    out = {x["answers"]: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and x["answers"]}
+    # A reading of a sound says the sound again. A reaction to what a companion did does not show what they did.
+    out = {x["answers"]: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and x["answers"] and not x.get("exchange_id")}
     opened = {x["episode"]: x["id"] for x in items if x["id"] in placed and _sets_out(x)}
     out |= {x["id"]: opened[x["episode"]] for x in items if x["kind"] == "parting" and x["episode"] in opened}
     for x in items:
         if x.get("nothing_rolled"):
-            did = [y for y in items if y["kind"] == "action" and (y["episode"], y["round"]) == (x["episode"], x["round"])]
+            did = [y for y in items if y["kind"] == "action" and not y.get("own_box") and (y["episode"], y["round"]) == (x["episode"], x["round"])]
             if did and did[-1]["id"] in placed and did[-1]["place"] == x["place"]:
                 out[x["id"]] = did[-1]["id"]
     return out
@@ -2313,8 +2377,13 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
             if by_id[id_]["by"] == "narrator":
                 x = by_id[id_]
                 asked.append((scene, id_))
-                lines.append({"line": len(lines) + 1, "text": x["text"].strip(), "marked": x["mentions_storyteller"], "by_glow": bool(vctx._gathers(teller.character)),
-                              "crooked": any(f["label"] in ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_passing") for f in x.get("facts") or []),
+                gone_astray = ("scene_slot_missed",) if x.get("exchange_id") else ("scene_slot_thing_missed", "scene_slot_passing")   # a gesture, or a thing
+                crooked = any(f["label"] in gone_astray for f in x.get("facts") or [])
+                reaction = next((by_id[j] for j in scene["placed"] if by_id[j].get("answers") == id_), {})
+                did = [vctx.display_name(names.get(r, r)) for r in reaction and (reaction.get("met") or x["nearby"]) or []]
+                lines.append({"line": len(lines) + 1, "doer": did[0] if len(did) == 1 and not crooked else None,
+                              "follows": next((by_id[j]["text"].strip() for j in scene["placed"][i + 1:] if by_id[j]["by"] == "self"), None), "text": x["text"].strip(), "marked": x["mentions_storyteller"], "by_glow": bool(vctx._gathers(teller.character)),
+                              "crooked": crooked,
                               "companions": None if x["nearby"] is None else [vctx.display_name(names.get(r, r)) for r in x["nearby"]],
                               "previous": by_id[scene["placed"][i - 1]]["text"].strip() if i else None})
     if not lines:
@@ -2327,6 +2396,9 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
         result = {"id": id_, "original": by_id[id_]["text"], "mark": line["marked"], "mended": None, "result": "left as it was"}
         if given and given["retell"] == "yes":
             result.update(result="told afresh", mended=given["told"].strip())
+        elif given and given["retell"] == ALREADY:
+            result["result"] = "left the page: the next words show it"
+            scene["placed"].remove(id_)
         elif not given and line["marked"] is True:
             result["result"] = "left the page: no usable mend"
             scene["placed"].remove(id_)
@@ -2345,6 +2417,14 @@ def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens
     return [{"sky": sky_lines(nights[e]) if e == opens else None, "material": [
         {"label": label(x), "text": x["text"].strip()}
         for x in found if x["episode"] == e] + (slot.get("facts", []) if e == slot.get("fact_episode") else [])} for e in episodes]
+
+
+def without_neighbours(text: str, placed: list[str]) -> str:
+    """Joining words without any paragraph that is only a placed passage copied out again."""
+    plain = lambda s: " ".join(re.findall(r"\w+", s.casefold()))
+    saved = [plain(p) for p in placed]
+    kept = [p for p in re.split(r"\n\s*\n", text) if not (len(said := plain(p)) > 25 and any(said in s or s and s in said and len(s) > 0.8 * len(said) for s in saved))]
+    return "\n\n".join(p.strip() for p in kept) or text
 
 
 def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
@@ -2426,7 +2506,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             if material["opens_on"] == "opening_room" and places and all(known_already.values()):   # readers know the room by now
                 material["opens_on"] = "opening_room_again"
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
-        texts = {k: PASSAGE_LABEL.sub("", v).strip() for k, v in texts.items() if k != STARTS_ON}
+        texts = {k: without_neighbours(PASSAGE_LABEL.sub("", v).strip(), [by_id[i]["text"] for i in scene["placed"]]) for k, v in texts.items() if k != STARTS_ON}
         segments = splice(items, scene["placed"], slots, texts)
         for s in segments:
             if s["kind"] == "weave":
@@ -2853,11 +2933,14 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
-    plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
+    shown_after = {x["id"] for x in lines if x["result"].endswith("the next words show it")}
+    plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once) | shown_after)
     introduce(items, scenes, plan, _looks(teller, names), met_before)
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
+    once |= {x["id"]: "the words after it" for x in lines if x["result"].endswith("the next words show it")}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
+    _facts_once(plan)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
                    recent_openings)
     placed = {i for s in scenes for i in s["placed"]}
