@@ -999,6 +999,12 @@ source = "roles/storyteller-echoes.md"
 visibility = ["storyteller"]
 description = "Storyteller: whether an image that keeps returning has changed, or is only said again"
 
+[blocks.storyteller_paragraphs]
+kind = "file"
+source = "roles/storyteller-paragraphs.md"
+visibility = ["storyteller"]
+description = "Storyteller: which passages run on in one paragraph, and which start a new one"
+
 [blocks.storyteller_polish]
 kind = "file"
 source = "roles/storyteller-polish.md"
@@ -1125,6 +1131,13 @@ blocks = [
   { id = "character_self" },
   { id = "character_personality" },
   { id = "character_body_vocab" },
+]
+
+[contexts."storyteller.paragraphs"]
+role = "storyteller"
+description = "Storyteller call: which passages of a scene run on in one paragraph; it changes no words"
+blocks = [
+  { id = "storyteller_paragraphs" },
 ]
 
 [contexts."storyteller.polish"]

@@ -1178,3 +1178,44 @@ def test_a_shift_within_the_room_may_open_a_line_between_rounds():
     assert not opened["items"] and opened["shifts"] == [moved] and vs.may_stay_empty(opened)
     # A second passage from the same round, or a new place, is not this case.
     assert not [s for s in vs.open_slots([passage(1, facts=[moved]), passage(2, round=1)], ["p1", "p2"]) if s["slot"] == "after_Q1"]
+
+
+def test_somebody_readers_have_never_met_comes_into_view_first():
+    def item(n, **more):
+        return {"id": f"ep1-r1-{n}", "episode": 1, "round": 1, "by": "self", "kind": "reading", "nearby": ["bo"], **more}
+    items = [{**item(0), "id": "ep1-open", "kind": "opening"}, item(1), item(2, who="bo")]
+    scenes, looks = [{"placed": [x["id"] for x in items]}], {"bo": ("The Bo", "a round grey thing")}
+    plan = [[]]
+    vs.introduce(items, scenes, plan, looks, {})
+    assert [(s["slot"], s["introduces"], s["facts"][0]["text"]) for s in plan[0]] == [("after_Q1", ["bo"], "a round grey thing")]
+    assert not vs.may_stay_empty(plan[0][0])
+    told = [{"episode": 1, "pov_resident": "ada", "companions_seen": ["bo"], "places_visited": ["The Pond"]}]
+    met = vs.readers_have_met(told, "ada", 2)
+    assert vs.how_known(met, "bo") is None and vs.how_known(vs.readers_have_met(told, "cy", 2), "bo") == "new_here"
+    assert vs.how_known(vs.readers_have_met(told, "ada", 6), "The Pond") == "a_while" and vs.how_known(met, "dee") == "new"
+    plan = [[]]
+    vs.introduce(items, scenes, plan, looks, met)
+    assert plan == [[]]
+
+
+def test_paragraphs_join_passages_and_change_no_words():
+    texts = ["A bell.", "It rings on.", "Is it for me?", "The signal.", "Reeds nod.", "Hush."]
+    scene = {"segments": [{"text": t, **({"must_keep": True} if t == "The signal." else {})} for t in texts]}
+
+    class Asked:
+        turns = ["runs_on", "runs_on", "runs_on", "runs_on", "lands_alone"]
+
+        def ask(self, name, kind, teller, material):
+            assert material["passages"] == texts and material["lean"] == "Short."
+            return {"issues": self.issues, "replies": [{"joins": [{"passage": n, "opens_with": t} for n, t in enumerate(self.turns, 2)]}]}
+
+    class Teller:
+        character = {"storytelling": {"paragraphs": "Short."}}
+    Asked.issues = []
+    vs._paragraphs(Asked(), Teller(), [scene], "")
+    assert vs._page(scene["segments"]) == "A bell. It rings on. Is it for me?\n\nThe signal.\n\nReeds nod.\n\nHush."
+    Asked.issues = ["broken"]
+    vs._paragraphs(Asked(), Teller(), [scene], "")
+    assert vs._page(scene["segments"]).split("\n\n") == texts
+    verse = [{"text": "a rim\na lift"}, {"text": "a settling", "opens_with": "runs_on"}]
+    assert vs._page(verse) == "a rim\na lift\na settling"
