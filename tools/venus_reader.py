@@ -195,6 +195,10 @@ def report(data):
             lines += ["", "Nearby on the page:", "", fault["nearest_lines"], ""]
     if not any(s["faults"] for s in data["scenes"]):
         lines += ["No places flagged by this reading.", ""]
+    # A page can't show what its teller meant, so these are for a person to judge, not faults and not cleared.
+    gaps = [f"- Scene {scene['number']}, {key.replace('_', ' ')}: {describe(entry)}" for scene in data["scenes"] for key, value in scene["reader"].items()
+            for entry in (value if isinstance(value, list) else [value]) if entry["how_sure"] == "left_open_on_purpose"]
+    lines += ["## Gaps the reader took as meant: are they?", "", *(gaps or ["- None."]), ""]
     lines += ["## Scene by scene", ""]
     for scene in data["scenes"]:
         lines += [f"### Scene {scene['number']}", "", "**Reader's answers**", ""]
@@ -256,12 +260,9 @@ def main():
     parser.add_argument("story_folder", type=Path)
     parser.add_argument("--host", default="http://127.0.0.1:11434")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--out", type=Path, default=Path("reader-output"))
+    parser.add_argument("--out", type=Path, help="default: a `reader` folder inside the story's own")
     args = parser.parse_args()
-    out = args.out.resolve()
-    root = Path(__file__).resolve().parent.parent
-    if not out.is_relative_to(root):
-        parser.error("--out must be inside this worktree")
+    out = (args.out or args.story_folder / "reader").resolve()
     def caller(call, messages, schema, temperature):
         return currents.call_ollama(teller.MODEL, messages, teller.NUM_CTX, temperature, False, host=args.host, schema=schema)
     run(args.story_folder.resolve(), out, stand_in if args.dry_run else caller)
