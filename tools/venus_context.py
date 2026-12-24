@@ -1681,6 +1681,11 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
                          else _t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
     else:
         lines.append(_t(ctx, "round.caught_nothing"))
+    passed = rd.get("passing") or {}
+    if passed.get("felt"):
+        lines.append(_t(ctx, "round.passing", felt=passed["felt"]))
+    if passed.get("normal_for_me"):
+        lines += ["", passed["normal_for_me"]]
 
     ctx["withheld"].append(
         "Missed perception rolls withheld (resident never told what it missed); other residents' inner thoughts & intentions withheld"

@@ -44,3 +44,18 @@ def test_being_sure_it_landed_follows_the_one_who_signalled():
     def share(leans):
         return sum(x["sure_it_landed"] for x in drawn(leans_speaker=leans)) / 4000
     assert share({"sure_it_landed": 6}) > 0.6 > 0.35 > share({})
+
+
+def test_a_small_thing_can_be_taken_for_something_else():
+    """The creature is given what it felt, and sometimes what it takes for granted. What it really was is only saved."""
+    import venus_voice as vvoice
+
+    pond = {"misreading": {"normal_for_me": ["A stir means company."]}, "passing": {"chance": 0.4, "senses": [{"felt": "a stir", "was": "a pebble"}, {"felt": "a tug", "was": "a root"}]}}
+    dice = vdice.Dice(5, characters={"x": pond})
+    rolled = [vvoice.passing(dice, "x", pond, False, {}) for _ in range(4000)]
+    passed = [r for r in rolled if r]
+    assert abs(len(passed) / 4000 - 0.4) < 0.03 and all({"felt", "was"} <= set(r) for r in passed)
+    assert abs(sum("normal_for_me" in r for r in passed) / len(passed) - 0.34) < 0.05
+    plain = {"misreading": {"normal_for_me": ["A stir means company."]}}
+    assert not vvoice.passing(dice, "x", plain, False, {}) and any(vvoice.passing(dice, "x", plain, True, {}) for _ in range(30))   # a faint catch is enough
+    assert vvoice.passing(dice, "x", {}, True, {}) == {}

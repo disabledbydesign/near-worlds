@@ -34,6 +34,10 @@ root = "..."                     # why it gets others wrong. For people; never s
 leans = { details_without_the_whole = 3 }   # odds on top of a base weight of 1 for every way of misreading
 normal_for_me = ["..."]          # what it takes for granted, which may be set beside a moment that goes astray
 
+[passing]                        # small things that brush past its senses, on some rounds, with nobody signalling
+chance = 0.4
+senses = [{ felt = "...", was = "..." }]     # it is given only what it felt. The Storyteller is told what it was
+
 [self]
 where_the_i_lives = "one_centre" # one_centre | centre_with_parts | gathers_and_scatters
 parts = ["..."]                  # named parts that may act for themselves

@@ -1903,6 +1903,8 @@ def run_episode(
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
+            if passed := vvoice.passing(dice, res_id, characters[res_id], any(n["caught"] == "edge" for n in round_notices[res_id]), cards_used.setdefault(res_id, {})):
+                card["passing"] = rd_data["passing"] = passed
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})

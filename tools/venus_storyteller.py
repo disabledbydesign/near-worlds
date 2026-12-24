@@ -538,6 +538,9 @@ class _Night:
                     if old and new and old != new or intent:
                         facts.append({"label": "scene_slot_movement", "who": who, "from_place": old or "—", "to_place": new or "—",
                                       "intent": intent or "—", "text": "", "moved": bool(old and new and old != new)})
+                passed = (((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("passing") or {})
+                if passed.get("felt") and passed.get("normal_for_me"):   # a small thing it took for something else
+                    facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
                 for ex in rd.get("exchanges") or []:
                     for beat in ex.get("beats") or []:
                         if (miss := beat.get("misread")) and self.resident == miss["listener"]:
@@ -1170,6 +1173,10 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 
 # ---- weave and coda ----
+# Saved facts that help a writer find the way, never passages to copy.
+FACT_LABELS = ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed", "scene_slot_passing")
+
+
 def _show_scene(intro: str) -> Callable:
     def show(t: Callable, m: dict) -> str:
         out = [t(intro)]
@@ -1201,9 +1208,9 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
-                facts = [x for x in stretch["material"] if x["label"] in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")
+                facts = [x for x in stretch["material"] if x["label"] in FACT_LABELS
                          and not (x["label"] == "scene_slot_missed" and {k: v for k, v in x.items() if k != "label"} in m.get("misreadings", []))]
-                prose = [x for x in stretch["material"] if x["label"] not in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")]
+                prose = [x for x in stretch["material"] if x["label"] not in FACT_LABELS]
                 render = lambda rows: [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in rows]
                 told = (["\n".join([t("scene_slot_material_heading"), *render(prose)])] if prose else []) + (["\n".join([t("scene_slot_facts_heading"), *render(facts)])] if facts else [])
                 # What happened leads, so the sky stays background; between two nights the sky marks where the new one starts.

@@ -73,6 +73,25 @@ def roll_parts(dice: Any, who: str, character: dict) -> dict[str, Any] | None:
     return out
 
 
+def passing(dice: Any, who: str, character: dict, faint: bool, used: dict[str, list[str]]) -> dict[str, Any]:
+    """Something small that brushes past a creature's senses this round, and how a thing gets misread.
+
+    Nobody signalled, so there is no roll to be understood. When something small passes, or a catch came only faintly,
+    what this creature takes for granted may be set beside it. It is never told that the two might not belong together."""
+    table, out = character.get("passing") or {}, {}
+    if senses := table.get("senses"):
+        chance = float(table.get("chance", 0.4))
+        if dice._pick("passing sense", who, {"yes": chance, "no": 1 - chance}) == "yes":
+            felt = _rest(dice, "what passes", who, [s["felt"] for s in senses], used)
+            out = next(dict(s) for s in senses if s["felt"] == felt)
+    normal = (character.get("misreading") or {}).get("normal_for_me")
+    if normal and (out or faint):
+        chance = float(dice.rules["misreading_things"]["chance"])
+        if dice._pick("a thing misread", who, {"yes": chance, "no": 1 - chance}) == "yes":
+            out["normal_for_me"] = _rest(dice, "what is normal", who, normal, used)
+    return out
+
+
 def reach_parts(dice: Any, card: dict, numbers: list[int]) -> None:
     """Which awake part each thing that was caught reaches. A part answers only what reached it."""
     if "spread" in (card.get("body") or {}):

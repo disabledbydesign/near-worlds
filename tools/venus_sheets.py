@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-TABLES = ("voice", "questions", "misreading", "self", "storytelling", "recall")   # written back whole by the Chronicler
+TABLES = ("voice", "questions", "misreading", "passing", "self", "storytelling", "recall")   # written back whole by the Chronicler
 # In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
 # its own way of acting (for the Narrator, who has to let it lead somewhere).
 BODY_LINES = ("look", "others_find", "in_play")
@@ -43,6 +43,20 @@ def _yes_no(where: str, value: Any) -> None:
 def _count(where: str, value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{where} must be a whole number of 1 or more")
+
+
+def _chance(where: str, value: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise ValueError(f"{where} must be from 0 to 1, not {value!r}")
+
+
+def _passing_senses(where: str, value: Any) -> None:
+    """What it feels, beside what that really was. The creature is given only the first."""
+    if not isinstance(value, list) or not value or not all(isinstance(x, dict) and set(x) == {"felt", "was"} for x in value):
+        raise ValueError(f"{where} must be a list of tables, each with 'felt' and 'was'")
+    for n, x in enumerate(value, 1):
+        _line(f"{where} {n}: felt", x["felt"])
+        _line(f"{where} {n}: was", x["was"])
 
 
 def _odds(*names: str, chance: bool = False):
@@ -111,6 +125,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line},
+    "passing": {"chance": _chance, "senses": _passing_senses},
     "recall": {"prefer": _lines, "slots": _count},
 }
 

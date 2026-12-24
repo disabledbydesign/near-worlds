@@ -146,6 +146,12 @@ second_night_chance = 0.5
 [returning_threads]
 chance = 0.5
 
+# ---- Misreading things (agreed 2026-12-24) ----
+# When something small passes a creature's senses, or a happening is caught only faintly, how often what that creature takes
+# for granted (its sheet's normal_for_me) is set beside it. Nobody signalled, so no roll to be understood applies.
+[misreading_things]
+chance = 0.34
+
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]
 calling_multiplier = 2    # a happening whose places-and-residents strand calls to it doubles its odds at that place
