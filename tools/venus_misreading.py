@@ -24,21 +24,24 @@ def weight(character: dict, mechanic: str) -> float:
     return BASE_WEIGHT + float(((character.get("misreading") or {}).get("leans") or {}).get(mechanic, 0))
 
 
-def possible(listener: dict, earlier: str | None) -> list[str]:
-    """What can happen here: an earlier gesture has to exist to be answered late, and a sheet has to say what is normal."""
+def possible(listener: dict, earlier: str | None, answered: bool = False) -> list[str]:
+    """What can happen here: an earlier gesture has to exist to be answered late, a sheet has to say what is normal, and
+    nobody can wonder where an answer came from when they have just reached out for it (`answered`)."""
     normal = (listener.get("misreading") or {}).get("normal_for_me")
     return [m for m in sheets.MECHANICS if m != "sure_it_landed"
-            and (m != "the_wrong_moment" or earlier) and (m != "what_is_normal_for_me" or normal)]
+            and (m != "the_wrong_moment" or earlier) and (m != "what_is_normal_for_me" or normal)
+            and (m != "effect_without_a_cause" or not answered)]
 
 
-def choose(dice: Any, roll: Any, characters: dict[str, dict], speaker: str, listener: str, earlier: str | None) -> dict | None:
+def choose(dice: Any, roll: Any, characters: dict[str, dict], speaker: str, listener: str, earlier: str | None,
+           answered: bool = False) -> dict | None:
     """What goes astray in this exchange, or None when the gesture came across (or was a comic mishap).
 
     The listener's own way of missing things comes first. The speaker may then also be left sure that it landed: that
     can only sit on top, since it takes somebody who did not understand. What was meant is saved beside it."""
     if roll is None or roll.outcome in CLEAR or roll.outcome == MISHAP:
         return None
-    names = possible(characters[listener], earlier)
+    names = possible(characters[listener], earlier, answered)
     weights = {m: weight(characters[speaker if m in sheets.SPEAKERS_MECHANICS else listener], m) for m in names}
     picked = dice._pick("misreading", listener, weights, inputs={"speaker": speaker})
     lean = weight(characters[speaker], "sure_it_landed")
@@ -63,4 +66,6 @@ def narrators_line(misread: dict | None, speaker: str, opening: bool, outcome: s
     return "sure_it_landed" if misread and misread["sure_it_landed"] and speaker == misread["listener"] else "clear"
 
 
-NARRATED = ("body_first", "effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
+NARRATED = ("what_is_normal_for_me", "body_first", "effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
+# Asked only in one line, Gemma tells the plain gesture anyway. A box of its own, answered first, makes it happen.
+ANSWERED_FIRST = {"body_first": "first_instant", "the_body_says_something_extra": "what_slips_out", "details_without_the_whole": "the_plain_main_thing"}

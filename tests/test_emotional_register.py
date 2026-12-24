@@ -86,6 +86,9 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
 
 # ---- Small episode harness -----------------------------------------------------------------------
 
+FIRST = {"first_instant": "BARE_TOUCH", "what_slips_out": "A_SLIP", "the_plain_main_thing": "THE_MAIN_THING"}   # boxes answered before the rest
+
+
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
          rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
@@ -140,7 +143,7 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
         if label.endswith(".first"):
             return {"parsed": {"my_body_did": "DID_IT_FIRST"}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.exchange"):
-            return {"parsed": {**({"first_instant": "BARE_TOUCH"} if "first_instant" in schema["properties"] else {}), "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
+            return {"parsed": {**{k: v for k, v in FIRST.items() if k in schema["properties"]}, "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
             return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays}, "raw": {}, "seconds": 0.1}
@@ -190,7 +193,7 @@ def test_natural_1_in_an_exchange_never_becomes_a_holding_roll(tmp_path, monkeyp
 @pytest.mark.parametrize("listener", ["octopus", "axolotl"])
 def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, listener, rolled):
     """body_first: one bare instant, the body's own quick answer, and only then the whole gesture."""
-    monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier, answered=False: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
     pick = vnarr.vdice.Dice._pick
     monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: str(rolled) if kind == "whose gesture is rolled" else pick(self, kind, *a, **k))
     ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", listener], place="The Dock", stays=True,
@@ -202,6 +205,28 @@ def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, lis
     assert "BARE_TOUCH" in prompts[name + ".first"] and "wet flop" not in prompts[name + ".first"]
     assert prompts[name].index("DID_IT_FIRST") < prompts[name].index("A wet flop.")
     assert beat["misread"]["body_did"] == "DID_IT_FIRST" and beat["listener_reply"]["own_boxes"][0]["text"] == "DID_IT_FIRST"
+
+
+@pytest.mark.parametrize("mechanic", ["the_body_says_something_extra", "details_without_the_whole", "what_is_normal_for_me", "effect_without_a_cause"])
+def test_what_goes_astray_changes_what_reaches_the_listener(tmp_path, monkeypatch, mechanic):
+    """Each kind has to do something: a slip is seen, a main thing held back is not, a rule of its own shapes what is told."""
+    def choose(dice, roll, chars, speaker, who, earlier, answered=False):
+        return {"mechanic": mechanic, "speaker": speaker, "listener": who, "sure_it_landed": False, **({"normal_for_me": "A RULE OF ITS OWN."} if mechanic == "what_is_normal_for_me" else {})}
+    monkeypatch.setattr(vnarr.vmis, "choose", choose)
+    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
+                          judge_extra={"exchanges": [{"participants": ["cat", "octopus"], "place": "The Dock", "focus": "each other", "why": "x"}]})
+    exchange = ep["rounds"][0]["exchanges"][0]
+    beat, = [b for b in exchange["beats"] if b.get("misread")]
+    told, met = prompts[f"narrator.exchange.{exchange['id']}.b{beat['beat']}"], prompts[f"{beat['listener']}.exchange.{exchange['id']}.b{beat['beat']}"]
+    line = vnarr.vctx.block_text_line(f"misreading.{mechanic}", speaker=vnarr.vctx.display_name("The " + beat["speaker"].title()),
+                                      listener=vnarr.vctx.display_name("The " + beat["listener"].title()), normal="A RULE OF ITS OWN")
+    assert line in told
+    assert ("plainly recognisable" in told or "speaker's real body" in told) == (mechanic != "effect_without_a_cause")
+    assert "{speaker_" not in told
+    assert ("A_SLIP" in met) == (mechanic == "the_body_says_something_extra")
+    assert "THE_MAIN_THING" not in met
+    assert beat["misread"].get("what_was_held_back") == ("THE_MAIN_THING" if mechanic == "details_without_the_whole" else None)
+    assert beat["misread"].get("what_slipped_out") == ("A_SLIP" if mechanic == "the_body_says_something_extra" else None)
 
 
 def test_exchange_holding_ignored_only_for_a_natural_1():

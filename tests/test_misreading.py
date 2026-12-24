@@ -12,13 +12,13 @@ import venus_sheets as sheets  # noqa: E402
 from test_between_residents import pair  # noqa: E402
 
 
-def drawn(leans_listener=None, leans_speaker=None, earlier="a curled tail", normal=("Tails talk.",), n=4000):
+def drawn(leans_listener=None, leans_speaker=None, earlier="a curled tail", normal=("Tails talk.",), n=4000, **also):
     who = pair(0, 2)
     who["bo"]["misreading"] = {"normal_for_me": list(normal), "leans": leans_listener or {}} if normal else {"leans": leans_listener or {}}
     who["ada"]["misreading"] = {"leans": leans_speaker or {}}
     dice = vdice.Dice(5, characters=who)
     roll = vdice.Roll(kind="signalling", who="ada", stat="rapport", natural=4, outcome="partway, or at a price")
-    return [vmis.choose(dice, roll, who, "ada", "bo", earlier) for _ in range(n)]
+    return [vmis.choose(dice, roll, who, "ada", "bo", earlier, **also) for _ in range(n)]
 
 
 @pytest.mark.parametrize("outcome, astray", [("works", False), ("critical success", False), ("critical failure", False),
@@ -38,6 +38,9 @@ def test_a_creature_leans_its_own_way_and_can_still_surprise():
 
 def test_only_what_can_happen_here_comes_up():
     assert not {"the_wrong_moment", "what_is_normal_for_me"} & {x["mechanic"] for x in drawn(earlier=None, normal=(), n=500)}
+    leans = {"effect_without_a_cause": 6}   # but nobody wonders whose answer it is when they have just reached out
+    assert "effect_without_a_cause" in {x["mechanic"] for x in drawn(leans, n=500)}
+    assert "effect_without_a_cause" not in {x["mechanic"] for x in drawn(leans, n=500, answered=True)}
 
 
 def test_being_sure_it_landed_follows_the_one_who_signalled():

@@ -316,9 +316,13 @@ clear = "The gesture carries cleanly across to {listener}'s senses, vivid and pl
 extra = "The gesture carries cleanly across to {listener}'s senses, and one small, lovely thing comes with it."
 mishap = "The gesture turns into a harmless, comic mishap of the body, clumsy or silly or sideways, and leaves everyone fine."
 body_first = "The gesture reaches {listener}'s skin before it reaches their understanding. In `first_instant`, give only the bare touch, flash, sound or stir at the very place it lands, too quick to tell what it is or whose. In `what_they_did`, give the whole gesture as it then comes clear."
-effect_without_a_cause = "Describe only the ripple, flicker, sound or touch that reaches {listener}'s body, at the place where it is met. Who or what sent it stays out of sight."
-details_without_the_whole = "Give {listener} two or three small, sharp, exact details, such as an angle, a colour, a small movement or a texture, and hold back the plain main thing {speaker} is doing."
-the_body_says_something_extra = "Along with the gesture, {speaker}'s body lets one more sign slip where {listener} can see it. {speaker} did not mean it and has not noticed."
+effect_without_a_cause = "Describe only the bare sensation landing on {listener}—the touch, ripple, warmth, chill, glint or sound—at the exact spot where it is met, with its firmness or lightness, pace and how long it lingers. Write it as if the place itself stirred on its own, leaving out every trace of a body, voice, shape or colour."
+details_without_the_whole = "In `the_plain_main_thing`, name {speaker}'s main act in a few bare words, for the story alone. In `what_they_did`, give {listener} only two or three crisp, exact side-details—an angle, a shade of colour, a surface feel, a faint scent or a brief pause—leaving what you named in `the_plain_main_thing` wholly outside {listener}'s notice."
+the_body_says_something_extra = "While the gesture goes out, another part, edge, colour or light of {speaker}'s body does one small, unmeant thing that pulls against it, where {listener} can see or feel it. In `what_slips_out`, give only that plain outward detail in one short sentence, leaving its meaning unspoken. In `what_they_did`, give the gesture alone, without repeating `what_slips_out`."
+what_is_normal_for_me = "{listener} goes through the world by this: *{normal}*. From {speaker}'s whole gesture, pick only the one outward piece—a motion, pause, colour, light, sound or closeness—that most touches on what {listener} watches for, and describe that piece plainly, leaving the rest of the gesture untold."
+# Two standing lines of the exchange prompt, left out when whoever made the gesture is to stay unknown: they would undo it.
+speaker_grounded = "- Keep every detail grounded in the speaker's real body and creature habits."
+speaker_recognisable = "Keep the speaker's body plainly recognisable."
 sure_it_landed = "Show only {speaker}'s plain outward posture and movement in answer, calm and matter-of-fact."
 
 [narrator_cast]
@@ -1013,7 +1017,7 @@ scene_readers_a_while = "- **{who}** was last on these pages {ago} evenings ago;
 scene_slot_new_to_readers = "- A reader has never met {who}. This is how {who} knows their own body: \"{text}\" In one to three sentences, let them come into view from outside, through {name}'s senses, by a small detail or two. Whatever {name} was at in the passage before, {name} is still at it when the sentences end."
 scene_slot_known_again = "- Readers have met this moment before, from another creature's side, and will know it again by this: {text} Let that one detail come through briefly, the way {name} caught it."
 scene_slot_activity = "- {who}: {text}"
-scene_slot_missed = "- {who} met only part of what {other} did here, and took it their own way. What {other} was really doing: {text} Show {other}'s small outward motion clearly enough for a reader to glimpse the real gesture, while {who}'s own reading stays untouched."
+scene_slot_missed = "- {who} took what {other} did here their own way. What {other} was really doing: {text} Show {other}'s small outward motion clearly enough for a reader to glimpse the real gesture, while {who}'s own reading stays untouched."
 scene_slot_passing = "- {who} felt this: {felt} It was {was} Let a reader glimpse the difference without making {who} understand it."
 scene_slot_movement = "- {who}: started at {from_place}, ended at {to_place} (headed toward: {intent})"
 scene_slot_new_to_readers_at = "- A reader has never met {who}. This is how {who} knows their own body: \"{text}\" In one to three sentences, let them come into view from outside, through {name}'s senses, by a small detail or two. Whatever {name} was at in the passage before, {name} is still at it when the sentences end. Just now {who} is at {spot}, and {name} catches sight or sense of them from where {name} already is."

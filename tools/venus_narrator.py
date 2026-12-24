@@ -419,18 +419,18 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
 
 
 
-def exchange_mediation_schema(first_instant: bool = False) -> dict:
-    """`first_instant` is asked for only when the listener's body is to answer before it knows."""
+def exchange_mediation_schema(first: str | None = None) -> dict:
+    """`first` is a box answered before the rest, for a gesture that goes astray (venus_misreading.ANSWERED_FIRST)."""
     return {
         "type": "object",
         "properties": {
-            **({"first_instant": {"type": "string"}} if first_instant else {}),
+            **({first: {"type": "string"}} if first else {}),
             "what_they_did": {"type": "string"},
             "how_it_landed": {"type": "string"},
             "triggers_holding": {"type": "boolean"},
             "holding_touched": {"type": ["string", "null"]},
         },
-        "required": [*(["first_instant"] if first_instant else []), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
+        "required": [*([first] if first else []), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
     }
 
 
@@ -2195,7 +2195,8 @@ def run_episode(
                 if beat_idx == rolled_beat:
                     comm_roll = dice.signal(speaker, listener, known_well=known_well, conditions=resident_state[speaker]["conditions"],
                                             what=f"non-verbal signal to {listener}")
-                    misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker))
+                    misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker),
+                                          answered=beat_idx > 1)
                     if misread:
                         misread["what_was_meant"] = speaker_action
                 sits = None   # how a gesture that came across sits with whoever took it in
@@ -2217,7 +2218,9 @@ def run_episode(
                     "relationship_summary": rel_summary,
                     "learned_ways": learned_ways,
                     "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}", speaker=vctx.display_name(resident_state[speaker]["name"]),
-                                                                listener=vctx.display_name(resident_state[listener]["name"])),
+                                                                listener=vctx.display_name(resident_state[listener]["name"]),
+                                                                normal=(misread or {}).get("normal_for_me", "").rstrip(".")),
+                    "sender_unknown": how == "effect_without_a_cause",
                     "speaker_action": speaker_action,
                     "speaker_rolls": own_rolls.get(speaker, []),
                     "place_view": {"call": "exchange", "here": {speaker: ex_place, listener: ex_place},
@@ -2227,13 +2230,19 @@ def run_episode(
                 med_res = caller(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
-                    exchange_mediation_schema(first_instant=how == "body_first"),
+                    exchange_mediation_schema(vmis.ANSWERED_FIRST.get(how)),
                 )
                 med = resting.fields(med_res["parsed"], "what_they_did")
                 if listener == "anglerfish":
                     med = vreach.withhold_topside(med, topside_cues)
 
                 mechanic = misread["mechanic"] if misread and beat_idx == rolled_beat else None
+                if mechanic == "the_body_says_something_extra" and _usable_text(med, "what_slips_out"):
+                    # The listener sees it with the rest. Whoever let it slip is never told; the record keeps it.
+                    misread["what_slipped_out"] = med["what_slips_out"].strip()
+                    med = {**med, "what_they_did": f"{med['what_they_did'].strip()} {misread['what_slipped_out']}"}
+                if mechanic == "details_without_the_whole" and _usable_text(med, "the_plain_main_thing"):
+                    misread["what_was_held_back"] = med["the_plain_main_thing"].strip()
                 what_happened = med["what_they_did"]
                 if mechanic == "the_wrong_moment":
                     med = {**med, "what_they_did": misread["given_instead"], "triggers_holding": False}

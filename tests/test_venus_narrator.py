@@ -80,7 +80,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         return roll
 
     monkeypatch.setattr(vnarr.vdice.Dice, "hold", hold_with_outcome)
-    monkeypatch.setattr(vnarr.vmis, "choose", lambda *args: None)   # this night's gestures all come across; misreading has its own tests
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda *args, **also: None)   # this night's gestures all come across; misreading has its own tests
     if holding_outcome == "held":  # every watcher engrossed: departure rolls reach the logs and transcript
         monkeypatch.setattr(vnarr, "_engrossed", lambda rules, mood, conditions: True)
     calls: list[str] = []

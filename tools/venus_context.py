@@ -2731,6 +2731,8 @@ def assemble_context(
             block_text["perspective"]["multinatural_clause"]
             if perspective_mode == "multinatural" else ""
         ),
+        **{"{%s}" % key: "" if (narrator_data or {}).get("sender_unknown") else block_text["misreading"][key] + end
+           for key, end in (("speaker_grounded", "\n"), ("speaker_recognisable", " "))},
     }
     gathers = bool(resident_id) and role in RESIDENT_ROLES and _gathers(characters.get(resident_id))
     own_wording: dict = (block_text.get("gathers") or {}) if gathers else {}
