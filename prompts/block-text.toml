@@ -876,6 +876,11 @@ intro = "How {speaker}'s own actions and steadiness turned out this round. Keep 
 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
+ending_intro = "Listen to the end of this story."
+ending_settings = "## This creature's telling\n{text}"
+ending_scene = "## Last scene\n{text}"
+ending_option = "## Ending {number}, {direction}\nEnd here: {text}\nWords left off after it: {tail}"
+retry_ending = "Please look again: {issues}\nAnswer for each choice; 0 leaves the ending where it is."
 omissions_intro = "Look at each passage that was left off the page."
 omissions_page = "The page:\n\n{page}"
 omissions_item = "Passage {number}, from {by}:\n{text}"

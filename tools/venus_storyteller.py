@@ -1653,6 +1653,34 @@ def _check_omissions(reply: dict, m: dict) -> list[str]:
     return [f"Passage {x['number']} needs one answer." for x in m["passages"] if numbers.count(x["number"]) != 1]
 
 
+ENDING_LOSSES = ("wondering", "view", "mood", "move", "introduction", "cause", "changed_image", "needed_later")
+
+
+def _show_ending(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("ending_intro"), t("ending_settings", text=m["settings"]), t("ending_scene", text=m["scene"]),
+        *(t("ending_option", number=x["number"], direction=x["direction"], text=x["text"], tail=x["tail"]) for x in m["options"])])
+
+
+def _shape_ending(m: dict) -> dict:
+    numbers = [x["number"] for x in m["options"]]
+    return _object(lands=YES_NO, options={"type": "array", "minItems": len(numbers), "maxItems": len(numbers),
+        "items": _object(number={"type": "integer", "enum": numbers}, **{k: YES_NO for k in ENDING_LOSSES})},
+        choice={"type": "integer", "enum": [0, *numbers]})
+
+
+def _check_ending(reply: dict, m: dict) -> list[str]:
+    given = [x["number"] for x in reply["options"]]
+    issues = [f"Ending {x['number']} needs one answer." for x in m["options"] if given.count(x["number"]) != 1]
+    if reply["choice"] not in [0, *(x["number"] for x in m["options"])]:
+        issues.append("Choose one of the endings shown, or leave it.")
+    if reply["lands"] == "yes" and reply["choice"] != 0:
+        issues.append("Leave the ending where it is when it already lands.")
+    chosen = next((x for x in reply["options"] if x["number"] == reply["choice"]), None)
+    if chosen and any(chosen[k] == "yes" for k in ENDING_LOSSES):
+        issues.append("That ending leaves something needed behind; choose another or leave it.")
+    return issues
+
+
 def _show_title(t: Callable, m: dict) -> str:
     return "\n\n".join([
         t("title_prompt"), t("title_story_heading"), m["story"],
@@ -1717,6 +1745,7 @@ CALLS = {
     "echoes": Call(_show_echoes, _shape_echoes, _check_echoes),
     "images": Call(_show_images, _shape_images, _check_images),
     "omissions": Call(_show_omissions, _shape_omissions, _check_omissions),
+    "ending": Call(_show_ending, _shape_ending, _check_ending),
     "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
@@ -2463,6 +2492,12 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
     if entry["issues"]:
         return []
     answers = {p["number"]: p for p in entry["replies"][-1]["pairs"]}
+    for pair in pairs:
+        answer = answers[pair["number"]]
+        if answer["same_image"] == "yes" and pair["earlier_index"] >= len(old):
+            page[pair["earlier_index"] - len(old)]["image_first"] = True
+        if answer["same_image"] == "yes" and answer["changed"] == "yes":
+            page[pair["later_index"]]["image_changed"] = True
     protected = {id(s["segments"][-1]) for s in scenes if s["segments"]}
     protected.update(id(page[p["earlier_index"] - len(old)]) for p in pairs if p["earlier_index"] >= len(old))
     # A later answer, outcome, or movement can depend on what came before it.
@@ -2705,6 +2740,67 @@ def _finish_part(calls: Calls, part: dict, settings: dict, polish: bool, install
                            part["items"], part["placed"], part["plan"], part["let_go"])
 
 
+def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
+    """Choose only among saved passages belonging to the last scene."""
+    if not part["scenes"] or not part["scenes"][-1]["segments"]:
+        return {"status": "no scene", "choice": "leave"}
+    scene = part["scenes"][-1]
+    segments = scene["segments"]
+    items, positions = part["items"], {x["id"]: i for i, x in enumerate(part["items"])}
+    present = {s.get("passage_id") for sc in part["scenes"] for s in sc["segments"]}
+    options, targets = [], {}
+    def add(direction, text, tail, target):
+        number = len(options) + 1
+        options.append({"number": number, "direction": direction, "text": text, "tail": tail})
+        targets[number] = (direction, target)
+    def protected(s):
+        return any(s.get(k) for k in ("must_keep", "has_outcome", "has_move", "image_changed", "image_first", "dependency", "holds_later")) or s.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")
+    if can_cut:
+        for i, segment in enumerate(segments[:-1]):
+            if segment.get("passage_id") not in positions or any(protected(s) for s in segments[i + 1:]):
+                continue
+            add("earlier", segment["text"], "\n\n".join(s["text"] for s in segments[i + 1:]), i)
+    last_id = segments[-1].get("passage_id")
+    if last_id in positions:
+        for mo in part["moments"]:
+            if not any(x["id"] == last_id for x in mo["items"]):
+                continue
+            for x in mo["items"]:
+                if positions[x["id"]] > positions[last_id] and x["id"] not in present and x["by"] == "self" and x["tense"] == scene["tense"] and _placeable(x):
+                    add("later", x["text"], "", x)
+            break
+    telling = part["teller"].character.get("storytelling") or {}
+    material = {"scene": _page(segments), "settings": json.dumps(telling, ensure_ascii=False), "options": options}
+    try:
+        entry = calls.ask("ending", "ending", part["teller"], material)
+    except Exception as exc:
+        calls.log.append({"name": "ending", "kind": "ending", "file": "ending", "replies": [], "issues": [str(exc)], "first_issues": []})
+        return {"status": "failed", "choice": "leave"}
+    if entry["issues"] or not entry["replies"]:
+        return {"status": "failed", "choice": "leave"}
+    reply = entry["replies"][-1]
+    if _check_ending(reply, material):
+        return {"status": "failed", "choice": "leave"}
+    number = reply["choice"]
+    if number == 0:
+        return {"status": "checked", "choice": "leave", "lands": reply["lands"]}
+    direction, target = targets[number]
+    removed = []
+    if direction == "earlier":
+        removed = [{"id": x.get("passage_id") or x.get("segment_id"), "text": x["text"]} for x in segments[target + 1:]]
+        del segments[target + 1:]
+    else:
+        x = target
+        segments.append({"kind": "quote", "text": x["text"], "passage_id": x["id"], "by": x["by"], "tense": x["tense"],
+                         "source_kind": x["kind"], "must_keep": x.get("must_keep", False), **({"about": _about(x)} if x.get("about") else {})})
+    page_ids = {s.get("passage_id") for sc in part["scenes"] for s in sc["segments"]}
+    part["placed"] = {x["id"] for x in items if x["id"] in page_ids}
+    part["shown"] = [x for x in items if x["id"] in part["placed"] | part["material"]]
+    part["tally"] = _tally([n for n in part["nights"].values() if n["episode"] in {x["episode"] for x in items}], items, part["placed"], part["plan"], part["let_go"])
+    selected = segments[-1].get("passage_id") or segments[-1].get("segment_id")
+    return {"status": "checked", "choice": direction, "lands": reply["lands"], "selected": selected, "removed": removed}
+
+
 # ============================================================================
 # Telling an installment
 # ============================================================================
@@ -2846,6 +2942,9 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         omission_record, left_out = _omissions(calls, parts, dice.seed)
         for part in parts:
             _finish_part(calls, part, settings, polish, installments, images_allowed=omission_record["status"] != "failed")
+        image_failed = any(e["kind"] == "images" and e["issues"] for e in calls.log)
+        can_cut = omission_record["status"] != "failed" and not image_failed and bool(settings["echo_pass"] and (calls.embedder or calls.dry_run))
+        ending_record = _ending(calls, parts[-1], can_cut=can_cut)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
         vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
@@ -2859,7 +2958,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
         "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
         "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending,
-        "image_changes": told["images"] + (closing["images"] if closing else []), "omissions": omission_record}
+        "image_changes": told["images"] + (closing["images"] if closing else []), "omissions": omission_record, "ending": ending_record}
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "left-out.md": left_out, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
@@ -3012,6 +3111,8 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "omissions":
         reply = {"passages": [{"number": p["number"], **{key: "no" for k in OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")},
                                 "in_voice": None} for p in m["passages"]]}
+    elif kind == "ending":
+        reply = {"lands": "yes", "options": [{"number": x["number"], **{k: "no" for k in ENDING_LOSSES}} for x in m["options"]], "choice": 0}
     elif kind == "polish":
         reply = {"snags": {k: "no" for k in POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":

@@ -1160,6 +1160,19 @@ blocks = [
   { id = "storyteller_record" },
 ]
 
+[blocks.storyteller_ending]
+kind = "file"
+source = "roles/storyteller-ending.md"
+visibility = ["storyteller"]
+description = "Storyteller: a second look at the ending"
+
+[contexts."storyteller.ending"]
+role = "storyteller"
+description = "Storyteller call: the last scene's ending"
+blocks = [
+  { id = "storyteller_ending" },
+]
+
 [blocks.storyteller_omissions]
 kind = "file"
 source = "roles/storyteller-omissions.md"

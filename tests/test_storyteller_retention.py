@@ -73,6 +73,69 @@ def test_failed_omission_check_prevents_the_later_image_pass(monkeypatch):
     assert part["images"] == [] and part["placed"] == {"a", "c"}
 
 
+def _ending_part():
+    first = {"id": "a", "episode": 1, "round": 1, "text": "I look.", "by": "self", "kind": "reading", "tense": "present"}
+    last = {**first, "id": "b", "text": "I wait."}
+    return {"teller": SimpleNamespace(character={"storytelling": {"for_joining": "A soft close."}}),
+            "items": [first, last], "moments": [{"items": [first, last]}], "placed": {"a", "b"}, "material": set(),
+            "shown": [first, last], "nights": {}, "plan": [], "let_go": {},
+            "scenes": [{"tense": "present", "segments": [
+                {"kind": "quote", "passage_id": x["id"], "text": x["text"], "source_kind": x["kind"], "by": "self"} for x in (first, last)]}]}
+
+
+class EndingCalls:
+    def __init__(self, choice=0, failed=False):
+        self.choice, self.failed, self.log, self.material = choice, failed, [], None
+    def ask(self, name, kind, teller, material):
+        self.material = material
+        checks = [{"number": o["number"], **{key: "no" for key in vs.ENDING_LOSSES}} for o in material["options"]]
+        return {"issues": ["broken"] if self.failed else [], "replies": [{"lands": "no", "options": checks, "choice": self.choice}]}
+
+
+def test_ending_can_stop_at_an_earlier_saved_passage():
+    part, calls = _ending_part(), EndingCalls(1)
+    result = vs._ending(calls, part)
+    assert calls.material["options"][0]["direction"] == "earlier"
+    assert "A soft close." in calls.material["settings"]
+    assert result["choice"] == "earlier" and part["placed"] == {"a"}
+    assert [s["text"] for s in part["scenes"][-1]["segments"]] == ["I look."]
+
+
+def test_ending_can_use_a_later_saved_passage_from_the_same_moment():
+    part, calls = _ending_part(), EndingCalls(1)
+    part["scenes"][-1]["segments"].pop()
+    result = vs._ending(calls, part)
+    assert calls.material["options"][0]["direction"] == "later"
+    assert result["choice"] == "later" and part["placed"] == {"a", "b"}
+    assert part["scenes"][-1]["segments"][-1]["text"] == "I wait."
+
+
+@pytest.mark.parametrize("flag", ["must_keep", "has_move", "has_outcome", "image_changed", "image_first", "dependency"])
+def test_ending_will_not_cut_a_protected_tail(flag):
+    part, calls = _ending_part(), EndingCalls()
+    part["scenes"][-1]["segments"][-1][flag] = True
+    assert vs._ending(calls, part)["choice"] == "leave"
+    assert not calls.material["options"] and len(part["scenes"][-1]["segments"]) == 2
+
+
+def test_a_failed_ending_call_leaves_the_page_unchanged():
+    part = _ending_part()
+    assert vs._ending(EndingCalls(1, failed=True), part)["status"] == "failed"
+    assert [s["text"] for s in part["scenes"][-1]["segments"]] == ["I look.", "I wait."]
+
+
+def test_changed_image_classification_is_saved_on_the_passage(tmp_path):
+    class Calls:
+        out, dry_run, embedder, log = tmp_path, True, None, []
+        def ask(self, name, kind, teller, material):
+            return {"issues": [], "replies": [{"pairs": [{"number": p["number"], "same_image": "yes", "changed": "yes", "holds_later": "no", "action": "leave", "find": "", "replace": ""} for p in material["pairs"]]}]}
+    scenes = [{"segments": [{"passage_id": "a", "text": "A speck.", "kind": "quote"},
+                             {"passage_id": "b", "text": "A bending speck.", "kind": "quote"}]}]
+    vs._images(Calls(), None, scenes, [], [], [], 0, "")
+    assert scenes[0]["segments"][0]["image_first"]
+    assert scenes[0]["segments"][1]["image_changed"]
+
+
 def test_each_saved_journal_piece_can_be_chosen_on_its_own():
     # The shape follows resident_episode_transcript journal replies in the pilot.
     saved = night()
