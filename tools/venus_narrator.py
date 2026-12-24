@@ -1233,13 +1233,23 @@ def run_episode(
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
                    happening_tags=()) -> vm.RetrievalResult:
-        q_text, q_tags = vm.turn_query(place=tu.on_map(place), others_here=others, texts=texts)
+        recall_settings = characters[res_id].get("recall") or {}
+        q_text, q_tags = vm.turn_query(place=tu.on_map(place), others_here=others,
+                                      texts=[*texts, *(recall_settings.get("prefer") or [])])
+        limits = vm.recall_limits(stored_memories, res_id, ecfg)
+        slots = recall_settings.get("slots")
+        if slots is not None:
+            limits["max_items"] = min(limits["max_items"], slots)
         result = vm.recall(
             stored_memories, resident_id=res_id, mode=mcfg["mode"], recent_count=mcfg["recent_count"],
             query_text=q_text, query_tags=[*q_tags, *happening_tags], embedder=embedder,
             min_score=ecfg["min_score"] if embedder else 0.25,
-            **vm.recall_limits(stored_memories, res_id, ecfg),
+            **limits,
         )
+        # Recent and combined recall may return more than max_items; the sheet caps
+        # the final set in every recall mode, before it reaches a resident.
+        if slots is not None:
+            result = replace(result, memories=result.memories[:slots])
         for memory in result.memories:
             record = memory.record
             if res_id not in (record.get("visible_to") or []):
