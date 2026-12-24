@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -152,7 +154,7 @@ def check(reply, pages, scene, ref):
             return page[-600:]
         return page[max(0, at - 200):min(len(page), at + len(quote) + 200)]
     for thing in reply["never_introduced"]:
-        faults.append({"field": "something never introduced", "issue": thing["answer"], "nearest_lines": nearby(thing["quote"])})
+        faults.append({"field": "something never introduced", "issue": thing["answer"], "nearest_lines": nearby(thing["quote"]), "source_quote": thing["quote"]})
     for field, value in reply.items():
         if field == "never_introduced":
             continue
@@ -162,19 +164,19 @@ def check(reply, pages, scene, ref):
             quotes.append({"field": field, "who": entry.get("who"), "quote": quote, "on_page": on_page})
             first_scene = field == "evening" and normal(pages) == normal(page)   # nothing came before it to be the same evening as
             if entry["how_sure"] == "i_am_lost" and not first_scene:
-                faults.append({"field": field, "issue": "Reader is lost", "nearest_lines": nearby(quote)})
+                faults.append({"field": field, "issue": "Reader is lost", "nearest_lines": nearby(quote), "source_quote": quote})
     place = reply["place"]
     expected = ref["places"]
     if place["how_sure"] not in ("left_open_on_purpose", "i_am_lost") and place["answer"].strip() and expected:
         if not any(name(p) in normal(place["answer"]) for p in expected):
             faults.append({"field": "place", "issue": "The reader did not name the place", "reader": place["answer"],
-                           "record": expected, "nearest_lines": nearby(place["quote"])})
+                           "record": expected, "nearest_lines": nearby(place["quote"]), "source_quote": place["quote"]})
     # A reader may add a description, or count the teller in; what matters is whether somebody was missed.
     companions, seen = reply["companions"], " ".join(reply["companions"]["answer"]).casefold()
     if companions["how_sure"] not in ("left_open_on_purpose", "i_am_lost"):
         if missed := [who for who in ref["companions"] if name(who) not in seen]:
             faults.append({"field": "companions", "issue": "The reader missed somebody who was there",
-                           "reader": companions["answer"], "record": missed, "nearest_lines": nearby(companions["quote"])})
+                           "reader": companions["answer"], "record": missed, "nearest_lines": nearby(companions["quote"]), "source_quote": companions["quote"]})
     return faults, quotes
 
 
@@ -224,7 +226,96 @@ def report(data):
     return "\n".join(lines) + "\n"
 
 
-def run(folder, out, caller):
+CATALOGUE = "reader-catalogue.json"
+
+
+def catalogue_path(folder):
+    """Keep all installments together; standalone stories share their parent."""
+    folder = Path(folder).resolve()
+    root = next((p for p in (folder, *folder.parents) if (p / "state" / "storyteller.json").is_file()), None)
+    if root is None:
+        root = folder.parent.parent if folder.parent.name == "episodes" else folder.parent
+    return root / CATALOGUE
+
+
+def prompt_version(role):
+    source = json.dumps({"role": role, "labels": vctx.load_block_text()["reader"], "schema": shape({})},
+                        ensure_ascii=False, sort_keys=True)
+    return "sha256:" + hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def _night_for(scene, quote):
+    if quote:
+        for segment in scene.get("segments", []):
+            if normal(quote) in normal(segment.get("text", "")):
+                match = re.match(r"ep(\d+)-", segment.get("passage_id") or "")
+                if match:
+                    return int(match[1])
+        if normal(quote) not in normal(teller._page(scene.get("segments", []))):
+            return None
+    episodes = set(scene.get("episodes") or []) | {ep for ep, _ in scene_rounds(scene)}
+    return next(iter(episodes)) if len(episodes) == 1 else None
+
+
+def catalogue_findings(story, data, folder, version):
+    scenes = (story.get("scenes") or []) + (story.get("coda_scenes") or [])
+    main_count = len(story.get("scenes") or [])
+    identity = hashlib.sha256(json.dumps(story, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    today = datetime.now(timezone.utc).date().isoformat()
+    found = []
+    for result, scene in zip(data["scenes"], scenes):
+        creature = story.get("pov_resident") if result["number"] <= main_count else (story.get("coda") or {}).get("resident")
+        def add(kind, field, finding, quote, passage, spotted):
+            nights = sorted(set(scene.get("episodes") or []) | {ep for ep, _ in scene_rounds(scene)})
+            found.append({"story": str(folder), "story_fingerprint": identity, "scene": result["number"], "kind": kind,
+                          "field": field, "finding": finding, "passage": passage, "quote": quote,
+                          "creature": creature, "night": _night_for(scene, quote), "night_candidates": nights, "date": today,
+                          "prompt_version": version, "who_spotted_it": spotted, "what_fixed_it": ""})
+        for fault in result["faults"]:
+            field, issue, quote = fault["field"], fault["issue"], fault.get("source_quote", "")
+            kind = "never introduced" if field == "something never introduced" else f"{field}: " + ("reader lost" if issue == "Reader is lost" else "differs from saved record")
+            add(kind, field, issue, quote, fault["nearest_lines"], "saved record comparison" if "record" in fault else "reader")
+        for quote in result["quotations"]:
+            if not quote["on_page"]:
+                add(f"{quote['field']}: quotation not found", quote["field"], "Quotation not found on the pages",
+                    quote["quote"], teller._page(scene["segments"]), "quotation check")
+        for field, value in result["reader"].items():
+            for item in value if isinstance(value, list) else [value]:
+                if item.get("how_sure") == "left_open_on_purpose":
+                    answer_ = item.get("answer")
+                    add(f"{field}: left open", field, answer_, item.get("quote", ""), teller._page(scene["segments"]), "reader")
+    return found
+
+
+def update_catalogue(path, findings):
+    path = Path(path)
+    catalog = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"findings": []}
+    existing = {x["id"]: x for x in catalog["findings"]}
+    occurrences = {}
+    for finding in findings:
+        key = [finding[k] for k in ("story_fingerprint", "scene", "kind", "field", "finding", "quote", "passage", "creature", "night", "prompt_version", "who_spotted_it")]
+        base = json.dumps(key, sort_keys=True, ensure_ascii=False)
+        occurrences[base] = occurrences.get(base, 0) + 1
+        id_ = hashlib.sha256(f"{base}\n{occurrences[base]}".encode("utf-8")).hexdigest()
+        if id_ in existing:
+            entry = existing[id_]
+            entry["last_seen"] = finding["date"]
+            entry["sightings"] = entry.get("sightings", 1) + 1
+        else:
+            entry = {"id": id_, **finding, "last_seen": finding["date"], "sightings": 1}
+            catalog["findings"].append(entry)
+            existing[id_] = entry
+    counts, sightings = {}, {}
+    for entry in catalog["findings"]:
+        kind = entry["kind"]
+        counts[kind] = counts.get(kind, 0) + 1
+        sightings[kind] = sightings.get(kind, 0) + entry.get("sightings", 1)
+    catalog["counts"], catalog["sightings"] = counts, sightings
+    teller.vchron._write_json(path, catalog)
+    return catalog
+
+
+def run(folder, out, caller, *, dry_run=False):
     story = json.loads((folder / "story.json").read_text(encoding="utf-8"))
     main_scenes, coda_scenes = story.get("scenes", []), story.get("coda_scenes", [])
     scenes = main_scenes + coda_scenes
@@ -255,6 +346,8 @@ def run(folder, out, caller):
         data["scenes"].append({"number": i + 1, "pages": pages, "reader": reply, "record": ref, "faults": faults, "quotations": quotes})
     (out / "reader.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "reader.md").write_text(report(data), encoding="utf-8")
+    if not (dry_run or caller is stand_in or story.get("dry_run")):
+        update_catalogue(catalogue_path(folder), catalogue_findings(story, data, folder, prompt_version(role)))
     return data
 
 
@@ -268,7 +361,7 @@ def main():
     out = (args.out or args.story_folder / "reader").resolve()
     def caller(call, messages, schema, temperature):
         return currents.call_ollama(teller.MODEL, messages, teller.NUM_CTX, temperature, False, host=args.host, schema=schema)
-    run(args.story_folder.resolve(), out, stand_in if args.dry_run else caller)
+    run(args.story_folder.resolve(), out, stand_in if args.dry_run else caller, dry_run=args.dry_run)
     print(f"Reader's notes: {out / 'reader.md'}")
 
 
