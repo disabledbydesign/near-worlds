@@ -1159,3 +1159,14 @@ description = "Storyteller call: how each happening appeared, and a summary, for
 blocks = [
   { id = "storyteller_record" },
 ]
+
+[blocks.storyteller_paragraphs_revisit]
+kind = "file"
+source = "roles/storyteller-paragraphs-revisit.md"
+visibility = ["storyteller"]
+description = "Another look at a long paragraph"
+
+[contexts."storyteller.paragraphs_revisit"]
+role = "storyteller"
+description = "Look for a turn within one paragraph"
+blocks = [{ id = "storyteller_paragraphs_revisit" }]

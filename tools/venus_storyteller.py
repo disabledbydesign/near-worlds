@@ -1623,6 +1623,7 @@ CALLS = {
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
     "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
     "paragraphs": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
+    "paragraphs_revisit": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "echoes": Call(_show_echoes, _shape_echoes, _check_echoes),
     "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
@@ -2183,34 +2184,41 @@ def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> N
         if len(parts) < 2:
             continue
         entry = calls.ask(f"paragraphs-scene-{n}{tag}", "paragraphs", teller, {"lean": lean, "passages": [x["text"] for x in parts]})
-        turns = {x["passage"]: x["opens_with"] for x in entry["replies"][-1]["joins"]} if not entry["issues"] else {}
+        if entry["issues"]:
+            continue
+        turns = {x["passage"]: x["opens_with"] for x in entry["replies"][-1]["joins"]}
         for i, x in enumerate(parts[1:], 2):
             before = parts[i - 2]
             alone = x.get("must_keep") or before.get("must_keep") or before.get("opens_with") == "lands_alone"
             turn = turns.get(i, "attention_moves")
             x["opens_with"] = "attention_moves" if alone and turn == "runs_on" else turn
-        _breathe(parts)
+        _breathe(calls, teller, parts, n, tag)
 
 
-FULL = 180   # words: past this a paragraph is hard to hold in the head, even one that likes to wander
+FULL = 180  # a second look, not a place to cut
 
 
-def _breathe(parts: list[dict]) -> None:
-    """A later round starts its own paragraph (a mood may have turned between them), and one grown past `FULL` breaks
-    where the teller last took something new in, or else right here."""
-    start, spoken = 0, None
-    words = lambda xs: sum(len(x["text"].split()) for x in xs)
-    for i, x in enumerate(parts):
-        beat = re.match(r"ep\d+-r\d+", x.get("passage_id") or "")
-        if beat and spoken and beat[0] != spoken and x.get("opens_with") == "runs_on":
-            x["opens_with"] = "attention_moves"
-        spoken = beat[0] if beat else spoken
-        if x.get("opens_with") != "runs_on":
-            start = i
-        elif words(parts[start:i + 1]) > FULL:
-            fresh = [j for j in range(start + 1, i + 1) if parts[j].get("source_kind") == "reading" and words(parts[start:j]) >= 40]
-            start = fresh[-1] if fresh else i
-            parts[start]["opens_with"] = "attention_moves"
+def _breathe(calls: Calls, teller: Teller, parts: list[dict], scene: int, tag: str) -> None:
+    """Look again at long paragraphs without breaking one merely for its length."""
+    starts = [i for i, x in enumerate(parts) if i == 0 or x.get("opens_with") != "runs_on"] + [len(parts)]
+    for number, (start, end) in enumerate(zip(starts, starts[1:]), 1):
+        paragraph = parts[start:end]
+        if len(paragraph) < 2 or sum(len(x["text"].split()) for x in paragraph) <= FULL:
+            continue
+        passages, last_round = [], None
+        for x in paragraph:
+            beat = re.match(r"ep\d+-r\d+", x.get("passage_id") or "")
+            later = beat and last_round and beat[0] != last_round
+            passages.append(("A little later.\n" if later else "") + x["text"])
+            if beat:
+                last_round = beat[0]
+        entry = calls.ask(f"paragraphs-revisit-scene-{scene}-{number}{tag}", "paragraphs_revisit", teller,
+                          {"lean": None, "passages": passages})
+        if entry["issues"]:
+            continue
+        for answer in entry["replies"][-1]["joins"]:
+            if answer["opens_with"] != "runs_on":
+                paragraph[answer["passage"] - 1]["opens_with"] = answer["opens_with"]
 
 
 def _pages(scenes: list[dict]) -> str:
@@ -2619,7 +2627,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "fit_lines":
         reply = {"lines": [{"line": x["line"], "needs_mending": "yes" if x["marked"] is True else "no",
                             "mended": f"(stand-in mend) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
-    elif kind == "paragraphs":   # joins every second one
+    elif kind in ("paragraphs", "paragraphs_revisit"):   # joins every second one
         reply = {"joins": [{"passage": n, "opens_with": "attention_moves" if n % 2 else "runs_on"} for n in range(2, len(m["passages"]) + 1)]}
     elif kind == "echoes":
         reply = {"groups": [{"group": g["group"], "what_it_is": "names_a_thing", "strongest": [], "loses_its_sense": []} for g in m["groups"]]}

@@ -1296,7 +1296,7 @@ def test_paragraphs_join_passages_and_change_no_words():
     assert vs._page(scene["segments"]) == "A bell. It rings on. Is it for me?\n\nThe signal.\n\nReeds nod.\n\nHush."
     Asked.issues = ["broken"]
     vs._paragraphs(Asked(), Teller(), [scene], "")
-    assert vs._page(scene["segments"]).split("\n\n") == texts
+    assert vs._page(scene["segments"]) == "A bell. It rings on. Is it for me?\n\nThe signal.\n\nReeds nod.\n\nHush."
     verse = [{"text": "a rim\na lift"}, {"text": "a settling", "opens_with": "runs_on"}]
     assert vs._page(verse) == "a rim\na lift\na settling"
 
@@ -1328,3 +1328,25 @@ def test_a_wondering_stays_with_what_raised_it_unless_the_arranger_lets_it_go():
     scene = {"tense": "present", "shape": "full_scene", "placed_ids": ["saw", "idle"], "fold_in_ids": []}
     assert list(vs._shape_arrange(shown)["properties"]) == ["wonderings_let_go", "scenes"]
     assert any("let go" in x for x in vs._check_arrange({"wonderings_let_go": [{"id": "idle", "why": "w"}], "scenes": [scene]}, shown))
+
+
+def test_long_paragraph_gets_another_look_without_forced_breaks():
+    parts = [{"text": "word " * 100, "passage_id": "ep1-r1-a"},
+             {"text": "word " * 100, "passage_id": "ep1-r2-b", "opens_with": "runs_on"}]
+
+    class Asked:
+        def __init__(self, turn, failed=False):
+            self.turn, self.failed = turn, failed
+
+        def ask(self, name, kind, teller, material):
+            assert kind == "paragraphs_revisit"
+            assert material["passages"][1].startswith("A little later.")
+            return {"issues": ["failed"] if self.failed else [],
+                    "replies": [{"joins": [{"passage": 2, "opens_with": self.turn}]}]}
+
+    vs._breathe(Asked("runs_on"), None, parts, 1, "")
+    assert parts[1]["opens_with"] == "runs_on"
+    vs._breathe(Asked("attention_moves", failed=True), None, parts, 1, "")
+    assert parts[1]["opens_with"] == "runs_on"
+    vs._breathe(Asked("attention_moves"), None, parts, 1, "")
+    assert parts[1]["opens_with"] == "attention_moves"

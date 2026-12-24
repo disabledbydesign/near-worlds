@@ -1075,6 +1075,7 @@ echoes_user_intro = "Read each numbered group in page order, then say whether th
 echoes_group = "### {number}. \"{image}\""
 echoes_first = "**Where a reader first meets it:** {text}"
 echoes_later = "`{passage_id}`\n- As it stands: {text}\n- Without it: {without}"
+retry_paragraphs_revisit = "Please give one answer for each passage after the first. {issues}"
 retry_paragraphs = "A few entries in your last paragraph breaks did not line up cleanly:\n{issues}\nReturn one entry in `joins` for every passage after the first (`### Passage 2` onward) in order, with no passage skipped or repeated—using each exact passage number from `### Passage ...` and one of the allowed `opens_with` keys (`\"runs_on\"` whenever the same breath carries on). Return the full JSON again."
 retry_echoes = "Some groups did not line up with the ones above:\n{issues}\nReturn one entry in `groups` for every numbered group, in order, with none skipped or repeated, using only the backticked IDs listed under each group for `strongest` and `loses_its_sense` (or `[]`). Return the full JSON again."
 retry_title = "Your titles did not fit the cover-page rules:\n{issues}\nReturn two different quiet titles, each 2 to 5 concrete words drawn from `## {name}'s finished story`, distinct from `## Recent titles`, with no dates or clock times. Return the full JSON again."
