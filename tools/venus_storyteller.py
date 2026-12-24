@@ -38,6 +38,7 @@ import venus_context as vctx  # noqa: E402
 import venus_currents as vcurrents  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
+import venus_voice as vvoice  # noqa: E402
 
 STATE_FILE = "storyteller.json"
 STATE_BEFORE = "state-before.json"   # beside each installment: the state as it was before that installment
@@ -303,9 +304,9 @@ class _Night:
         item = {"id": id_, "episode": self.n, "round": None if kind == "journal" else self.round or None, "by": by, "kind": kind, "text": text, "tense": tense,
                 "answers": f"ep{self.n}-{answers}" if answers else None, "place": self.place(after=after),
                 "happening_id": happening_id, "exchange_id": f"ep{self.n}-{exchange}" if exchange else None, **more}
+        item["nearby"] = self.nearby(more)
         if by == "narrator":
             item["mentions_storyteller"] = mentions_storyteller(text, self.name)
-            item["nearby"] = self.nearby(more)
         self.out["items"].append(item)
 
     def nearby(self, more: dict) -> list[str] | None:
@@ -315,12 +316,15 @@ class _Night:
         rounds, at = self.record.get("rounds") or [], max(self.round - 1, 0)
 
         def stood(rid: str) -> str | None:
-            if at == 0 or at > len(rounds):
-                return self.record["residents"][rid].get("opening_resolved_place")
-            return next((o.get("new_place") for o in (rounds[at - 1].get("resolved") or {}).get("outcomes") or []
-                         if o.get("resident") == rid), None)
+            place = self.record["residents"][rid].get("opening_resolved_place")
+            for rd in rounds[:at]:
+                place = next((o.get("new_place") for o in (rd.get("resolved") or {}).get("outcomes") or []
+                              if o.get("resident") == rid and o.get("new_place")), place)
+            return place
 
         here = stood(self.resident)
+        if not here:
+            return None
         company = {rid for rid in self.record["residents"] if here and stood(rid) == here}
         return sorted((company | {more.get("who"), more.get("toward")}) - {self.resident, None})
 
@@ -404,7 +408,7 @@ class _Night:
                 self.out["background"].append({"turn_id": base, "field": f"own_boxes.{box['key']}", "value": box["text"]})
                 continue
             whole = bool(reply.get("gathering")) and not box.get("part")
-            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], **({"part": box["part"]} if box.get("part") else {}),
+            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], own_box=box["key"], **({"part": box["part"]} if box.get("part") else {}),
                      **({"gathering": reply["gathering"], "must_keep": True} if whole else {}))
 
     @staticmethod
@@ -536,7 +540,7 @@ class _Night:
                                       "intent": intent or "—", "text": "", "moved": bool(old and new and old != new)})
                 for ex in rd.get("exchanges") or []:
                     for beat in ex.get("beats") or []:
-                        if (miss := beat.get("misread")) and self.resident in (miss["speaker"], miss["listener"]):
+                        if (miss := beat.get("misread")) and self.resident == miss["listener"]:
                             facts.append({"label": "scene_slot_missed", "who": self.out["names"].get(miss["listener"], miss["listener"]),
                                           "other": self.out["names"].get(miss["speaker"], miss["speaker"]), "text": miss["what_was_meant"]})
                 for x in self.out["items"]:
@@ -1045,13 +1049,17 @@ def _check_choose(reply: dict, m: dict) -> list[str]:
 # ---- arrange ----
 def _show_arrange(t: Callable, m: dict) -> str:
     out = [t("arrange_user_intro")]
+    if m.get("for_arranging"):
+        out.append(t("arrange_sheet", instruction=m["for_arranging"]))
+    if m.get("journal_ending"):
+        out.append(t(f"arrange_journal_{m['journal_ending']}"))
     for mo in m["moments"]:
         lines = [t("arrange_moment_heading", **{k: mo[k] for k in ("moment", "episode", "part", "place")})]
         if mo["met"] == "same":
             lines.append(t("arrange_readers_met_same"))
         elif mo["met"]:
             lines.append(t("arrange_readers_met_differ", passage_ids=", ".join(f"`{i}`" for i in mo["differs_in"])))
-        out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"]) for x in mo["items"])]))
+        out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"], kind=x.get("kind", ""), part=x.get("part", "")) for x in mo["items"])]))
     return "\n\n".join(out)
 
 
@@ -1074,7 +1082,7 @@ def _check_arrange(reply: dict, m: dict) -> list[str]:
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is used more than once.")
             seen.add(i)
         for i in scene["placed_ids"]:
-            if by_id[i]["tense"] != scene["tense"]:
+            if by_id[i]["tense"] != scene["tense"] and not (m.get("journal_ending") == "woven" and by_id[i].get("journal")):
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is in the {by_id[i]['tense']} tense, but scene {n} is in the {scene['tense']}.")
             if at[i] < last:
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) comes earlier in the evenings than the passage placed before it.")
@@ -1168,6 +1176,21 @@ def _show_scene(intro: str) -> Callable:
         if m["previous"]:
             out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
         out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"])]
+        if "orientation" in m:
+            out.append(t("scene_orientation", **m["orientation"]))
+        if m.get("joining"):
+            out.append(t("scene_joining", guidance=m["joining"]))
+        if m.get("paragraphs"):
+            out.append(t("scene_paragraphs", guidance=m["paragraphs"]))
+        if m.get("voice"):
+            out.append(t("scene_voice", voice=m["voice"]))
+        card = m.get("voice_card") or {}
+        if card.get("habit"):
+            out.append(t("scene_voice_habit", habit=card["habit"]))
+        if "comparisons" in card:
+            out.append(t("scene_voice_comparisons", sources=", ".join(card["comparisons"])) if card["comparisons"] else t("scene_voice_plainly"))
+        if m.get("misreadings"):
+            out.append("\n".join([t("scene_misreadings_heading"), *[t("scene_slot_missed", **fact) for fact in m["misreadings"]]]))
         if m["sky"]:
             out.append(t("scene_sky_line", phase=m["sky"][0], sky_line=m["sky"][1]))
         out.append(t("scene_body_heading"))
@@ -1178,8 +1201,9 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
-                facts = [x for x in stretch["material"] if x["label"] in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")]
-                prose = [x for x in stretch["material"] if x not in facts]
+                facts = [x for x in stretch["material"] if x["label"] in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")
+                         and not (x["label"] == "scene_slot_missed" and {k: v for k, v in x.items() if k != "label"} in m.get("misreadings", []))]
+                prose = [x for x in stretch["material"] if x["label"] not in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")]
                 render = lambda rows: [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in rows]
                 told = (["\n".join([t("scene_slot_material_heading"), *render(prose)])] if prose else []) + (["\n".join([t("scene_slot_facts_heading"), *render(facts)])] if facts else [])
                 # What happened leads, so the sky stays background; between two nights the sky marks where the new one starts.
@@ -1340,10 +1364,18 @@ class Teller:
     worldbuilding: Path
     story: Path
 
+    @property
+    def character(self) -> dict:
+        path = self.worldbuilding / "characters" / f"{self.resident}.toml"
+        return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
-def _labels(name: str, override: Path | None = None) -> Callable:
+
+def _labels(name: str, override: Path | None = None, *, gathers: bool = False) -> Callable:
     """Fills a [storyteller] line of block-text.toml, or of `override` where that file has it."""
-    text = vctx.load_block_text()["storyteller"]
+    all_text = vctx.load_block_text()
+    text = all_text["storyteller"]
+    if gathers:
+        text = {**text, **all_text.get("gathers", {}).get("storyteller", {})}
     if override:
         text = {**text, **tomllib.loads(override.read_text(encoding="utf-8"))["storyteller"]}
     ctx = {"block_text": {"storyteller": text}, "block_text_used": set()}
@@ -1399,20 +1431,25 @@ class Calls:
     def ask(self, name: str, kind: str, teller: Teller, material: dict) -> dict[str, Any]:
         """`name` names the files. Returns `replies` (those of the right shape, the latest last) and the `issues`
         left in the latest; none means it can be used whole."""
-        call, t = CALLS[kind], _labels(teller.name)
+        character = tomllib.loads((teller.worldbuilding / "characters" / f"{teller.resident}.toml").read_text(encoding="utf-8"))
+        gathers = (character.get("self") or {}).get("where_the_i_lives") == vctx.venus_sheets.GATHERS
+        call, t = CALLS[kind], _labels(teller.name, gathers=gathers)
         prompt = vctx.assemble_context(f"storyteller.{kind}", resident_id=teller.resident, perspective_mode=teller.mode,
                                        worldbuilding=teller.worldbuilding, story_dir=teller.story, scene_places=material.get("places"))
         blocks = [{"id": b.block_id, "file": Path(b.source).name if b.kind == "file" else None, "text": b.text, "from": "prompts/"}
                   for b in prompt.blocks]
         if self.prompts:
             blocks = _reworded(blocks, teller.name, self.prompts)
+        if kind == "arrange" and material.get("journal_ending") == "woven":
+            replacement = _labels(teller.name)("arrange_woven_role")
+            blocks = [{**b, "text": replacement, "from": "prompts/block-text.toml"} if b["file"] == "storyteller-arrange.md" else b for b in blocks]
         schema, first = call.shape(material), _messages(blocks, call.show(t, material))
         base = self.out / f"{len(self.log) + 1:02d}-{name}"
         entry = {"name": name, "kind": kind, "file": base.name, "replies": [], "issues": [], "first_issues": []}
         self.log.append(entry)
         vchron._write_json(base.with_name(base.name + "-schema.json"), schema)
         vchron._write_json(base.with_name(base.name + "-material.json"), {
-            "kind": kind, "name": teller.name, "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
+            "kind": kind, "name": teller.name, "gathers": gathers, "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
         messages, raw = first, []
         saved = self.saved.get(self._key(first, schema))
         before = _read_json(saved) if saved and saved.exists() else []
@@ -1482,10 +1519,10 @@ def _compare(calls: Calls, teller: Teller, told: list[dict], shared: list[dict],
 def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, dict], older: list[dict], opened: bool) -> dict:
     def line(x: dict) -> dict:
         if x["by"] == "self":
-            label = {"lingers": "choose_lingers_line", "impression": "choose_impression_line", "signal": "choose_signal_line"}.get(x.get("journal_part")) or ("choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_about_line" if x.get("about") else "choose_own_words_line")
+            label = ("choose_gathering_line" if x.get("gathering") else "choose_own_part_line" if x.get("own_box") and x.get("part") else "choose_own_box_line" if x.get("own_box") else {"wondering": "choose_wondered_line", "thought": "choose_thought_line"}.get(x["kind"])) or {"lingers": "choose_lingers_line", "impression": "choose_impression_line", "signal": "choose_signal_line"}.get(x.get("journal_part")) or ("choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_about_line" if x.get("about") else "choose_own_words_line")
         else:
             label = CHOOSE_LINES.get(x["kind"], "choose_reached_senses_line")
-        return {"label": label, "text": x["text"].strip(), "companion": _about(x) or nights[x["episode"]]["names"].get(x.get("who"), "")}
+        return {"label": label, "text": x["text"].strip(), "companion": _about(x) or nights[x["episode"]]["names"].get(x.get("who"), ""), "kind": x["kind"], "part": x.get("part", "")}
 
     def index(night: dict) -> dict:
         places = [p for x in night["items"] if (p := x["place"])]
@@ -1555,16 +1592,19 @@ def _with_every_moment(reply: dict, m: dict) -> dict:
     return {**reply, "scenes": sorted(scenes, key=lambda s: min((at[i] for i in s["placed_ids"] or s["fold_in_ids"]), default=-1))}
 
 
-def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str) -> list[dict]:
+def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
+            special = ("arrange_gathering_line" if x.get("gathering") else "arrange_own_part_line" if x.get("own_box") and x.get("part") else "arrange_own_box_line" if x.get("own_box") else {"wondering": "arrange_wondered_line", "thought": "arrange_thought_line"}.get(x["kind"]))
+            if special:
+                return special
             return {"lingers": "arrange_lingers_line", "impression": "arrange_impression_line", "signal": "arrange_signal_line"}.get(x.get("journal_part")) or ("arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}" + ("_about" if x.get("about") else ""))
         return "arrange_narrator_placeable" if _placeable(x) else "arrange_narrator_fold_only"
 
-    material = {"most_scenes": most_scenes, "moments": [
+    material = {"most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
-         "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x), "must_keep": x.get("must_keep", False)}
+         "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x), "kind": x["kind"], "journal": x["kind"] == "journal", "part": x.get("part", ""), "must_keep": x.get("must_keep", False)}
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     entry = calls.ask(f"arrange{tag}", "arrange", teller, material)
     reply = _with_every_moment(entry["replies"][-1], material) if entry["issues"] and entry["replies"] and most_scenes > 1 else None
@@ -1574,16 +1614,16 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
     return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
 
 
-def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str) -> list[dict]:
+def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None) -> list[dict]:
     """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
     scenes and the rest were lost. A night is asked for up to two scenes in the moment and one looking back, with room for one for every kept
     moment, since each often gets its own; a coda has one."""
     if coda:
-        return _arrange(calls, teller, kept, met, 1, tag)
+        return _arrange(calls, teller, kept, met, 1, tag, journal_ending)
     nights: dict[int, list[dict]] = {}
     for mo in kept:
         nights.setdefault(mo["episode"], []).append(mo)
-    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}")]
+    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending)]
 
 
 def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: list[dict], told_already_by: Iterable[str], tag: str) -> list[dict]:
@@ -1718,12 +1758,14 @@ def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens
 
 
 def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
-           mended: dict[str, str], coda: bool) -> list[dict]:
+           mended: dict[str, str], coda: bool, dice: vdice.Dice | None = None) -> list[dict]:
     """The scenes as segments: placed passages, and the prose written for each open slot."""
     by_id, order, out = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}, []
     # A night whose own opening is on the page has its hour and sky in the resident's words. Given the record as well,
     # the connecting text listed it again.
     opened = {by_id[i]["episode"] for scene in scenes for i in scene["placed"] if by_id[i]["kind"] == "opening"}
+    dice = dice or vdice.Dice()
+    character, used = teller.character, {}
     for n, (scene, slots) in enumerate(zip(scenes, plan), 1):
         on_page = [by_id[i] for i in scene["placed"]]
         shown = on_page or slots[0]["items"]
@@ -1751,7 +1793,29 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         # Only the passages on either side of a slot: with the rest of the scene in view, a slot went on and copied it.
         starts = "slot" in parts[0] or len(parts) > 1 and "slot" in parts[1]
         parts = [x for i, x in enumerate(parts) if any("slot" in y for y in parts[max(i - 1, 0):i + 2])]
+        episode = shown[0]["episode"]
+        previous_episode = out[-1]["episodes"][-1] if out else None
+        elapsed = ("first scene; no earlier scene" if previous_episode is None else
+                   "the same evening; exact time elapsed was not saved" if episode == previous_episode else
+                   f"{episode - previous_episode} evening(s) later; exact time elapsed was not saved")
+        company_ids = {rid for x in shown for rid in (x.get("nearby") or [])}
+        names = nights[episode].get("names") or {}
+        known_company = any(x.get("nearby") is not None for x in shown)
+        company = ", ".join(sorted(names.get(rid, rid) for rid in company_ids)) or ("none recorded here" if known_company else "not saved")
+        voice_settings = character.get("voice") or {}
+        # Only the cues for joining prose: no attitude or body roll belongs to this call.
+        card = vvoice.roll_card(dice, teller.resident, {"voice": {k: voice_settings[k] for k in ("habits", "comparison_sources", "comparison_odds") if k in voice_settings}}, used)
+        telling = character.get("storytelling") or {}
+        misreadings = []
+        for item in [*shown, *(x for s in slots for x in [*s["items"], *s["around"]])]:
+            for fact in item.get("facts", []):
+                plain = {k: v for k, v in fact.items() if k != "label"}
+                if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
+                    misreadings.append(plain)
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
+                    "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "not saved", "company": company},
+                    "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
+                    "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         segments = splice(items, scene["placed"], slots, texts)
@@ -1764,7 +1828,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         night = nights[shown[0]["episode"]]
         company = {r for x in shown for r in (x.get("who"), x.get("toward"))} - {None, teller.resident}
         out.append({"episodes": sorted({x["episode"] for x in shown}), "places": places, "tense": scene["tense"], "shape": scene["shape"],
-                    **night["sky"], "mood": night["mood"], "companions": sorted(company), "segments": segments})
+                    **night["sky"], "mood": night["mood"], "companions": sorted(company), "voice_card": card, "segments": segments})
     return out
 
 
@@ -1824,7 +1888,7 @@ def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[l
                 if fact.get("label") == "scene_slot_movement":
                     supplied.add((fact.get("who"), fact.get("from_place"), fact.get("to_place")))
     return {
-        "wondering": {"available": len(views), "kept": None, "given_to_chooser": len(views)},
+        "wondering": {**quoted(lambda x: x["kind"] == "wondering"), "given_to_chooser": len(views)},
         "impressions": quoted(lambda x: x.get("journal_part") == "impression"),
         "moves": {"available": len(facts), "kept": None, "given_to_gap_writer": sum((who, old, new) in supplied for _, _, who, old, new in facts)},
         "live_passages": quoted(lambda x: x["by"] == "self" and x["kind"] != "journal"),
@@ -1833,7 +1897,7 @@ def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[l
 
 
 def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
-              settings: dict, polish: bool, coda: bool) -> dict[str, Any]:
+              settings: dict, polish: bool, coda: bool, dice: vdice.Dice | None = None, journal_ending: str | None = None) -> dict[str, Any]:
     """One resident's pages, from the nights to the finished scenes. A coda is one scene, told the same way."""
     tag, told = "-coda" if coda else "", moments(nights)
     met, review = _compare(calls, teller, told, *told_before, tag)
@@ -1842,14 +1906,14 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
-    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag)
+    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
-    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda)
+    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice)
     if polish:
         _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
     for x in (x for x in items if x.get("must_keep")):
@@ -1927,7 +1991,7 @@ def _whose_turn(story: Path, through: int, state: dict, settings: dict, resident
 
 
 def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict, caller: Callable, *, resident: str | None = None,
-         polish: bool = True, prompts: Path | None = None, reuse: Path | None = None, dry_run: bool = False) -> tuple[Path | None, dict | None]:
+         polish: bool = True, prompts: Path | None = None, reuse: Path | None = None, dry_run: bool = False, seed: int | None = None) -> tuple[Path | None, dict | None]:
     """Tell the installment that falls after night `through`. Returns the folder of its calls and its record;
     the record is None when the story had to stop, and both are None when it is nobody's turn.
 
@@ -1946,6 +2010,8 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         raise ValueError(f"{out} already holds an installment told after night {latest}")
     redo = latest == through
     if redo:
+        if seed is None:
+            seed = state["installments"][-1].get("seed")
         state = state_before_latest(out, settings)
     turn = _whose_turn(story, through, state, settings, resident)
     if turn is None:
@@ -1955,13 +2021,18 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         return [timeline(n) for n in load_nights(story, rid, runs, through)]
 
     rid, coda, installments = turn["pov_resident"], turn["coda"], state["installments"]
+    dice = vdice.Dice(seed)
+    sheet = _world_of(story) / "characters" / f"{rid}.toml"
+    character = tomllib.loads(sheet.read_text(encoding="utf-8")) if sheet.exists() else {}
+    odds = (character.get("storytelling") or {}).get("journal_ending")
+    journal_ending = dice._pick("journal ending", rid, odds) if odds else None
     names = {i["installment"]: i["pov_name"] for i in installments}
     shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
     others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
     folder = _new_folder(out, f"night-{through:03d}-{rid}")
     calls = Calls(caller, folder, prompts, reuse)
     vchron._write_json(folder / "run.json", {"model": MODEL, "num_ctx": NUM_CTX, "through": through, "turn": turn, "polish": polish, "dry_run": dry_run,
-                                            "prompts": str(prompts) if prompts else "prompts/", "reuse": str(reuse) if reuse else None, "settings": settings})
+                                            "prompts": str(prompts) if prompts else "prompts/", "reuse": str(reuse) if reuse else None, "settings": settings, "seed": dice.seed})
 
     def pages(who: str, episodes: list[int], as_coda: bool) -> dict:
         everything = lines_of(who)
@@ -1971,7 +2042,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         mode = next((n["perspective_mode"] for n in reversed(nights) if n["perspective_mode"]), None) or config.perspective_mode()
         shared, accounts = overlap(nights, installments, others)
         older = [] if as_coda else [n for n in everything if n["episode"] not in episodes]
-        return _tell_one(calls, Teller(who, name, mode, _world_of(story), story), nights, older, (shared, accounts, names, shown), settings, polish, as_coda)
+        return _tell_one(calls, Teller(who, name, mode, _world_of(story), story), nights, older, (shared, accounts, names, shown), settings, polish, as_coda, dice, journal_ending if not as_coda else None)
 
     try:
         told = pages(rid, turn["untold"], False)
@@ -1993,7 +2064,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         "companions_seen": sorted({c for s in told["scenes"] for c in s["companions"]}),
         "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
         "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
-        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"]}
+        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending}
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
@@ -2075,8 +2146,8 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         who = part["teller"].name
         tally = part["tally"]
         rows = [f"- {kind.replace('_', ' ')}: {v['kept'] if v['kept'] is not None else 'unknown'} kept / {v['available']} available" for kind, v in tally.items()]
-        out += [f"## Tally: {who}", "\n".join(rows), "For wondering and moves, the saved facts are inputs, not passages copied onto the page; code cannot verify whether the writer conveyed them. "
-                f"Wondering given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}."]
+        out += [f"## Tally: {who}", "\n".join(rows), "Wondering counts passages placed; open questions in the saved facts are separate inputs. Code cannot verify whether a writer conveyed a move. "
+                f"Open questions given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}."]
         out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
@@ -2166,7 +2237,7 @@ def probe(source: Path, which: str, samples: int, out: Path, caller: Callable, *
         blocks = _reworded(blocks, saved["name"], prompts)
     if prompt:
         blocks = [{**b, "text": _prompt_text(prompt, saved["name"]), "from": str(prompt)} if b["id"] == f"storyteller_{kind}" else b for b in blocks]
-    user = CALLS[kind].show(_labels(saved["name"], labels), saved["material"]) if labels else saved["messages"][1]["content"]
+    user = CALLS[kind].show(_labels(saved["name"], labels, gathers=saved.get("gathers", False)), saved["material"]) if labels else saved["messages"][1]["content"]
     messages = _messages(blocks, user)
     text, given = vcurrents.model_input_text(messages), out / "input.txt"
     if given.exists() and given.read_text(encoding="utf-8") != text:
@@ -2228,7 +2299,7 @@ def cmd_tell(args) -> int:
 
     def run(caller: Callable) -> tuple[Path | None, dict | None]:
         return tell(args.story, args.runs, args.out, through, settings, caller, resident=args.resident, prompts=args.prompts, reuse=args.reuse,
-                    polish=settings["polish_pass"] and not args.no_polish, dry_run=args.dry_run)
+                    polish=settings["polish_pass"] and not args.no_polish, dry_run=args.dry_run, seed=args.seed)
 
     if args.dry_run:
         folder, record = run(stand_in)
@@ -2271,6 +2342,7 @@ def main(argv=None) -> int:
     p.add_argument("--prompts", type=Path, help="read storyteller-*.md from this folder first; files it lacks come from prompts/")
     p.add_argument("--reuse", type=Path, help="another telling's night-NNN-<resident> folder: calls with exactly the same input take their replies from it")
     p.add_argument("--dry-run", action="store_true", help="stand-in replies instead of a model, to read every prompt")
+    p.add_argument("--seed", type=int, help="seed for this installment's rolls")
     p.set_defaults(run=cmd_tell)
     p = sub.add_parser("probe", help="send one saved call again, with the same material")
     p.add_argument("--from", dest="source", type=Path, required=True, help="the night-NNN-<resident> folder of one telling")

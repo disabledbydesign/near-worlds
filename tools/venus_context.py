@@ -2845,8 +2845,9 @@ def assemble_context(
             if resident_id:
                 raw = venus_voice.without_replaced(raw, own_boxes)
             body = fill_placeholders(raw, fills)
-            source_detail = f"machinery/prompts/{bdef['source']} (L{first}-L{line_count})"
-            source_links = [_link_spec(f"{bdef['source']} (L{first}-L{line_count})", fpath)]
+            file_source = fpath.relative_to(pdir).as_posix()
+            source_detail = f"machinery/prompts/{file_source} (L{first}-L{line_count})"
+            source_links = [_link_spec(f"{file_source} (L{first}-L{line_count})", fpath)]
             meta["lines"] = [first, line_count]
         elif kind == "seed_section":
             strip_h = bool(heading)
@@ -2889,7 +2890,7 @@ def assemble_context(
         rendered_blocks.append(RenderedBlock(
             block_id=block_id,
             kind=kind,
-            source=bdef["source"],
+            source=file_source if kind == "file" else bdef["source"],
             source_detail=source_detail,
             visibility=list(bdef["visibility"]),
             text=full_block_text,
