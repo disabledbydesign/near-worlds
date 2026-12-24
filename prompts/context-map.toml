@@ -1159,3 +1159,69 @@ description = "Storyteller call: how each happening appeared, and a summary, for
 blocks = [
   { id = "storyteller_record" },
 ]
+
+[blocks.storyteller_continuity]
+kind = "file"
+source = "roles/storyteller-continuity.md"
+visibility = ["storyteller"]
+description = "Storyteller: a look across saved evenings and tellings"
+
+[contexts."storyteller.continuity"]
+role = "storyteller"
+description = "Storyteller call: whether the tellings fit"
+blocks = [
+  { id = "storyteller_continuity" },
+]
+
+[blocks.storyteller_ending]
+kind = "file"
+source = "roles/storyteller-ending.md"
+visibility = ["storyteller"]
+description = "Storyteller: a second look at the ending"
+
+[contexts."storyteller.ending"]
+role = "storyteller"
+description = "Storyteller call: the last scene's ending"
+blocks = [
+  { id = "storyteller_ending" },
+]
+
+[blocks.storyteller_omissions]
+kind = "file"
+source = "roles/storyteller-omissions.md"
+visibility = ["storyteller"]
+description = "Storyteller: what the passages left out hold"
+
+[contexts."storyteller.omissions"]
+role = "storyteller"
+description = "Storyteller call: the page and the passages left out"
+blocks = [
+  { id = "storyteller_omissions" },
+]
+
+[blocks.storyteller_images]
+kind = "file"
+source = "roles/storyteller-images.md"
+visibility = ["storyteller"]
+description = "Storyteller: a second look at returning images"
+
+[contexts."storyteller.images"]
+role = "storyteller"
+description = "Storyteller call: returning images"
+blocks = [
+  { id = "storyteller_images" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
+]
+
+[blocks.storyteller_paragraphs_revisit]
+kind = "file"
+source = "roles/storyteller-paragraphs-revisit.md"
+visibility = ["storyteller"]
+description = "Another look at a long paragraph"
+
+[contexts."storyteller.paragraphs_revisit"]
+role = "storyteller"
+description = "Look for a turn within one paragraph"
+blocks = [{ id = "storyteller_paragraphs_revisit" }]

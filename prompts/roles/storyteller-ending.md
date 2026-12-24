@@ -1,0 +1,3 @@
+Listen to the last scene in this creature's way of telling. First say whether its last passage lands. The notes are the creature's own telling settings.
+
+Each numbered choice would place the end at a saved passage. For each choice, answer whether it would lose a `wondering`, `view` of another creature, `mood` shaping an act, `move` or physical change, `introduction`, `cause`, `changed_image`, or anything `needed_later`. Then give `choice`: 0 leaves the ending where it is; otherwise use one numbered choice. If the ending already lands or a choice loses something needed, leave it. Return JSON only.

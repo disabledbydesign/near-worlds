@@ -79,3 +79,67 @@ def test_scene_can_span_rounds():
     s = copy.deepcopy(scene())
     s["segments"] += [{"passage_id": "ep1-r2-do", "text": "one"}, {"passage_id": "ep1-r3-do", "text": "two"}]
     assert reader.scene_rounds(s) == [(1, 2), (1, 3)]
+
+
+def test_catalogue_accumulates_stories_and_preserves_fixes_on_reread(tmp_path):
+    root = tmp_path / "stories"
+    (root / "state").mkdir(parents=True)
+    (root / "state" / "storyteller.json").write_text("{}")
+    first = root / "episodes" / "one"
+    first.mkdir(parents=True)
+    closing = {"episodes": [2], "places": ["The Room"], "segments": [
+        {"passage_id": "ep2-r1-read", "kind": "quote", "text": "I see the window."}]}
+    story = {"pov_resident": "a", "scenes": [scene()], "coda": {"resident": "b", "episode": 2}, "coda_scenes": [closing]}
+    (first / "story.json").write_text(json.dumps(story))
+    def caller(call, messages, schema, temperature):
+        reply = response()
+        if call["name"] == "scene-1":
+            reply["place"]["answer"] = "The Garden"
+        else:
+            reply["never_introduced"] = [{"quote": "the window", "answer": "Which window?"}]
+        return {"message": {"content": json.dumps(reply)}}
+    reader.run(first, tmp_path / "reading-1", caller)
+    path = root / reader.CATALOGUE
+    saved = json.loads(path.read_text())
+    assert saved["counts"] == {"place: differs from saved record": 1, "never introduced": 1}
+    coda = next(x for x in saved["findings"] if x["creature"] == "b")
+    assert coda["night"] == 2 and coda["quote"] == "the window" and coda["what_fixed_it"] == ""
+    assert coda["prompt_version"].startswith("sha256:") and coda["who_spotted_it"] == "reader"
+    coda["what_fixed_it"] = "Added the setting."
+    path.write_text(json.dumps(saved))
+    reader.run(first, tmp_path / "reading-again", caller)
+    saved = json.loads(path.read_text())
+    coda = next(x for x in saved["findings"] if x["creature"] == "b")
+    assert len(saved["findings"]) == 2 and coda["sightings"] == 2 and coda["what_fixed_it"] == "Added the setting."
+    assert saved["sightings"]["never introduced"] == 2
+    second = root / "episodes" / "two"
+    second.mkdir()
+    (second / "story.json").write_text(json.dumps({"pov_resident": "c", "scenes": [scene()]}))
+    reader.run(second, tmp_path / "reading-2", caller)
+    assert json.loads(path.read_text())["counts"]["place: differs from saved record"] == 2
+
+
+def test_dry_run_does_not_create_or_change_catalogue(tmp_path):
+    folder = tmp_path / "story"
+    folder.mkdir()
+    (folder / "story.json").write_text(json.dumps({"pov_resident": "a", "scenes": [scene()]}))
+    path = reader.catalogue_path(folder)
+    reader.run(folder, tmp_path / "dry", reader.stand_in)
+    assert not path.exists()
+    path.write_text('{"findings": [], "kept": "yes"}')
+    reader.run(folder, tmp_path / "dry-again", reader.stand_in, dry_run=True)
+    assert json.loads(path.read_text()) == {"findings": [], "kept": "yes"}
+
+
+def test_catalogue_records_open_questions_and_unfound_quotations(tmp_path):
+    folder = tmp_path / "story"
+    folder.mkdir()
+    (folder / "story.json").write_text(json.dumps({"pov_resident": "a", "scenes": [scene()]}))
+    reply = response()
+    reply["wanting"] = {"answer": "Not clear", "how_sure": "left_open_on_purpose", "quote": "imagined words"}
+    def caller(*args):
+        return {"message": {"content": json.dumps(reply)}}
+    reader.run(folder, tmp_path / "out", caller)
+    catalog = json.loads(reader.catalogue_path(folder).read_text())
+    assert catalog["counts"] == {"wanting: quotation not found": 1, "wanting: left open": 1}
+    assert all(x["night"] is None for x in catalog["findings"])

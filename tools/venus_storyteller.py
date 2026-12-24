@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import copy
+import difflib
 import json
+import random
 import re
 import sys
 import tomllib
@@ -38,6 +40,7 @@ import venus_context as vctx  # noqa: E402
 import venus_currents as vcurrents  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
+import venus_memory as vmemory  # noqa: E402
 import venus_voice as vvoice  # noqa: E402
 import venus_words as vwords  # noqa: E402
 
@@ -769,14 +772,38 @@ A_WHILE = 4   # evenings after which a reader may be glad of a reminder
 
 
 def readers_have_met(installments: list[dict], teller: str, through: int) -> dict[str, dict]:
-    """Every creature and place readers have come across in earlier stories: when last, and whether through this teller."""
+    """What earlier story records say readers met, and through whose senses."""
     met: dict[str, dict] = {}
     for told in (x for x in installments if x["episode"] < through):   # a story told again does not know itself
-        for who in {told["pov_resident"], *told.get("companions_seen", []), *told.get("places_visited", [])}:
+        things = {_thing_key(h.get("happening_id"), h.get("name")) for h in told.get("happenings_shown", [])}
+        for who in {told["pov_resident"], *told.get("companions_seen", []), *told.get("places_visited", []), *things} - {None}:
             entry = met.setdefault(who, {"last": told["episode"], "through_teller": False})
             entry["last"] = max(entry["last"], told["episode"])
             entry["through_teller"] |= told["pov_resident"] == teller
     return {k: {**v, "ago": through - v["last"]} for k, v in met.items()}
+
+
+def _thing_key(id_: str | None, name: str | None) -> str | None:
+    """Names tie a recurring thing together; the saved ID is the fallback."""
+    identity = " ".join(name.casefold().split()) if isinstance(name, str) and name.strip() else id_
+    return f"happening:{identity}" if identity else None
+
+
+def _things_in(items: Iterable[dict], nights: dict[int, dict]) -> list[tuple[str, str]]:
+    """Point to the teller's own saved words, keeping the Diviner's name out of the prompt."""
+    found = {}
+    for item in items:
+        id_ = item.get("happening_id")
+        night = nights.get(item.get("episode"), {})
+        key = _thing_key(id_, (night.get("happening_names") or {}).get(id_)) if id_ else None
+        if key:
+            found.setdefault(key, item["text"].strip())
+    return list(found.items())
+
+
+def _reader_notes(met: dict[str, dict], entries: Iterable[tuple[str, str]]) -> list[dict]:
+    return [{"label": f"scene_readers_{how_known(met, key) or 'seen'}", "who": who,
+             "ago": (met.get(key) or {}).get("ago", 0)} for key, who in dict(entries).items()]
 
 
 def how_known(met: dict[str, dict], who: str) -> str | None:
@@ -1212,6 +1239,8 @@ def _check_choose(reply: dict, m: dict) -> list[str]:
 # ---- arrange ----
 def _show_arrange(t: Callable, m: dict) -> str:
     out = [t("arrange_user_intro")]
+    if m.get("recent_openings"):
+        out.append(t("scene_recent_openings", openings="\n\n".join(m["recent_openings"])))
     if m.get("for_arranging"):
         out.append(t("arrange_sheet", instruction=m["for_arranging"]))
     if m.get("journal_ending"):
@@ -1222,6 +1251,8 @@ def _show_arrange(t: Callable, m: dict) -> str:
             lines.append(t("arrange_readers_met_same"))
         elif mo["met"]:
             lines.append(t("arrange_readers_met_differ", passage_ids=", ".join(f"`{i}`" for i in mo["differs_in"])))
+        if mo.get("readers"):
+            lines.extend([t("arrange_readers_heading"), *(t(x["label"], who=x["who"], ago=x["ago"]) for x in mo["readers"])])
         out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"], kind=x.get("kind", ""), part=x.get("part", "")) for x in mo["items"])]))
     return "\n\n".join(out)
 
@@ -1346,6 +1377,8 @@ FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "sce
 def _show_scene(intro: str) -> Callable:
     def show(t: Callable, m: dict) -> str:
         out = [t(intro)]
+        if m.get("recent_openings"):
+            out.append(t("scene_recent_openings", openings="\n\n".join(m["recent_openings"])))
         if m["previous"]:
             out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
         out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"])]
@@ -1405,8 +1438,17 @@ def _check_scene(reply: dict, m: dict) -> list[str]:
 
 
 # ---- polish ----
+POLISH_SNAGS = ("jump", "gesture", "image", "impossible", "named_feeling", "vague_body", "trying", "two_events")
+
+
 def _show_polish(t: Callable, m: dict) -> str:
     out = [t("polish_user_intro")]
+    if m.get("previous"):
+        out.append(t("polish_previous", text=m["previous"]))
+    if m.get("exceptions"):
+        out.append(t("polish_exceptions", text=m["exceptions"]))
+    if m.get("facts"):
+        out.append(t("polish_facts", text="\n".join(t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in m["facts"])))
     for n, scene in enumerate(m["scenes"], 1):
         out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"]))
         for x in scene["segments"]:
@@ -1421,27 +1463,35 @@ def _shape_polish(m: dict) -> dict:
     segments = [x for s in m["scenes"] for x in s["segments"]]
     weaves, quotes = [x["id"] for x in segments if x["by"] == "weave"], [x["id"] for x in segments if x["by"] != "weave"]
     return _object(
+        snags=_object(**{k: YES_NO for k in POLISH_SNAGS}),
         needs_mending=YES_NO,
         weave_revisions={"type": "array", "maxItems": len(weaves), "items": _object(
-            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue=TEXT, revised_text=TEXT)},
-        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, find=TEXT, replace=TEXT, why=TEXT)})
+            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, issue=TEXT, revised_text=TEXT)},
+        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, find=TEXT, replace=TEXT, why=TEXT)})
 
 
 def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
     """The mends that can land, by segment id, and what is wrong with the others."""
     texts = {x["id"]: x["text"] for s in m["scenes"] for x in s["segments"]}
-    protected = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep") or x.get("has_outcome") or x.get("source_kind") in ("outcome", "startle")}
+    protected = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep") or x.get("has_outcome") or x.get("has_move") or x.get("source_kind") in ("outcome", "startle", "action", "wondering")}
     protected.update(scene["segments"][-1]["id"] for scene in m["scenes"] if scene["segments"])
     done: dict[str, dict] = {}
     issues: list[str] = []
     if reply["needs_mending"] == "no":
-        return done, issues
+        return done, (["Leave both lists empty when nothing needs mending."] if m.get("strict") and (reply["weave_revisions"] or reply["quote_edits"]) else [])
+    if m.get("strict"):
+        issues += [f"The snag for `{e.get('segment_id') or e.get('passage_id')}` was not found." for e in reply["weave_revisions"] + reply["quote_edits"]
+                   if reply["snags"].get(e["issue_kind"]) != "yes"]
     for r in reply["weave_revisions"]:
         id_, problems = r["segment_id"], _dates(f"`{r['segment_id']}`", r["revised_text"])
         if id_ in protected and r["revised_text"] != texts[id_]:
             problems.append(_labels("")("protected_beat_revision", id=id_))
         if not r["revised_text"].strip():
             problems.append(f"`{id_}` has an empty `revised_text`.")
+        if m.get("strict"):
+            change = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, texts[id_], r["revised_text"]).get_opcodes() if op != "equal")
+            if change > m["most_changed"] * len(texts[id_]):
+                problems.append(f"The mend to `{id_}` changes too much of it.")
         if id_ in done:
             problems.append(f"`{id_}` is revised more than once.")
         issues += problems
@@ -1454,6 +1504,7 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
         problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new else
                    f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
                    f"The edits to `{id_}` change too much of it." if changed > m["most_changed"] * len(texts[id_]) else
+                   f"`{id_}` cannot be left empty." if not now["text"].replace(find, new).strip() else
                    next(iter(_dates(f"`{id_}`", new)), None))
         if problem:
             issues.append(problem)
@@ -1565,7 +1616,109 @@ def _shape_paragraphs(m: dict) -> dict:
 
 def _check_paragraphs(reply: dict, m: dict) -> list[str]:
     given = [x["passage"] for x in reply["joins"]]
-    return [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
+    issues = [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
+    turns = {x["passage"]: x["opens_with"] for x in reply["joins"]}
+    issues += [f"Passage {n} needs space after it." for n, turn in turns.items()
+               if turn == "lands_alone" and turns.get(n + 1) == "runs_on"]
+    return issues
+
+
+def _show_images(t: Callable, m: dict) -> str:
+    out = [t("images_user_intro"), t("images_page", page=m["page"])]
+    for pair in m["pairs"]:
+        out.append(t("images_pair", number=pair["number"], earlier=pair["earlier"], later=pair["later"],
+                     material="\n".join(pair["material"])))
+    return "\n\n".join(out)
+
+
+def _shape_images(m: dict) -> dict:
+    numbers = [p["number"] for p in m["pairs"]]
+    return _object(pairs={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        number={"type": "integer", "enum": numbers}, same_image=YES_NO, changed=YES_NO,
+        holds_later=YES_NO, what_in_saved_moment=TEXT, true_of_this_moment=YES_NO,
+        action={"type": "string", "enum": ["leave", "trim", "replace", "drop"]},
+        find=TEXT, replace=TEXT)})
+
+
+def _check_images(reply: dict, m: dict) -> list[str]:
+    given = [p["number"] for p in reply["pairs"]]
+    return [f"Pair {p['number']} needs one answer." for p in m["pairs"] if given.count(p["number"]) != 1]
+
+
+OMISSION_KINDS = ("wondering", "view", "mood", "move", "introduction", "cause")
+
+
+def _show_omissions(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("omissions_intro"), t("omissions_page", page=m["page"]),
+        *(t("omissions_item", number=x["number"], by=x["by"], text=x["text"]) for x in m["passages"])])
+
+
+def _shape_omissions(m: dict) -> dict:
+    numbers = [x["number"] for x in m["passages"]]
+    fields = {key: YES_NO for kind in OMISSION_KINDS for key in (f"has_{kind}", f"page_has_{kind}")}
+    return _object(passages={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        number={"type": "integer", "enum": numbers}, **fields, in_voice={"type": ["string", "null"]})})
+
+
+def _check_omissions(reply: dict, m: dict) -> list[str]:
+    numbers = [x["number"] for x in reply["passages"]]
+    issues = [f"Passage {x['number']} needs one answer." for x in m["passages"] if numbers.count(x["number"]) != 1]
+    answers = {x["number"]: x for x in reply["passages"]}
+    for passage in m["passages"]:
+        answer = answers.get(passage["number"])
+        if passage["by"] == "narrator" and answer and any(answer[f"has_{k}"] == "yes" and answer[f"page_has_{k}"] == "no" for k in OMISSION_KINDS) and not (answer.get("in_voice") or "").strip():
+            issues.append(f"Passage {passage['number']} needs the teller's words.")
+    return issues
+
+
+ENDING_LOSSES = ("wondering", "view", "mood", "move", "introduction", "cause", "changed_image", "needed_later")
+
+
+def _show_ending(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("ending_intro"), t("ending_settings", text=m["settings"]), t("ending_scene", text=m["scene"]),
+        *(t("ending_option", number=x["number"], direction=x["direction"], text=x["text"], tail=x["tail"]) for x in m["options"])])
+
+
+def _shape_ending(m: dict) -> dict:
+    numbers = [x["number"] for x in m["options"]]
+    return _object(lands=YES_NO, options={"type": "array", "minItems": len(numbers), "maxItems": len(numbers),
+        "items": _object(number={"type": "integer", "enum": numbers}, **{k: YES_NO for k in ENDING_LOSSES})},
+        choice={"type": "integer", "enum": [0, *numbers]})
+
+
+def _check_ending(reply: dict, m: dict) -> list[str]:
+    given = [x["number"] for x in reply["options"]]
+    issues = [f"Ending {x['number']} needs one answer." for x in m["options"] if given.count(x["number"]) != 1]
+    if reply["choice"] not in [0, *(x["number"] for x in m["options"])]:
+        issues.append("Choose one of the endings shown, or leave it.")
+    if reply["lands"] == "yes" and reply["choice"] != 0:
+        issues.append("Leave the ending where it is when it already lands.")
+    chosen = next((x for x in reply["options"] if x["number"] == reply["choice"]), None)
+    if chosen and any(chosen[k] == "yes" for k in ENDING_LOSSES):
+        issues.append("That ending leaves something needed behind; choose another or leave it.")
+    return issues
+
+
+def _show_continuity(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("continuity_intro"), *(t("continuity_case", number=x["number"], kind=x["kind"],
+        earlier=x["earlier"], current=x["current"], facts=json.dumps(x["facts"], ensure_ascii=False),
+        settings=json.dumps(x["settings"], ensure_ascii=False)) for x in m["checks"])])
+
+
+def _shape_continuity(m: dict) -> dict:
+    numbers = [x["number"] for x in m["checks"]]
+    uncertain = {"type": "string", "enum": ["yes", "no", "unknown"]}
+    likeness = {"type": "string", "enum": ["yes", "no", "unknown", "not_applicable"]}
+    return _object(checks={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
+        number={"type": "integer", "enum": numbers}, contradiction=uncertain, current_notices=uncertain,
+        earlier_notices=uncertain, large_omission=uncertain,
+        omitted_by={"type": "string", "enum": ["current", "earlier", "both", "neither", "unknown"]},
+        current_in_character=likeness, earlier_in_character=likeness, detail=TEXT)})
+
+
+def _check_continuity(reply: dict, m: dict) -> list[str]:
+    numbers = [x["number"] for x in reply["checks"]]
+    return [f"Look {x['number']} needs one answer." for x in m["checks"] if numbers.count(x["number"]) != 1]
 
 
 def _show_title(t: Callable, m: dict) -> str:
@@ -1628,7 +1781,12 @@ CALLS = {
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
     "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
     "paragraphs": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
+    "paragraphs_revisit": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "echoes": Call(_show_echoes, _shape_echoes, _check_echoes),
+    "images": Call(_show_images, _shape_images, _check_images),
+    "omissions": Call(_show_omissions, _shape_omissions, _check_omissions),
+    "ending": Call(_show_ending, _shape_ending, _check_ending),
+    "continuity": Call(_show_continuity, _shape_continuity, _check_continuity),
     "polish": Call(_show_polish, _shape_polish, lambda reply, m: polished(reply, m)[1]),
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
@@ -1704,8 +1862,9 @@ class Stopped(RuntimeError):
 class Calls:
     """Sends each call, at most twice, and saves its exact input, schema and every raw reply as it arrives."""
 
-    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None, reuse: Path | None = None):
+    def __init__(self, caller: Callable, out: Path, prompts: Path | None = None, reuse: Path | None = None, embedder=None, dry_run: bool = False):
         self.caller, self.out, self.prompts, self.log = caller, out, prompts, []
+        self.embedder, self.dry_run = embedder, dry_run
         # Replies saved by another telling, by their exact input: a call that has not changed is not sent again.
         self.saved = {self._key(_read_json(p)["messages"], _read_json(p.with_name(p.name.replace("-material", "-schema")))): p.with_name(p.name.replace("-material", "-reply"))
                       for p in sorted(reuse.glob("*-material.json"))} if reuse else {}
@@ -1749,7 +1908,11 @@ class Calls:
         entry["reused"] = bool(before)
         for attempt in ("", "-retry"):
             vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
-            raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            try:
+                raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            except Exception as exc:
+                entry["issues"] = [f"The call did not finish: {exc}"]
+                break
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
             reply = _read_reply(raw[-1], schema)
             issues = [BROKEN] if reply is None else call.check(reply, material)
@@ -1888,7 +2051,8 @@ def _with_every_moment(reply: dict, m: dict) -> dict:
     return {**reply, "scenes": sorted(scenes, key=lambda s: min((at[i] for i in s["placed_ids"] or s["fold_in_ids"]), default=-1))}
 
 
-def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None) -> list[dict]:
+def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None,
+             met_before: dict | None = None, nights: dict[int, dict] | None = None, recent_openings: list[str] | None = None) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
             special = ("arrange_gathering_line" if x.get("gathering") else "arrange_own_part_line" if x.get("own_box") and x.get("part") else "arrange_own_box_line" if x.get("own_box") else {"wondering": "arrange_wondered_line", "thought": "arrange_thought_line"}.get(x["kind"]))
@@ -1897,9 +2061,21 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
             return {"lingers": "arrange_lingers_line", "impression": "arrange_impression_line", "signal": "arrange_signal_line"}.get(x.get("journal_part")) or ("arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}" + ("_about" if x.get("about") else ""))
         return "arrange_narrator_placeable" if _placeable(x) else "arrange_narrator_fold_only"
 
-    material = {"most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
+    def readers(mo: dict) -> list[dict]:
+        if met_before is None:
+            return []
+        night = (nights or {}).get(mo["episode"], {})
+        names = night.get("names") or {}
+        people = sorted({r for x in mo["items"] for r in (x.get("nearby") or [])} - ({teller.resident} if teller else set()))
+        things = _things_in(mo["items"], nights or {})
+        entries = ([(mo["place"], mo["place"])] if mo["place"] != NO_PLACE else []) + [(r, names.get(r, r)) for r in people]
+        entries += [(key, _labels("")("scene_readers_thing", text=text)) for key, text in things]
+        return _reader_notes(met_before, entries)
+
+    material = {"recent_openings": recent_openings or [], "most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
+         "readers": readers(mo),
          "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x), "kind": x["kind"], "journal": x["kind"] == "journal", "part": x.get("part", ""), "must_keep": x.get("must_keep", False)}
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     entry = calls.ask(f"arrange{tag}", "arrange", teller, material)
@@ -1912,16 +2088,17 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
              **({"let_go": let_go} if n == 0 and let_go else {})} for n, s in enumerate(reply["scenes"])]
 
 
-def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None) -> list[dict]:
+def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None,
+                        met_before: dict | None = None, nights: dict[int, dict] | None = None, recent_openings: list[str] | None = None) -> list[dict]:
     """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
     scenes and the rest were lost. A night is asked for up to two scenes in the moment and one looking back, with room for one for every kept
     moment, since each often gets its own; a coda has one."""
     if coda:
-        return _arrange(calls, teller, kept, met, 1, tag, journal_ending)
-    nights: dict[int, list[dict]] = {}
+        return _arrange(calls, teller, kept, met, 1, tag, journal_ending, met_before, nights, recent_openings)
+    groups: dict[int, list[dict]] = {}
     for mo in kept:
-        nights.setdefault(mo["episode"], []).append(mo)
-    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending)]
+        groups.setdefault(mo["episode"], []).append(mo)
+    return [s for episode, some in groups.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending, met_before, nights, recent_openings if episode == next(iter(groups)) else None)]
 
 
 def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
@@ -2081,7 +2258,8 @@ def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens
 
 
 def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
-           mended: dict[str, str], coda: bool, dice: vdice.Dice | None = None, met_before: dict[str, dict] | None = None) -> list[dict]:
+           mended: dict[str, str], coda: bool, dice: vdice.Dice | None = None, met_before: dict[str, dict] | None = None,
+           recent_openings: list[str] | None = None) -> list[dict]:
     """The scenes as segments: placed passages, and the prose written for each open slot."""
     by_id, order, out = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}, []
     # A night whose own opening is on the page has its hour and sky in the resident's words. Given the record as well,
@@ -2135,17 +2313,21 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 plain = {k: v for k, v in fact.items() if k != "label"}
                 if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
                     misreadings.append(plain)
+        relevant = [*shown, *(x for s in slots for x in s["items"])]
+        things = _things_in(relevant, nights)
+        entries = [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
+        entries += [(key, _labels("")("scene_readers_thing", text=text)) for key, text in things]
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
                     "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "somewhere left unnamed", "company": company},
-                    "readers": [{"label": f"scene_readers_{how}", "who": who, "ago": (met_before.get(key) or {}).get("ago", 0)}
-                                for key, who in [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
-                                if (how := how_known(met_before, key))] if met_before is not None else [],
+                    "readers": _reader_notes(met_before, entries) if met_before is not None else [],
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         if met_before is not None:   # by the next scene, readers know these
-            met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids]})
+            met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids, *(key for key, _ in _things_in(on_page, nights))]})
+        if n == 1 and slots and slots[0]["slot"] == "lead_in" and recent_openings:
+            material["recent_openings"] = recent_openings
         if slots and slots[0]["slot"] == "lead_in" and not coda:
             last = out[-1] if out else {}
             material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
@@ -2157,6 +2339,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             if s["kind"] == "weave":
                 s["segment_id"] = f"s{n}-{s['slot']}"
                 s["has_outcome"] = any(x["kind"] in ("outcome", "startle") for x in slot[s["slot"]]["items"])
+                around = [*slot[s["slot"]]["items"], *slot[s["slot"]]["around"]]
+                s["has_move"] = any(x.get("kind") in ("action", "wondering") or any(f.get("label") in ("scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside") for f in x.get("facts", [])) for x in around)
             elif s["passage_id"] in mended:
                 s.update(original=s["text"], text=mended[s["passage_id"]])
         night = nights[shown[0]["episode"]]
@@ -2188,34 +2372,41 @@ def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> N
         if len(parts) < 2:
             continue
         entry = calls.ask(f"paragraphs-scene-{n}{tag}", "paragraphs", teller, {"lean": lean, "passages": [x["text"] for x in parts]})
-        turns = {x["passage"]: x["opens_with"] for x in entry["replies"][-1]["joins"]} if not entry["issues"] else {}
+        if entry["issues"]:
+            continue
+        turns = {x["passage"]: x["opens_with"] for x in entry["replies"][-1]["joins"]}
         for i, x in enumerate(parts[1:], 2):
             before = parts[i - 2]
             alone = x.get("must_keep") or before.get("must_keep") or before.get("opens_with") == "lands_alone"
             turn = turns.get(i, "attention_moves")
             x["opens_with"] = "attention_moves" if alone and turn == "runs_on" else turn
-        _breathe(parts)
+        _breathe(calls, teller, parts, n, tag)
 
 
-FULL = 180   # words: past this a paragraph is hard to hold in the head, even one that likes to wander
+FULL = 180  # a second look, not a place to cut
 
 
-def _breathe(parts: list[dict]) -> None:
-    """A later round starts its own paragraph (a mood may have turned between them), and one grown past `FULL` breaks
-    where the teller last took something new in, or else right here."""
-    start, spoken = 0, None
-    words = lambda xs: sum(len(x["text"].split()) for x in xs)
-    for i, x in enumerate(parts):
-        beat = re.match(r"ep\d+-r\d+", x.get("passage_id") or "")
-        if beat and spoken and beat[0] != spoken and x.get("opens_with") == "runs_on":
-            x["opens_with"] = "attention_moves"
-        spoken = beat[0] if beat else spoken
-        if x.get("opens_with") != "runs_on":
-            start = i
-        elif words(parts[start:i + 1]) > FULL:
-            fresh = [j for j in range(start + 1, i + 1) if parts[j].get("source_kind") == "reading" and words(parts[start:j]) >= 40]
-            start = fresh[-1] if fresh else i
-            parts[start]["opens_with"] = "attention_moves"
+def _breathe(calls: Calls, teller: Teller, parts: list[dict], scene: int, tag: str) -> None:
+    """Look again at long paragraphs without breaking one merely for its length."""
+    starts = [i for i, x in enumerate(parts) if i == 0 or x.get("opens_with") != "runs_on"] + [len(parts)]
+    for number, (start, end) in enumerate(zip(starts, starts[1:]), 1):
+        paragraph = parts[start:end]
+        if len(paragraph) < 2 or sum(len(x["text"].split()) for x in paragraph) <= FULL:
+            continue
+        passages, last_round = [], None
+        for x in paragraph:
+            beat = re.match(r"ep\d+-r\d+", x.get("passage_id") or "")
+            later = beat and last_round and beat[0] != last_round
+            passages.append(("A little later.\n" if later else "") + x["text"])
+            if beat:
+                last_round = beat[0]
+        entry = calls.ask(f"paragraphs-revisit-scene-{scene}-{number}{tag}", "paragraphs_revisit", teller,
+                          {"lean": None, "passages": passages})
+        if entry["issues"]:
+            continue
+        for answer in entry["replies"][-1]["joins"]:
+            if answer["opens_with"] != "runs_on":
+                paragraph[answer["passage"] - 1]["opens_with"] = answer["opens_with"]
 
 
 def _pages(scenes: list[dict]) -> str:
@@ -2233,16 +2424,44 @@ def _join_scenes(scenes: list[dict], render: Callable) -> str:
     return "\n\n".join(out)
 
 
-def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str) -> None:
+def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str,
+            items: list[dict] | None = None, plan: list[list[dict]] | None = None) -> None:
     """Small mends, made in place. Each changed segment keeps its text from before."""
-    material = {"most_changed": most_changed, "scenes": [{"tense": s["tense"], "segments": [
-        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"], "source_kind": x.get("source_kind"), "must_keep": x.get("must_keep", False), "has_outcome": x.get("has_outcome", False)} for x in s["segments"]]} for s in scenes]}
-    entry = calls.ask(f"polish{tag}", "polish", teller, material)
-    done = polished(entry["replies"][-1], material)[0] if entry["replies"] else {}
-    for x in (x for s in scenes for x in s["segments"]):
-        mend = done.get(x.get("segment_id") or x["passage_id"])
-        if mend:
-            x.update(mend, before_polish=x["text"])
+    by_id = {x["id"]: x for x in items or []}
+    telling = ((teller.character if teller else {}).get("storytelling") or {})
+    hints = [telling.get(k) for k in ("for_joining", "for_polishing", "polish_exceptions") if telling.get(k)]
+    exceptions = "\n".join("; ".join(x) if isinstance(x, list) else str(x) for x in hints)
+    for n, scene in enumerate(scenes, 1):
+        facts = []
+        sources = [by_id[s["passage_id"]] for s in scene["segments"] if s.get("passage_id") in by_id]
+        if plan and n <= len(plan):
+            sources += [x for slot in plan[n - 1] for x in [*slot["items"], *slot["around"]]]
+        for item in sources:
+            for fact in item.get("facts", []):
+                if fact.get("label") in ("scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_activity") and fact not in facts:
+                    facts.append(fact)
+        material = {"most_changed": most_changed, "strict": True, "facts": facts, "exceptions": exceptions,
+                    "previous": _page(scenes[n - 2]["segments"]).rsplit("\n\n", 1)[-1] if n > 1 else None,
+                    "scenes": [{"tense": scene["tense"], "segments": [
+                        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"],
+                         "source_kind": x.get("source_kind"), "must_keep": x.get("must_keep", False), "has_move": x.get("has_move", False),
+                         "has_outcome": x.get("has_outcome", False)} for x in scene["segments"]]}]}
+        try:
+            entry = calls.ask(f"polish-scene-{n}{tag}", "polish", teller, material)
+        except Exception as exc:
+            calls.log.append({"name": f"polish-scene-{n}{tag}", "kind": "polish", "file": "polish", "replies": [], "issues": [str(exc)], "first_issues": []})
+            continue
+        if entry["issues"]:
+            continue
+        if not entry["replies"]:
+            continue
+        done, issues = polished(entry["replies"][-1], material)
+        if issues:
+            continue
+        for x in scene["segments"]:
+            mend = done.get(x.get("segment_id") or x["passage_id"])
+            if mend:
+                x.update(mend, before_polish=x["text"])
 
 
 MOST_KEPT = 2   # how many later places a returning image may keep, beside the first
@@ -2262,6 +2481,105 @@ def _echoes(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> list[
             x.setdefault("before_echoes", x["text"])
             x["text"] = lift["text"]
     return done
+
+
+def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dict], plan: list[list[dict]],
+            installments: Iterable[dict], recent: int, tag: str) -> list[dict]:
+    """Embeddings point to pairs; only the later passage can change."""
+    page = [x for scene in scenes for x in scene["segments"]]
+    old = []
+    for story in list(installments)[-recent:] if recent else []:
+        try:
+            saved = _read_json(calls.out.parent / "episodes" / story["folder"] / "story.json")
+            old.extend(x["text"] for scene in saved.get("scenes", []) for x in scene.get("segments", []) if x.get("text"))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    if not page or not (old or len(page) > 1):
+        return []
+    texts = old + [x["text"] for x in page]
+    try:
+        if calls.dry_run:
+            vectors = [[1.0] for _ in texts]
+        elif calls.embedder is None:
+            calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                              "issues": ["The image comparison was unavailable."], "first_issues": []})
+            return []
+        else:
+            vectors = calls.embedder.embed(texts, use_cache=False)
+        if len(vectors) != len(texts):
+            raise ValueError("Embedding count did not match the passages")
+        pairs = []
+        for j, segment in enumerate(page, len(old)):
+            ranked = sorted(((vmemory.cosine_similarity(vectors[i], vectors[j]), i) for i in range(j)), reverse=True)
+            for score, i in ranked[:2]:
+                if score >= 0.75:
+                    pairs.append({"earlier_index": i, "later_index": j - len(old), "score": score})
+        pairs = sorted(pairs, key=lambda p: (-p["score"], p["later_index"], p["earlier_index"]))[:24]
+    except Exception as exc:
+        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                          "issues": [f"Could not find image pairs: {exc}"], "first_issues": []})
+        return []
+    if not pairs:
+        return []
+    contexts = {x["id"]: [y["text"] for y in mo["items"] if y["id"] != x["id"]] for mo in moments_ for x in mo["items"]}
+    for n, slots in enumerate(plan, 1):
+        for slot in slots:
+            contexts[f"s{n}-{slot['slot']}"] = [x["text"] for x in slot["items"]]
+    for number, pair in enumerate(pairs, 1):
+        segment = page[pair["later_index"]]
+        id_ = segment.get("segment_id") or segment.get("passage_id")
+        pair.update(number=number, earlier=texts[pair["earlier_index"]], later=segment["text"], material=contexts.get(id_, []))
+    material = {"page": _pages(scenes), "pairs": pairs}
+    try:
+        entry = calls.ask(f"images{tag}", "images", teller, material)
+    except Exception as exc:
+        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                          "issues": [f"The image call did not finish: {exc}"], "first_issues": []})
+        return []
+    if entry["issues"]:
+        return []
+    answers = {p["number"]: p for p in entry["replies"][-1]["pairs"]}
+    for pair in pairs:
+        answer = answers[pair["number"]]
+        if answer["same_image"] == "yes" and pair["earlier_index"] >= len(old):
+            page[pair["earlier_index"] - len(old)]["image_first"] = True
+        if answer["same_image"] == "yes" and answer["changed"] == "yes":
+            page[pair["later_index"]]["image_changed"] = True
+    protected = {id(s["segments"][-1]) for s in scenes if s["segments"]}
+    protected.update(id(page[p["earlier_index"] - len(old)]) for p in pairs if p["earlier_index"] >= len(old))
+    # A later answer, outcome, or movement can depend on what came before it.
+    protected.update(id(x) for x in page if x.get("must_keep") or x.get("has_outcome") or
+                     x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting"))
+    changes = []
+    for j, segment in enumerate(page):
+        related = [(p, answers[p["number"]]) for p in pairs if p["later_index"] == j]
+        if not related or id(segment) in protected or any(a["same_image"] == "yes" and a["changed"] == "yes" or
+                                                          a["holds_later"] == "yes" for _, a in related):
+            continue
+        for pair, answer in related:
+            if answer["same_image"] != "yes" or answer["changed"] != "no" or answer.get("true_of_this_moment") != "yes":
+                continue
+            old_text, action, find, replace = segment["text"], answer["action"], answer["find"], answer["replace"]
+            if action == "drop" and segment.get("source_kind") in ("reading", "thought", "feeling"):
+                new = ""
+            elif action in ("trim", "replace") and find and old_text.count(find) == 1:
+                if action == "trim" and replace or action == "replace" and (not replace or not any(replace in t for t in pair["material"])):
+                    continue
+                new = old_text.replace(find, replace)
+                if not new.strip():
+                    continue
+            else:
+                continue
+            if new == old_text:
+                continue
+            segment["before_images"] = old_text
+            segment["text"] = new
+            changes.append({"id": segment.get("segment_id") or segment.get("passage_id"), "before": old_text,
+                            "after": new, "earlier": pair["earlier"], "action": action})
+            break
+    for scene in scenes:
+        scene["segments"][:] = [x for x in scene["segments"] if x["text"].strip()]
+    return changes
 
 
 def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[list[dict]], let_go: dict[str, str] | None = None) -> dict:
@@ -2309,6 +2627,119 @@ def _looks(teller: Teller, names: dict[str, str]) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _recent_openings(out: Path, installments: Iterable[dict], count: int) -> list[str]:
+    """Read the openings that actually appeared on recent pages."""
+    openings = []
+    for story in list(installments)[-count:] if count else []:
+        try:
+            saved = _read_json(out / "episodes" / story["folder"] / "story.json")
+            scenes = saved.get("scenes") or []
+            if scenes:
+                opening = _page(scenes[0].get("segments") or []).split("\n\n", 1)[0]
+                if opening:
+                    openings.append(opening)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return openings
+
+
+def _omissions(calls: Calls, parts: list[dict], seed: int) -> tuple[dict, str]:
+    """Read the finished page against the words left off it, once for the whole story."""
+    candidates = []
+    for part_no, part in enumerate(parts):
+        scenes = part["scenes"]
+        page_ids = {s.get("passage_id") for scene in scenes for s in scene["segments"]}
+        items = part["items"]
+        positions = {x["id"]: n for n, x in enumerate(items)}
+        anchors = [(positions[s["passage_id"]], scene_no, index, s) for scene_no, scene in enumerate(scenes)
+                   for index, s in enumerate(scene["segments"]) if s.get("passage_id") in positions]
+        for n, x in enumerate(items):
+            if x["id"] in page_ids:
+                continue
+            before = max((a for a in anchors if a[0] < n), default=None, key=lambda a: a[0])
+            after = min((a for a in anchors if a[0] > n), default=None, key=lambda a: a[0])
+            candidates.append({"number": len(candidates) + 1, "part": part_no, "item": x, "before": before, "after": after,
+                               "deliberate": x["id"] in part["let_go"]})
+    if not candidates:
+        return {"status": "nothing omitted", "passages": [], "random": []}, "# Left out\n\nNothing to look at.\n"
+    page = "\n\n".join(_pages(part["scenes"]) for part in parts)
+    material = {"page": page, "passages": [{"number": c["number"], "by": c["item"]["by"], "text": c["item"]["text"]} for c in candidates]}
+    try:
+        entry = calls.ask("omissions", "omissions", parts[0]["teller"], material)
+    except Exception as exc:
+        calls.log.append({"name": "omissions", "kind": "omissions", "file": "omissions", "replies": [], "issues": [str(exc)], "first_issues": []})
+        return {"status": "failed", "passages": [], "random": []}, "# Left out\n\nThe second look did not finish.\n"
+    if entry["issues"]:
+        return {"status": "failed", "passages": [], "random": []}, "# Left out\n\nThe second look did not finish.\n"
+    answers = {x["number"]: x for x in entry["replies"][-1]["passages"]}
+    # A similarity score only helps order what June sees; it never decides what stays.
+    segments = [s["text"] for part in parts for scene in part["scenes"] for s in scene["segments"]]
+    try:
+        if calls.dry_run:
+            vectors = [[1.0] for _ in [*segments, *[c["item"]["text"] for c in candidates]]]
+        elif calls.embedder:
+            vectors = calls.embedder.embed([*segments, *[c["item"]["text"] for c in candidates]], use_cache=False)
+        else:
+            vectors = []
+        if vectors and len(vectors) != len(segments) + len(candidates):
+            raise ValueError("Embedding count did not match")
+        scores = [1 - max((vmemory.cosine_similarity(v, p) for p in vectors[:len(segments)]), default=0)
+                  for v in vectors[len(segments):]] if vectors else [None] * len(candidates)
+    except Exception as exc:
+        calls.log.append({"name": "omissions-similarity", "kind": "omissions", "file": "omissions-similarity", "replies": [], "issues": [str(exc)], "first_issues": []})
+        scores = [None] * len(candidates)
+    records = []
+    for c, unlike in zip(candidates, scores):
+        a, x = answers[c["number"]], c["item"]
+        unique = [k for k in OMISSION_KINDS if a[f"has_{k}"] == "yes" and a[f"page_has_{k}"] == "no"]
+        result = {"id": x["id"], "part": c["part"], "answer": a, "only_bears": unique,
+                  "unlike": unlike, "deliberate": c["deliberate"], "restored": False}
+        if unique and not c["deliberate"]:
+            before, after = c["before"], c["after"]
+            scene = parts[c["part"]]["scenes"]
+            voiced = x["text"] if x["by"] == "self" else (a["in_voice"] or "").strip()
+            if voiced and not _dates("restored passage", voiced) and before and after and before[1] == after[1] and before[2] + 1 == after[2]:
+                segment = {"kind": "quote", "by": x["by"], "passage_id": x["id"], "text": voiced,
+                           "source_kind": x["kind"], "tense": x["tense"], "must_keep": True,
+                           **({"about": _about(x)} if x.get("about") else {}),
+                           **({"original": x["text"]} if x["by"] != "self" else {})}
+                # Find the anchor again, since an earlier rescue may have shifted it.
+                target = scene[after[1]]["segments"]
+                index = next(i for i, s in enumerate(target) if s is after[3])
+                target.insert(index, segment)
+                parts[c["part"]]["placed"].add(x["id"])
+                parts[c["part"]]["shown"].append(x)
+                result["restored"] = True
+            else:
+                result["unresolved"] = "A safe place or the teller's own words were not available."
+        records.append(result)
+    remaining = [(c, r) for c, r in zip(candidates, records) if not r["restored"]]
+    safe = [c["number"] for c, r in remaining if not r["only_bears"]]
+    random_ids = random.Random(seed).sample(safe, min(3, len(safe)))
+    ranked = sorted(((c, r) for c, r in remaining if c["number"] not in random_ids),
+                    key=lambda cr: (len(cr[1]["only_bears"]), cr[1]["unlike"] if cr[1]["unlike"] is not None else -1), reverse=True)[:8]
+    selected = ranked + [(c, r) for c, r in remaining if c["number"] in random_ids]
+    lines = ["# Left out", ""]
+    for c, r in selected:
+        before, after = c["before"], c["after"]
+        page_segments = [s for scene in parts[c["part"]]["scenes"] for s in scene["segments"]]
+        if after and after[3] in page_segments:
+            at = page_segments.index(after[3])
+        elif before and before[3] in page_segments:
+            at = page_segments.index(before[3]) + 1
+        else:
+            at = 0
+        left = page_segments[at - 1] if at else None
+        right = page_segments[at] if at < len(page_segments) else None
+        for s in (left, right):
+            if s is not None:
+                s["must_keep"] = True
+        lines += [f"### {c['item']['id']}", "", f"Before: {left['text'] if left else '(beginning)'}", "",
+                  c["item"]["text"], "", f"After: {right['text'] if right else '(end)'}", "",
+                  "- [ ] right to drop", "- [ ] should have stayed", ""]
+    return {"status": "checked", "passages": records, "random": [c["item"]["id"] for c, _ in selected if c["number"] in random_ids]}, "\n".join(lines)
+
+
 def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
               settings: dict, polish: bool, coda: bool, dice: vdice.Dice | None = None, journal_ending: str | None = None,
               installments: Iterable[dict] = (), through: int = 0) -> dict[str, Any]:
@@ -2320,30 +2751,191 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
-    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending)
+    met_before = readers_have_met(installments, teller.resident, through)
+    recent_openings = _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"])
+    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night, recent_openings)
     let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
-    met_before = readers_have_met(installments, teller.resident, through)
     introduce(items, scenes, plan, _looks(teller, names), met_before)
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
-    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before)
-    echoes = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
-    if polish:
-        _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
-    for x in (x for x in items if x.get("must_keep")):
-        if not any(seg.get("passage_id") == x["id"] and seg["text"] == x["text"] for scene in pages for seg in scene["segments"]):
-            raise Stopped(f"Required passage `{x['id']}` is missing or changed on the finished page.")
-    if settings.get("paragraph_pass"):
-        _paragraphs(calls, teller, pages, tag)
+    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
+                   recent_openings)
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
-    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes, "echoes": echoes,
+    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes,
+            "plan": plan, "items": items, "let_go": let_go, "tag": tag,
             "tally": _tally([n for n in by_night.values() if n["episode"] in {x["episode"] for x in items}], items, placed, plan, let_go), "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
+
+
+def _finish_part(calls: Calls, part: dict, settings: dict, polish: bool, installments: list[dict], images_allowed: bool = True) -> None:
+    teller, pages, tag = part["teller"], part["scenes"], part["tag"]
+    part["echoes"] = _echoes(calls, teller, pages, tag) if images_allowed and settings["echo_pass"] and vwords.lifting() else []
+    part["images"] = _images(calls, teller, pages, part["moments"], part["plan"], installments, settings["recent_ledger_installments"], tag) if images_allowed and settings["echo_pass"] else []
+    for x in (x for x in part["items"] if x.get("must_keep")):
+        if not any(seg.get("passage_id") == x["id"] and seg["text"] == x["text"] for scene in pages for seg in scene["segments"]):
+            raise Stopped(f"Required passage `{x['id']}` is missing or changed on the finished page.")
+    page_ids = {s.get("passage_id") for scene in pages for s in scene["segments"]}
+    part["placed"] = {x["id"] for x in part["items"] if x["id"] in page_ids}
+    part["shown"] = [x for x in part["items"] if x["id"] in part["placed"] | part["material"]]
+    part["tally"] = _tally([n for n in part["nights"].values() if n["episode"] in {x["episode"] for x in part["items"]}],
+                           part["items"], part["placed"], part["plan"], part["let_go"])
+
+
+def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
+    """Choose only among saved passages belonging to the last scene."""
+    if not part["scenes"] or not part["scenes"][-1]["segments"]:
+        return {"status": "no scene", "choice": "leave"}
+    scene = part["scenes"][-1]
+    segments = scene["segments"]
+    items, positions = part["items"], {x["id"]: i for i, x in enumerate(part["items"])}
+    present = {s.get("passage_id") for sc in part["scenes"] for s in sc["segments"]}
+    options, targets = [], {}
+    def add(direction, text, tail, target):
+        number = len(options) + 1
+        options.append({"number": number, "direction": direction, "text": text, "tail": tail})
+        targets[number] = (direction, target)
+    def protected(s):
+        return any(s.get(k) for k in ("must_keep", "has_outcome", "has_move", "image_changed", "image_first", "dependency", "holds_later")) or s.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")
+    if can_cut:
+        for i, segment in enumerate(segments[:-1]):
+            if segment.get("passage_id") not in positions or any(protected(s) for s in segments[i + 1:]):
+                continue
+            add("earlier", segment["text"], "\n\n".join(s["text"] for s in segments[i + 1:]), i)
+    last_id = segments[-1].get("passage_id")
+    if last_id in positions:
+        for mo in part["moments"]:
+            if not any(x["id"] == last_id for x in mo["items"]):
+                continue
+            for x in mo["items"]:
+                if positions[x["id"]] > positions[last_id] and x["id"] not in present and x["by"] == "self" and x["tense"] == scene["tense"] and _placeable(x):
+                    add("later", x["text"], "", x)
+            break
+    telling = part["teller"].character.get("storytelling") or {}
+    material = {"scene": _page(segments), "settings": json.dumps(telling, ensure_ascii=False), "options": options}
+    try:
+        entry = calls.ask("ending", "ending", part["teller"], material)
+    except Exception as exc:
+        calls.log.append({"name": "ending", "kind": "ending", "file": "ending", "replies": [], "issues": [str(exc)], "first_issues": []})
+        return {"status": "failed", "choice": "leave"}
+    if entry["issues"] or not entry["replies"]:
+        return {"status": "failed", "choice": "leave"}
+    reply = entry["replies"][-1]
+    if _check_ending(reply, material):
+        return {"status": "failed", "choice": "leave"}
+    number = reply["choice"]
+    if number == 0:
+        return {"status": "checked", "choice": "leave", "lands": reply["lands"]}
+    direction, target = targets[number]
+    removed = []
+    if direction == "earlier":
+        removed = [{"id": x.get("passage_id") or x.get("segment_id"), "text": x["text"]} for x in segments[target + 1:]]
+        del segments[target + 1:]
+    else:
+        x = target
+        segments.append({"kind": "quote", "text": x["text"], "passage_id": x["id"], "by": x["by"], "tense": x["tense"],
+                         "source_kind": x["kind"], "must_keep": x.get("must_keep", False), **({"about": _about(x)} if x.get("about") else {})})
+    page_ids = {s.get("passage_id") for sc in part["scenes"] for s in sc["segments"]}
+    part["placed"] = {x["id"] for x in items if x["id"] in page_ids}
+    part["shown"] = [x for x in items if x["id"] in part["placed"] | part["material"]]
+    part["tally"] = _tally([n for n in part["nights"].values() if n["episode"] in {x["episode"] for x in items}], items, part["placed"], part["plan"], part["let_go"])
+    selected = segments[-1].get("passage_id") or segments[-1].get("segment_id")
+    return {"status": "checked", "choice": direction, "lands": reply["lands"], "selected": selected, "removed": removed}
+
+
+def _continuity_facts(night: dict | None) -> dict | None:
+    """Use the saved evening's movements and lines, with missing records left unknown."""
+    if not night or any(str(x).endswith(("-places", "-transcript")) for x in night.get("unknown", [])):
+        return None
+    facts, lines = [], []
+    for x in night.get("items", []):
+        if x.get("by") == "narrator":
+            lines.append(x["text"])
+        for fact in x.get("facts", []):
+            if fact not in facts:
+                facts.append(fact)
+    return {"saved_lines": lines, "facts": facts, "unknown": night.get("unknown", [])}
+
+
+def _continuity(calls: Calls, parts: list[dict], installments: Iterable[dict], prior_timelines: dict[str, list[dict]]) -> dict:
+    """One read of the finished story against its evenings and any earlier tellings."""
+    units, missing, checks = [], [], []
+    for part in parts:
+        episodes = sorted({ep for scene in part["scenes"] for ep in scene.get("episodes", [])})
+        for ep in episodes:
+            pages = [s for s in part["scenes"] if ep in s.get("episodes", [])]
+            unit = {"episode": ep, "resident": part["teller"].resident, "name": part["teller"].name,
+                    "page": _pages(pages), "facts": _continuity_facts(part["nights"].get(ep)),
+                    "settings": part["teller"].character.get("storytelling") or {}}
+            units.append(unit)
+            if unit["facts"] is None:
+                missing.append({"episode": ep, "resident": unit["resident"], "reason": "The saved evening is missing."})
+    def add(kind, first, second, source=None):
+        checks.append({"number": len(checks) + 1, "kind": kind,
+            "earlier": f"{first['name']}, evening {first['episode']}:\n{first['page']}",
+            "current": f"{second['name']}, evening {second['episode']}:\n{second['page']}",
+            "facts": {"earlier": first["facts"], "current": second["facts"]},
+            "settings": {"earlier": first["settings"], "current": second["settings"]},
+            "episodes": [first["episode"], second["episode"]], "source": source})
+    for i, first in enumerate(units):
+        for second in units[i + 1:]:
+            if first["episode"] != second["episode"] and first["facts"] is not None and second["facts"] is not None:
+                a, b = sorted((first, second), key=lambda x: x["episode"])
+                add("between evenings", a, b)
+    root = calls.out.parent / "episodes"
+    for prior in installments:
+        try:
+            story = _read_json(root / prior["folder"] / "story.json")
+        except (OSError, ValueError, KeyError, TypeError):
+            if any((u["episode"] in [*prior.get("episodes_covered", []), *prior.get("lookup_episodes_used", [])] and u["resident"] != prior.get("pov_resident")) or
+                   (u["episode"] == (prior.get("coda") or {}).get("episode") and u["resident"] != (prior.get("coda") or {}).get("resident")) for u in units):
+                missing.append({"story": prior.get("folder"), "reason": "The earlier pages are missing."})
+            continue
+        accounts = [(prior.get("pov_resident"), prior.get("pov_name") or prior.get("pov_resident"), story.get("scenes") or [])]
+        if prior.get("coda"):
+            accounts.append((prior["coda"].get("resident"), prior["coda"].get("resident"), story.get("coda_scenes") or []))
+        for who, name, scenes in accounts:
+            for unit in units:
+                if who == unit["resident"]:
+                    continue
+                ep = unit["episode"]
+                prior_scenes = [s for s in scenes if ep in s.get("episodes", [])]
+                if not prior_scenes:
+                    if (ep in [*prior.get("episodes_covered", []), *prior.get("lookup_episodes_used", [])] and who == prior.get("pov_resident")) or (ep == (prior.get("coda") or {}).get("episode") and who == (prior.get("coda") or {}).get("resident")):
+                        missing.append({"story": prior.get("folder"), "episode": ep, "reason": "The earlier scene is missing."})
+                    continue
+                prior_night = next((n for n in prior_timelines.get(who, []) if n["episode"] == ep), None)
+                prior_facts = _continuity_facts(prior_night)
+                if prior_facts is None or unit["facts"] is None:
+                    missing.append({"story": prior.get("folder"), "episode": ep, "reason": "The saved evening is missing."})
+                    continue
+                sheet = parts[0]["teller"].worldbuilding / "characters" / f"{who}.toml"
+                try:
+                    settings = (tomllib.loads(sheet.read_text(encoding="utf-8")).get("storytelling") or {})
+                except (OSError, ValueError):
+                    settings = {}
+                first = {"episode": ep, "resident": who, "name": name, "page": _pages(prior_scenes), "facts": prior_facts, "settings": settings}
+                add("same evening", first, unit, prior.get("folder"))
+    if not checks:
+        return {"status": "unknown" if missing else "nothing to compare", "findings": [], "unknown": missing}
+    material = {"checks": checks}
+    try:
+        entry = calls.ask("continuity", "continuity", parts[0]["teller"], material)
+    except Exception as exc:
+        calls.log.append({"name": "continuity", "kind": "continuity", "file": "continuity", "replies": [], "issues": [str(exc)], "first_issues": []})
+        return {"status": "failed", "findings": [], "unknown": missing}
+    if entry["issues"] or not entry["replies"]:
+        return {"status": "failed", "findings": [], "unknown": missing}
+    reply = entry["replies"][-1]
+    if _check_continuity(reply, material):
+        return {"status": "failed", "findings": [], "unknown": missing}
+    answers = {x["number"]: x for x in reply["checks"]}
+    return {"status": "checked", "unknown": missing, "findings": [
+        {"kind": x["kind"], "episodes": x["episodes"], "source": x["source"], **answers[x["number"]]} for x in checks]}
 
 
 # ============================================================================
@@ -2449,9 +3041,12 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     journal_ending = dice._pick("journal ending", rid, odds) if odds else None
     names = {i["installment"]: i["pov_name"] for i in installments}
     shown = {i["installment"]: set(i["passages_shown"]) for i in installments}
-    others = {i["pov_resident"]: lines_of(i["pov_resident"]) for i in installments}
+    other_ids = {i["pov_resident"] for i in installments} | {i["coda"]["resident"] for i in installments if i.get("coda")}
+    others = {who: lines_of(who) for who in other_ids}
     folder = _new_folder(out, f"night-{through:03d}-{rid}")
-    calls = Calls(caller, folder, prompts, reuse)
+    emb = config.embedding_settings()
+    embedder = vmemory.OllamaEmbedder(model=emb["model"], url=emb["url"], num_gpu=0) if caller is ollama and not dry_run else None
+    calls = Calls(caller, folder, prompts, reuse, embedder=embedder, dry_run=dry_run)
     vchron._write_json(folder / "run.json", {"model": MODEL, "num_ctx": NUM_CTX, "through": through, "turn": turn, "polish": polish, "dry_run": dry_run,
                                             "prompts": str(prompts) if prompts else "prompts/", "reuse": str(reuse) if reuse else None, "settings": settings, "seed": dice.seed})
 
@@ -2467,7 +3062,6 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
 
     try:
         told = pages(rid, turn["untold"], False)
-        notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
         vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
         return folder, None
@@ -2478,6 +3072,29 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         except Stopped as stop:   # the story stands without its closing scene, and that night stays untold
             coda_failure = str(stop)
 
+    try:
+        parts = [told] + ([closing] if closing else [])
+        if polish:
+            for part in parts:
+                _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"], part["items"], part["plan"])
+        omission_record, left_out = _omissions(calls, parts, dice.seed)
+        if any(x.get("unresolved") for x in omission_record["passages"]):
+            vchron._atomic_write_text(folder / "left-out.md", left_out)
+            raise Stopped("An omitted passage may be needed, but its place could not be settled. See `left-out.md`.")
+        for part in parts:
+            _finish_part(calls, part, settings, polish, installments, images_allowed=omission_record["status"] != "failed")
+        image_failed = any(e["kind"] == "images" and e["issues"] for e in calls.log)
+        can_cut = omission_record["status"] != "failed" and not image_failed and bool(settings["echo_pass"] and (calls.embedder or calls.dry_run))
+        ending_record = _ending(calls, parts[-1], can_cut=can_cut)
+        if settings.get("paragraph_pass"):
+            for part in parts:
+                _paragraphs(calls, part["teller"], part["scenes"], part["tag"])
+        continuity = _continuity(calls, parts, installments, others)
+        notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
+    except Stopped as stop:
+        vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
+        return folder, None
+
     installment = {
         "episode": through, "pov_resident": rid, "pov_name": told["teller"].name, "episodes_covered": turn["untold"],
         "lookup_episodes_used": sorted({x["episode"] for x in told["shown"]} - set(turn["untold"])), **notes,
@@ -2485,9 +3102,11 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         "companions_seen": sorted({c for s in told["scenes"] for c in s["companions"]}),
         "passages_shown": [x["id"] for x in told["shown"] if x["id"] in told["placed"]],
         "exchanges_shown": sorted({x["exchange_id"] for x in told["shown"] if x["exchange_id"]}),
-        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending}
+        "coda": coda if closing else None, "polished": polish, "dry_run": dry_run, "tally": told["tally"], "seed": dice.seed, "journal_ending": journal_ending,
+        "image_changes": told["images"] + (closing["images"] if closing else []), "omissions": omission_record, "ending": ending_record,
+        "continuity": continuity}
     story_md = story_text(installment, told, closing)
-    files = {"story.md": story_md, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
+    files = {"story.md": story_md, "left-out.md": left_out, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
     for name, text in {**files, "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
         vchron._atomic_write_text(folder / name, text)
@@ -2514,9 +3133,11 @@ def _marked(scenes: list[dict]) -> str:
         if x["kind"] == "weave":
             was = f"\n\n**[before polish ({x['issue']}): {x['before_polish']}]**" if "before_polish" in x else ""
             was += f"\n\n**[before an image was eased: {x['before_echoes']}]**" if "before_echoes" in x else ""
+            was += f"\n\n**[before the image changed: {x['before_images']}]**" if "before_images" in x else ""
             return f"**[woven]** {text}{was}"
         notes = [f"**[mended: {x['original'].strip()}]**"] if "original" in x else []
         notes += [f"**[an image eased: {x['before_echoes'].strip()}]**"] if "before_echoes" in x else []
+        notes += [f"**[before the image changed: {x['before_images'].strip()}]**"] if "before_images" in x else []
         notes += [f"**[quote edit: {x['before_polish'].strip()}]**"] if "before_polish" in x else []
         return " ".join([*(["**[Narrator]**"] if x["by"] == "narrator" else []), text, *notes])
     return _join_scenes(scenes, lambda s: "\n\n".join(show(x) for x in s["segments"]))
@@ -2563,6 +3184,14 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         out.append(f"**The closing scene was left out.** {coda_failure}")
     if installment["record_missing"]:
         out.append("**The notes for our records are missing** (`record` had no usable answer).")
+    if continuity := installment.get("continuity"):
+        out += ["## Evenings together", f"Status: {continuity['status']}."]
+        for f in continuity["findings"]:
+            out.append(f"- {f['kind']}, evenings {', '.join(map(str, f['episodes']))}: contradiction {f['contradiction']}; "
+                       f"noticed now {f['current_notices']}, noticed earlier {f['earlier_notices']}; "
+                       f"large omission {f['large_omission']} ({f['omitted_by']}); "
+                       f"fits the current teller {f['current_in_character']}, the earlier teller {f['earlier_in_character']}. {f['detail']}")
+        out += [f"- Unknown: {x.get('story', '')} {x.get('episode', '')} {x['reason']}" for x in continuity["unknown"]]
     for part in (told, closing):
         if not part:
             continue
@@ -2573,6 +3202,10 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
                 f"Open questions given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}.",
                 *(f"Wondering let go: “{x['text']}” ({x['why']})" for x in tally["wondering"].get("let_go", []))]
         out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
+        if part.get("images"):
+            out += [f"## Images revisited: {who}", "\n\n".join(
+                f"`{x['id']}` ({x['action']})\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
+                for x in part["images"])]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
             out.append("The saved files cannot say: " + "; ".join(unclear))
@@ -2624,12 +3257,23 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "fit_lines":
         reply = {"lines": [{"line": x["line"], "needs_mending": "yes" if x["marked"] is True else "no",
                             "mended": f"(stand-in mend) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
-    elif kind == "paragraphs":   # joins every second one
+    elif kind in ("paragraphs", "paragraphs_revisit"):   # joins every second one
         reply = {"joins": [{"passage": n, "opens_with": "attention_moves" if n % 2 else "runs_on"} for n in range(2, len(m["passages"]) + 1)]}
     elif kind == "echoes":
         reply = {"groups": [{"group": g["group"], "what_it_is": "names_a_thing", "strongest": [], "loses_its_sense": []} for g in m["groups"]]}
+    elif kind == "images":
+        reply = {"pairs": [{"number": p["number"], "same_image": "no", "changed": "no", "holds_later": "no",
+                            "what_in_saved_moment": "", "true_of_this_moment": "no", "action": "leave", "find": "", "replace": ""} for p in m["pairs"]]}
+    elif kind == "omissions":
+        reply = {"passages": [{"number": p["number"], **{key: "no" for k in OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")},
+                                "in_voice": None} for p in m["passages"]]}
+    elif kind == "ending":
+        reply = {"lands": "yes", "options": [{"number": x["number"], **{k: "no" for k in ENDING_LOSSES}} for x in m["options"]], "choice": 0}
+    elif kind == "continuity":
+        reply = {"checks": [{"number": x["number"], "contradiction": "unknown", "current_notices": "unknown", "earlier_notices": "unknown",
+                              "large_omission": "unknown", "omitted_by": "unknown", "current_in_character": "unknown", "earlier_in_character": "unknown", "detail": ""} for x in m["checks"]]}
     elif kind == "polish":
-        reply = {"needs_mending": "no", "weave_revisions": [], "quote_edits": []}
+        reply = {"snags": {k: "no" for k in POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":
         reply = {"title_one": f"Stand-In Title {len(m['recent']) + 1}", "title_two": f"Another Stand-In Title {len(m['recent']) + 1}"}
     elif kind == "record":
