@@ -312,6 +312,7 @@ who_unknown = "**Something reached you.**"
 clear = "The gesture carries cleanly across to {listener}'s senses, vivid and plain."
 extra = "The gesture carries cleanly across to {listener}'s senses, and one small, lovely thing comes with it."
 mishap = "The gesture turns into a harmless, comic mishap of the body, clumsy or silly or sideways, and leaves everyone fine."
+body_first = "The gesture reaches {listener}'s skin before it reaches their understanding. In `first_instant`, give only the bare touch, flash, sound or stir at the very place it lands, too quick to tell what it is or whose. In `what_they_did`, give the whole gesture as it then comes clear."
 effect_without_a_cause = "Describe only the ripple, flicker, sound or touch that reaches {listener}'s body, at the place where it is met. Who or what sent it stays out of sight."
 details_without_the_whole = "Give {listener} two or three small, sharp, exact details, such as an angle, a colour, a small movement or a texture, and hold back the plain main thing {speaker} is doing."
 the_body_says_something_extra = "Along with the gesture, {speaker}'s body lets one more sign slip where {listener} can see it. {speaker} did not mean it and has not noticed."
@@ -322,6 +323,13 @@ no_you = "- **How to write to {name}:** this body notices in parts, and nobody i
 look = "- **Looks like:** {look}"
 in_play = "- **What comes of it when they do this:** {text}"
 others_find = "- **What others find up close, which {name} has never worked out:** {text} {name} is told only what met their own body: something brushed a part of it, and then was gone."
+
+[body_first]
+# A body that answers before it knows (tools/venus_misreading.py): one short turn on the first instant, then the whole gesture.
+ask = "**All at once, before you can tell what it is:** {instant}\n\nYour body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing your body did by itself, in the instant before you knew. One short sentence."
+ask_gathers = "**All at once, before anything can be told apart:** {instant}\n\nThe body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing the touched part did by itself, in that instant. One short sentence."
+then = "**Your body had already answered:** {did}\n\nNow you can make out the whole of it."
+then_gathers = "**One part had already answered:** {did}\n\nNow the whole of it arrives."
 
 [part_memory]
 # What one part of a body met, kept as that part's own memory. It comes back when the same part is awake.

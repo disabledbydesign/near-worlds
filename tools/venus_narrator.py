@@ -383,16 +383,18 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
 
 
 
-def exchange_mediation_schema() -> dict:
+def exchange_mediation_schema(first_instant: bool = False) -> dict:
+    """`first_instant` is asked for only when the listener's body is to answer before it knows."""
     return {
         "type": "object",
         "properties": {
+            **({"first_instant": {"type": "string"}} if first_instant else {}),
             "what_they_did": {"type": "string"},
             "how_it_landed": {"type": "string"},
             "triggers_holding": {"type": "boolean"},
             "holding_touched": {"type": ["string", "null"]},
         },
-        "required": ["what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
+        "required": [*(["first_instant"] if first_instant else []), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
     }
 
 
@@ -2172,7 +2174,7 @@ def run_episode(
                 med_res = caller(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
-                    exchange_mediation_schema(),
+                    exchange_mediation_schema(first_instant=how == "body_first"),
                 )
                 med = med_res["parsed"]
                 if listener == "anglerfish":
@@ -2207,6 +2209,20 @@ def run_episode(
 
                 # Listener responds via resident.exchange
                 lst = resident_state[listener]
+                body_did = None
+                if mechanic == "body_first" and _usable_text(med, "first_instant"):
+                    # Its body answers one bare instant, and only then is it told what it met. Both stay in its conversation.
+                    gathers = vctx._gathers(characters[listener])
+                    lst["messages"].append({"role": "user", "content": vctx.block_text_line("body_first.ask_gathers" if gathers else "body_first.ask", instant=med["first_instant"].strip())})
+                    quick = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}.first", lst["messages"],
+                                   {"type": "object", "properties": {"my_body_did": {"type": "string"}}, "required": ["my_body_did"]})["parsed"]
+                    if _usable_text(quick, "my_body_did"):
+                        quick = vreach.withhold_topside(quick, topside_cues) if listener == "anglerfish" else quick
+                        body_did = misread["body_did"] = quick["my_body_did"].strip()
+                        misread["first_instant"] = med["first_instant"].strip()
+                        lst["messages"].append({"role": "assistant", "content": json.dumps(quick, ensure_ascii=False)})
+                    else:
+                        lst["messages"].pop()
                 ex_turn_data = {
                     "place": ex_place,
                     "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
@@ -2217,6 +2233,7 @@ def run_episode(
                     "continuing_views": _active_continuing_views_at_contact(listener, continuing_views),
                     "what_they_did": med["what_they_did"],
                     "holding_reaction": ex_holding,
+                    "body_did": body_did,
                 }
                 mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"]])
                 common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"],
@@ -2237,6 +2254,9 @@ def run_episode(
                     kept = l_reply if isinstance(l_reply, dict) else {}
                     l_reply = {"how_i_read_it": kept["how_i_read_it"] if _usable_text(kept, "how_i_read_it") else "",
                                "what_i_do": "", "pulling_away": True}
+                if body_did:   # its own words, for its story
+                    l_reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": body_did, "place": "before_notices", "on_page": True},
+                                            *(l_reply.get("own_boxes") or [])]
                 if listener == "anglerfish":
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card)
@@ -2245,7 +2265,7 @@ def run_episode(
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
                     "i_read": l_reply.get("how_i_read_it", ""),
-                    "i_did": l_reply["what_i_do"],
+                    "i_did": " ".join(x for x in (body_did, l_reply["what_i_do"]) if x),
                 })
                 for obs in also_present_ids:
                     observed = {
@@ -2283,7 +2303,7 @@ def run_episode(
                 else:
                     speaker = listener
                     speaker_idx = listener_idx
-                    speaker_action = l_reply["what_i_do"]
+                    speaker_action = " ".join(x for x in (body_did, l_reply["what_i_do"]) if x)
 
             # Save per-resident exchange memory records
             for participant in participants:

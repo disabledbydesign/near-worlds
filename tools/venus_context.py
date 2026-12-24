@@ -1716,6 +1716,8 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
                     _append_continuing_views(lines, ctx, "round", [view])
         else:
             lines.append(_t(ctx, "exchange.focus", focus=focus))
+    if ex.get("body_did"):
+        lines += ["", _t(ctx, "body_first.then_gathers" if ctx.get("own_wording") else "body_first.then", did=ex["body_did"])]
     lines += [
         "",
         _t(ctx, "exchange.what", what=ex["what_they_did"]),

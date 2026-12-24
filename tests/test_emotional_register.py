@@ -137,8 +137,10 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
                       "holding_checks": [], "exchanges": [], "contests": [], "keen_on": []}
             parsed.update(judge_extra or {})
             return {"parsed": parsed, "raw": {}, "seconds": 0.1}
+        if label.endswith(".first"):
+            return {"parsed": {"my_body_did": "DID_IT_FIRST"}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.exchange"):
-            return {"parsed": {"what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
+            return {"parsed": {**({"first_instant": "BARE_TOUCH"} if "first_instant" in schema["properties"] else {}), "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
             return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": True}, "raw": {}, "seconds": 0.1}
@@ -182,6 +184,20 @@ def test_natural_1_in_an_exchange_never_becomes_a_holding_roll(tmp_path, monkeyp
     else:
         assert "holding_ignored" not in beat
         assert len(holds) == 1 and holds[0]["who"] == beat["listener"]
+
+
+@pytest.mark.parametrize("listener", ["octopus", "axolotl"])
+def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, listener):
+    """body_first: one bare instant, the body's own quick answer, and only then the whole gesture."""
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
+    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", listener], place="The Dock",
+                          judge_extra={"exchanges": [{"participants": ["cat", listener], "place": "The Dock", "focus": "each other", "why": "x"}]})
+    exchange = ep["rounds"][0]["exchanges"][0]
+    beat = exchange["beats"][0]
+    name = f"{beat['listener']}.exchange.{exchange['id']}.b1"
+    assert "BARE_TOUCH" in prompts[name + ".first"] and "wet flop" not in prompts[name + ".first"]
+    assert prompts[name].index("DID_IT_FIRST") < prompts[name].index("A wet flop.")
+    assert beat["misread"]["body_did"] == "DID_IT_FIRST" and beat["listener_reply"]["own_boxes"][0]["text"] == "DID_IT_FIRST"
 
 
 def test_exchange_holding_ignored_only_for_a_natural_1():

@@ -18,7 +18,6 @@ import venus_sheets as sheets
 BASE_WEIGHT = 1     # any creature can get any mechanic; its leans add to this
 CLEAR = ("critical success", "works, with something extra", "works")
 MISHAP = "critical failure"   # a natural 1 is already its own comic moment
-NOT_YET = ("body_first",)     # needs a second short reply before the creature is told what it met
 
 
 def weight(character: dict, mechanic: str) -> float:
@@ -28,7 +27,7 @@ def weight(character: dict, mechanic: str) -> float:
 def possible(listener: dict, earlier: str | None) -> list[str]:
     """What can happen here: an earlier gesture has to exist to be answered late, and a sheet has to say what is normal."""
     normal = (listener.get("misreading") or {}).get("normal_for_me")
-    return [m for m in sheets.MECHANICS if m != "sure_it_landed" and m not in NOT_YET
+    return [m for m in sheets.MECHANICS if m != "sure_it_landed"
             and (m != "the_wrong_moment" or earlier) and (m != "what_is_normal_for_me" or normal)]
 
 
@@ -64,4 +63,4 @@ def narrators_line(misread: dict | None, speaker: str, opening: bool, outcome: s
     return "sure_it_landed" if misread and misread["sure_it_landed"] and speaker == misread["listener"] else "clear"
 
 
-NARRATED = ("effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
+NARRATED = ("body_first", "effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")

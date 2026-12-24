@@ -33,7 +33,7 @@ def test_partway_is_enough_to_go_astray(outcome, astray):
 def test_a_creature_leans_its_own_way_and_can_still_surprise():
     counts = Counter(x["mechanic"] for x in drawn({"details_without_the_whole": 6}))
     assert counts.most_common(1)[0][0] == "details_without_the_whole"
-    assert set(counts) == set(sheets.MECHANICS) - {"sure_it_landed", *vmis.NOT_YET}
+    assert set(counts) == set(sheets.MECHANICS) - {"sure_it_landed"}
 
 
 def test_only_what_can_happen_here_comes_up():
