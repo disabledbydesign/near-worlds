@@ -288,9 +288,22 @@ def feeling_now(sent: Any, own_boxes: list[dict] | None) -> str | None:
     return " ".join(parts) or None
 
 
-def unasked(exchange: dict | None) -> tuple[str, ...]:
-    """Shared boxes this turn of a meeting leaves out: a creature is asked what it wonders once in a meeting."""
-    return ("what_i_wonder",) if (exchange or {}).get("wondered_already") else ()
+def unasked(exchange: dict | None, round_data: dict | None = None) -> tuple[str, ...]:
+    """Shared boxes this turn leaves out. A creature is asked what it wonders once in a meeting, and is asked about
+    something from elsewhere, or about a journey, only when there is one."""
+    if (exchange or {}).get("wondered_already"):
+        return ("what_i_wonder",)
+    if round_data is None:
+        return ()
+    return (*(() if round_data.get("from_elsewhere") else ("from_elsewhere", "do_i_follow")), *(() if round_data.get("journey") else ("journey_choice",)))
+
+
+ONLY_WHEN = {"elsewhere": "from_elsewhere", "journey": "journey_choice"}   # words about a box, gone when the box is
+
+
+def only_what_is_asked(text: str, without: tuple[str, ...]) -> str:
+    """An instruction may hold words for some turns only, written [[elsewhere:...]] or [[journey:...]]."""
+    return re.sub(r"\[\[(\w+):(.*?)\]\]", lambda m: "" if ONLY_WHEN[m[1]] in without else m[2], text)
 
 
 def settle(reply: Any, own: list[dict], card: dict) -> Any:

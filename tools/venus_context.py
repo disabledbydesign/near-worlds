@@ -1840,7 +1840,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     lines += [
         "",
         _t(ctx, "turn_recap.checklist_heading"),
-        _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=name),
+        _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=display_name(name)),
     ]
     return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {"status_parts": parts}
 
@@ -2890,7 +2890,8 @@ def assemble_context(
                     raw = "\n".join(lines).strip()
             line_count = last
             if resident_id:
-                raw = venus_voice.without_replaced(raw, own_boxes, venus_voice.unasked(exchange_data))
+                without = venus_voice.unasked(exchange_data, round_data)
+                raw = venus_voice.only_what_is_asked(venus_voice.without_replaced(raw, own_boxes, without), without)
             body = fill_placeholders(raw, fills)
             file_source = fpath.relative_to(pdir).as_posix()
             source_detail = f"machinery/prompts/{file_source} (L{first}-L{line_count})"

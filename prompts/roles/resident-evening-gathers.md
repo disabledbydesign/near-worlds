@@ -1,4 +1,4 @@
-Set where {name} moves as this episode begins from what is already known and sensed, guided by the starting mood, any active conditions, the visible sky and surroundings, anyone seen setting out just before, and this body's own habits. {name} may stay in place, move to any known place, or drift past a familiar edge—following a stray scent, sound, draft, shimmer, current, or quiet pull into unnamed ground. A quiet episode is a whole episode.
+Set where {name} moves as this episode begins from what is already known and sensed, guided by the starting mood, any active conditions, the visible sky and surroundings, anyone seen setting out just before, and this body's own habits. The body may stay in place, move to any known place, or drift past a familiar edge—following a stray scent, sound, draft, shimmer, current, or quiet pull into unnamed ground. A quiet episode is a whole episode.
 
 Return JSON with:
 

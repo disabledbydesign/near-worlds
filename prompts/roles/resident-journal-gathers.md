@@ -5,10 +5,8 @@ This closing record is returned to {name} at the start of the next few episodes 
 Return JSON with:
 
 - `entry`: what the evening left in {name}'s body and parts, in {name}'s own cadence and sensory world—moving across the parts that woke, what met them, and what loosened afterward, coming together once if the evening did. A few short passages or stanzas.
-- `what_happened`: what unfolded across this episode as {name}'s senses met it, beyond what sits in `entry`—small physical shifts, contacts, passing pulls, and impressions held by the parts. Let what mattered most to this body shape the telling.
 - `thoughts_on_others`: an array with one object for each other resident crossed, sensed nearby, drifted past, or remembered (empty array `[]` if none). Each object has:
   - `who`: the other resident's name.
-  - `what_happened`: what passed between them and {name}'s edges, as this body sensed it.
   - `impression`: what that meeting left in the body, or what shifted around them.
 
   Notice how others seemed to meet the moment—what they acted as if they were seeing, hearing, or moving through.

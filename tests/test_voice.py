@@ -179,3 +179,13 @@ def test_a_touch_is_kept_only_where_the_narrator_says_one_happened():
     asked = vnarr.exchange_mediation_schema(None, ["the arms"])
     assert asked["properties"]["what_was_brushed"]["enum"] == ["the arms", None] and "what_was_brushed" in asked["required"]
     assert "what_was_brushed" not in vnarr.exchange_mediation_schema()["properties"]
+
+
+def test_a_round_explains_only_what_it_asks():
+    text = "- `from_elsewhere`: a sign.\n- `do_i_follow`: follow it.\n- `journey_choice`: go on.\n- `move_to`: somewhere[[elsewhere: (toward the sign)]][[journey: (or turn aside)]]."
+    def shown(round_data):
+        without = vv.unasked(None, round_data)
+        return vv.only_what_is_asked(vv.without_replaced(text, [], without), without)
+    assert shown({}) == "- `move_to`: somewhere."
+    assert shown({"journey": {"to": "x"}}) == "- `journey_choice`: go on.\n- `move_to`: somewhere (or turn aside)."
+    assert shown({"from_elsewhere": "a hum"}).endswith("somewhere (toward the sign).") and "[[" not in shown(None)
