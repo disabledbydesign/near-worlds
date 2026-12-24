@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from venus_cast import NATURE
 import venus_moments as vmoments
 
 TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "storytelling", "recall")   # written back whole by the Chronicler
@@ -150,6 +151,8 @@ def check(resident_id: str, character: dict) -> None:
     for key in BODY_LINES:
         if key in (character.get("body") or {}):
             _line(f"{resident_id}.toml [body] {key}", character["body"][key])
+    if "nature" in character:   # not one of TABLES: the engine reads it, and no one rewrites it
+        _keys(f"{resident_id}.toml [nature]", character["nature"], dict.fromkeys(NATURE, _yes_no))
     me = character.get("self") or {}
     if me.get("where_the_i_lives", ONE_CENTRE) != ONE_CENTRE and not me.get("parts"):
         raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")

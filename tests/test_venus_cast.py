@@ -38,3 +38,12 @@ def test_the_engine_decides_nothing_by_a_creatures_name():
              for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
              if re.search(names, line.split("#")[0]) and "evening_order([" not in line]   # a demonstration on the command line
     assert not named, named
+
+
+def test_a_misspelt_nature_is_caught():
+    import pytest, venus_sheets
+    venus_sheets.check("moth", {"nature": {"sends_signals": True}})
+    with pytest.raises(ValueError, match="nature"):
+        venus_sheets.check("moth", {"nature": {"sends_signal": True}})
+    with pytest.raises(ValueError, match="sends_signals"):
+        venus_sheets.check("moth", {"nature": {"sends_signals": "yes"}})

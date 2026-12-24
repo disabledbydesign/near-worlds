@@ -64,6 +64,11 @@ for_joining = "..."              # how it gets from one moment to the next
 paragraphs = "..."
 own_ways = ["..."]               # habits of a sentence that the mending step leaves alone
 
+[nature]                         # rarely needed: what the engine would otherwise work out from the rest of the sheet
+knows_only_the_deep = false      # left out: true if The Deep is the only place in [whereabouts]
+sends_signals = false            # left out: the same answer as knows_only_the_deep
+takes_shapes = false             # left out: true if [body] has a form_vocabulary
+
 [recall]
 prefer = ["..."]                 # what its memory leans toward
 slots = 3                        # how many memories come back at once
@@ -77,3 +82,5 @@ slots = 3                        # how many memories come back at once
 4. **A creature is never told that it might misread something.** Dice change what it is given, and it answers that honestly.
 5. **For a creature that gathers and scatters, nothing addresses a "you".** Prompts named `<role>-gathers.md`, and lines under
    `[gathers.<section>]` in `prompts/block-text.toml`, are used in place of the usual ones wherever they exist.
+6. **The engine never decides anything by a creature's name.** What it needs to know is in `[nature]`, or worked out from the sheet.
+   A creature with no `[whereabouts]` lives in the house and is there every evening.
