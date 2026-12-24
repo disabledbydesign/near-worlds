@@ -926,8 +926,9 @@ def _gen_character_body_vocab(ctx: dict) -> tuple[str, str, dict]:
 def _gen_character_self(ctx: dict) -> tuple[str, str, dict]:
     entry = ctx["cast"][ctx["resident_id"]]
     cast_heading = _find_numbered_heading(ctx["seed_text"], "## 6.").lstrip("#").strip()
+    look = ((ctx["characters"].get(ctx["resident_id"]) or {}).get("body") or {}).get("look")
     return (
-        entry["full_text"],
+        entry["full_text"] + ("\n\n" + _t(ctx, "character_sheet.look", look=look) if look else ""),
         f"world/worldbuilding/seed.md (L{entry['start_line']}-L{entry['end_line']})",
         {
             "lines": [entry["start_line"], entry["end_line"]],
@@ -991,6 +992,8 @@ def _gen_character_known_others(ctx: dict) -> tuple[str, str, dict]:
         if other_entry["observable_text"]:
             block_lines.append(_t(ctx, "character_sheet.observe", text=other_entry["observable_text"]))
             seed_lines.append([other_entry["observable_line"], other_entry["observable_line"]])
+        if find := (ctx["characters"].get(other_slug, {}).get("body") or {}).get("others_find"):
+            block_lines.append(_t(ctx, "character_sheet.others_find", text=find))
         regard = rel.get("regard", "").strip()
         if regard:
             block_lines.append(_t(ctx, "character_sheet.regard", text=regard))
@@ -1834,6 +1837,10 @@ def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
         if vocab:
             label = "Form vocabulary" if body.get("form_vocabulary") else "Body & signals"
             lines.append(f"- **{label}:** " + "; ".join(vocab))
+        if body.get("look"):
+            lines.append(_t(ctx, "narrator_cast.look", look=body["look"]))
+        if body.get("others_find"):   # they have never worked this out themselves
+            lines.append(_t(ctx, "narrator_cast.others_find", name=display_name(entry["name"]), text=body["others_find"]))
         known_places = resident_map.names(ch)
         if known_places:
             lines.append("- **Known places (spatial horizon):** " + ", ".join(known_places))

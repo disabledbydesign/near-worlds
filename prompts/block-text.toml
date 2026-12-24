@@ -108,6 +108,8 @@ housemates_intro = "You live together in The Study and share this lakeside home:
 others_heading = "### Others you know"
 other = "- **{name}.**"
 observe = "  - *At a glance:* {text}"
+others_find = "  - *Up close:* {text}"
+look = "**What this body looks like:** {look}"
 regard = "  - *Your relationship:* {text}"
 ways = "  - *Ways you have met before (past moments you can lean on or break from tonight):* {items}."
 nobody_known = "You do not know anyone here yet."
@@ -312,6 +314,10 @@ effect_without_a_cause = "Describe only the ripple, flicker, sound or touch that
 details_without_the_whole = "Give {listener} two or three small, sharp, exact details, such as an angle, a colour, a small movement or a texture, and hold back the plain main thing {speaker} is doing."
 the_body_says_something_extra = "Along with the gesture, {speaker}'s body lets one more sign slip where {listener} can see it. {speaker} did not mean it and has not noticed."
 sure_it_landed = "Show only {speaker}'s plain outward posture and movement in answer, calm and matter-of-fact."
+
+[narrator_cast]
+look = "- **Looks like:** {look}"
+others_find = "- **What others find up close, which {name} has never worked out:** {text} {name} is told only what met their own body: something brushed a part of it, and then was gone."
 
 [voice_card]
 # The card just above a reply (tools/venus_voice.py). `gathers` lines are for a body whose parts act for themselves and only
