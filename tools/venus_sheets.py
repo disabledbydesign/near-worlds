@@ -11,15 +11,16 @@ from __future__ import annotations
 from typing import Any
 
 TABLES = ("voice", "questions", "misreading", "self", "storytelling", "recall")   # written back whole by the Chronicler
-# In [body]: what it looks like, and what others learn by meeting it that it does not know about itself.
-BODY_LINES = ("look", "others_find")
+# In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
+# its own way of acting (for the Narrator, who has to let it lead somewhere).
+BODY_LINES = ("look", "others_find", "in_play")
 MECHANICS = ("effect_without_a_cause", "details_without_the_whole", "the_wrong_moment", "body_first",
              "the_body_says_something_extra", "busy_so_it_is_missed", "sure_it_landed", "what_is_normal_for_me")
 # These two are about the one who signals: what their body lets slip, or what they never learn. The rest are about the one who reads.
 SPEAKERS_MECHANICS = ("the_body_says_something_extra", "sure_it_landed")
 KINDS = ("reading", "wondering", "feeling", "action", "thread")          # how the Storyteller treats an answer
 PLACES = ("before_notices", "before_action", "after_action")   # where its box stands in the reply
-SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", "my_reaction", "my_opening")   # one of its own can stand in for these
+SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", "my_reaction", "my_opening")   # one of its own can stand in for these, or for several
 ONE_CENTRE, WITH_PARTS, GATHERS = WHERE_THE_I_LIVES = ("one_centre", "centre_with_parts", "gathers_and_scatters")
 GATHERINGS = ("no_self", "hint", "i")
 
@@ -67,6 +68,13 @@ def _one_of(*names: str):
     return check
 
 
+def _some_of(*names: str):
+    def check(where: str, value: Any) -> None:
+        for x in value if isinstance(value, list) else [value]:
+            _one_of(*names)(where, x)
+    return check
+
+
 def _questions(where: str, value: Any) -> None:
     if not isinstance(value, list):
         raise ValueError(f"{where} must be a list of questions")
@@ -75,7 +83,7 @@ def _questions(where: str, value: Any) -> None:
         if not isinstance(q, dict):
             raise ValueError(f"{where} {n} must be a table")
         _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line,
-                                  "instead_of": _one_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no})
+                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no})
         for needed in ("key", "kind", "ask"):
             if needed not in q:
                 raise ValueError(f"{where} {n} has no {needed!r}")

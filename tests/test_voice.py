@@ -10,7 +10,7 @@ import venus_voice as vv  # noqa: E402
 from test_sheets import KITE  # noqa: E402
 
 OWN = [
-    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": "notices", "ask": "What met it?"},
+    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": ["notices", "what_crosses_my_mind"], "ask": "What met it?"},
     {"key": "moved", "kind": "action", "place": "before_action", "per": "part", "ask": "How did it move?"},
     {"key": "all_of_it", "kind": "feeling", "place": "before_action", "when": "whole", "ask": "What gathers?"},
     {"key": "record", "kind": "action", "place": "after_action", "instead_of": "what_i_do", "on_page": False, "ask": "Where is it now?"},
@@ -43,6 +43,16 @@ def test_nothing_comes_back_while_others_wait():
     dice, used = vdice.Dice(3, characters={"x": sheet}), {}
     seen = [vv.roll_card(dice, "x", sheet, used)["habit"] for _ in range(40)]
     assert all(seen[i] not in seen[max(0, i - 2):i] for i in range(40)) and set(seen) == set("abcd")
+
+
+def test_a_habit_never_says_the_attitude_over_again():
+    lean = "Allows one brief touch or lean-in, then steps half a pace away and sits facing the wall."
+    again, other = "Allow one brief lean-in or touch, then step half a pace back.", "Test a detail twice before deciding."
+    sheet = {"voice": {"attitudes": [lean], "habits": [again, other]}}
+    dice, used = vdice.Dice(3, characters={"x": sheet}), {}
+    assert {vv.roll_card(dice, "x", sheet, used)["habit"] for _ in range(20)} == {other}
+    only = {"voice": {"attitudes": [lean], "habits": [again]}}
+    assert vv.roll_card(dice, "x", only, {})["habit"] == again   # nothing else to choose
 
 
 def test_own_boxes_stand_in_for_shared_ones_and_the_night_still_reads_them():

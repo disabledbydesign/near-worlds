@@ -69,3 +69,27 @@ def test_a_mistake_is_named(table, key, value, said):
     with pytest.raises(ValueError, match="kite.toml") as stop:
         sheets.check("kite", wrong)
     assert said in str(stop.value)
+
+
+def test_what_a_creature_does_not_know_about_itself_reaches_everyone_else():
+    """Others are told what they find up close. The creature is not, and neither line about play reaches a creature."""
+    import copy
+
+    import config
+    import venus_context as vctx
+
+    _, chars = vctx.load_characters(config.story_paths()["worldbuilding"])
+    chars = copy.deepcopy(chars)
+    me, other = "jellyfish", "axolotl"
+    chars[me]["body"].update(others_find="FIXTURE_FOUND", in_play="FIXTURE_PLAY")
+    chars[other].setdefault("relationships", {}).setdefault(me, {"closeness": 0, "regard": "", "ways": []})
+    prompts = {who: "\n".join(vctx.assemble_context(f"resident.{turn}", resident_id=who, mood="calm", conditions=[], characters_override=chars, **more).verbatim
+                              for turn, more in (("system", {}), ("round", {"round_data": {"place": "The Deep", "others_here": [], "previous_outcome": "", "notices": []}})))
+               for who in (me, other)}
+    assert "FIXTURE_FOUND" not in prompts[me] and "FIXTURE_FOUND" in prompts[other]
+    assert "FIXTURE_PLAY" not in prompts[me] + prompts[other]
+    ctx = {"cast": {me: {"name": "The Jellyfish", "full_text": "A bell.", "start_line": 1, "end_line": 1}}, "characters": chars,
+           "shared_rules": vctx.load_characters(config.story_paths()["worldbuilding"])[0], "worldbuilding": config.story_paths()["worldbuilding"],
+           "block_text": vctx.load_block_text(), "block_text_used": set(), "active_residents": [me]}
+    narrator = vctx._gen_narrator_cast_dossier(ctx)[0]
+    assert "FIXTURE_FOUND" in narrator and "FIXTURE_PLAY" in narrator

@@ -29,13 +29,24 @@ def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list
     return line
 
 
+_SMALL_WORDS = frozenset("the and one its your this that let then with from into before after when while under over them they".split())
+
+
+def _restates(line: str, other: str) -> bool:
+    """Whether two lines ask for the same bit of business, judged by the longer words they share."""
+    a, b = ({w[:5] for w in re.findall(r"[a-z]{3,}", x.lower()) if w not in _SMALL_WORDS} for x in (line, other))
+    return len(a & b) >= 3 and len(a & b) >= 0.35 * min(len(a), len(b))
+
+
 def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]]) -> dict[str, Any]:
     """What this turn's card holds. Empty for a sheet with none of these settings: no dice are rolled for it."""
     voice, card = character.get("voice") or {}, {}
     if voice.get("attitudes"):
         card["attitude"] = _rest(dice, "attitude", who, voice["attitudes"], used)
     if voice.get("habits"):
-        card["habit"] = _rest(dice, "habit", who, voice["habits"], used)
+        # A habit that only says the attitude over again sits this turn out.
+        others = [h for h in voice["habits"] if not _restates(h, card.get("attitude", ""))]
+        card["habit"] = _rest(dice, "habit", who, others or voice["habits"], used)
     if voice.get("comparison_sources"):
         many = dice._pick("comparison", who, voice.get("comparison_odds") or {"none": 1, "one": 1})
         card["comparisons"] = [_rest(dice, "comparison source", who, voice["comparison_sources"], used)
@@ -60,6 +71,12 @@ def roll_parts(dice: Any, who: str, character: dict) -> dict[str, Any] | None:
         if out["spread"] == WHOLE:
             out["gathering"] = dice._pick("gathering", who, me.get("gatherings") or {"no_self": 1})
     return out
+
+
+def reach_parts(dice: Any, card: dict, numbers: list[int]) -> None:
+    """Which awake part each thing that was caught reaches. A part answers only what reached it."""
+    if "spread" in (card.get("body") or {}):
+        card["body"]["reached"] = {str(n): dice.rng.choice(card["body"]["awake"]) for n in numbers}
 
 
 def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int) -> dict | None:
@@ -117,9 +134,15 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
     return [q for q in (character.get("questions") or {}).get(turn) or [] if here[q.get("when")]]
 
 
+def stands_for(q: dict) -> list[str]:
+    """The shared boxes this one stands in for."""
+    names = q.get("instead_of") or []
+    return names if isinstance(names, list) else [names]
+
+
 def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_do") -> dict:
     """The shared reply with a creature's own boxes set in. A box can stand in for a shared one."""
-    replaced = {q["instead_of"] for q in own if q.get("instead_of")}
+    replaced = {name for q in own for name in stands_for(q)}
     made = {place: _properties([q for q in own if q.get("place", "before_action") == place], card) for place in sheets.PLACES}
     properties: dict[str, Any] = {}
     for key, value in schema["properties"].items():
@@ -163,7 +186,7 @@ def ask_lines(t: Callable, own: list[dict], place: str, card: dict) -> str:
 
 def without_replaced(text: str, own: list[dict]) -> str:
     """An instruction file without the lines about boxes that one of its own now stands in for."""
-    replaced = {q["instead_of"] for q in own if q.get("instead_of")}
+    replaced = {name for q in own for name in stands_for(q)}
     out, skipping = [], False
     for line in text.splitlines():
         if box := re.match(r"((?:\{\w+\})*)(\s*)- `(\w+)`", line):
@@ -205,10 +228,10 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
         text = out.pop(key, None)
         if isinstance(text, str) and text.strip():
             kept.append(_kept(q, text))
-    if any(q.get("instead_of") == "notices" for q in own):
+    if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes
-    for q in own:
-        if (name := q.get("instead_of")) and name != "notices":
+    for q, name in ((q, name) for q in own for name in stands_for(q)):
+        if name != "notices":
             stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
     for name, texts in stands_in.items():
         if texts:

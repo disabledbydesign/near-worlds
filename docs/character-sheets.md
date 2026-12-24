@@ -1,0 +1,63 @@
+# What a character sheet can hold
+
+These optional settings make one creature think, misread, sense and be told differently from another. A new world gets all
+of it by writing its own sheets: no code or shared prompt names a creature. A sheet without them plays as sheets always have.
+
+`tools/venus_sheets.py` checks every table when a sheet loads. A misspelled key stops the run and names the file and the key,
+because a silent typo would look like a creature that simply has no voice.
+
+```toml
+[body]
+look = "..."                     # its appearance, stated as fact, so that no markings get invented
+others_find = "..."              # what others learn by meeting it that it does not know about itself.
+                                 # The Narrator and the others are told; the creature never is
+in_play = "..."                  # what comes of its own way of acting. Only the Narrator is told
+
+[voice]                          # reaches the creature on the card just above its reply
+attitudes = ["..."]              # things it tends to do; one is rolled each turn
+habits = ["..."]                 # ways of thinking or telling; one is rolled, never one that restates the attitude
+comparison_sources = ["..."]     # things from its own life to compare with
+comparison_odds = { none = 5, one = 3, two = 1 }   # "none" asks for plain telling
+
+[[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.arrival
+key = "what_holds_my_watch"
+kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it
+place = "before_action"          # before_notices | before_action | after_action
+ask = "..."
+instead_of = "notices"           # optional: a shared box, or a list of them, that this one stands in for
+per = "part"                     # optional: asked once for each part that is awake
+when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
+on_page = false                  # optional: kept for the record, and never placed in a story
+
+[misreading]
+root = "..."                     # why it gets others wrong. For people; never sent to a model
+leans = { details_without_the_whole = 3 }   # odds on top of a base weight of 1 for every way of misreading
+normal_for_me = ["..."]          # what it takes for granted, which may be set beside a moment that goes astray
+
+[self]
+where_the_i_lives = "one_centre" # one_centre | centre_with_parts | gathers_and_scatters
+parts = ["..."]                  # named parts that may act for themselves
+awake = { 1 = 3, 2 = 2, 3 = 1 }  # odds for how many are awake
+whole_chance = { 1 = 0.25, 2 = 0.375, 3 = 0.5 }    # chance that a pulse takes in the whole body, by parts awake
+gatherings = { no_self = 1, hint = 1, i = 1 }      # what a whole body holds when it gathers
+
+[storytelling]
+nights_needed = 3                # evenings it must have been present for before it tells a story
+journal_ending = { woven = 1, alone = 0 }
+for_arranging = "..."            # how its scenes, time and gaps are built
+for_joining = "..."              # how it gets from one moment to the next
+paragraphs = "..."
+
+[recall]
+prefer = ["..."]                 # what its memory leans toward
+slots = 3                        # how many memories come back at once
+```
+
+## Rules
+1. **The Chronicler writes these tables back whole.** It can't change them yet.
+2. **What was rolled is saved with the turn.** Nothing rolled comes back while other lines are still waiting. The sheet holds the
+   creature's nature, not a record of what was used.
+3. **Whatever is held back from a creature is saved for the Storyteller,** beside what was really so.
+4. **A creature is never told that it might misread something.** Dice change what it is given, and it answers that honestly.
+5. **For a creature that gathers and scatters, nothing addresses a "you".** Prompts named `<role>-gathers.md`, and lines under
+   `[gathers.<section>]` in `prompts/block-text.toml`, are used in place of the usual ones wherever they exist.

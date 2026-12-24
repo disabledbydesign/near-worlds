@@ -231,6 +231,7 @@ views_item = "- {experience}{open_text}"
 views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
+caught_by_part = "- **At {part}:** {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
 wander_arrival = "Following your drift past the edge ({direction}), you came out into an unnamed stretch altogether new to you—meeting it fresh through whatever damp air, light, sound, scent, or ground reaches your body first."
 where_unfamiliar = "an unnamed stretch past the edges you know"
@@ -317,6 +318,7 @@ sure_it_landed = "Show only {speaker}'s plain outward posture and movement in an
 
 [narrator_cast]
 look = "- **Looks like:** {look}"
+in_play = "- **What comes of it when they do this:** {text}"
 others_find = "- **What others find up close, which {name} has never worked out:** {text} {name} is told only what met their own body: something brushed a part of it, and then was gone."
 
 [voice_card]

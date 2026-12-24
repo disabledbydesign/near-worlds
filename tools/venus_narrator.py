@@ -1889,6 +1889,7 @@ def run_episode(
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
             card = new_card(res_id, round_num)
+            vvoice.reach_parts(dice, card, [n["number"] for n in round_notices[res_id]])
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})

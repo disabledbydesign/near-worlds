@@ -1667,8 +1667,11 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     lines.append("")
     if notices:
         lines.append(_t(ctx, "round.caught_heading"))
+        reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
         for item in notices:
-            lines.append(_t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
+            part = reached.get(str(item["number"]))
+            lines.append(_t(ctx, "round.caught_by_part", part=part, text=item["text"]) if part
+                         else _t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
     else:
         lines.append(_t(ctx, "round.caught_nothing"))
 
@@ -1841,6 +1844,8 @@ def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
             lines.append(_t(ctx, "narrator_cast.look", look=body["look"]))
         if body.get("others_find"):   # they have never worked this out themselves
             lines.append(_t(ctx, "narrator_cast.others_find", name=display_name(entry["name"]), text=body["others_find"]))
+        if body.get("in_play"):
+            lines.append(_t(ctx, "narrator_cast.in_play", text=body["in_play"]))
         known_places = resident_map.names(ch)
         if known_places:
             lines.append("- **Known places (spatial horizon):** " + ", ".join(known_places))
