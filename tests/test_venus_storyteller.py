@@ -762,7 +762,9 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
     compared = [text for name, text in fake.sent if name.startswith("compare")]
     others = "\n".join(text for name, text in fake.sent if not name.startswith(("compare", "continuity")))
     assert compared and all("CATWORDS" in text and "OCTOWORDS" in text for text in compared)
-    assert "OCTOWORDS" in others and "CATWORDS" not in others
+    # How the last stories opened is shown, by one sentence each, so this one can open another way.
+    assert "CATWORDS opening 1." in others
+    assert "OCTOWORDS" in others and "CATWORDS" not in others.replace("CATWORDS opening 1.", "")
     everything = "\n".join(text for _, text in fake.sent)
     assert not any(secret in everything for secret in ("SECRETHOW", "SECRETSUMMARY", "SECRETDIFFERS", "SECRET-SOURCE"))
     assert "SECRETDIFFERS" in (folder / "reading.md").read_text(encoding="utf-8")

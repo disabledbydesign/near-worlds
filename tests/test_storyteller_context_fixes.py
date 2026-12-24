@@ -26,7 +26,7 @@ def test_happening_familiarity_uses_saved_identity_and_tellers_words():
 
 def test_arranging_receives_familiarity_without_the_saved_name():
     class Teller:
-        resident = "b"
+        resident, name = "b", "B"
         character = {}
     class Calls:
         def ask(self, name, kind, teller, material):

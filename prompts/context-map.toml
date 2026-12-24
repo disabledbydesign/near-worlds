@@ -1145,6 +1145,9 @@ role = "storyteller"
 description = "Storyteller call: small mends to the finished pages"
 blocks = [
   { id = "storyteller_polish" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
   { id = "seed_tone_guardrails" },
 ]
 
@@ -1197,6 +1200,9 @@ role = "storyteller"
 description = "Storyteller call: the page and the passages left out"
 blocks = [
   { id = "storyteller_omissions" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
 ]
 
 [blocks.storyteller_images]

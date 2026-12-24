@@ -14,7 +14,7 @@ def _omission_part():
     def item(id_, text, by="self"):
         return {"id": id_, "episode": 1, "text": text, "by": by, "kind": "reading", "tense": "present"}
     first, missing, last = item("a", "First."), item("b", "I wonder."), item("c", "Last.")
-    return {"teller": None, "items": [first, missing, last], "moments": [{"items": [first, missing, last]}], "let_go": {}, "placed": {"a", "c"}, "shown": [first, last],
+    return {"teller": None, "items": [first, missing, last], "moments": [{"items": [first, missing, last]}], "let_go": {}, "material": set(), "once": {}, "placed": {"a", "c"}, "shown": [first, last],
             "scenes": [{"segments": [{"passage_id": "a", "text": "First."}, {"passage_id": "c", "text": "Last."}]}]}
 
 
@@ -25,10 +25,9 @@ def test_omission_check_restores_unique_self_passage_in_place():
         def ask(self, name, kind, teller, material):
             assert material["page"] == "First.\n\nLast."
             assert [p["text"] for p in material["passages"]] == ["I wonder."]
-            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
-            return {"issues": [], "replies": [{"passages": [{"number": 1, **a, "has_wondering": "yes", "in_voice": None}]}]}
+            return {"issues": [], "replies": [{"passages": [{"number": 1, "what_it_holds": "", "kind": "a_wondering", "page_already_has_it": "no", "in_voice": None}]}]}
     part = _omission_part()
-    record, _ = vs._omissions(Calls(), [part], 10)
+    record = vs._omissions(Calls(), [part])
     assert [x["text"] for x in part["scenes"][0]["segments"]] == ["First.", "I wonder.", "Last."]
     assert part["scenes"][0]["segments"][1]["must_keep"] and record["passages"][0]["restored"]
 
@@ -40,12 +39,11 @@ def test_omission_failure_and_deliberate_wondering_leave_page_as_it_was():
         def __init__(self, failed):
             self.failed = failed
         def ask(self, name, kind, teller, material):
-            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
-            return {"issues": ["broken"] if self.failed else [], "replies": [{"passages": [{"number": 1, **a, "has_wondering": "yes", "in_voice": None}]}]}
+            return {"issues": ["broken"] if self.failed else [], "replies": [{"passages": [{"number": 1, "what_it_holds": "", "kind": "a_wondering", "page_already_has_it": "no", "in_voice": None}]}]}
     for failed in (True, False):
         part = _omission_part()
         part["let_go"] = {"b": "Chosen to let go"}
-        record, _ = vs._omissions(Calls(failed), [part], 10)
+        record = vs._omissions(Calls(failed), [part])
         assert [x["text"] for x in part["scenes"][0]["segments"]] == ["First.", "Last."]
         assert record["status"] == ("failed" if failed else "checked")
 
@@ -54,23 +52,44 @@ def test_narrator_restoration_keeps_the_saved_line_beside_the_retelling():
     class Calls:
         dry_run, embedder, log = True, None, []
         def ask(self, name, kind, teller, material):
-            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
-            return {"issues": [], "replies": [{"passages": [{"number": 1, **a, "has_move": "yes", "in_voice": "I feel the door open."}]}]}
+            return {"issues": [], "replies": [{"passages": [{"number": 1, "what_it_holds": "", "kind": "a_move_or_a_change", "page_already_has_it": "no", "in_voice": "I feel the door open."}]}]}
     part = _omission_part()
     part["moments"][0]["items"][1].update(by="narrator", text="The door opened.")
-    record, _ = vs._omissions(Calls(), [part], 4)
+    record = vs._omissions(Calls(), [part])
     restored = part["scenes"][0]["segments"][1]
     assert restored["text"] == "I feel the door open." and restored["original"] == "The door opened."
     assert restored["must_keep"] and record["passages"][0]["restored"]
 
 
-def test_failed_omission_check_prevents_the_later_image_pass(monkeypatch):
+def test_a_passage_with_no_safe_place_goes_on_the_sheet_and_the_story_goes_on():
+    class Calls:
+        dry_run, embedder, log = True, None, []
+        def ask(self, name, kind, teller, material):
+            return {"issues": [], "replies": [{"passages": [{"number": 1, "what_it_holds": "", "kind": "a_wondering", "page_already_has_it": "no", "in_voice": None}]}]}
     part = _omission_part()
-    part.update(tag="", plan=[], items=part["moments"][0]["items"], nights={}, material=set())
-    monkeypatch.setattr(vs, "_images", lambda *args: pytest.fail("Image edits must be skipped"))
-    settings = {"echo_pass": True, "paragraph_pass": False, "recent_ledger_installments": 4}
-    vs._finish_part(None, part, settings, False, [], images_allowed=False)
-    assert part["images"] == [] and part["placed"] == {"a", "c"}
+    part["scenes"] = [{"segments": [s]} for s in part["scenes"][0]["segments"]]   # its neighbours are in different scenes
+    record = vs._omissions(Calls(), [part])
+    assert record["passages"][0]["only_bearer"] and not record["passages"][0]["restored"]
+    sheet = vs.left_out_sheet(record, [part], 1)
+    assert "> I wonder." in sheet and "*Before it:* First." in sheet and "*After it:* Last." in sheet
+    assert "should have stayed" in sheet and not any(s.get("must_keep") for scene in part["scenes"] for s in scene["segments"])
+
+
+def test_a_passage_goes_back_before_the_words_that_join_to_the_next():
+    part = _omission_part()
+    part["scenes"][0]["segments"].insert(1, {"kind": "weave", "segment_id": "s1-after_Q1", "text": "Then the door."})
+    items = part["items"]
+    placed = [(0, 0, part["scenes"][0]["segments"][0]), (2, 0, part["scenes"][0]["segments"][2])]
+    assert vs._put_back(part, {"item": items[1], "before": placed[0], "after": placed[1]}, {"in_voice": None})
+    assert [x["text"] for x in part["scenes"][0]["segments"]] == ["First.", "I wonder.", "Then the door.", "Last."]
+
+
+def test_what_the_page_or_a_gap_already_tells_is_not_asked_about():
+    class Calls:
+        def ask(self, *args):
+            pytest.fail("Nothing here needs a second look")
+    for known in ({"material": {"b"}}, {"once": {"b": "a"}}):
+        assert vs._omissions(Calls(), [{**_omission_part(), **known}])["status"] == "nothing omitted"
 
 
 def _ending_part():
@@ -84,12 +103,12 @@ def _ending_part():
 
 
 class EndingCalls:
+    spared = "yes"
     def __init__(self, choice=0, failed=False):
         self.choice, self.failed, self.log, self.material = choice, failed, [], None
     def ask(self, name, kind, teller, material):
         self.material = material
-        checks = [{"number": o["number"], **{key: "no" for key in vs.ENDING_LOSSES}} for o in material["options"]]
-        return {"issues": ["broken"] if self.failed else [], "replies": [{"lands": "no", "options": checks, "choice": self.choice}]}
+        return {"issues": ["broken"] if self.failed else [], "replies": [{"what_it_leaves": "", "lands": "no", "choice": self.choice, "what_goes_with_it": "", "can_be_let_go": self.spared}]}
 
 
 def test_ending_can_stop_at_an_earlier_saved_passage():
@@ -99,6 +118,12 @@ def test_ending_can_stop_at_an_earlier_saved_passage():
     assert "A soft close." in calls.material["settings"]
     assert result["choice"] == "earlier" and part["placed"] == {"a"}
     assert [s["text"] for s in part["scenes"][-1]["segments"]] == ["I look."]
+
+
+def test_an_ending_stays_when_what_would_go_is_needed():
+    part, calls = _ending_part(), EndingCalls(1)
+    calls.spared = "no"
+    assert vs._ending(calls, part)["choice"] == "leave" and len(part["scenes"][-1]["segments"]) == 2
 
 
 def test_ending_can_use_a_later_saved_passage_from_the_same_moment():
@@ -163,9 +188,12 @@ def test_continuity_checks_actual_prior_pages_and_saved_evening_facts_once(tmp_p
     result = vs._continuity(calls, [part], prior, older)
     assert result["status"] == "checked" and len(result["findings"]) == 2
     cross = next(x for x in calls.material["checks"] if x["kind"] == "same evening")
-    assert "Earlier page." in cross["earlier"] and cross["facts"]["earlier"]["saved_lines"] == ["Earlier saved fact."]
-    assert cross["facts"]["current"]["saved_lines"] == ["Saved fact 1."]
-    assert cross["settings"]["earlier"]["for_joining"] == "Quickly."
+    first, second = (calls.material["evenings"][cross[k] - 1] for k in ("first", "second"))
+    assert "Earlier page." in first["page"] and first["facts"]["saved_lines"] == ["Earlier saved fact."]
+    assert second["facts"]["saved_lines"] == ["Saved fact 1."] and "Quickly." in first["telling"]
+    assert len(calls.material["evenings"]) == 3   # each evening is shown once, however many looks name it
+    shown = vs._show_continuity(vs._labels("a"), calls.material)
+    assert shown.count("Current page 1.") == 1 and "{" not in shown
     assert part["scenes"][0]["segments"][0]["text"] == "Current page 1."
 
 
@@ -263,7 +291,7 @@ def test_polish_protects_required_outcome_and_last_beats_but_can_mend_other_text
 
 def test_polish_sees_one_scene_saved_moves_previous_end_and_telling_notes():
     class Teller:
-        character = {"storytelling": {"for_joining": "A quiet voice.", "polish_exceptions": ["Let sentences wander."]}}
+        character = {"storytelling": {"for_joining": "A quiet voice.", "own_ways": ["Sentences may wander."]}}
     class Calls:
         def __init__(self):
             self.materials = []
@@ -279,7 +307,7 @@ def test_polish_sees_one_scene_saved_moves_previous_end_and_telling_notes():
     assert len(calls.materials) == 2 and all(len(m["scenes"]) == 1 for m in calls.materials)
     assert calls.materials[0]["facts"] == [movement]
     assert calls.materials[1]["previous"] == "First."
-    assert "Let sentences wander." in calls.materials[1]["exceptions"]
+    assert "Sentences may wander." in calls.materials[1]["exceptions"]
 
 
 def test_polish_rejects_protected_or_failed_edits_and_keeps_passages_nonempty():
@@ -295,10 +323,10 @@ def test_polish_rejects_protected_or_failed_edits_and_keeps_passages_nonempty():
     reply = {"snags": {k: "yes" if k == "jump" else "no" for k in vs.POLISH_SNAGS}, "needs_mending": "yes",
              "weave_revisions": [{"segment_id": "seam", "issue_kind": "jump", "issue": "x", "revised_text": "A door."}], "quote_edits": edits}
     done, issues = vs.polished(reply, material)
-    assert done == {} and len(issues) == 4
+    assert done == {"seam": {"text": "A door.", "issue": "x"}} and len(issues) == 3   # a move may be told better, never lost
     class Calls:
         def ask(self, name, kind, teller, sent):
-            return {"issues": ["failed"], "replies": [reply]}
+            return {"issues": ["failed"], "replies": [{**reply, "weave_revisions": []}]}
     page = [{"tense": "present", "segments": [{"passage_id": "x", "by": "self", "text": "I move."}]}]
     vs._polish(Calls(), None, page, 1.0, "")
     assert page[0]["segments"][0]["text"] == "I move."
@@ -390,9 +418,8 @@ def test_a_woven_journal_can_share_a_live_scene_but_alone_cannot():
 
 
 def test_unique_narrator_passage_needs_words_in_the_tellers_voice():
-    fields = {key: "no" for kind in vs.OMISSION_KINDS for key in (f"has_{kind}", f"page_has_{kind}")}
-    answer = {"number": 1, **fields, "has_move": "yes", "in_voice": None}
+    answer = {"number": 1, "what_it_holds": "", "kind": "a_move_or_a_change", "page_already_has_it": "no", "in_voice": None}
     material = {"passages": [{"number": 1, "by": "narrator"}]}
     assert vs._check_omissions({"passages": [answer]}, material)
-    answer["in_voice"] = "I see it move."
-    assert not vs._check_omissions({"passages": [answer]}, material)
+    assert not vs._check_omissions({"passages": [{**answer, "in_voice": "I see it move."}]}, material)
+    assert not vs._check_omissions({"passages": [{**answer, "page_already_has_it": "yes"}]}, material)

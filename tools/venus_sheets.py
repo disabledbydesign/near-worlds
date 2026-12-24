@@ -131,7 +131,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(), "brushed": _lines,
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
-                     "for_joining": _line, "paragraphs": _line},
+                     "for_joining": _line, "paragraphs": _line, "own_ways": _lines},
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
     "moments": {"tried": _kinds("tried"), "read": _kinds("read")},
     "recall": {"prefer": _lines, "slots": _count},

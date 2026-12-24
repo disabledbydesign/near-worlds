@@ -62,6 +62,7 @@ journal_ending = { woven = 1, alone = 0 }
 for_arranging = "..."            # how its scenes, time and gaps are built
 for_joining = "..."              # how it gets from one moment to the next
 paragraphs = "..."
+own_ways = ["..."]               # habits of a sentence that the mending step leaves alone
 
 [recall]
 prefer = ["..."]                 # what its memory leans toward

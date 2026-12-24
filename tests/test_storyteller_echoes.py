@@ -185,14 +185,18 @@ def test_recent_openings_are_taken_from_the_saved_first_paragraph(tmp_path):
     (folder / "story.json").write_text(json.dumps({"scenes": [{"segments": [
         {"text": "The first line."}, {"text": "It continues.", "opens_with": "runs_on"},
         {"text": "Another paragraph."}]}]}))
-    assert vs._recent_openings(tmp_path, [{"folder": "one"}], 4) == ["The first line. It continues."]
+    assert vs._recent_openings(tmp_path, [{"folder": "one"}], 4) == ["The first line."]
     assert vs._recent_openings(tmp_path, [{"folder": "missing"}], 4) == []
     assert vs._recent_openings(tmp_path, [{"folder": "one"}], 0) == []
 
 
 def test_paragraph_lands_alone_needs_space_after_it():
-    reply = {"joins": [{"passage": 2, "opens_with": "lands_alone"}, {"passage": 3, "opens_with": "runs_on"}]}
-    assert vs._check_paragraphs(reply, {"passages": ["a", "b", "c"]})
+    parts = [_part("ep1-r1-do", 90, "attention_moves"), _part("ep1-r1-read", 90), _part("ep1-r1-felt", 20)]
+    class Calls:
+        def ask(self, *args):
+            return {"issues": [], "replies": [{"joins": [{"passage": 2, "opens_with": "lands_alone"}, {"passage": 3, "opens_with": "runs_on"}]}]}
+    vs._breathe(Calls(), None, parts, 1, "")
+    assert [x["opens_with"] for x in parts[1:]] == ["lands_alone", "attention_moves"]
 
 
 def test_marked_image_revision_shows_its_original():
