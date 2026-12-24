@@ -805,7 +805,32 @@ fit_lines_user_intro = "Check these placed Narrator lines for {name}'s story, me
 weave_user_intro = "Step inside {name}'s senses and fill every open slot in this scene:"
 coda_user_intro = "Drop into the dark water for {name}'s closing scene and fill every open slot:"
 polish_user_intro = "Read {name}'s assembled pages once by lamplight and return only the small mends needed:"
-title_user_intro = "Read {name}'s finished story and choose a quiet title:"
+title_user_intro = "Read {name}'s finished story and choose two quiet titles:"
+title_prompt = """
+We are choosing a quiet cover-page title for **{name}**'s finished lakeside story, written for human readers picking up this installment. You will offer **two distinct titles** drawn strictly from {name}'s own pages so a human reader can compare them and pick one.
+
+# What you are given
+
+## {name}'s finished story
+The assembled pages as readers will meet them; draw both titles directly from what {name} actually saw, felt, wondered, or moved through here.
+
+## Recent titles
+Titles already used for earlier installments; choose fresh shapes and phrasing so the titles do not fall into a template.
+
+# What good titles do
+
+- **Point to something unmistakable on the page.** Each title names one concrete thing, gesture, image, or strange turn that actually lived in {name}'s pages—specific enough to picture or feel, with a quiet slant of its own, so a reader recognizes it when they meet it.
+- **Make the two titles genuinely different angles.** Let the first rest on one small physical image or moment from the story, and let the second catch a different turn, relationship, or quiet curiosity from the same pages.
+- **Keep each small and grounded.** Aim for two to five concrete words drawn from {name}'s own world—never a summary of the night, a mood label, a moral, a calendar date, or a clock time.
+
+# What to return
+
+Return JSON with these fields in order:
+1. `title_one`: string, 2 to 5 words.
+2. `title_two`: string, 2 to 5 words, taking a different angle from `title_one`.
+
+Write in English. Return only valid JSON.
+"""
 record_user_intro = "Read {name}'s finished story and write brief notes for our records:"
 
 # --- 1. compare labels ---
@@ -818,6 +843,16 @@ choose_moment_heading = "### Moment {moment} — Evening {episode}, {part} ({pla
 choose_sky_line = "- **Sky and weather:** {sky_line}"
 choose_own_words_line = "- **{name}'s own words:** {text}"
 choose_own_words_about_line = "- **{name}'s own words about {companion}:** {text}"
+required_passage_missing = "The passage `{id}` must be placed."
+protected_beat_revision = "`{id}` carries a protected beat and cannot be revised."
+title_missing = "{key} is empty."
+title_length = "The title ‘{title}’ must be two to five words."
+title_duplicate = "‘{title}’ is already the title of another story."
+titles_same = "The two titles are the same."
+choose_lingers_line = "- **What lingers with {name}:** {text}"
+choose_impression_line = "- **{name}'s impression of {companion}:** {text}"
+choose_signal_line = "- **{name}'s message (must stay):** {text}"
+choose_wondering_line = "What remains open to {name}: {text}"
 choose_attempt_went_other_line = "- **{name}'s attempt (went another way):** {text}"
 choose_reached_senses_line = "- **Reached {name}'s senses:** {text}"
 choose_companion_did_line = "- **{companion} visibly did:** {text}"
@@ -837,6 +872,9 @@ arrange_readers_met_same = "- **Readers have met this moment before (much the sa
 arrange_passage_present = "- `{id}` ({name}'s words, in the moment — present tense): {text}"
 arrange_passage_past = "- `{id}` ({name}'s words, looking back — past tense): {text}"
 arrange_passage_past_about = "- `{id}` ({name}'s words about {companion}, looking back — past tense): {text}"
+arrange_lingers_line = "- `{id}` (what lingers with {name}, looking back): {text}"
+arrange_impression_line = "- `{id}` ({name}'s impression of {companion}, looking back): {text}"
+arrange_signal_line = "- `{id}` ({name}'s message — must be placed): {text}"
 arrange_passage_attempt_other = "- `{id}` ({name}'s attempt — went another way; do not place, fold in how it turned out instead): {text}"
 arrange_narrator_placeable = "- `{id}` (Narrator line — can be placed or folded in): {text}"
 arrange_narrator_fold_only = "- `{id}` (Narrator line — fold in only): {text}"
@@ -873,6 +911,9 @@ scene_sky_line = "**The hour and weather ({phase} — background only; bring in 
 scene_slot_new_dusk = "**A new stretch of dark or half-light opens here ({phase} — background only; bring in only what reaches {name} right where they are):** {sky_line}"
 scene_slot_material_heading = "What happened here, not yet on the page:"
 scene_slot_material_item = "- {text}"
+scene_slot_facts_heading = "The saved movements and positions around this gap are facts to help you find the way; do not copy them as passages:"
+scene_slot_activity = "- {who}: {text}"
+scene_slot_movement = "- {who}: {from_place} → {to_place}; intended: {intent}"
 scene_slot_attempt = "- **What {name} reached for (background, only so you know what they hoped; it did not come out this way):** {text}"
 scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {name}'s own body):** {text}"
 
@@ -908,5 +949,5 @@ retry_fit_lines = "One of your mended lines could not be applied cleanly:\n{issu
 retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with non-empty prose in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
 retry_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with a brief paragraph in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
 retry_polish = "One of your small mends could not land cleanly:\n{issues}\nIn `weave_revisions`, target only `segment_id`s marked `Connecting passage`; in `quote_edits`, copy the exact short phrase from the placed passage into `find` while leaving the rest untouched—or set `needs_mending: \"no\"` with empty lists where the pages already hold. Return the full JSON again."
-retry_title = "Your title did not fit the cover-page rules:\n{issues}\nReturn a single quiet title of 2 to 5 concrete words drawn from `## {name}'s finished story`, distinct from `## Recent titles`, with no dates or clock times. Return the full JSON again."
+retry_title = "Your titles did not fit the cover-page rules:\n{issues}\nReturn two different quiet titles, each 2 to 5 concrete words drawn from `## {name}'s finished story`, distinct from `## Recent titles`, with no dates or clock times. Return the full JSON again."
 retry_record = "Something in your record notes did not match the listed happenings:\n{issues}\nInclude one entry for each happening ID under `## Happenings on these pages` (or `[]` if none are listed) and a 2 to 3 sentence `reader_summary` grounded in `## {name}'s finished story`. Return the full JSON again."

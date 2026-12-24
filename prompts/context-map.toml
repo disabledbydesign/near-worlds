@@ -274,7 +274,7 @@ description = "This resident's five stats and good-at/poor-at exceptions from wo
 [blocks.character_known_others]
 kind = "generator"
 source = "character_known_others"
-visibility = ["resident"]
+visibility = ["resident", "storyteller"]
 description = "Creatures this resident knows: grouped as housemates (core trio only) and others met, with observable presence + holder's own regard and ways (no closeness, strangers omitted)"
 
 [blocks.character_tonight]
@@ -1036,6 +1036,9 @@ description = "Storyteller call: which numbered moments belong in the story"
 blocks = [
   { id = "storyteller_choose" },
   { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
 ]
 
 [contexts."storyteller.arrange"]
@@ -1043,6 +1046,9 @@ role = "storyteller"
 description = "Storyteller call: the kept moments as scenes, with what is placed and what is folded in"
 blocks = [
   { id = "storyteller_arrange" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
 ]
 
 [contexts."storyteller.fit_lines"]
@@ -1082,6 +1088,7 @@ blocks = [
   { id = "character_self" },
   { id = "character_personality" },
   { id = "character_body_vocab" },
+  { id = "character_known_others" },
 ]
 
 [contexts."storyteller.coda"]
@@ -1113,9 +1120,7 @@ blocks = [
 [contexts."storyteller.title"]
 role = "storyteller"
 description = "Storyteller call: a title"
-blocks = [
-  { id = "storyteller_title" },
-]
+blocks = []
 
 [contexts."storyteller.record"]
 role = "storyteller"
