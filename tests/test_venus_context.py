@@ -51,14 +51,14 @@ def test_exchange_focus_hides_happening_titles(focus, mode, with_view, show_view
 def test_narrator_exchange_input_parting_label_and_roll_line(parting):
     data = {"place": "The Study", "speaker": "cat", "speaker_name": "The Cat", "listener": "octopus",
             "listener_name": "The Octopus", "focus": "each other", "relationship_summary": "friends",
-            "speaker_action": "ACTION_MARKER", **({"parting": True} if parting else {"roll_summary": "ROLL_MARKER"})}
+            "speaker_action": "ACTION_MARKER", **({"parting": True} if parting else {"how_it_reaches_them": "REACHES_MARKER"})}
     text, _, _ = vctx._gen_narrator_exchange_input({"narrator_data": data})
     if parting:
-        assert "**Communication roll:**" not in text
+        assert "**How it reaches them:**" not in text
         assert "Speaker's outward intention" not in text
         assert "**Opening parting gesture (`parting_gesture`, as they leave):** ACTION_MARKER" in text
     else:
-        assert "**Communication roll:** ROLL_MARKER" in text
+        assert "**How it reaches them:** REACHES_MARKER" in text
         assert "**Speaker's outward intention (`what_i_do`):** ACTION_MARKER" in text
         assert "parting" not in text
 
@@ -224,9 +224,9 @@ def _all_prompts_for(resident_id: str) -> dict[str, vctx.AssembledPrompt]:
 def test_journal_recap_allows_witnessed_actions_without_changing_turn_rules():
     prompts = _all_prompts_for("cat")
     journal = prompts["journal"].verbatim
-    assert "what you saw others do" in journal
-    assert "their inner thoughts remain their own" in journal
-    rule = "leave what another creature thinks or does to them"  # brief 24 §6 wording
+    assert "what you lived and saw" in journal
+    assert "inner thoughts stay their own" in journal
+    rule = "leave how others and the world answer to them"
     assert rule not in journal
     for turn in ("opening", "round", "exchange"):
         assert rule in prompts[turn].verbatim

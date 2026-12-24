@@ -1,0 +1,225 @@
+"""What makes one creature think and tell unlike another, read from its sheet (tools/venus_sheets.py).
+
+Three pieces, and no creature named in any of them:
+  the card    just above the reply: voice, how this mood shows, and what was rolled for this turn (one attitude, one
+              habit, where a comparison may come from or that none is wanted, and which parts of the body are awake);
+  the boxes   a creature's own questions, beside or in place of the shared ones;
+  settling    a reply put into the field names every saved night uses, so whoever reads a night reads old and new alike.
+
+What was rolled is saved with the turn. Nothing rolled comes back while others are waiting to be used.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+import venus_sheets as sheets
+
+# How far a pulse goes when it does not take in the whole body, and what a whole body may hold.
+HERE, SOME, WHOLE = "here", "some", "whole"
+
+
+def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list[str]]) -> str:
+    """One line, never one still resting. Half the list rests at most, so that there is always a choice."""
+    resting = used.setdefault(kind, [])
+    fresh = [x for x in lines if x not in resting] or lines
+    line = dice._pick(kind, who, dict.fromkeys(fresh, 1))
+    resting.append(line)
+    del resting[:-max(1, len(lines) // 2)]
+    return line
+
+
+def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]]) -> dict[str, Any]:
+    """What this turn's card holds. Empty for a sheet with none of these settings: no dice are rolled for it."""
+    voice, card = character.get("voice") or {}, {}
+    if voice.get("attitudes"):
+        card["attitude"] = _rest(dice, "attitude", who, voice["attitudes"], used)
+    if voice.get("habits"):
+        card["habit"] = _rest(dice, "habit", who, voice["habits"], used)
+    if voice.get("comparison_sources"):
+        many = dice._pick("comparison", who, voice.get("comparison_odds") or {"none": 1, "one": 1})
+        card["comparisons"] = [_rest(dice, "comparison source", who, voice["comparison_sources"], used)
+                               for _ in range({"none": 0, "one": 1, "two": 2}[many])]
+    if parts := roll_parts(dice, who, character):
+        card["body"] = parts
+    return card
+
+
+def roll_parts(dice: Any, who: str, character: dict) -> dict[str, Any] | None:
+    """Which parts are awake, where a pulse begins and how far it goes. Code decides, so Gemma never has to."""
+    me = character.get("self") or {}
+    if me.get("where_the_i_lives", sheets.ONE_CENTRE) == sheets.ONE_CENTRE:
+        return None
+    many = int(dice._pick("parts awake", who, me.get("awake") or {"1": 1}))
+    awake = dice.rng.sample(me["parts"], many)
+    out: dict[str, Any] = {"awake": awake, "at_once": many > 1 and dice.rng.random() < 0.5}
+    if me["where_the_i_lives"] == sheets.GATHERS:
+        whole = float((me.get("whole_chance") or {}).get(str(many), 0))
+        rest = (1 - whole) / 2   # shared evenly between staying where it began and reaching some other parts
+        out["spread"] = dice._pick("pulse", who, {HERE: rest, SOME: rest, WHOLE: whole}, inputs={"awake": awake})
+        if out["spread"] == WHOLE:
+            out["gathering"] = dice._pick("gathering", who, me.get("gatherings") or {"no_self": 1})
+    return out
+
+
+def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int) -> dict | None:
+    """A part that was busy a round or two ago and is not awake now: what it was at comes back, unasked for."""
+    awake = (card.get("body") or {}).get("awake") or []
+    waiting = {p: d for p, d in doing.items() if p not in awake and 1 <= round_num - d["round"] <= 2}
+    if not waiting:
+        return None
+    part = dice.rng.choice(sorted(waiting))
+    doing.pop(part)
+    return {"part": part, "was": waiting[part]["text"]}
+
+
+def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str) -> list[str]:
+    """The card as this creature reads it. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
+    kind = "gathers" if (card.get("body") or {}).get("spread") else "one"
+    def say(key: str, **values: Any) -> str:
+        return t(f"{key}_gathers" if kind == "gathers" else key, **values)
+
+    lines = [say("heading", name=name)]
+    if voice:
+        lines.append(t(f"voice_{kind}", voice=voice))
+    if mood_shows:
+        lines.append(t(f"mood_{kind}", mood=mood_shows))
+    if card.get("attitude") and turn != "journal":
+        lines.append(t("attitude", name=name, attitude=card["attitude"]))
+    if card.get("habit"):
+        lines.append(say("habit", habit=card["habit"]))
+    if "comparisons" in card:
+        lines.append(say("comparison", name=name, sources=t("and").join(card["comparisons"])) if card["comparisons"] else t("plainly"))
+    if (body := card.get("body")) and turn != "journal":
+        lines += _body_lines(t, body)
+    return lines
+
+
+def _body_lines(t: Callable, body: dict) -> list[str]:
+    awake = t("and").join(body["awake"])
+    if "spread" not in body:   # a centre with parts that act for themselves
+        lines = [t("parts_busy", parts=awake)]
+        if back := body.get("forgotten"):
+            lines.append(t("part_returns", part=back["part"], was=back["was"]))
+        return lines
+    lines = [t("awake_one" if len(body["awake"]) == 1 else "awake_at_once" if body["at_once"] else "awake_in_turn", parts=awake)]
+    key = f"pulse_{body['gathering']}" if body["spread"] == WHOLE else f"pulse_{body['spread']}"
+    return [*lines, t(key, first=body["awake"][0])]
+
+
+# ---- a creature's own boxes ----
+
+def boxes(character: dict, turn: str, card: dict) -> list[dict]:
+    """Its own questions for this turn. One asked `when = "whole"` is there only when the whole body gathers, and one asked
+    `when = "returns"` only when a forgotten part comes back: a box that is always there is always filled."""
+    body = card.get("body") or {}
+    here = {None: True, "whole": body.get("spread") == WHOLE, "returns": bool(body.get("forgotten"))}
+    return [q for q in (character.get("questions") or {}).get(turn) or [] if here[q.get("when")]]
+
+
+def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_do") -> dict:
+    """The shared reply with a creature's own boxes set in. A box can stand in for a shared one."""
+    replaced = {q["instead_of"] for q in own if q.get("instead_of")}
+    made = {place: _properties([q for q in own if q.get("place", "before_action") == place], card) for place in sheets.PLACES}
+    properties: dict[str, Any] = {}
+    for key, value in schema["properties"].items():
+        if key == "notices" or (key == action and "notices" not in schema["properties"]):
+            properties.update(made.pop("before_notices", {}))
+        if key == action:
+            properties.update(made.pop("before_action", {}))
+        if key not in replaced:
+            properties[key] = value
+        if key == action:
+            properties.update(made.pop("after_action", {}))
+    return {**schema, "properties": properties, "required": list(properties)}
+
+
+def _properties(own: list[dict], card: dict) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    awake = (card.get("body") or {}).get("awake") or []
+    for q in own:
+        if q.get("per") == "part" and awake:
+            # One answer for each part that is awake: its name first, then everything asked of a part.
+            entry = out.setdefault("awake_parts", {"type": "array", "minItems": len(awake), "maxItems": len(awake), "items": {
+                "type": "object", "properties": {"part": {"type": "string", "enum": awake}}, "required": ["part"]}})["items"]
+            entry["properties"][q["key"]] = {"type": "string"}
+            entry["required"].append(q["key"])
+        else:
+            out[q["key"]] = {"type": "string"}
+    return out
+
+
+def ask_lines(t: Callable, own: list[dict], place: str, card: dict) -> str:
+    """The lines that explain those boxes, for the instructions above the reply."""
+    mine = [q for q in own if q.get("place", "before_action") == place]
+    each = [q for q in mine if q.get("per") == "part"] if (card.get("body") or {}).get("awake") else []
+    lines = []
+    if each:
+        lines.append(t("each_part", parts=t("and").join(card["body"]["awake"])))
+        lines += [f"  - `{q['key']}`: {q['ask']}" for q in each]
+    lines += [f"- `{q['key']}`: {q['ask']}" for q in mine if q not in each]
+    return "".join(line + "\n" for line in lines)
+
+
+def without_replaced(text: str, own: list[dict]) -> str:
+    """An instruction file without the lines about boxes that one of its own now stands in for."""
+    replaced = {q["instead_of"] for q in own if q.get("instead_of")}
+    out, skipping = [], False
+    for line in text.splitlines():
+        if box := re.match(r"((?:\{\w+\})*)(\s*)- `(\w+)`", line):
+            if box[2]:   # a box inside another: gone with it, or on its own
+                if skipping or box[3] in replaced:
+                    continue
+            else:
+                skipping = box[3] in replaced
+                if skipping and box[1]:
+                    out.append(box[1] + "\0")   # its own boxes still open here
+        elif not line.startswith("  "):
+            skipping = False
+        if not skipping:
+            out.append(line)
+    return "\n".join(out).replace("\0\n", "").replace("\0", "")
+
+
+# ---- settling ----
+# `my_reaction` took over from `why`, the name every saved night uses.
+SETTLED = {"my_reaction": "why"}
+
+
+def settle(reply: Any, own: list[dict], card: dict) -> Any:
+    """A reply under the field names of every saved night, with its own boxes kept whole in `own_boxes`.
+
+    A reply that did not come through as asked is returned as it is, for whoever handles that."""
+    if not isinstance(reply, dict):
+        return reply
+    out = {SETTLED.get(k, k): v for k, v in reply.items()}
+    if isinstance(out.get("notices"), list):
+        out["notices"] = [{SETTLED.get(k, k): v for k, v in n.items()} if isinstance(n, dict) else n for n in out["notices"]]
+    kept, stands_in = [], {}
+    asked = {q["key"]: q for q in own}
+    for entry in out.pop("awake_parts", None) or []:
+        for key, text in entry.items() if isinstance(entry, dict) else ():
+            if key in asked and isinstance(text, str) and text.strip():
+                kept.append(_kept(asked[key], text, part=entry.get("part")))
+    for key, q in asked.items():
+        text = out.pop(key, None)
+        if isinstance(text, str) and text.strip():
+            kept.append(_kept(q, text))
+    if any(q.get("instead_of") == "notices" for q in own):
+        out["notices"] = []   # answered part by part, in its own boxes
+    for q in own:
+        if (name := q.get("instead_of")) and name != "notices":
+            stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
+    for name, texts in stands_in.items():
+        if texts:
+            out[name] = "\n".join(texts)
+    if kept:
+        out["own_boxes"] = kept
+    if gathering := (card.get("body") or {}).get("gathering"):
+        out["gathering"] = gathering
+    return out
+
+
+def _kept(q: dict, text: str, part: str | None = None) -> dict[str, Any]:
+    return {"key": q["key"], "kind": q["kind"], "text": text.strip(), "place": q.get("place", "before_action"), "on_page": q.get("on_page", True),
+            **({"part": part} if part else {})}

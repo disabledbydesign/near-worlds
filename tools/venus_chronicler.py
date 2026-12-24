@@ -470,8 +470,9 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
             lines.extend(comments["body"])
         body = data["body"]
         lines.append("[body]")
-        if "look" in body:
-            lines.append(f"look = {_toml_str(body['look'])}")
+        for v_key in venus_sheets.BODY_LINES:
+            if v_key in body:
+                lines.append(f"{v_key} = {_toml_str(body[v_key])}")
         for v_key in ("physical_vocabulary", "form_vocabulary"):
             if v_key in body:
                 lines.append(f"{v_key} = {_toml_str_array(body[v_key], multiline=bool(body[v_key]))}")

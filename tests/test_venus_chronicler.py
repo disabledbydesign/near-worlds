@@ -898,7 +898,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     assert "### Earlier in your story" not in cat_sys2
     assert "CAT_PRIVATE_JOURNAL_SECRET: I met a pale gilled creature" in cat_sys2
     assert "seek quiet moments to meet unfamiliar lake creatures" not in cat_sys2  # a one-episode trait is not added (plan §4.7)
-    assert "Condition — emboldened:" in cat_sys2
+    assert "**Carrying with you:**" in cat_sys2 and "emboldened:" not in cat_sys2   # what it does, never its bare name
     assert "**The Axolotl.**" in cat_sys2
 
     # Axolotl's Episode-2 system prompt picked up place-specific `uneasy` at The Dock!
@@ -909,7 +909,7 @@ def test_end_to_end_episode1_apply_rollback_and_episode2_pickup(tmp_path):
     # Narrator Exchange mediation picked up learned `ways` and the easier target of two who know each other
     ex_med_prompt = ep2_prompts["narrator.exchange.ex1.b1"]
     assert "offer an unhurried slow blink" in ex_med_prompt
-    assert "vs 9]" in ex_med_prompt or "Some of it is lost on the way" in ex_med_prompt
+    assert "**How it reaches them:**" in ex_med_prompt and "d20(" not in ex_med_prompt   # told how, never how the dice fell
 
     # RAG memory recall also picked up Cat's Episode 1 dock journal during Episode 2!
     assert "CAT_PRIVATE_JOURNAL_SECRET" in ep2_prompts["cat.round1"]

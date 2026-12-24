@@ -54,7 +54,7 @@ def test_four_turn_schemas_match_design():
     assert rnd_empty["properties"]["notices"]["maxItems"] == 0
 
     ex = vn.exchange_schema()
-    assert set(ex["required"]) == {"how_i_read_it", "what_i_do", "pulling_away"}
+    assert set(ex["required"]) == {"how_i_read_it", "what_i_wonder", "my_reaction", "what_i_do", "pulling_away"}
 
     jrn = vn.journal_schema()
     assert set(jrn["required"]) == {"entry", "thoughts_on_others", "what_lingers"}

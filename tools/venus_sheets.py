@@ -11,12 +11,15 @@ from __future__ import annotations
 from typing import Any
 
 TABLES = ("voice", "questions", "misreading", "self", "storytelling", "recall")   # written back whole by the Chronicler
+# In [body]: what it looks like, and what others learn by meeting it that it does not know about itself.
+BODY_LINES = ("look", "others_find")
 MECHANICS = ("effect_without_a_cause", "details_without_the_whole", "the_wrong_moment", "body_first",
              "the_body_says_something_extra", "busy_so_it_is_missed", "sure_it_landed", "what_is_normal_for_me")
 # These two are about the one who signals: what their body lets slip, or what they never learn. The rest are about the one who reads.
 SPEAKERS_MECHANICS = ("the_body_says_something_extra", "sure_it_landed")
-KINDS = ("reading", "wondering", "feeling", "thread")          # how the Storyteller treats an answer
+KINDS = ("reading", "wondering", "feeling", "action", "thread")          # how the Storyteller treats an answer
 PLACES = ("before_notices", "before_action", "after_action")   # where its box stands in the reply
+SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", "my_reaction", "my_opening")   # one of its own can stand in for these
 ONE_CENTRE, WITH_PARTS, GATHERS = WHERE_THE_I_LIVES = ("one_centre", "centre_with_parts", "gathers_and_scatters")
 GATHERINGS = ("no_self", "hint", "i")
 
@@ -29,6 +32,11 @@ def _lines(where: str, value: Any) -> None:
 def _line(where: str, value: Any) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{where} must be a written line")
+
+
+def _yes_no(where: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise ValueError(f"{where} must be true or false")
 
 
 def _count(where: str, value: Any) -> None:
@@ -66,7 +74,8 @@ def _questions(where: str, value: Any) -> None:
     for n, q in enumerate(value, 1):
         if not isinstance(q, dict):
             raise ValueError(f"{where} {n} must be a table")
-        _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line})
+        _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line,
+                                  "instead_of": _one_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no})
         for needed in ("key", "kind", "ask"):
             if needed not in q:
                 raise ValueError(f"{where} {n} has no {needed!r}")
@@ -88,7 +97,7 @@ def _keys(where: str, table: Any, allowed: dict[str, Any]) -> None:
 
 SETTINGS: dict[str, dict[str, Any]] = {
     "voice": {"attitudes": _lines, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
-    "questions": {"round": _questions, "arrival": _questions},
+    "questions": {"round": _questions, "exchange": _questions, "arrival": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(),
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
@@ -103,8 +112,9 @@ def check(resident_id: str, character: dict) -> None:
     for table in TABLES:
         if table in character:
             _keys(f"{resident_id}.toml [{table}]", character[table], SETTINGS[table])
-    if "look" in (character.get("body") or {}):
-        _line(f"{resident_id}.toml [body] look", character["body"]["look"])
+    for key in BODY_LINES:
+        if key in (character.get("body") or {}):
+            _line(f"{resident_id}.toml [body] {key}", character["body"][key])
     me = character.get("self") or {}
     if me.get("where_the_i_lives", ONE_CENTRE) != ONE_CENTRE and not me.get("parts"):
         raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")

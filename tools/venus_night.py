@@ -88,6 +88,7 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
     `notices` and before `what_i_do`, so the resident reacts to what met it, then commits.
     When something came from elsewhere (never on a journey), the same place holds how it takes that and
     whether it follows (brief 42): a line with no field to answer it was passed over.
+    How the mood feels in the body comes first, so that it can reach what is noticed and done.
     With `place_answer` (multinatural mode, a place just written for them) they first say what it is to them."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
@@ -99,16 +100,20 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
                 "properties": {
                     "notice": {"type": "integer", "enum": list(range(1, notice_count + 1))},
                     "how_i_read_it": {"type": "string"},
-                    "why": {"type": "string"},
+                    "what_i_wonder": {"type": "string"},
+                    "my_reaction": {"type": "string"},
                 },
-                "required": ["notice", "how_i_read_it", "why"],
+                "required": ["notice", "how_i_read_it", "what_i_wonder", "my_reaction"],
             },
         }
     else:
         notices_prop = {"type": "array", "maxItems": 0}
 
     move_prop: dict[str, Any] = {"type": ["string", "null"]}
-    properties: dict[str, Any] = {**({"what_this_place_is_to_me": {"type": "string"}} if place_answer else {}), "notices": notices_prop}
+    properties: dict[str, Any] = {**({"what_this_place_is_to_me": {"type": "string"}} if place_answer else {}),
+                                  "meanwhile": {"type": "string"}, "notices": notices_prop}
+    if not notice_count:   # a quiet round still has a thought in it
+        properties["what_crosses_my_mind"] = {"type": "string"}
     if journey:
         properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
     if elsewhere:
@@ -117,7 +122,6 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
     properties.update({
         "what_i_do": {"type": "string"},
         "move_to": move_prop,
-        "meanwhile": {"type": "string"},
     })
     return {
         "type": "object",
@@ -131,10 +135,12 @@ def exchange_schema() -> dict:
         "type": "object",
         "properties": {
             "how_i_read_it": {"type": "string"},
+            "what_i_wonder": {"type": "string"},
+            "my_reaction": {"type": "string"},
             "what_i_do": {"type": "string"},
             "pulling_away": {"type": "boolean"},
         },
-        "required": ["how_i_read_it", "what_i_do", "pulling_away"],
+        "required": ["how_i_read_it", "what_i_wonder", "my_reaction", "what_i_do", "pulling_away"],
     }
 
 

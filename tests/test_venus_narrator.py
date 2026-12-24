@@ -306,7 +306,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
         assert "REACTION_MARKER" not in json.dumps(ep["residents"]["cat"]["resident_episode_transcript"])
     carried_rejects = [x for x in ep["rounds"][1]["rejected_outcome_items"] if x.get("reason") == "carried in from an earlier episode"]
     assert carried_rejects == [{"resident": "cat", "conditions_clear": ["condition-cat-carried-01"], "reason": "carried in from an earlier episode"}]
-    assert "CARRIED_COND" in prompts_by_label["cat.journal"]
+    assert "You still feel it." in prompts_by_label["cat.journal"] and "CARRIED_COND" not in prompts_by_label["cat.journal"]
     # C3 mark: the carried-in condition carries `carried_from_earlier_episode`; conditions added tonight do not.
     resolve_r2 = (out_dir / "narrator-resolve-r2-input.txt").read_text(encoding="utf-8")
     cat_conditions_line = next(l for l in resolve_r2.splitlines() if l.startswith("- **`cat`:** ["))

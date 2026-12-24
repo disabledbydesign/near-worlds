@@ -229,10 +229,10 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
             reply = {'what_they_did': 'An arm rose briefly.'}
         elif label.endswith('.opening'):
             text = messages[-1]['content']
-            assert 'curious' in text
+            assert '**In your body right now:**' in text and 'Mood: curious' not in text   # what the mood does, not its name
             assert ('Saved Venus 1.' in text) != ('Saved Venus 2.' in text)
             if label == 'octopus.opening' and 'Saved Venus 2.' in text:
-                assert 'absorbed' in text and 'tired' in text
+                assert 'Your arms keep to their slow work.' in text and 'absorbed' not in text
             reply = {'where_i_go': 'The next room.', 'my_opening': f'New {label}.',
                      'parting_gesture': 'One arm rises.' if label == 'octopus.opening' else None}
         else:
@@ -248,7 +248,7 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
     original = tree(glimpse_pilot)
     report = replay.openings(glimpse_pilot, output, [1, 2], samples=2, caller_factory=lambda: caller)
     assert tree(glimpse_pilot) == original
-    assert all(r['status'] == 'completed' for r in report['results'])
+    assert all(r['status'] == 'completed' for r in report['results']), [r.get('error') for r in report['results']]
     assert [(r['episode'], r['sample'], r['departure_seed']) for r in report['results']] == [
         (1, 1, 71), (1, 2, 72), (2, 1, 72), (2, 2, 73),
     ]

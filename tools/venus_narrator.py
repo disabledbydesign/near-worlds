@@ -42,6 +42,7 @@ import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_misreading as vmis
+import venus_voice as vvoice
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
@@ -1198,7 +1199,7 @@ def run_episode(
 
     def record_resident_turn(res_id: str, turn_id: str, kind: str, prompt: str,
                              reply: dict, memory_result: vm.RetrievalResult | None = None,
-                             system_input: str | None = None) -> None:
+                             system_input: str | None = None, card: dict | None = None) -> None:
         memories: list[dict[str, Any]] = []
         for memory in memory_result.memories if memory_result is not None else []:
             record = memory.record
@@ -1211,7 +1212,24 @@ def run_episode(
         if res_id == "anglerfish":
             memories = vreach.withhold_topside(memories, topside_cues)
         turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
+        if card:
+            turn["card"] = copy.deepcopy(card)
         resident_episode_transcripts.setdefault(res_id, []).append(turn)
+
+    cards_used: dict[str, dict[str, list[str]]] = {}   # what each resident's cards have shown tonight, so that it rests
+    parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
+
+    def new_card(res_id: str, round_num: int | None = None) -> dict[str, Any]:
+        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}))
+        if round_num and "spread" not in (card.get("body") or {"spread": None}):
+            if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
+                card["body"]["forgotten"] = back
+        return card
+
+    def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
+        """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
+        own = vreach.withhold_topside(sent, topside_cues) if res_id == "anglerfish" else sent
+        return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
                    happening_tags=()) -> vm.RetrievalResult:
@@ -1578,7 +1596,7 @@ def run_episode(
             mood=st["mood"], venus_message=div.get("venus_message"), sky_and_weather=div.get("sky_and_weather"),
             phase_text=vctx.episode_phase_text(div, res_id)))
         open_p = vctx.assemble_context(
-            "resident.opening", **common, prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
+            "resident.opening", **common, card=(card := new_card(res_id)), prior_leavers=list(leavers), departures_unnoticed=departures_unnoticed,
             eligible_places=eligible, memory_result=mem_open, opening_origin=origin, opening_dice=dice,
             episode_num=episode_num, after_somewhere=after_somewhere(res_id),
         )
@@ -1597,7 +1615,9 @@ def run_episode(
             if out_dir:
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
             return None
-        res = caller(f"{res_id}.opening", msgs, vn.evening_schema(eligible))
+        own = vvoice.boxes(characters[res_id], "arrival", card)
+        res = caller(f"{res_id}.opening", msgs, vvoice.with_boxes(vn.evening_schema(eligible), own, card, action="my_opening"))
+        res = {**res, "as_sent": res["parsed"], "parsed": vvoice.settle(res["parsed"], own, card)}
         reply = res["parsed"]
         if res_id == "anglerfish":
             reply = vreach.withhold_topside(reply, topside_cues)
@@ -1868,12 +1888,18 @@ def run_episode(
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
-            rnd_p = vctx.assemble_context("resident.round", **common, round_data=rd_data, memory_result=mem_rnd)
+            card = new_card(res_id, round_num)
+            own = vvoice.boxes(characters[res_id], "round", card)
+            rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
             res = caller(f"{res_id}.round{round_num}", st["messages"],
-                         vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
-                                         place_answer=bool(just_met[res_id])))
-            reply = res["parsed"]
+                         vvoice.with_boxes(
+                             vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
+                                             place_answer=bool(just_met[res_id])), own, card))
+            as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
+            for x in (reply.get("own_boxes") or []) if isinstance(reply, dict) else []:
+                if x["kind"] == "thread" and x.get("part"):
+                    parts_doing.setdefault(res_id, {})[x["part"]] = {"text": x["text"], "round": round_num}
             said = reply.get(vmeet.ANSWER) if isinstance(reply, dict) and just_met[res_id] else None
             if not _usable_text(reply, "what_i_do"):
                 # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).
@@ -1890,9 +1916,9 @@ def run_episode(
             if isinstance(said, str) and said.strip():
                 just_met[res_id][vmeet.ANSWER] = said.strip()  # their own answer stays, on their own map
             st["last_doing"] = reply["what_i_do"]
-            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd)
+            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
-            st["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, indent=1)})
+            st["messages"].append(own_words_message(res_id, as_sent, reply))
             st["holding_reaction"] = None  # consumed this round
             round_replies[res_id] = reply
 
@@ -1905,9 +1931,12 @@ def run_episode(
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
                 why = (rn.get("why") or "").strip()
+                wonder = (rn.get("what_i_wonder") or "").strip()
                 mem_parts = [f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}, I noticed: {n['text'].strip()}"]
                 if reading:
                     mem_parts.append(f"How I made sense of it: {reading}")
+                if wonder:
+                    mem_parts.append(f"What I wondered: {wonder}")
                 if why:
                     mem_parts.append(f"How it felt: {why}")
                 slug = vctx.slug(n["happening"])
@@ -2090,15 +2119,16 @@ def run_episode(
 
                 rel_summary, learned_ways, known_well = _exchange_relationship(characters, speaker, listener)
                 # One roll for the exchange, on the gesture that opens it (tools/venus_misreading.py).
-                comm_roll, comm_summary = None, vctx.block_text_line("misreading.going_on")
+                comm_roll = None
                 if beat_idx == 1:
                     comm_roll = dice.signal(speaker, listener, known_well=known_well, conditions=resident_state[speaker]["conditions"],
                                             what=f"non-verbal signal to {listener}")
-                    comm_summary = format_roll_for_narrator(comm_roll)
                     misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker))
-                    if misread:   # the Narrator is told how it goes astray, never that a gesture was clumsy
-                        comm_summary = vctx.block_text_line("misreading.astray")
-                how = vmis.narrators_line(misread, speaker, opening=beat_idx == 1)
+                    if misread:
+                        misread["what_was_meant"] = speaker_action
+                # The record keeps the roll. The Narrator is told how the gesture reaches them, never that it was unclear.
+                comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
+                how = vmis.narrators_line(misread, speaker, opening=beat_idx == 1, outcome=comm_roll.outcome if comm_roll else None)
 
                 ex_med_data = {
                     "place": ex_place,
@@ -2110,9 +2140,8 @@ def run_episode(
                     "focus": focus,
                     "relationship_summary": rel_summary,
                     "learned_ways": learned_ways,
-                    "roll_summary": comm_summary,
                     "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}", speaker=vctx.display_name(resident_state[speaker]["name"]),
-                                                                listener=vctx.display_name(resident_state[listener]["name"])) if how else None,
+                                                                listener=vctx.display_name(resident_state[listener]["name"])),
                     "speaker_action": speaker_action,
                     "speaker_rolls": own_rolls.get(speaker, []),
                     "place_view": {"call": "exchange", "here": {speaker: ex_place, listener: ex_place},
@@ -2171,10 +2200,13 @@ def run_episode(
                 mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"]])
                 common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"],
                                 divination=div, topside_cues=topside_cues)
-                ex_p = vctx.assemble_context("resident.exchange", **common_l, exchange_data=ex_turn_data, memory_result=mem_ex)
+                card = new_card(listener, round_num)
+                own = vvoice.boxes(characters[listener], "exchange", card)
+                ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
-                l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"], vn.exchange_schema())
-                l_reply = l_res["parsed"]
+                l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"],
+                               vvoice.with_boxes(vn.exchange_schema(), own, card))
+                l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
                 taken = None
                 if not (_usable_text(l_reply, "what_i_do") and isinstance(l_reply.get("pulling_away"), bool)):
                     # The moment closes here; Resolve tells the others what they could see of it.
@@ -2186,8 +2218,8 @@ def run_episode(
                                "what_i_do": "", "pulling_away": True}
                 if listener == "anglerfish":
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
-                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex)
-                lst["messages"].append({"role": "assistant", "content": json.dumps(l_reply, ensure_ascii=False, indent=1)})
+                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card)
+                lst["messages"].append(own_words_message(listener, l_sent, l_reply))
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
@@ -2595,7 +2627,7 @@ def run_episode(
         common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                       divination=div, topside_cues=topside_cues)
         jrn_p = vctx.assemble_context(
-            "resident.journal", **common,
+            "resident.journal", **common, card=(card := new_card(res_id)),
             journal_data={
                 "ending_place": st["place"],
                 "conditions": st["conditions"],
@@ -2622,7 +2654,7 @@ def run_episode(
         links = vlinks.picked(j_reply.pop(vlinks.FIELD, None), link_choices)
         if res_id == "anglerfish":
             j_reply = vreach.withhold_topside(j_reply, topside_cues)
-        record_resident_turn(res_id, "journal", "journal", jrn_p.verbatim.strip(), j_reply)
+        record_resident_turn(res_id, "journal", "journal", jrn_p.verbatim.strip(), j_reply, card=card)
         st["messages"].append({"role": "assistant", "content": json.dumps(j_reply, ensure_ascii=False, indent=1)})
         st["journal"] = j_reply
         if verbose:

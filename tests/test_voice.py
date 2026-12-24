@@ -1,0 +1,82 @@
+"""The card, a creature's own boxes, and awake parts (tools/venus_voice.py)."""
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import venus_dice as vdice  # noqa: E402
+import venus_night as vn  # noqa: E402
+import venus_voice as vv  # noqa: E402
+from test_sheets import KITE  # noqa: E402
+
+OWN = [
+    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": "notices", "ask": "What met it?"},
+    {"key": "moved", "kind": "action", "place": "before_action", "per": "part", "ask": "How did it move?"},
+    {"key": "all_of_it", "kind": "feeling", "place": "before_action", "when": "whole", "ask": "What gathers?"},
+    {"key": "record", "kind": "action", "place": "after_action", "instead_of": "what_i_do", "on_page": False, "ask": "Where is it now?"},
+]
+
+
+def cards(n=6000, sheet=KITE):
+    dice = vdice.Dice(3, characters={"kite": sheet})
+    return [vv.roll_parts(dice, "kite", sheet) for _ in range(n)]
+
+
+def test_the_body_gathers_as_often_as_agreed():
+    """A third of rounds take in the whole body, and a third of those hold an `I` (working document 3.12)."""
+    rolled = cards()
+    whole = [c for c in rolled if c["spread"] == "whole"]
+    assert abs(len(whole) / len(rolled) - 1 / 3) < 0.03
+    assert all(abs(n / len(whole) - 1 / 3) < 0.05 for n in Counter(c["gathering"] for c in whole).values())
+    apart = Counter(c["spread"] for c in rolled if c["spread"] != "whole")
+    assert abs(apart["here"] - apart["some"]) / len(rolled) < 0.04 and all("gathering" not in c for c in rolled if c["spread"] != "whole")
+    assert abs(Counter(len(c["awake"]) for c in rolled)[1] / len(rolled) - 0.5) < 0.03
+
+
+def test_an_ordinary_sheet_rolls_nothing():
+    dice = vdice.Dice(3, characters={"cat": {}})
+    assert vv.roll_card(dice, "cat", {"stats": {}}, {}) == {} and dice.log == []
+
+
+def test_nothing_comes_back_while_others_wait():
+    sheet = {"voice": {"habits": ["a", "b", "c", "d"]}}
+    dice, used = vdice.Dice(3, characters={"x": sheet}), {}
+    seen = [vv.roll_card(dice, "x", sheet, used)["habit"] for _ in range(40)]
+    assert all(seen[i] not in seen[max(0, i - 2):i] for i in range(40)) and set(seen) == set("abcd")
+
+
+def test_own_boxes_stand_in_for_shared_ones_and_the_night_still_reads_them():
+    card = {"body": {"awake": ["the spine", "the long ribbon"], "at_once": True, "spread": "whole", "gathering": "i"}}
+    own = vv.boxes({"questions": {"round": OWN}}, "round", card)
+    schema = vv.with_boxes(vn.round_schema(1, []), own, card)
+    assert list(schema["properties"]) == schema["required"] == ["meanwhile", "awake_parts", "all_of_it", "record", "move_to"]
+    parts = schema["properties"]["awake_parts"]
+    assert parts["minItems"] == parts["maxItems"] == 2 and list(parts["items"]["properties"]) == ["part", "met", "moved"]
+    out = vv.settle({"meanwhile": "m", "awake_parts": [{"part": "the spine", "met": "wind", "moved": "bent"}], "all_of_it": "up", "record": "It rose.",
+                     "move_to": None}, own, card)
+    assert out["notices"] == [] and out["what_i_do"] == "It rose." and out["gathering"] == "i"
+    assert [(b["key"], b.get("part"), b["on_page"]) for b in out["own_boxes"]] == [
+        ("met", "the spine", True), ("moved", "the spine", True), ("all_of_it", None, True), ("record", None, False)]
+
+
+def test_the_whole_body_is_not_asked_when_it_did_not_gather():
+    card = {"body": {"awake": ["the spine"], "at_once": False, "spread": "some"}}
+    assert "all_of_it" not in [q["key"] for q in vv.boxes({"questions": {"round": OWN}}, "round", card)]
+
+
+def test_a_forgotten_part_comes_back_a_round_or_two_later_and_only_once():
+    dice = vdice.Dice(3, characters={})
+    doing = {"left arm": {"text": "counting", "round": 1}}
+    assert vv.forgotten_part(dice, {"body": {"awake": ["left arm"]}}, doing, 2) is None
+    assert vv.forgotten_part(dice, {"body": {"awake": ["right arm"]}}, doing, 3) == {"part": "left arm", "was": "counting"}
+    assert vv.forgotten_part(dice, {"body": {"awake": ["right arm"]}}, doing, 3) is None
+
+
+def test_reactions_are_saved_under_the_name_old_nights_use():
+    out = vv.settle({"notices": [{"notice": 1, "how_i_read_it": "r", "what_i_wonder": "w", "my_reaction": "x"}], "what_i_do": "d"}, [], {})
+    assert out["notices"][0] == {"notice": 1, "how_i_read_it": "r", "what_i_wonder": "w", "why": "x"} and "own_boxes" not in out
+
+
+def test_an_instruction_file_loses_the_lines_that_were_replaced():
+    text = "Head\n{here}- `notices`: a list\n  - `notice`: n\n  - `what_i_wonder`: w\n- `what_i_do`: do\n- `move_to`: go"
+    assert vv.without_replaced(text, OWN) == "Head\n{here}- `move_to`: go"

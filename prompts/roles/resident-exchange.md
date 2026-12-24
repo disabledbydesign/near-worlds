@@ -1,7 +1,9 @@
-You are in a direct exchange with another resident. Respond to what you visibly saw or sensed from them, using only {name}'s body and ways of expressing themselves.
+You are in a direct exchange with another resident. Respond to what reached you from them, using only {name}'s body and ways of expressing themselves.
 
 Return JSON with:
 
-- `how_i_read_it`: how you make sense of their gesture and how it makes you feel—filtered through your mood, your history with them, and your blind spots (you may read them accurately, guess wrong, read too much into it, or feel uncertain). A few sentences.
-- `what_i_do`: your immediate gesture, movement, or response in direct first-person action without assuming how they take it or how they answer (avoid stilted phrasing like `"I intend to..."`). A few sentences.
+{before_notices_fields}- `how_i_read_it`: what you take their gesture to mean and what is passing between you right now. One to three sentences.
+- `what_i_wonder`: what you wonder about them or about what they just did, or what you would like to find out. One sentence.
+- `my_reaction`: what this feels like in your body, how your body expresses it, and what it makes you want to do. One or two sentences.
+{before_action_fields}- `what_i_do`: your immediate gesture, movement, or response—written straight into what your body does, leaving how they take it and how they answer to them. A few sentences.
 - `pulling_away`: `true` if you are disengaging, turning away, or letting the moment settle; `false` if you are staying engaged with them.

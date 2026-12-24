@@ -518,7 +518,7 @@ def test_first_time_in_a_place_it_is_written_shown_answered_and_read_by_the_narr
     assert "FOR CAT manifest" in resolve and "FOR OCTOPUS manifest" in resolve and "cat's own answer." in resolve
     listed = sent["cat.round1"].rsplit("Return JSON with:", 1)[1]
     assert listed.strip().startswith("- `what_this_place_is_to_me`:")
-    assert sent["cat.round2"].rsplit("Return JSON with:", 1)[1].strip().startswith("- `notices`:") and "place_answer_field" not in json.dumps(sent)
+    assert sent["cat.round2"].rsplit("Return JSON with:", 1)[1].strip().startswith("- `meanwhile`:") and "place_answer_field" not in json.dumps(sent)
     others = {label: text for label, text in sent.items() if not label.startswith("narrator.meet")}
     assert not any(PRIVATE in text for text in others.values()) and SENSED not in json.dumps(sent)
     assert not any("FOR OCTOPUS" in text for label, text in others.items() if label.startswith("cat."))

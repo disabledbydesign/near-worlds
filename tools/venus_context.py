@@ -31,6 +31,7 @@ import venus_resident_map as resident_map  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
 import venus_reach  # noqa: E402
 import venus_sheets  # noqa: E402
+import venus_voice  # noqa: E402
 import venus_wandering  # noqa: E402
 
 REPO = config.REPO
@@ -517,7 +518,7 @@ def _t(ctx: dict, key: str, **values: Any) -> str:
     """Fill one template from prompts/block-text.toml. Fails loudly on a missing or unfilled key."""
     section, name = key.split(".", 1)
     try:
-        template = ctx["block_text"][section][name]
+        template = (ctx.get("own_wording") or {}).get(section, {}).get(name) or ctx["block_text"][section][name]
     except KeyError as exc:
         raise KeyError(f"prompts/block-text.toml has no [{section}] {name}") from exc
     ctx["block_text_used"].add(section)
@@ -860,12 +861,10 @@ def _gen_character_personality(ctx: dict) -> tuple[str, str, dict]:
     voice = (pers.get("voice") or "").strip()
     temperament = pers.get("temperament") or []
     emergent = pers.get("emergent_traits") or []
-    if not voice and not temperament and not emergent:
+    # The voice itself is on the card just above each reply, and only there (_gen_turn_recap).
+    if not temperament and not emergent:
         return "", f"world/worldbuilding/characters/{resident_id}.toml (empty [personality])", {}
     lines = [_t(ctx, "personality.heading"), "", _t(ctx, "personality.intro"), ""]
-    if voice:
-        lines.append(_t(ctx, "personality.voice", voice=voice))
-        lines.append("")
     for text in temperament:
         lines.append(_t(ctx, "personality.item", text=text))
     if emergent:
@@ -1046,9 +1045,8 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
     mood_def = (ctx.get("mood_defs") or {}).get(mood)
     frame = mood_def["frame"].strip() if mood_def else ""
     mood_template = ctx["block_text"]["character_sheet"]["mood"]
-    if "{frame}" in mood_template:
-        mood_line = (_t(ctx, "character_sheet.mood", mood=mood, frame=frame) if frame
-                     else _t_dropping(ctx, "character_sheet.mood", "frame", mood=mood))
+    if "{frame}" in mood_template:   # a world that has written no frame for this mood has only its name to show
+        mood_line = _t(ctx, "character_sheet.mood", mood=mood, frame=frame or mood)
     else:  # a `mood` label without {frame}: the frame follows it
         mood_line = _t(ctx, "character_sheet.mood", mood=mood) + (" " + frame if frame else "")
     if mood_def:
@@ -1348,7 +1346,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
 
     if conditions:
         lines.append("")
-        lines.append(_t(ctx, "evening.conditions", names=", ".join(c["name"] for c in conditions)))
+        lines.append(_t(ctx, "evening.conditions", frames=" ".join(_condition_frame(ctx, c) for c in conditions)))
 
     if ctx.get("after_somewhere"):
         lines.append("")
@@ -1600,6 +1598,11 @@ def _on_the_way_line(ctx: dict, rd: dict) -> str | None:
     return _t(ctx, "round.on_the_way_next", **values)
 
 
+def _condition_frame(ctx: dict, condition: dict) -> str:
+    """What a condition does to a resident, in words. Its bare name is for the dice and the record."""
+    return (condition.get("frame") or _t(ctx, "character_sheet.condition_default_frame")).strip()
+
+
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     rd = ctx["round_data"]
     place = rd["place"]
@@ -1639,7 +1642,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         cond_parts = []
         for c in conditions:
             mods = [_t(ctx, f"round.condition_{key}", what=c[key]) for key in ("good_at", "poor_at") if c.get(key)]
-            name = _t(ctx, "round.condition_frame", name=c["name"], frame=c["frame"]) if c.get("frame") else c["name"]
+            name = _t(ctx, "round.condition_frame", name=c["name"], frame=_condition_frame(ctx, c))
             cond_parts.append(_t(ctx, "round.condition_mods", name=name, mods="; ".join(mods)) if mods else name)
         lines.append("")
         lines.append(_t(ctx, "round.conditions", conditions="; ".join(cond_parts)))
@@ -1735,7 +1738,7 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append(_t(ctx, "journey.journal_paused_on_the_way", destination=jd["journey"]["destination_label"], place=place))
     lines.extend(_taken_up_lines(ctx, jd))
     if conditions:
-        lines.append(_t(ctx, "journal.conditions", names=", ".join(c["name"] for c in conditions)))
+        lines.append(_t(ctx, "journal.conditions", frames=" ".join(_condition_frame(ctx, c) for c in conditions)))
     if jd.get("last_outcome"):
         lines.append("")
         lines.append(_t(ctx, "journal.last_action", outcome=jd["last_outcome"]))
@@ -1763,12 +1766,9 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
 def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     """Compact right-now status strip + 4-bullet synthesis checklist placed right above JSON instructions."""
     name = ctx["cast"][ctx["resident_id"]]["name"]
-    parts = [f"Mood: {ctx['mood']}"]
+    character = ctx["characters"][ctx["resident_id"]]
+    parts = []
     conditions = ctx.get("conditions") or []
-    if conditions:
-        parts.append("Conditions: " + ", ".join(c["name"] for c in conditions))
-    else:
-        parts.append("Conditions: none")
 
     rd = ctx.get("round_data")
     ex = ctx.get("exchange_data")
@@ -1787,12 +1787,16 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
         ending = _resident_place_label(ctx, jd["ending_place"])
         parts.append(f"Ending place: {ending}")
 
-    voice = ((ctx["characters"][ctx["resident_id"]].get("personality") or {}).get("voice") or "").strip()
-    lines = [
-        _t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts)),
-    ]
-    if voice:
-        lines.append(_t(ctx, "turn_recap.voice_line", voice=voice))
+    voice = ((character.get("personality") or {}).get("voice") or "").strip()
+    # What the mood does in this body, never the name of the mood.
+    shows = "; ".join(mood_tells(character, ctx["mood"])) or ((ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}).get("frame", "").strip() or ctx["mood"]
+    turn = (ctx.get("context_name") or "").rpartition(".")[2]
+    lines = venus_voice.card_lines(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
+                                   ctx.get("card") or {}, turn)
+    if conditions:
+        lines.append(_t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions)))
+    if parts:
+        lines.append(_t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts)))
     lines += [
         "",
         _t(ctx, "turn_recap.checklist_heading"),
@@ -2100,7 +2104,6 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
         ]
     else:
         lines += [
-            f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
             *([f"**How it reaches them:** {nd['how_it_reaches_them']}"] if nd.get("how_it_reaches_them") else []),
             "",
             f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
@@ -2646,6 +2649,7 @@ def assemble_context(
     perspective_mode: str | None = None,
     topside_cues: dict[str, str] | None = None,
     scene_places: list[str] | None = None,
+    card: dict | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -2698,6 +2702,14 @@ def assemble_context(
         fills["{place_answer_field}"] = (block_text["place_meeting"]["answer_field"] + "\n"
                                          if (round_data or {}).get("place_version") else "")
 
+        turn = {"opening": "arrival"}.get(turn := context_name.rpartition(".")[2], turn)
+        own_boxes = venus_voice.boxes(characters[resident_id], turn, card or {})
+        for place in venus_sheets.PLACES:
+            fills["{%s_fields}" % place] = venus_voice.ask_lines(
+                lambda key, **v: _t({"block_text": block_text, "block_text_used": set()}, f"voice_card.{key}", **v), own_boxes, place, card or {})
+    gathers = bool(resident_id) and role in RESIDENT_ROLES and (
+        (characters[resident_id].get("self") or {}).get("where_the_i_lives") == venus_sheets.GATHERS)
+
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
     if resident_id == "anglerfish" and role in RESIDENT_ROLES:
@@ -2742,6 +2754,9 @@ def assemble_context(
         "round_data": round_data or {},
         "exchange_data": exchange_data or {},
         "journal_data": journal_data or {},
+        "card": card or {},
+        # A body whose parts act for themselves is described, never addressed: [gathers.*] rewords the lines that say "you".
+        "own_wording": block_text.get("gathers") if gathers else None,
         "memory_result": memory_result,
         "active_residents": active_residents,
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},
@@ -2799,6 +2814,8 @@ def assemble_context(
 
         if kind == "file":
             fpath = pdir / bdef["source"]
+            if gathers and (own := fpath.with_name(f"{fpath.stem}-gathers.md")).exists():
+                fpath = own
             raw = fpath.read_text(encoding="utf-8").strip()
             first, last = 1, len(raw.splitlines())
             # `stop_before` / `start_at` take one part of a file, split at a line, so a
@@ -2813,6 +2830,8 @@ def assemble_context(
                     first, last = (1, at[0]) if key == "stop_before" else (at[0] + 1, len(raw.splitlines()))
                     raw = "\n".join(lines).strip()
             line_count = last
+            if resident_id:
+                raw = venus_voice.without_replaced(raw, own_boxes)
             body = fill_placeholders(raw, fills)
             source_detail = f"machinery/prompts/{bdef['source']} (L{first}-L{line_count})"
             source_links = [_link_spec(f"{bdef['source']} (L{first}-L{line_count})", fpath)]

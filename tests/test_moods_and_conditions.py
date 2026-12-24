@@ -67,7 +67,7 @@ def test_no_moods_file_leaves_the_mood_a_bare_word(tmp_path, monkeypatch):
     _use_moods(monkeypatch, empty)
     assert vctx.load_moods(board=_board()) == {}
     prompt = vctx.assemble_context("resident.system", resident_id="cat", mood="bored").verbatim
-    assert "- **Starting mood — bored**\n" in _tonight(prompt)  # no frame: the {frame} slot and its colon drop
+    assert vctx.load_block_text()["character_sheet"]["mood"].format(frame="bored") + "\n" in _tonight(prompt)  # nothing else to show
     assert vctx.mood_as_condition({}, "bored") is None
 
 
@@ -87,9 +87,9 @@ def test_mood_frame_and_modifiers_render_like_a_condition(tmp_path, monkeypatch)
         if mods:
             expected += labels["condition_mods"].format(mods="; ".join(mods))
         assert expected + "\n" in tonight
-    # A mood without a table stays bare: the {frame} slot goes with its colon.
+    # A mood without a table has only its name to show.
     bare = _tonight(vctx.assemble_context("resident.system", resident_id="cat", mood="curious").verbatim)
-    assert "- **Starting mood — curious**\n" in bare and "curious:**" not in bare
+    assert labels["mood"].format(frame="curious") + "\n" in bare
 
 
 def test_mood_tables_must_be_board_moods_with_a_frame(tmp_path):
@@ -184,8 +184,8 @@ def test_sheet_tell_shows_with_the_starting_mood_only_under_a_written_label(monk
     labels = vctx.load_block_text()["character_sheet"]
     # The written label (drafts §13.2) uses {tell}; several lines for one mood are joined.
     written = vctx.assemble_context("resident.system", resident_id="cat", mood="bored", characters_override=chars).verbatim
-    mood_line = _tonight(written).split("\n- **Starting mood", 1)[1].split("\n", 1)[0]
-    assert "\n- **Starting mood" + mood_line + "\n" + labels["mood_tell"].format(tell="T1; T2") in written
+    mood_line = _tonight(written).split("\n- **How you start", 1)[1].split("\n", 1)[0]
+    assert "\n- **How you start" + mood_line + "\n" + labels["mood_tell"].format(tell="T1; T2") in written
     _with_label(monkeypatch, "character_sheet", "mood_tell", "")
     bare = vctx.assemble_context("resident.system", resident_id="cat", mood="curious", characters_override=chars).verbatim
     assert "FIXTURE_TELL_CURIOUS" not in bare
@@ -360,7 +360,7 @@ def test_naming_a_standing_condition_fills_it_and_roles_are_respected(tmp_path, 
     assert ep["residents"]["cat"]["ending_conditions"] == ["sun-warm"]
     assert [(x["condition_add"]["name"], x["reason"]) for x in rnd["rejected_outcome_items"] if x.get("resident") == "cat"] \
         == [("fixture_fond", "name and frame are required")]
-    assert "sun-warm" in prompts["cat.journal"]  # accepted only because the file's frame and good_at were filled in
+    assert "FIXTURE_SUN_FRAME" in prompts["cat.journal"] and "sun-warm" not in prompts["cat.journal"]  # accepted only because the file's frame and good_at were filled in
     assert "FIXTURE_FOND_FRAME" not in prompts["cat.journal"]
     assert ep["residents"]["octopus"]["ending_conditions"] == ["shaken"]
     filled = vnarr._with_standing_condition({"name": "shaken", "frame": "OWN_FRAME", "good_at": None, "poor_at": "OWN_POOR"},
@@ -415,14 +415,15 @@ def test_section_13_prompt_text_is_in_place_verbatim():
                   'nodding off mid-habit, losing track of what you meant to check; comfortable spots invite a nap, and half of what '
                   'happens around you goes by unnoticed."')
     assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
-    # 13.2: tonight_intro, mood, mood_tell, the [holding] reaction; resident-round meanwhile and why.
-    assert all(line in block_text for line in b[1].splitlines())
+    # 13.2: tonight_intro, mood_tell, the [holding] reaction. The `mood` label no longer names the mood, and `why`
+    # became `what_i_wonder` and `my_reaction` (June, 2026-12-24).
+    assert all(line in block_text for line in b[1].splitlines() if not line.startswith("mood = "))
     assert b[2] in block_text and labels["holding"]["reaction"] in b[2]
     round_lines = _lines("roles", "resident-round.md")
-    assert "  " + b[4] in round_lines  # `why` keeps its place under `notices`
+    assert "  " + b[4] not in round_lines
     # `meanwhile` is now a plain question: residents copied the list of ways a mood could go.
     assert b[3] not in round_lines
-    assert "- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences." in round_lines
+    assert any(l.endswith("- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.") for l in round_lines)
     # 13.3: the six narrator conditions as written, each with set_by from "Role ownership". §14.6
     # supersedes the rest of the block (its growth section comment and the fond, drawn_to and
     # tickled tables): see test_section_14_prompt_text_is_in_place_verbatim.
@@ -443,7 +444,8 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert b[7] in _lines("explain", "dice.md")
     assert b[8] in _lines("roles", "resident-how-night-goes.md")
     exchange = _lines("roles", "narrator-exchange.md")
-    assert exchange[5] == b[9] and exchange[11:13] == b[10].splitlines()
+    # How a gesture comes across is now one line picked by code ([misreading]); a mishap is still never a Holding roll.
+    assert b[9] not in exchange and any("`triggers_holding`" in l and "never for a harmless comic mishap" in l for l in exchange)
     assert labels["chronicler"]["holding_reaction_resident"] == b[11]
     assert labels["chronicler"]["holding_reaction_story"] == b[12]
     # 13.5: the four promote fixes and the example label.
@@ -514,7 +516,7 @@ def test_mood_frame_fills_the_frame_slot_then_its_modifiers():
     assert "{frame}" not in tonight
     # With no frame for a mood the slot and its colon go.
     ctx = {"block_text": {"character_sheet": {"mood": labels["mood"]}}, "block_text_used": set()}
-    assert vctx._t_dropping(ctx, "character_sheet.mood", "frame", mood="calm") == "- **Starting mood — calm**"
+    assert vctx._t_dropping(ctx, "character_sheet.mood", "frame", mood="calm") == "- **How you start this episode**"
 
 
 def _holding_prompt(chars, mood="curious") -> str:

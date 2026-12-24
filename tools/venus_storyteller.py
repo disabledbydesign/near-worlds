@@ -54,12 +54,13 @@ STATE_BEFORE = "state-before.json"   # beside each installment: the state as it 
 STORY, BACKGROUND, IGNORED = "story", "background", "ignored"
 
 TURN_FIELDS = {"turn_id": IGNORED, "kind": IGNORED, "response": STORY, "notices": STORY, "outcome": STORY,
-               "system_input": IGNORED, "input": IGNORED, "memories_presented": IGNORED}
+               "system_input": IGNORED, "input": IGNORED, "card": IGNORED, "memories_presented": IGNORED}
 REPLY_FIELDS: dict[str, dict[str, str]] = {
-    "opening": {"my_opening": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
+    "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
     "round": {"notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
-              "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY},
-    "exchange": {"how_i_read_it": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
+              "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY,
+              "what_crosses_my_mind": STORY, "own_boxes": STORY, "gathering": STORY},
+    "exchange": {"how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
     "outcome": {},
     "journal": {"entry": STORY, "thoughts_on_others": STORY, "what_lingers": STORY, "deep_signal": STORY},
 }
@@ -67,12 +68,13 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
 NOTICE_FIELDS = {"number": IGNORED, "text": STORY, "happening_id": STORY,
                  "happening": IGNORED,   # the Diviner's name: only in `happening_names`
                  "source_text": IGNORED, "caught": IGNORED, "place": IGNORED}
-READING_FIELDS = {"notice": IGNORED, "number": IGNORED, "how_i_read_it": STORY, "why": STORY}
+READING_FIELDS = {"notice": IGNORED, "number": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY}
 THOUGHT_FIELDS = {"who": IGNORED, "impression": STORY}
 # A companion's part of an exchange, from episode.json. `how_it_landed` words the result of a roll.
 BEAT_FIELDS = {"what_they_did": STORY, "beat": IGNORED, "speaker": IGNORED, "listener": IGNORED,
                "also_present": IGNORED, "comm": IGNORED, "how_it_landed": IGNORED, "triggers_holding": IGNORED,
-               "holding_ignored": IGNORED, "listener_reply": IGNORED}
+               "holding_ignored": IGNORED, "listener_reply": IGNORED,
+               "misread": STORY, "what_happened": IGNORED}   # what somebody was not given: a fact for whoever writes the joins
 
 # Background a slot may show beside its own items, but which opens none and is never placed.
 NEVER_OPENS_A_SLOT = frozenset(("witnessed", "room"))
@@ -241,6 +243,14 @@ def _arrival(record: dict, resident: str, place: str | None) -> str | None:
     return f"You settled in at {place}." if place else None
 
 
+def _joined(reply: dict) -> set[str]:
+    """What a creature's own boxes came to where they stood in for a shared one (venus_voice.settle joins them)."""
+    by_key: dict[str, list[str]] = {}
+    for box in reply.get("own_boxes") or []:
+        by_key.setdefault(box["key"], []).append(box["text"])
+    return {"\n".join(texts) for texts in by_key.values()}
+
+
 class _Night:
     """One night's timeline while it is being put together."""
 
@@ -337,7 +347,9 @@ class _Night:
         for d in (self.record or {"residents": {}})["residents"].get(self.resident, {}).get("departures_seen") or []:
             if d.get("shown") and d.get("gesture"):   # a housemate leaving, before this resident chose its own way
                 self.add(f"parting-{d['leaver']}", "narrator", "parting", d["gesture"], who=d["leaver"])
+        self.own("open", reply, "before_notices", "before_action")
         self.add("open", "self", "opening", reply.get("my_opening"))
+        self.own("open", reply, "after_action")
         self.round = 1   # the arrival is what the first round opens on
         text = _arrival(self.record, self.resident, self.places[0]) if self.record else None
         if text is None:
@@ -354,6 +366,11 @@ class _Night:
             self.waiting = [(ex, beat) for ex in rounds[self.round - 1].get("exchanges") or [] for beat in ex["beats"]
                             if beat["listener"] == self.resident or self.resident in (beat.get("also_present") or [])]
         happenings = {}
+        # Written first since 2026-12-24, and last before then: each stays where it was written.
+        body_first = "meanwhile" in reply and "what_i_do" in reply and list(reply).index("meanwhile") < list(reply).index("what_i_do")
+        if body_first:
+            self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
+        self.own(r, reply, "before_notices")
         for n in self.rows(turn_id, "notice", turn.get("notices"), NOTICE_FIELDS):
             happenings[n.get("number")] = n.get("happening_id")
             if n.get("happening_id") and n.get("happening"):
@@ -367,11 +384,33 @@ class _Night:
             number = n["notice"] if n.get("notice") is not None else n.get("number")
             self.add(f"{r}-read-{number}", "self", "reading", n.get("how_i_read_it"),
                      answers=f"{r}-notice-{number}", happening_id=happenings.get(number))
+            self.add(f"{r}-wonder-{number}", "self", "wondering", n.get("what_i_wonder"), happening_id=happenings.get(number))
             self.add(f"{r}-felt-{number}", "self", "feeling", n.get("why"), happening_id=happenings.get(number))
+        self.add(f"{r}-mind", "self", "thought", reply.get("what_crosses_my_mind"))
         self.elsewhere(turn_id, r, reply)
-        self.add(f"{r}-do", "self", "action", reply.get("what_i_do"),
+        self.own(r, reply, "before_action")
+        self.add(f"{r}-do", "self", "action", self.shared(reply, "what_i_do"),
                  went_another_way=self.out["landed_as_written"].get(self.round) is False)
-        self.add(f"{r}-body", "self", "body", reply.get("meanwhile"))
+        self.own(r, reply, "after_action")
+        if not body_first:
+            self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
+
+    def own(self, base: str, reply: dict, *places: str) -> None:
+        """A creature's answers to its own questions. Of a body that comes together only sometimes, the gathering must stay."""
+        for n, box in enumerate(reply.get("own_boxes") or [], 1):
+            if box["place"] not in places:
+                continue
+            if not box["on_page"]:
+                self.out["background"].append({"turn_id": base, "field": f"own_boxes.{box['key']}", "value": box["text"]})
+                continue
+            whole = bool(reply.get("gathering")) and not box.get("part")
+            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], **({"part": box["part"]} if box.get("part") else {}),
+                     **({"gathering": reply["gathering"], "must_keep": True} if whole else {}))
+
+    @staticmethod
+    def shared(reply: dict, name: str) -> Any:
+        """A shared box, unless the creature's own boxes stood in for it: those are on the timeline themselves."""
+        return None if reply.get(name) in _joined(reply) else reply.get(name)
 
     def elsewhere(self, turn_id: Any, r: str, reply: dict) -> None:
         """What came to a resident alone from beyond its place, and how it took that. Whose sign it was stays out."""
@@ -410,7 +449,11 @@ class _Night:
         else:
             self.unknown(f"{base}-seen")
         self.add(f"{base}-read", "self", "reading", reply.get("how_i_read_it"), answers=f"{base}-seen", exchange=ex_id)
-        self.add(f"{base}-do", "self", "action", reply.get("what_i_do"), exchange=ex_id)
+        self.add(f"{base}-wonder", "self", "wondering", reply.get("what_i_wonder"), exchange=ex_id)
+        self.add(f"{base}-felt", "self", "feeling", reply.get("why"), exchange=ex_id)
+        self.own(base, reply, "before_notices", "before_action")
+        self.add(f"{base}-do", "self", "action", self.shared(reply, "what_i_do"), exchange=ex_id)
+        self.own(base, reply, "after_action")
 
     def outcome(self, turn: dict, reply: dict) -> None:
         self.witness()
@@ -491,6 +534,11 @@ class _Night:
                     if old and new and old != new or intent:
                         facts.append({"label": "scene_slot_movement", "who": who, "from_place": old or "—", "to_place": new or "—",
                                       "intent": intent or "—", "text": "", "moved": bool(old and new and old != new)})
+                for ex in rd.get("exchanges") or []:
+                    for beat in ex.get("beats") or []:
+                        if (miss := beat.get("misread")) and self.resident in (miss["speaker"], miss["listener"]):
+                            facts.append({"label": "scene_slot_missed", "who": self.out["names"].get(miss["listener"], miss["listener"]),
+                                          "other": self.out["names"].get(miss["speaker"], miss["speaker"]), "text": miss["what_was_meant"]})
                 for x in self.out["items"]:
                     if x["round"] == number:
                         x["facts"] = facts
@@ -1130,7 +1178,7 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
-                facts = [x for x in stretch["material"] if x["label"] in ("scene_slot_activity", "scene_slot_movement")]
+                facts = [x for x in stretch["material"] if x["label"] in ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed")]
                 prose = [x for x in stretch["material"] if x not in facts]
                 render = lambda rows: [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in rows]
                 told = (["\n".join([t("scene_slot_material_heading"), *render(prose)])] if prose else []) + (["\n".join([t("scene_slot_facts_heading"), *render(facts)])] if facts else [])

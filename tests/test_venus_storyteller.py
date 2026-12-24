@@ -11,6 +11,7 @@ import config  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_voice as vvoice  # noqa: E402
 import venus_storyteller as vs  # noqa: E402
 
 SETTINGS = {"start_at_episode": 3, "min_untold": 2, "core_residents": ["cat", "octopus", "inkblob"],
@@ -167,9 +168,12 @@ def test_same_named_entries_get_ids_of_their_own():
 def test_the_registry_covers_every_reply_the_night_asks_for():
     schemas = {"opening": vn.evening_schema([]), "exchange": vn.exchange_schema(), "journal": vn.journal_schema("anglerfish"),
                "round": vn.round_schema(1, [], journey=True, elsewhere=True)}
+    def saved(names):
+        return set(vvoice.settle(dict.fromkeys(names, "x"), [], {}))   # under the names a night saves them by
+
     for kind, schema in schemas.items():
-        assert set(schema["properties"]) <= set(vs.REPLY_FIELDS[kind]), kind
-    assert set(schemas["round"]["properties"]["notices"]["items"]["properties"]) <= set(vs.READING_FIELDS)
+        assert saved(schema["properties"]) <= set(vs.REPLY_FIELDS[kind]), kind
+    assert saved(schemas["round"]["properties"]["notices"]["items"]["properties"]) <= set(vs.READING_FIELDS)
     assert set(schemas["journal"]["properties"]["thoughts_on_others"]["items"]["properties"]) <= set(vs.THOUGHT_FIELDS)
 
 

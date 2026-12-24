@@ -54,14 +54,14 @@ def choose(dice: Any, roll: Any, characters: dict[str, dict], speaker: str, list
     return out
 
 
-def narrators_line(misread: dict | None, speaker: str, opening: bool) -> str | None:
-    """The key of the Narrator's one instruction for this gesture (block-text.toml [misreading]), if words must change."""
-    if not misread:
-        return None
+def narrators_line(misread: dict | None, speaker: str, opening: bool, outcome: str | None = None) -> str:
+    """The key of the Narrator's one instruction for this gesture (block-text.toml [misreading])."""
     if opening:
-        return misread["mechanic"] if misread["mechanic"] in NARRATED else None
+        if not misread:
+            return {"critical success": "extra", "works, with something extra": "extra", MISHAP: "mishap"}.get(outcome, "clear")
+        return misread["mechanic"] if misread["mechanic"] in NARRATED else "clear"
     # The answer going back to whoever opened: only what was visibly done, with no sign that they were not understood.
-    return "sure_it_landed" if misread["sure_it_landed"] and speaker == misread["listener"] else None
+    return "sure_it_landed" if misread and misread["sure_it_landed"] and speaker == misread["listener"] else "clear"
 
 
 NARRATED = ("effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
