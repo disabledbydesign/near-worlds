@@ -1342,6 +1342,8 @@ FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "sce
 def _show_scene(intro: str) -> Callable:
     def show(t: Callable, m: dict) -> str:
         out = [t(intro)]
+        if m.get("recent_openings"):
+            out.append(t("scene_recent_openings", openings="\n\n".join(m["recent_openings"])))
         if m["previous"]:
             out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
         out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"])]
@@ -2101,7 +2103,8 @@ def _stretches(slot: dict, nights: dict[int, dict], order: dict[str, int], opens
 
 
 def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dict]], items: list[dict], nights: dict[int, dict],
-           mended: dict[str, str], coda: bool, dice: vdice.Dice | None = None, met_before: dict[str, dict] | None = None) -> list[dict]:
+           mended: dict[str, str], coda: bool, dice: vdice.Dice | None = None, met_before: dict[str, dict] | None = None,
+           recent_openings: list[str] | None = None) -> list[dict]:
     """The scenes as segments: placed passages, and the prose written for each open slot."""
     by_id, order, out = {x["id"]: x for x in items}, {x["id"]: i for i, x in enumerate(items)}, []
     # A night whose own opening is on the page has its hour and sky in the resident's words. Given the record as well,
@@ -2166,6 +2169,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         if met_before is not None:   # by the next scene, readers know these
             met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids]})
+        if n == 1 and slots and slots[0]["slot"] == "lead_in" and recent_openings:
+            material["recent_openings"] = recent_openings
         if slots and slots[0]["slot"] == "lead_in" and not coda:
             last = out[-1] if out else {}
             material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
@@ -2427,6 +2432,22 @@ def _looks(teller: Teller, names: dict[str, str]) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _recent_openings(out: Path, installments: Iterable[dict], count: int) -> list[str]:
+    """Read the openings that actually appeared on recent pages."""
+    openings = []
+    for story in list(installments)[-count:] if count else []:
+        try:
+            saved = _read_json(out / "episodes" / story["folder"] / "story.json")
+            scenes = saved.get("scenes") or []
+            if scenes:
+                opening = _page(scenes[0].get("segments") or []).split("\n\n", 1)[0]
+                if opening:
+                    openings.append(opening)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return openings
+
+
 def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
               settings: dict, polish: bool, coda: bool, dice: vdice.Dice | None = None, journal_ending: str | None = None,
               installments: Iterable[dict] = (), through: int = 0) -> dict[str, Any]:
@@ -2449,7 +2470,8 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
-    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before)
+    pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
+                   _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"]))
     echoes = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
     images = _images(calls, teller, pages, told, plan, installments, settings["recent_ledger_installments"], tag) if settings["echo_pass"] else []
     if polish:

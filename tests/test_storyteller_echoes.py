@@ -176,3 +176,15 @@ def test_openings_take_turns_and_offer_only_what_is_there():
     alone = [vs.opening_angle(dice, "x", used, company=False, goes_on=False) for _ in range(6)]
     assert all(a != b for a, b in zip(alone, alone[1:]))
     assert not {"opening_companion", "opening_shift"} & set(alone)
+
+
+def test_recent_openings_are_taken_from_the_saved_first_paragraph(tmp_path):
+    import json
+    folder = tmp_path / "episodes" / "one"
+    folder.mkdir(parents=True)
+    (folder / "story.json").write_text(json.dumps({"scenes": [{"segments": [
+        {"text": "The first line."}, {"text": "It continues.", "opens_with": "runs_on"},
+        {"text": "Another paragraph."}]}]}))
+    assert vs._recent_openings(tmp_path, [{"folder": "one"}], 4) == ["The first line. It continues."]
+    assert vs._recent_openings(tmp_path, [{"folder": "missing"}], 4) == []
+    assert vs._recent_openings(tmp_path, [{"folder": "one"}], 0) == []
