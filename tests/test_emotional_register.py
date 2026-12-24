@@ -86,7 +86,7 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
 
 # ---- Small episode harness -----------------------------------------------------------------------
 
-FIRST = {"first_instant": "BARE_TOUCH", "what_slips_out": "A_SLIP", "the_plain_main_thing": "THE_MAIN_THING"}   # boxes answered before the rest
+FIRST = {"first_instant": "BARE_TOUCH", "what_slips_out": "A_SLIP", "the_plain_main_thing": "THE_MAIN_THING", "what_catches_them": "ONE_PIECE"}   # boxes answered before the rest
 
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
@@ -225,6 +225,8 @@ def test_what_goes_astray_changes_what_reaches_the_listener(tmp_path, monkeypatc
     assert "{speaker_" not in told
     assert ("A_SLIP" in met) == (mechanic == "the_body_says_something_extra")
     assert "THE_MAIN_THING" not in met
+    assert ("ONE_PIECE" in met and "A wet flop." not in met) == (mechanic == "what_is_normal_for_me")
+    assert beat["what_happened"].startswith("A wet flop.")   # the record keeps the whole gesture
     assert beat["misread"].get("what_was_held_back") == ("THE_MAIN_THING" if mechanic == "details_without_the_whole" else None)
     assert beat["misread"].get("what_slipped_out") == ("A_SLIP" if mechanic == "the_body_says_something_extra" else None)
 

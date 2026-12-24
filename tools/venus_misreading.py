@@ -68,4 +68,5 @@ def narrators_line(misread: dict | None, speaker: str, opening: bool, outcome: s
 
 NARRATED = ("what_is_normal_for_me", "body_first", "effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
 # Asked only in one line, Gemma tells the plain gesture anyway. A box of its own, answered first, makes it happen.
-ANSWERED_FIRST = {"body_first": "first_instant", "the_body_says_something_extra": "what_slips_out", "details_without_the_whole": "the_plain_main_thing"}
+ANSWERED_FIRST = {"body_first": "first_instant", "the_body_says_something_extra": "what_slips_out", "details_without_the_whole": "the_plain_main_thing",
+                  "what_is_normal_for_me": "what_catches_them"}

@@ -2244,6 +2244,9 @@ def run_episode(
                 if mechanic == "details_without_the_whole" and _usable_text(med, "the_plain_main_thing"):
                     misread["what_was_held_back"] = med["the_plain_main_thing"].strip()
                 what_happened = med["what_they_did"]
+                if mechanic == "what_is_normal_for_me" and _usable_text(med, "what_catches_them"):
+                    # Only the piece it would judge by reaches it. The whole gesture stays with the record and anyone looking on.
+                    med = {**med, "what_they_did": med["what_catches_them"].strip()}
                 if mechanic == "the_wrong_moment":
                     med = {**med, "what_they_did": misread["given_instead"], "triggers_holding": False}
                 if mechanic == "busy_so_it_is_missed":
