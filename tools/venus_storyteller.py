@@ -124,6 +124,9 @@ def load_nights(story_dir: Path, resident: str, runs: Path | None = None, throug
         details = entry.get("details") or {}
         transcript = details.get("resident_episode_transcript")
         run = _find_run(runs, entry["episode"], resident, transcript)
+        if runs is not None and run is None:
+            print(f"  WARNING: no saved run in {runs} matches {resident}'s evening {entry['episode']}, so its places, company "
+                  "and what others did are unknown to this story. Runs are looked for as episode-NNN-<name>/episode/episode.json.", file=sys.stderr)
         dice = run / "dice-rolls.json" if run else None
         nights.append({"episode": entry["episode"], "resident": resident, "transcript": transcript,
                        "journal": details.get("journal"), "views": details.get("resident_happening_views") or [],
