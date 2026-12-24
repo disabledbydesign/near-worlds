@@ -5,7 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import venus_dice as vdice  # noqa: E402
+import pytest  # noqa: E402
 import venus_night as vn  # noqa: E402
+import venus_sheets as vs  # noqa: E402
 import venus_voice as vv  # noqa: E402
 from test_sheets import KITE  # noqa: E402
 
@@ -90,3 +92,16 @@ def test_reactions_are_saved_under_the_name_old_nights_use():
 def test_an_instruction_file_loses_the_lines_that_were_replaced():
     text = "Head\n{here}- `notices`: a list\n  - `notice`: n\n  - `what_i_wonder`: w\n- `what_i_do`: do\n- `move_to`: go"
     assert vv.without_replaced(text, OWN) == "Head\n{here}- `move_to`: go"
+
+
+def test_a_mood_sits_in_the_body_a_new_way_each_turn():
+    sheet = {"mood_tells": {"bored": "The tail lies flat."}, "mood_feels": {"bored": ["One ear itches.", "The jaw wants a yawn."]}}
+    dice, used = vdice.Dice(3, characters={"x": sheet}), {}
+    shown = [vv.roll_card(dice, "x", sheet, used, "bored")["mood_feel"] for _ in range(30)]
+    assert set(shown) == {"The tail lies flat.", "One ear itches.", "The jaw wants a yawn."} and all(a != b for a, b in zip(shown, shown[1:]))
+    assert "mood_feel" not in vv.roll_card(dice, "x", sheet, used, "calm")
+    said = vv.card_lines(lambda key, **v: " ".join([key, *map(str, v.values())]), "X", "", "The tail lies flat.", {"mood_feel": "One ear itches."}, "round")
+    assert any("One ear itches." in line for line in said) and not any("tail" in line for line in said)
+    vs.check("x", sheet)
+    with pytest.raises(ValueError, match="no line in"):
+        vs.check("x", {**sheet, "mood_feels": {"giddy": ["Fizz."]}})

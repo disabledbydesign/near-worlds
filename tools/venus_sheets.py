@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-TABLES = ("voice", "questions", "misreading", "passing", "self", "storytelling", "recall")   # written back whole by the Chronicler
+TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "self", "storytelling", "recall")   # written back whole by the Chronicler
 # In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
 # its own way of acting (for the Narrator, who has to let it lead somewhere).
 BODY_LINES = ("look", "others_find", "in_play")
@@ -132,8 +132,12 @@ SETTINGS: dict[str, dict[str, Any]] = {
 
 def check(resident_id: str, character: dict) -> None:
     """Stop at the first setting a sheet gets wrong, naming the file and the key."""
+    for mood, lines in (character.get("mood_feels") or {}).items():   # keyed by mood, so it has no fixed settings
+        _lines(f"{resident_id}.toml [mood_feels] {mood}", lines)
+        if mood not in (character.get("mood_tells") or {}):
+            raise ValueError(f"{resident_id}.toml [mood_feels]: {mood!r} has no line in [mood_tells]")
     for table in TABLES:
-        if table in character:
+        if table in character and table != "mood_feels":
             _keys(f"{resident_id}.toml [{table}]", character[table], SETTINGS[table])
     for key in BODY_LINES:
         if key in (character.get("body") or {}):

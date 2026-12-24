@@ -993,6 +993,12 @@ source = "roles/storyteller-coda.md"
 visibility = ["storyteller"]
 description = "Storyteller: the open slots of a closing scene in the Deep"
 
+[blocks.storyteller_echoes]
+kind = "file"
+source = "roles/storyteller-echoes.md"
+visibility = ["storyteller"]
+description = "Storyteller: whether an image that keeps returning has changed, or is only said again"
+
 [blocks.storyteller_polish]
 kind = "file"
 source = "roles/storyteller-polish.md"
@@ -1103,6 +1109,18 @@ blocks = [
   { id = "places_for_resident", when = "surface_world" },
   { id = "places_for_anglerfish", when = "anglerfish" },
   { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "seed_tone_guardrails" },
+  { id = "character_self" },
+  { id = "character_personality" },
+  { id = "character_body_vocab" },
+]
+
+[contexts."storyteller.echoes"]
+role = "storyteller"
+description = "Storyteller call: whether an image that keeps returning has changed, or is only said again"
+blocks = [
+  { id = "storyteller_echoes" },
+  { id = "seed_vibe_tone" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
   { id = "character_personality" },

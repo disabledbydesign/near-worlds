@@ -238,9 +238,9 @@ def storyteller_settings() -> dict:
     """Merged [storyteller] config: who tells the story, when, and the limits of its passes."""
     settings = {"start_at_episode": 3, "min_untold": 2, "core_residents": ["cat", "octopus", "inkblob"],
                 "coda_enabled": True, "coda_residents": ["anglerfish"], "coda_uses_up_night": True,
-                "polish_pass": True, "recent_ledger_installments": 4, "max_lookup_rounds": 2,
+                "polish_pass": True, "echo_pass": True, "recent_ledger_installments": 4, "max_lookup_rounds": 2,
                 "max_quote_edit_ratio": 0.20, **_merged_section("storyteller")}
-    for key in ("coda_enabled", "coda_uses_up_night", "polish_pass"):
+    for key in ("coda_enabled", "coda_uses_up_night", "polish_pass", "echo_pass"):
         if not isinstance(settings[key], bool):
             raise ValueError(f"[storyteller].{key} must be true or false")
     for key, least in (("start_at_episode", 1), ("min_untold", 1), ("recent_ledger_installments", 0), ("max_lookup_rounds", 0)):

@@ -1163,3 +1163,18 @@ def test_scheduler_reads_each_sheet_threshold(pond):
     settings = {**SETTINGS, 'min_untold': 5, 'core_residents': []}
     state = {'last_pov_episode': {}, 'core_turn_order': [], 'installments': []}
     assert vs._whose_turn(story, 3, state, settings, None)['pov_resident'] == 'octopus'
+
+
+def test_a_shift_within_the_room_may_open_a_line_between_rounds():
+    moved = {"label": "scene_slot_moved", "who": "a brass thimble", "from_where": "the post", "to_where": "the planks", "how": "rolled off", "beside": "", "text": "rolled off"}
+
+    def passage(n, **more):
+        return {"id": f"p{n}", "by": "self", "kind": "action", "text": f"Beat {n}.", "tense": "present", "answers": None, "episode": 1, "round": n,
+                "place": "The Dock", "facts": [], **more}
+    still = vs.open_slots([passage(1), passage(2)], ["p1", "p2"])
+    slots = vs.open_slots([passage(1, facts=[moved]), passage(2)], ["p1", "p2"])
+    assert not [s for s in still if s["slot"] == "after_Q1"]
+    opened = next(s for s in slots if s["slot"] == "after_Q1")
+    assert not opened["items"] and opened["shifts"] == [moved] and vs.may_stay_empty(opened)
+    # A second passage from the same round, or a new place, is not this case.
+    assert not [s for s in vs.open_slots([passage(1, facts=[moved]), passage(2, round=1)], ["p1", "p2"]) if s["slot"] == "after_Q1"]

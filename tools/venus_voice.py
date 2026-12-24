@@ -38,9 +38,12 @@ def _restates(line: str, other: str) -> bool:
     return len(a & b) >= 3 and len(a & b) >= 0.35 * min(len(a), len(b))
 
 
-def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]]) -> dict[str, Any]:
+def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], mood: str | None = None) -> dict[str, Any]:
     """What this turn's card holds. Empty for a sheet with none of these settings: no dice are rolled for it."""
     voice, card = character.get("voice") or {}, {}
+    if feels := (character.get("mood_feels") or {}).get(mood):   # the same mood sits in the body a new way each turn
+        tell = (character.get("mood_tells") or {}).get(mood) or []
+        card["mood_feel"] = _rest(dice, "mood in the body", who, [*([tell] if isinstance(tell, str) else tell), *feels], used)
     if voice.get("attitudes"):
         card["attitude"] = _rest(dice, "attitude", who, voice["attitudes"], used)
     if voice.get("habits"):
@@ -136,7 +139,7 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
     lines = [say("heading", name=name)]
     if voice:
         lines.append(t(f"voice_{kind}", voice=voice))
-    if mood_shows:
+    if mood_shows := card.get("mood_feel") or mood_shows:
         lines.append(t(f"mood_{kind}", mood=mood_shows))
     if card.get("attitude") and turn != "journal":
         lines.append(t("attitude", name=name, attitude=card["attitude"]))
