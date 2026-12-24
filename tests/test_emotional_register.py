@@ -87,7 +87,7 @@ def test_holding_line_offers_mood_and_tells_to_the_wording(monkeypatch, mood, ex
 # ---- Small episode harness -----------------------------------------------------------------------
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
-         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study"):
+         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
         original_signal = vnarr.vdice.Dice.signal
@@ -143,7 +143,7 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return {"parsed": {**({"first_instant": "BARE_TOUCH"} if "first_instant" in schema["properties"] else {}), "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
-            return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": True}, "raw": {}, "seconds": 0.1}
+            return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
             return {"parsed": {"resident_happening_views": [], "outcomes": [
@@ -186,15 +186,18 @@ def test_natural_1_in_an_exchange_never_becomes_a_holding_roll(tmp_path, monkeyp
         assert len(holds) == 1 and holds[0]["who"] == beat["listener"]
 
 
+@pytest.mark.parametrize("rolled", [1, 2])   # one roll, on either one's first gesture
 @pytest.mark.parametrize("listener", ["octopus", "axolotl"])
-def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, listener):
+def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, listener, rolled):
     """body_first: one bare instant, the body's own quick answer, and only then the whole gesture."""
     monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
-    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", listener], place="The Dock",
+    pick = vnarr.vdice.Dice._pick
+    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: str(rolled) if kind == "whose gesture is rolled" else pick(self, kind, *a, **k))
+    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", listener], place="The Dock", stays=True,
                           judge_extra={"exchanges": [{"participants": ["cat", listener], "place": "The Dock", "focus": "each other", "why": "x"}]})
     exchange = ep["rounds"][0]["exchanges"][0]
-    beat, = [b for b in exchange["beats"] if b.get("misread")]   # one roll, on either one's first gesture
-    assert beat["beat"] in (1, 2)
+    beat, = [b for b in exchange["beats"] if b.get("misread")]
+    assert beat["beat"] == rolled
     name = f"{beat['listener']}.exchange.{exchange['id']}.b{beat['beat']}"
     assert "BARE_TOUCH" in prompts[name + ".first"] and "wet flop" not in prompts[name + ".first"]
     assert prompts[name].index("DID_IT_FIRST") < prompts[name].index("A wet flop.")
