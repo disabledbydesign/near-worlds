@@ -1194,3 +1194,7 @@ resident_deep_reply_heading = "### Waiting in the deep"
 resident_heading = "### How this place meets this body on arrival"
 resident_intro = "This is what the place becomes around {name} tonight. Answer in `what_this_place_is_to_me`, saying in {name}'s own senses what this place is; that answer may differ from what is below, and it is the one that stays."
 answer_field = "- `what_this_place_is_to_me`: in this body's own senses, what this place is right now."
+
+[reader]
+user_intro = "Read the pages below up to the last scene break. Tell what you can picture in the newest scene."
+retry_reader = "Some of your answer did not settle into the requested shape:\n{issues}\nPlease return the whole answer again, using the requested fields."
