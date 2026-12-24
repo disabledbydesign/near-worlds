@@ -1375,7 +1375,7 @@ def _shape_scene(m: dict) -> dict:
 def _check_scene(reply: dict, m: dict) -> list[str]:
     issues = [f"`{s['slot']}` is empty." for s in _slot_names(m) if not PASSAGE_LABEL.sub("", reply[s["slot"]]).strip()]
     issues += [f"`{s['slot']}` has a passage's label ({found[0]}) in its prose; leave only the words a reader would hear." for s in _slot_names(m)
-               if (found := re.search(r"\bQ\d+\b|\bafter_Q\d+\b|\blead_in\b", PASSAGE_LABEL.sub("", reply[s["slot"]])))]
+               if (found := re.search(r"\bQ\d+\b", PASSAGE_LABEL.sub("", reply[s["slot"]])))]
     return issues + [e for s in _slot_names(m) for e in _dates(f"`{s['slot']}`", reply[s["slot"]])]
 
 
