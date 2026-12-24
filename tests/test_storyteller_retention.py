@@ -116,14 +116,14 @@ def test_settled_new_boxes_reach_choose_arrange_and_count_when_placed():
     mo = next(m for m in vs.moments([line]) if m["part"] == "round 1")
     choice = vs._show_choose(vs._labels("A creature"), vs._choose_material([mo], {1: line}, {}, [], False))
     assert "wonders:** Who taps?" in choice
-    assert "thought crossing" in choice and "edge's action" in choice
-    assert "gathering, wondering (must stay)" in choice
+    assert "thought crossing" in choice and "From edge (action)" in choice
+    assert "The whole body coming together (wondering — must stay)" in choice
     calls = Answers({"scenes": []})
     vs._arrange(calls, SimpleNamespace(character={"storytelling": {"for_arranging": "Follow the light."}}), [mo], {}, 3, "", "alone")
     material = calls.asked[0][1]
     shown = vs._show_arrange(vs._labels("A creature"), material)
-    assert "Follow the light." in shown and "own short closing section" in shown
-    assert "edge's action" in shown and "a gathering, wondering — must be placed" in shown
+    assert "Follow the light." in shown and "own short closing scene" in shown
+    assert "from edge, action, in the moment" in shown and "the whole body coming together, wondering, in the moment — present tense; must be placed" in shown
     wondering = [x for x in line["items"] if x["kind"] == "wondering"]
     assert vs._tally([line], line["items"], {wondering[0]["id"]}, [])["wondering"] == {
         "available": 2, "kept": 1, "given_to_chooser": 1}

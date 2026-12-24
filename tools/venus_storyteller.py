@@ -1802,13 +1802,13 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         parts = [x for i, x in enumerate(parts) if any("slot" in y for y in parts[max(i - 1, 0):i + 2])]
         episode = shown[0]["episode"]
         previous_episode = out[-1]["episodes"][-1] if out else None
-        elapsed = ("first scene; no earlier scene" if previous_episode is None else
-                   "the same evening; exact time elapsed was not saved" if episode == previous_episode else
-                   f"{episode - previous_episode} evening(s) later; exact time elapsed was not saved")
+        elapsed = ("nothing yet—this is the first scene" if previous_episode is None else
+                   "the same evening, a little further on" if episode == previous_episode else
+                   ("a night has gone by" if episode == previous_episode + 1 else f"{episode - previous_episode} nights have gone by"))
         company_ids = {rid for x in shown for rid in (x.get("nearby") or [])}
         names = nights[episode].get("names") or {}
         known_company = any(x.get("nearby") is not None for x in shown)
-        company = ", ".join(sorted(names.get(rid, rid) for rid in company_ids)) or ("none recorded here" if known_company else "not saved")
+        company = ", ".join(sorted(names.get(rid, rid) for rid in company_ids)) or ("no one close by" if known_company else "no one is mentioned")
         voice_settings = character.get("voice") or {}
         # Only the cues for joining prose: no attitude or body roll belongs to this call.
         card = vvoice.roll_card(dice, teller.resident, {"voice": {k: voice_settings[k] for k in ("habits", "comparison_sources", "comparison_odds") if k in voice_settings}}, used)
@@ -1820,7 +1820,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
                     misreadings.append(plain)
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
-                    "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "not saved", "company": company},
+                    "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "somewhere left unnamed", "company": company},
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}

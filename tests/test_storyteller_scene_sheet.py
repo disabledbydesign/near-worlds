@@ -40,9 +40,9 @@ paragraphs = "Leave room."
 
     material, pages = run()
     prompt = vs._show_scene("weave_user_intro")(vs._labels("The Cat"), material)
-    assert "evening 1" in prompt and "first scene" in prompt
+    assert "**Evening:** 1 " in prompt and "first scene" in prompt
     assert "the long planks" in prompt and "The Inkblob" in prompt
-    assert "a greeting" in prompt and "without making The Cat understand" in prompt
+    assert "a greeting" in prompt and "glimpse the real gesture" in prompt
     assert all(text in prompt for text in ("Join slowly.", "Leave room.", "A quick voice.", "Pause on a ledge.", "moss"))
     assert pages[0]["voice_card"] == run()[1][0]["voice_card"]
     json.dumps(pages)
