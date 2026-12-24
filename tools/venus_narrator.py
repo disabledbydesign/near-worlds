@@ -360,11 +360,26 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
                     "required": ["place", "event"],
                 },
             },
+            "movements": {   # for the Storyteller: how anyone or anything got from one spot to another inside a place
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "who_or_what": {"type": "string"},
+                        "place": {"type": "string", "enum": list(valid_places)},
+                        "from_where": {"type": "string"},
+                        "to_where": {"type": "string"},
+                        "how": {"type": "string"},
+                        "now_beside": {"type": ["string", "null"]},
+                    },
+                    "required": ["who_or_what", "place", "from_where", "to_where", "how", "now_beside"],
+                },
+            },
             "scene_summary": {"type": "string"},
             "episode_settled": {"type": "boolean"},
             "settled_reason": {"type": "string"},
         },
-        "required": ["outcomes", "happening_updates", "room_events", "scene_summary", "episode_settled", "settled_reason"],
+        "required": ["outcomes", "happening_updates", "room_events", "movements", "scene_summary", "episode_settled", "settled_reason"],
     }
     if perspective_mode == "multinatural":
         eligible = eligible_residents if eligible_residents is not None else res_enum

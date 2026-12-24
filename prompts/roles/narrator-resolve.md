@@ -31,6 +31,13 @@ For example, if `condition-cat-01` was added earlier in **this** episode (not ma
 {"conditions_add": [{"name": "charmed", "frame": "Something small and lovely caught you cleanly, leaving a bright, attentive wonder that makes you want to look closer rather than pull back.", "good_at": "meeting something strange with open attention", "poor_at": null, "future_episodes": 1}], "conditions_clear": ["condition-cat-01"]}
 ```
 - `room_events`: array (empty `[]` if nothing notable happened in the open) of `{ "place": exact_place, "event": 1 concise outward sentence }` capturing any striking visible moment that anyone awake in that place would witness in real time (for example, someone curling into a warm patch of light, a playful paw-tap sending a pebble skittering across the planks, an ink ribbon stretching to mirror a drifting moth, or a resident suddenly blanching pale and jetting back). Never include private thoughts.
+- `movements`: array of short, plain notes for every creature, object, or phenomenon that shifted its spot or perch *within* a place this round (empty `[]` if everyone and everything stayed put), so whoever tells this evening later knows how each one got from here to there. Each holds:
+  - `who_or_what`: the resident, companion, object, or phenomenon that moved, by name.
+  - `place`: exact place where it happened.
+  - `from_where`: the spot they started from, in a few words.
+  - `to_where`: the spot where they came to rest, in a few words.
+  - `how`: one brief bodily phrase for the way they went.
+  - `now_beside`: who or what is right next to them now, or `null`.
 - `happening_updates`: one object per active happening:
   - `name`: exact happening name.
   - `still_active`: match the rolled turn effect above (`false` when the rolled turn is `fades`, otherwise `true`).

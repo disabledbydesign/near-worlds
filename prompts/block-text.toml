@@ -1001,6 +1001,8 @@ scene_slot_activity = "- {who}: {text}"
 scene_slot_missed = "- {who} met only part of what {other} did here, and took it their own way. What {other} was really doing: {text} Show {other}'s small outward motion clearly enough for a reader to glimpse the real gesture, while {who}'s own reading stays untouched."
 scene_slot_passing = "- {who} felt this: {felt} It was {was} Let a reader glimpse the difference without making {who} understand it."
 scene_slot_movement = "- {who}: started at {from_place}, ended at {to_place} (headed toward: {intent})"
+scene_slot_moved = "- {who} went from {from_where} to {to_where}: {how}."
+scene_slot_moved_beside = "- {who} went from {from_where} to {to_where}: {how}. Beside them now: {beside}."
 scene_slot_attempt = "- **What {name} reached for (background, only so you know what they hoped; it did not come out this way):** {text}"
 scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {name}'s own body):** {text}"
 

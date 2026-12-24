@@ -538,6 +538,11 @@ class _Night:
                     if old and new and old != new or intent:
                         facts.append({"label": "scene_slot_movement", "who": who, "from_place": old or "—", "to_place": new or "—",
                                       "intent": intent or "—", "text": "", "moved": bool(old and new and old != new)})
+                for mv in (rd.get("resolved") or {}).get("movements") or []:   # within a place this teller was in
+                    if mv.get("place") in {here, there} - {None}:
+                        beside = (mv.get("now_beside") or "").strip()
+                        facts.append({"label": "scene_slot_moved_beside" if beside else "scene_slot_moved", "who": mv["who_or_what"], "text": mv["how"].rstrip(" ."),
+                                      "how": mv["how"].rstrip(" ."), "from_where": mv["from_where"], "to_where": mv["to_where"], "beside": beside})
                 passed = (((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("passing") or {})
                 if passed.get("felt") and passed.get("normal_for_me"):   # a small thing it took for something else
                     facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
@@ -1174,7 +1179,7 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
-FACT_LABELS = ("scene_slot_activity", "scene_slot_movement", "scene_slot_missed", "scene_slot_passing")
+FACT_LABELS = ("scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
 
 
 def _show_scene(intro: str) -> Callable:

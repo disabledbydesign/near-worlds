@@ -627,6 +627,17 @@ def test_wrong_settings_are_refused(monkeypatch, key, value):
 
 # ---- what S2 added to the timeline and the slots --------------------------------------
 
+def test_a_shift_within_the_room_reaches_the_storyteller_only_from_where_the_teller_was():
+    rec = record()
+    here = {"who_or_what": "a brass thimble", "place": "The Dock", "from_where": "the post", "to_where": "the wet planks", "how": "rolled off.", "now_beside": None}
+    rec["rounds"][0]["resolved"]["movements"] = [here, {**here, "who_or_what": "a far kettle", "place": "The Study"}, {**here, "who_or_what": "a moth", "now_beside": "the lamp"}]
+    facts = [f for x in told(record=rec)["items"] if x["round"] == 1 for f in x["facts"] if f["label"].startswith("scene_slot_moved")]
+    assert {f["who"] for f in facts} == {"a brass thimble", "a moth"}
+    lines = {vs._labels("The Cat")(f["label"], **f) for f in facts}
+    assert "- a brass thimble went from the post to the wet planks: rolled off." in lines
+    assert "- a moth went from the post to the wet planks: rolled off. Beside them now: the lamp." in lines
+
+
 def test_partings_startles_and_room_events_join_the_night():
     rec = record()
     rec["residents"]["cat"]["departures_seen"] = [
