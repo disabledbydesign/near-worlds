@@ -793,6 +793,55 @@ def test_a_tellers_own_words_tell_its_move_and_the_narrators_note_of_it_stays_ou
     assert not facts(["did", "next"]) and facts(["felt", "next"]) == [move]
 
 
+def test_a_move_an_earlier_scene_told_is_not_told_over_as_the_next_one_opens():
+    move = {"label": "scene_slot_moved", "who": "the Cat", "text": "a leap", "how": "a leap", "from_where": "the sill", "to_where": "the desk", "beside": "", "told_by": ["did"], "mine": True}
+    line = lambda id_, round_, **more: {"id": id_, "episode": 1, "round": round_, "place": "The Study", "text": id_, "by": "self", "kind": "action", "answers": None, "facts": [move] if round_ == 1 else [], **more}
+    items = [line("did", 1), line("next", 2)]
+    assert vs.plan_slots(items, [{"placed": ["did"], "folded": []}, {"placed": ["next"], "folded": []}], ())[1] == []
+
+
+def test_a_mover_is_known_by_name_or_id_and_starts_from_where_it_last_stood():
+    rec = record()
+    move = {"who_or_what": "the Cat", "place": "The Dock", "from_where": "the post", "to_where": "the planks", "how": "a hop", "now_beside": None}
+    rec["rounds"][0]["resolved"]["movements"] = [move]
+    rec["rounds"][1]["resolved"]["movements"] = [{**move, "who_or_what": "cat", "from_where": "a windowsill nobody was on", "to_where": "the rope"}]
+    line = told(record=rec)
+    facts = [f for x in line["items"] for f in x.get("facts", []) if f["label"] == "scene_slot_moved"]
+    assert facts and all(f["mine"] and f["told_by"] for f in facts)
+    assert {f["from_where"] for f in facts if f["to_where"] == "the rope"} == {"the planks"}
+    assert item(line, "ep1-r2-do")["stands"]["cat"] == "the planks"
+
+
+def test_what_a_creature_meets_on_arriving_comes_after_it_arrives():
+    box = {"key": "meets", "kind": "reading", "text": "My arm finds a jar.", "on_page": True}
+    order = lambda place: [x["id"] for x in vs.timeline(_opened_with({**box, "place": place}), strict=False)["items"]][:3]
+    assert order("after_action") == ["ep1-open", "ep1-arrival", "ep1-open-own-1"]
+    assert order("before_action") == ["ep1-open-own-1", "ep1-open", "ep1-arrival"]
+
+
+def _opened_with(box):
+    n = night()
+    turn = next(t for t in n["transcript"] if t["kind"] == "opening")
+    turn["response"] = {**turn["response"], "own_boxes": [box]}
+    return n
+
+
+def test_a_place_and_a_housemate_are_new_to_readers_once():
+    line = told()
+    here = [x["id"] for x in line["items"] if x["round"] == 1 and x["by"] == "self"], [x["id"] for x in line["items"] if x["round"] == 2 and x["by"] == "self"]
+    scenes = [{"tense": "present", "shape": "full_scene", "folded": [], "placed": list(p)} for p in here]
+    seen = []
+
+    class Asked:
+        def must(self, name, kind, teller, material):
+            seen.append(material)
+            return {p["slot"]: "Woven." for p in material["parts"] if "slot" in p}
+
+    vs._weave(Asked(), vs.Teller("cat", "The Cat", "multinatural", Path("."), Path(".")), scenes, vs.plan_slots(line["items"], scenes, ()), line["items"], {1: line}, {}, False, met_before={})
+    told_new = [r["who"] for m in seen for r in m["readers"]]
+    assert told_new and len(told_new) == len(set(told_new))
+
+
 def test_what_readers_know_a_moment_by_sits_in_its_own_place():
     items = [{"id": i, "episode": 1, "round": 1, "place": "The Study", "text": i, "by": "narrator" if i == "leap" else "self", "kind": "gesture"} for i in ("a", "leap", "b")]
     scenes, plan = [{"placed": ["a", "b"], "folded": []}], [[]]

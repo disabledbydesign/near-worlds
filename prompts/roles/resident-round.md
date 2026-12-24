@@ -6,8 +6,8 @@ Return JSON with:
 {before_notices_fields}- `notices`: an array with one object per numbered thing you caught above (empty array `[]` if nothing unusual reached you). Each object has:
   - `notice`: its integer number.
   - `how_i_read_it`: what you take this to be and what you think is going on here, in your own world. One to three sentences.
-  - `what_i_wonder`: what you wonder about this, or what you would like to find out. One sentence.
-  - `my_reaction`: which part of you answers first and what it does, then what you want to do next. One or two sentences.
+  - `what_i_wonder`: one open-ended question this wakes in you—asking what is behind it or what would happen if you did something about it—the kind you could go and find out, or keep turning over. One sentence.
+  - `my_reaction`: which part of you answers first, what that feels like in your body and how your body shows it, and the pull or longing it stirs in you before you choose—which `what_i_do` may follow, half-follow, or go against. One or two sentences.
 - `what_crosses_my_mind` *(only when `notices` is empty)*: something in this place, about a companion here, or lingering from earlier that catches your attention right now, and what it makes you want to do. One or two sentences.
 - `from_elsewhere` *(only when something reached you from elsewhere above)*: how that faint sign, passing thought of a friend, or distant hint lands in your current mood and body—whether it draws you away from what you are doing here, or barely tugs at you where you are. One or two sentences.
 - `do_i_follow` *(only when something reached you from elsewhere above)*: choose `"follow"` to leave where you are and head toward that sign, go looking for that friend, or drift toward that hint; choose `"stay"` to remain where you are and let it pass.

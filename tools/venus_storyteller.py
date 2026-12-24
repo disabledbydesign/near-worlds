@@ -357,12 +357,12 @@ class _Night:
                 self.add(f"parting-{d['leaver']}", "narrator", "parting", d["gesture"], who=d["leaver"])
         self.own("open", reply, "before_notices", "before_action")
         self.add("open", "self", "opening", reply.get("my_opening"))
-        self.own("open", reply, "after_action")
         self.round = 1   # the arrival is what the first round opens on
         text = _arrival(self.record, self.resident, self.places[0]) if self.record else None
         if text is None:
             self.unknown("arrival")
         self.add("arrival", "narrator", "arrival", text)
+        self.own("open", reply, "after_action")   # what it meets there, once it is there
         self.round = 0
 
     def start_round(self, turn: dict, reply: dict) -> None:
@@ -412,7 +412,7 @@ class _Night:
                 self.out["background"].append({"turn_id": base, "field": f"own_boxes.{box['key']}", "value": box["text"]})
                 continue
             whole = bool(reply.get("gathering")) and not box.get("part")
-            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], own_box=box["key"], **({"sets_out": True} if base == "open" else {}), **({"part": box["part"]} if box.get("part") else {}),
+            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], own_box=box["key"], **({"sets_out": True} if base == "open" and box["place"] != "after_action" else {}), **({"part": box["part"]} if box.get("part") else {}),
                      **({"gathering": reply["gathering"], "must_keep": True} if whole else {}))
 
     @staticmethod
@@ -526,6 +526,7 @@ class _Night:
         # context for choosing and joining, never passages to place verbatim.
         if self.record:
             previous = {rid: r.get("opening_resolved_place") for rid, r in self.record["residents"].items()}
+            stood: dict[str, tuple] = {}
             round_turns = [t for t in turns if t.get("kind") == "round"]
             for number, rd in enumerate(self.record.get("rounds") or [], 1):
                 self.out["round_views"][number] = [v["what_remains_open"] for v in rd.get("resident_happening_views") or []
@@ -552,7 +553,20 @@ class _Night:
                     if old and new and old != new or intent:
                         facts.append({"label": "scene_slot_movement", "who": who, "from_place": old or "—", "to_place": new or "—",
                                       "intent": intent or "—", "text": "", "moved": bool(old and new and old != new)})
-                for mv in (rd.get("resolved") or {}).get("movements") or []:   # within a place this teller was in
+                known = {str(name).strip().lower(): rid for rid, name in self.out["names"].items()}
+                known.update({k.removeprefix("the "): rid for k, rid in list(known.items())})
+                who_is = lambda said: known.get(str(said or "").strip().lower(), said)   # the Narrator writes "the Cat" as often as "cat"
+                moves = [{**mv, "who_or_what": who_is(mv["who_or_what"]), "now_beside": self.out["names"].get(who_is(mv.get("now_beside")), mv.get("now_beside"))}
+                         for mv in (rd.get("resolved") or {}).get("movements") or []]
+                stands = dict(stood)   # the spot each one is known to be in as the round opens
+                for mv in moves:
+                    at = stood.get(mv["who_or_what"])
+                    if at and at[0] == mv.get("place"):
+                        mv["from_where"] = at[1]
+                    stands.setdefault(mv["who_or_what"], (mv.get("place"), mv["from_where"]))
+                    stood[mv["who_or_what"]] = (mv.get("place"), mv["to_where"])
+                stood = {who: at for who, at in stood.items() if who not in ending or ending[who] in (None, at[0])}
+                for mv in moves:   # within a place this teller was in
                     if mv.get("place") in {here, there} - {None}:
                         beside = (mv.get("now_beside") or "").strip()
                         facts.append({"label": "scene_slot_moved_beside" if beside else "scene_slot_moved", "who": self.out["names"].get(mv["who_or_what"], mv["who_or_what"]), "text": mv["how"].rstrip(" ."),
@@ -570,7 +584,7 @@ class _Night:
                                           "other": self.out["names"].get(miss["speaker"], miss["speaker"]), "text": miss["what_was_meant"]})
                 for x in self.out["items"]:
                     if x["round"] == number:
-                        x["facts"] = facts
+                        x["facts"], x["stands"] = facts, {who: at[1] for who, at in stands.items() if at[0] == here}
                 previous.update({rid: place for rid, place in ending.items() if place})
         return self.out
 
@@ -677,17 +691,17 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
             at = next((i for i, x in enumerate(found) if x["episode"] == there["episode"] and (night or x["round"] == there["round"])), len(found))
             follows = found[at]["id"] if at < len(found) else there["id"]
             found[at:at] = [{**x, "before": follows} for x in _landing([x for x in stretch if x["id"] not in used], there, found)]
-        facts = []
+        facts, told_before = [], used - set(placed)   # a move another scene tells is not told over again as this one opens
         for side in (here, *stretch, there):
             unfinished = side and there and same_round(side, there)   # how a round ended is not told before its next passage
             for fact in (side or {}).get("facts", []):
                 # The teller's own words on the page already tell its own move, or what a companion did as they met; the
                 # Narrator's note of how somebody got there may differ. Where everyone ended up is still handed over.
-                if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED) and not set(placed) & set(fact.get("told_by") or []):
+                if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED) and not (set(placed) | told_before) & set(fact.get("told_by") or []):
                     facts.append(fact)
         # Someone or something shifted within the place, between one round's passages and the next. A small call decides
         # whether a reader would lose them without a line.
-        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved") and (f in facts or not f.get("mine"))] if here and there and not same_round(here, there) else []
+        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved") and (f in facts or not f.get("mine") and not told_before & set(f.get("told_by") or []))] if here and there and not same_round(here, there) else []
         if not (found or night or shifts or place and any(f.get("moved") for f in facts)):
             return []
         return [{"slot": name, "items": _with_attempts(found, items), "around": near, "facts": facts,
@@ -795,7 +809,8 @@ def introduce(items: list[dict], scenes: list[dict], plan: list[list[dict]], loo
             if q is None:
                 continue
             name, look = looks[rid]
-            fact = {"label": "scene_slot_new_to_readers", "who": name, "text": look}
+            spot = (order[q].get("stands") or {}).get(rid)
+            fact = {"label": "scene_slot_new_to_readers_at" if spot else "scene_slot_new_to_readers", "who": name, "text": look, **({"spot": spot} if spot else {})}
             slot = _slot_before(slots, order, q)
             if q and _sets_out(order[q - 1]) and order[q - 1].get("place") == order[q].get("place") and all(x["kind"] == "arrival" for x in slot["items"]):
                 slot["items"] = []   # it has just set its own scene there: "You settled in" would ask for something to happen
@@ -819,8 +834,18 @@ def may_stay_empty(slot: dict, follows: dict | None = None) -> bool:
                 and all(x["by"] == "narrator" and x["kind"] in ("arrival", "outcome") for x in slot["items"]))
 
 
-def slot_schema(slots: list[dict]) -> dict[str, Any]:
-    names = [s["slot"] for s in slots]
+STARTS_ON = "lead_in_starts_on"   # what an opening's first sentence begins on: chosen before it is written, never printed
+
+
+def opening_angle(dice: vdice.Dice, who: str, used: dict, *, company: bool, goes_on: bool) -> str:
+    """Where this scene's opening starts, so that no two in a row begin the same way. Left to itself, Gemma opened every
+    joined scene on the room or its air."""
+    return vvoice._rest(dice, "where a scene opens", who, ["opening_body", "opening_surface", "opening_glint",
+                        *(["opening_companion"] if company else []), *(["opening_shift"] if goes_on else [])], used)
+
+
+def slot_schema(slots: list[dict], starts_on: bool = False) -> dict[str, Any]:
+    names = [*([STARTS_ON] if starts_on else []), *(s["slot"] for s in slots)]
     return {"type": "object", "properties": {n: {"type": "string"} for n in names}, "required": names,
             "additionalProperties": False}
 
@@ -1291,7 +1316,7 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
-FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
+FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
 
 
 def _show_scene(intro: str) -> Callable:
@@ -1317,6 +1342,8 @@ def _show_scene(intro: str) -> Callable:
             out.append("\n".join([t("scene_misreadings_heading"), *[t("scene_slot_missed", **fact) for fact in m["misreadings"]]]))
         if m["sky"]:
             out.append(t("scene_sky_line", phase=m["sky"][0], sky_line=m["sky"][1]))
+        if m.get("opens_on"):
+            out.append(t("scene_opening_angle", angle=t(m["opens_on"])))
         out.append(t("scene_body_heading"))
         for part in m["parts"]:
             if "slot" not in part:
@@ -1341,7 +1368,7 @@ def _slot_names(m: dict) -> list[dict]:
 
 
 def _shape_scene(m: dict) -> dict:
-    return slot_schema(_slot_names(m))
+    return slot_schema(_slot_names(m), starts_on=bool(m.get("opens_on")))
 
 
 def _check_scene(reply: dict, m: dict) -> list[str]:
@@ -1436,12 +1463,14 @@ def _roots(text: str) -> dict[str, str]:
 def find_echoes(scenes: list[dict], most: int = 8) -> list[dict]:
     """Describing words that come back in several passages, each later one with the text as it reads without it. Only
     candidates; a small call decides."""
-    page = [{"id": x.get("segment_id") or x["passage_id"], "text": x["text"], "must_keep": x.get("must_keep", False)}
+    page = [{"id": x.get("segment_id") or x["passage_id"], "text": x["text"], "must_keep": x.get("must_keep", False), "joins": x.get("kind") == "weave"}
             for s in scenes for x in s["segments"]]
     words = {_root(w): w for w in vwords.returning_words()}
     often = []
     for root, word in words.items():
         has = [dict(x) for x in page if root in _roots(x["text"])]
+        if own := next((i for i, x in enumerate(has) if not x["joins"]), 0):
+            has.insert(0, has.pop(own))   # the creature's own first use is the one that stays, never the joining text's
         for x in has[1:]:
             x["without"] = None if x["must_keep"] else vwords.lighter(x["text"], word)
         if len(has) >= 3 and (can := sum(bool(x["without"]) for x in has[1:])):
@@ -1873,6 +1902,13 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> None:
         for x, before in zip(items[1:], items):
             if x["kind"] == "wondering" and before["id"] in placed and (x["episode"], x["round"]) == (before["episode"], before["round"]):
                 placed.add(x["id"])
+        # A part that comes back from being forgotten needs what it was last seen at, or nobody knows what it left.
+        for n, x in enumerate(items):
+            if x["id"] in placed and x.get("own_box") and not x.get("part"):
+                was = next((y for y in reversed(items[:n]) if y.get("part") and y["episode"] == x["episode"]
+                            and str(y["part"]).lower().removeprefix("the ") in x["text"].lower()), None)
+                if was:
+                    placed.add(was["id"])
         placed -= {i for other in scenes if other is not scene for i in other["placed"]}
         scene["placed"] = [x["id"] for x in items if x["id"] in placed]
         scene["folded"] = [i for i in scene["folded"] if i not in placed]
@@ -2018,7 +2054,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
     # the connecting text listed it again.
     opened = {by_id[i]["episode"] for scene in scenes for i in scene["placed"] if _sets_out(by_id[i])}
     dice = dice or vdice.Dice()
-    character, used = teller.character, {}
+    character, used, met_before = teller.character, {}, dict(met_before) if met_before is not None else None
     for n, (scene, slots) in enumerate(zip(scenes, plan), 1):
         on_page = [by_id[i] for i in scene["placed"]]
         shown = on_page or slots[0]["items"]
@@ -2073,7 +2109,14 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
+        if met_before is not None:   # by the next scene, readers know these
+            met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids]})
+        if slots and slots[0]["slot"] == "lead_in" and not coda:
+            last = out[-1] if out else {}
+            material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
+                                                 goes_on=previous_episode == episode and last.get("places") == places)
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
+        texts = {k: v for k, v in texts.items() if k != STARTS_ON}
         segments = splice(items, scene["placed"], slots, texts)
         for s in segments:
             if s["kind"] == "weave":
@@ -2116,6 +2159,28 @@ def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> N
             alone = x.get("must_keep") or before.get("must_keep") or before.get("opens_with") == "lands_alone"
             turn = turns.get(i, "attention_moves")
             x["opens_with"] = "attention_moves" if alone and turn == "runs_on" else turn
+        _breathe(parts)
+
+
+FULL = 180   # words: past this a paragraph is hard to hold in the head, even one that likes to wander
+
+
+def _breathe(parts: list[dict]) -> None:
+    """A later round starts its own paragraph (a mood may have turned between them), and one grown past `FULL` breaks
+    where the teller last took something new in, or else right here."""
+    start, spoken = 0, None
+    words = lambda xs: sum(len(x["text"].split()) for x in xs)
+    for i, x in enumerate(parts):
+        beat = re.match(r"ep\d+-r\d+", x.get("passage_id") or "")
+        if beat and spoken and beat[0] != spoken and x.get("opens_with") == "runs_on":
+            x["opens_with"] = "attention_moves"
+        spoken = beat[0] if beat else spoken
+        if x.get("opens_with") != "runs_on":
+            start = i
+        elif words(parts[start:i + 1]) > FULL:
+            fresh = [j for j in range(start + 1, i + 1) if parts[j].get("source_kind") == "reading" and words(parts[start:j]) >= 40]
+            start = fresh[-1] if fresh else i
+            parts[start]["opens_with"] = "attention_moves"
 
 
 def _pages(scenes: list[dict]) -> str:

@@ -17,13 +17,22 @@ NOT_NAMED = (r"(?!(?:and|or|as|with|of|against|in|on|to|than|for|at|by|from|but|
              r"is|was|are|were|a|an|the|my|their|its|his|her|our|your|I|we|they|it|he|she|you|\w+sel(?:f|ves))\b)")
 BEFORE_NAMED = r"\b(?:a|an|the|that|this|these|those|its|my|their|her|his|our|your|of|with|in|into|and|or|by|from|as|same)"
 
+# A likeness or a manner can hang on its describing word: "like a steady current", "in a rhythmic response". So can a
+# question, which sets one thing against another ("a steady light, or a fleeing glint?"). Those keep theirs.
+KEEPS_ITS_WORD = r"\b(?:like|as|in) (?:a|an) (?:\w+,? )?"
+HELD = "\x02"
+
 
 def lighter(text: str, describes: str) -> str | None:
     """The text with one describing word lifted out wherever that leaves the sentence whole, or None where it never does.
     Only words go: a silent, heavy landing -> a silent landing; limbs heavy and warm -> limbs warm."""
-    out = text
     forms = {describes, describes + "ly", describes + "ally", describes.removesuffix("y") + "ily"}
-    for word in sorted({w for w in re.findall(r"[A-Za-z]{4,}", text) if w.lower() in forms}, key=len, reverse=True):
+    needed = re.compile(rf"({KEEPS_ITS_WORD})({'|'.join(sorted(forms, key=len, reverse=True))})\b", re.I)
+    sentences = re.split(r"(?<=[.!?])(\s+)", text)
+    held = lambda x: re.sub(r"\b(" + "|".join(sorted(forms, key=len, reverse=True)) + r")\b", lambda m: HELD + m[1][::-1] + HELD, x, flags=re.I)
+    text_held = "".join(held(x) if x.rstrip("\"”’").endswith("?") else needed.sub(lambda m: m[1] + HELD + m[2][::-1] + HELD, x) for x in sentences)
+    out = text_held
+    for word in sorted({w for w in re.findall(r"[A-Za-z]{4,}", text_held) if w.lower() in forms}, key=len, reverse=True):
         w, start = re.escape(word), r"(?:^|(?<=[.!?] )|(?<=[.!?][\"”’] ))"
         if word.lower().endswith("ly"):
             out = re.sub(rf"(?<=\w) {w}(?= \w|[.,;!?])", "", out)
@@ -36,6 +45,7 @@ def lighter(text: str, describes: str) -> str | None:
         out = re.sub(rf"(?<=\w) and {w}(?=[,.;:!?—]| (?!(?:\w+sel(?:f|ves)|a|an|the|my|their|its|his|her|our|your)\b))", "", out)                  # "slow and heavy"
         out = re.sub(rf"({BEFORE_NAMED}) {w} {NOT_NAMED}(?=\w)", r"\1 ", out, flags=re.I)   # "a heavy landing"
         out = re.sub(rf"{start}{w} {NOT_NAMED}(?=\w)", "", out)                   # "Heavy rain falls."
+    out = re.sub(HELD + "([^" + HELD + "]*)" + HELD, lambda m: m[1][::-1], out)
     if out == text:
         return None
     article = lambda m: m[1][0] + ("n" if re.match(r"(?!uni(?!n|m)|us[eu]|eu|one\b)[aeiou]", m[2], re.I) else "") + " " + m[2]
