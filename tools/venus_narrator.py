@@ -154,17 +154,27 @@ def filter_valid_applies(
     requested: list[str],
     conditions: list[dict] | None = None,
 ) -> list[str]:
-    """Keep only `applies` phrases that match an actual good_at/poor_at on the sheet or active conditions."""
+    """Keep only `applies` phrases that match an actual good_at/poor_at on the sheet or active conditions.
+
+    The Narrator often copies a line as the sheet prints it, label and all ("good at: counting; method"). Each phrase
+    is tried whole, then without its label, then in its parts, so a real skill is never dropped for how it was copied.
+    """
     valid: list[str] = []
     for phrase in requested or []:
         if not isinstance(phrase, str) or not phrase.strip():
             continue
-        try:
-            vdice.find_applies(character, stat, [phrase], conditions)
-            if phrase not in valid:
-                valid.append(phrase)
-        except ValueError:
-            continue
+        bare = re.sub(r"^\s*(?:very )?(?:good|poor)[ _]at\s*:\s*", "", phrase, flags=re.I).strip()
+        for tried in ([phrase], [bare], [part.strip() for part in bare.split(";") if part.strip()]):
+            found = []
+            for one in tried:
+                try:
+                    vdice.find_applies(character, stat, [one], conditions)
+                    found.append(one)
+                except ValueError:
+                    continue
+            if found:
+                valid += [one for one in found if one not in valid]
+                break
     return valid
 
 
@@ -2152,6 +2162,8 @@ def run_episode(
             beats_by_resident[speaker].append({"i_began": speaker_action})
 
             misread = None
+            # One roll for the exchange, on the first gesture one of them makes; a coin says whose (tools/venus_misreading.py).
+            rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
                     break
@@ -2161,9 +2173,8 @@ def run_episode(
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
                 rel_summary, learned_ways, known_well = _exchange_relationship(characters, speaker, listener)
-                # One roll for the exchange, on the gesture that opens it (tools/venus_misreading.py).
                 comm_roll = None
-                if beat_idx == 1:
+                if beat_idx == rolled_beat:
                     comm_roll = dice.signal(speaker, listener, known_well=known_well, conditions=resident_state[speaker]["conditions"],
                                             what=f"non-verbal signal to {listener}")
                     misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker))
@@ -2175,7 +2186,7 @@ def run_episode(
                                      vmom.kinds("read", gathers=vctx._gathers(characters[listener])))
                 # The record keeps the roll. The Narrator is told how the gesture reaches them, never that it was unclear.
                 comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
-                how = vmis.narrators_line(misread, speaker, opening=beat_idx == 1, outcome=comm_roll.outcome if comm_roll else None)
+                how = vmis.narrators_line(misread, speaker, opening=beat_idx == rolled_beat, outcome=comm_roll.outcome if comm_roll else None)
 
                 ex_med_data = {
                     "place": ex_place,
@@ -2204,7 +2215,7 @@ def run_episode(
                 if listener == "anglerfish":
                     med = vreach.withhold_topside(med, topside_cues)
 
-                mechanic = misread["mechanic"] if misread and beat_idx == 1 else None
+                mechanic = misread["mechanic"] if misread and beat_idx == rolled_beat else None
                 what_happened = med["what_they_did"]
                 if mechanic == "the_wrong_moment":
                     med = {**med, "what_they_did": misread["given_instead"], "triggers_holding": False}
@@ -2345,7 +2356,8 @@ def run_episode(
                 lr = b["listener_reply"]
                 end_tag = " [pulled away / left the exchange — describe their visible retreat in room_events for anyone still here]" if lr.get("pulling_away") else ""
                 beat_notes.append(
-                    f"beat {b['beat']}: {b['speaker']}->{b['listener']} ({b.get('what_happened', b['what_they_did'])}) "
+                    f"beat {b['beat']}: {b['speaker']}->{b['listener']}, as it met {b['listener']} (any \"you\" in it is {b['listener']}'s body): "
+                    f"({b.get('what_happened', b['what_they_did'])}) "
                     f"=> {b['listener']} responded: {lr.get('what_i_do', '')}{end_tag}"
                 )
             focus_tag = f" [focus: {focus}]" if focus and focus.lower() != "each other" else ""

@@ -4,8 +4,8 @@ Asked to misread, Gemma performs a mistake. Given only part of what happened, it
 here tells a creature that a reading might be off. An unclear signal picks one mechanic, and the mechanic changes what
 somebody is given: by code where code can, by one line to the Narrator where words must change.
 
-An exchange has one roll to be understood, on the gesture that opens it. (Rolled for every gesture, 6 or 7 exchanges in
-10 went astray.) What the listener comes to believe then carries through the rest of the exchange in its own words.
+An exchange has one roll to be understood, on the first gesture of one of the two; a coin says whose, since the Narrator
+tends to name the same one first all evening. (Rolled for every gesture, 6 or 7 exchanges in 10 went astray.) What the listener comes to believe then carries through the rest of the exchange in its own words.
 
 No creature is named here. Which mechanic comes up follows each sheet's [misreading] leans (tools/venus_sheets.py).
 """

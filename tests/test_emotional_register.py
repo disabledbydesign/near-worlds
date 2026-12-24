@@ -193,8 +193,9 @@ def test_a_body_answers_before_it_is_told_what_it_met(tmp_path, monkeypatch, lis
     ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", listener], place="The Dock",
                           judge_extra={"exchanges": [{"participants": ["cat", listener], "place": "The Dock", "focus": "each other", "why": "x"}]})
     exchange = ep["rounds"][0]["exchanges"][0]
-    beat = exchange["beats"][0]
-    name = f"{beat['listener']}.exchange.{exchange['id']}.b1"
+    beat, = [b for b in exchange["beats"] if b.get("misread")]   # one roll, on either one's first gesture
+    assert beat["beat"] in (1, 2)
+    name = f"{beat['listener']}.exchange.{exchange['id']}.b{beat['beat']}"
     assert "BARE_TOUCH" in prompts[name + ".first"] and "wet flop" not in prompts[name + ".first"]
     assert prompts[name].index("DID_IT_FIRST") < prompts[name].index("A wet flop.")
     assert beat["misread"]["body_did"] == "DID_IT_FIRST" and beat["listener_reply"]["own_boxes"][0]["text"] == "DID_IT_FIRST"

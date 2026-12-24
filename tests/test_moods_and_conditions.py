@@ -115,6 +115,12 @@ def test_mood_as_condition_reaches_the_dice():
     assert found[0].kind == "good_at" and found[0].source == "mood playful"
     assert vnarr.filter_valid_applies(chars["cat"], "wits", [GAME, "playful"], [cond]) == [GAME, "playful"]
     assert vnarr.filter_valid_applies(chars["cat"], "wits", [GAME], []) == []
+
+
+def test_a_skill_still_counts_when_the_narrator_copies_it_with_its_label():
+    who = {"stats": {"wits": {"value": 1, "good_at": ["counting", "method"], "poor_at": ["loud rooms (they ring)"]}}}
+    assert vnarr.filter_valid_applies(who, "wits", ["good at: counting; method"]) == ["counting", "method"]
+    assert vnarr.filter_valid_applies(who, "wits", ["poor at: loud rooms (they ring)", "counting;swimming"]) == ["loud rooms (they ring)", "counting"]
     assert vctx.mood_as_condition({"calm": {"name": "calm", "frame": "F"}}, "calm") is None  # frame only: no modifier
 
 
