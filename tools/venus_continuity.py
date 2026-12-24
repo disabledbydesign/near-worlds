@@ -17,7 +17,8 @@ def recent_resident_journals(ledger: Mapping[str, Any], resident_id: str, *, lim
         detail = record.get("details") or {}
         journal = detail.get("journal") or {}
         entry = journal.get("entry")
-        if isinstance(entry, str) and entry.strip():
+        entry = entry if isinstance(entry, str) else ""
+        if entry.strip() or str(journal.get("what_lingers") or "").strip():   # what lingered comes back even when no entry was kept
             number = int(record.get("episode", 0))
             by_episode[number] = {"episode": number, "place": str(detail.get("ending_place") or "?"),
                                   "entry": entry.strip(), "what_lingers": str(journal.get("what_lingers") or "").strip()}
@@ -36,10 +37,12 @@ def render_recent_journals(block_text: Mapping[str, Any], records: Sequence[dict
     lines = [sr["resident_recent_heading"], ""]
     for rec in records:
         entry = str(rec.get("entry") or rec.get("text") or "").strip()
-        if not entry:
-            continue
         lingers = str(rec.get("what_lingers") or "").strip()
+        if not entry and not lingers:
+            continue
         template = sr["resident_recent_item"] if lingers else sr["resident_recent_item_no_lingers"]
+        if not entry:
+            template = template.replace("\n  {entry}", "")
         values = {"{episode}": str(rec.get("episode", "?")), "{place}": str(rec.get("place") or "the lakeside").strip(),
                   "{entry}": "\n  ".join(entry.splitlines()), "{what_lingers}": "\n  ".join(lingers.splitlines())}
         for key, value in values.items():

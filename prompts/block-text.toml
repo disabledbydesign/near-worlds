@@ -349,6 +349,7 @@ then_gathers = "**One part had already answered:** {did}\n\nNow the whole of it 
 met = "At {place}, {part} met this: {text}"
 took_it_for = "What seemed to be there: {text}"
 moved = "How it moved: {text}"
+brushed = "At {place}, something small came up against {part}, there all at once, and then was gone. Only the push of water stayed behind."
 
 [voice_card]
 # The card just above a reply (tools/venus_voice.py). `gathers` lines are for a body whose parts act for themselves and only
@@ -356,6 +357,10 @@ moved = "How it moved: {text}"
 heading = "**Writing as {name} right now**"
 heading_gathers = "**How things stand with {name} right now**"
 and = " and "
+# What one awake part has learned by being touched and left. Never what it did to whoever touched it.
+part_met_once = "**Something {part} has met before:** a small thing comes up against it, and then is gone."
+part_learned = "**Something {part} knows by now, and no other part does:** hanging loose, whatever comes near is there and gone; drawn in close, the small thing stays a little longer."
+lessons_meet = "For one beat, what these parts each know lies side by side, almost one thing. Then it loosens."
 voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
 voice_gathers = "**Voice and cadence:** {voice}"
 feeling_moves = "**As a feeling moves through you, let it move your sentences:** how long they run, how they join, where they break. Go by the feeling in the very thing you are telling, and when it turns partway through, let the sentences turn with it. {ways}"
@@ -366,8 +371,6 @@ ready = "**How you meet whatever comes, until the thing itself, or whoever is he
 takes_things_sure = "**You take things in one go:** you know what a thing is the moment it reaches you, and you go with that."
 takes_things_sure_gathers = "**The body takes things in one go:** the first touch is the whole of it, and the body goes with that."
 mood_one = "**How this evening finds your body:** {mood} That is only where you begin. Let it colour what catches your eye and what you want, alongside what is happening around you and who is here."
-felt_last = "**How it was with you a moment ago:** {felt} That was then: let it go wherever what has happened since takes it."
-felt_last_gathers = "**How it was with the body a moment ago:** {felt} That was then: it goes wherever what has come since takes it."
 mood_gathers = "**How this evening finds the body:** {mood} That is only where it begins."
 attitude = "**Something {name} might do:** {attitude} If the moment opens room for it, lean that way. If it pulls elsewhere, follow the moment."
 habit = "**A habit for this turn:** {habit}"
@@ -388,7 +391,7 @@ pulse_hint = "**The pulse** begins at {first} and gathers the whole body for one
 pulse_i = "**The pulse** begins at {first} and draws every edge into one brief, bright moment where a single `I` arrives. Then every edge loosens again."
 
 [holding]
-# A failed holding roll, in a round or an exchange. The mood is on the card just below, so it is not named here.
+# A failed holding roll, in a round or an exchange. No mood is named: it is whatever the evening has made of it by now.
 reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your mood and nature already lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
 # The `reaction` code writes for an exchange's failed holding roll (no narrator call writes one there).
 exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."

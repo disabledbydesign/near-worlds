@@ -1268,6 +1268,7 @@ def run_episode(
             turn["card"] = copy.deepcopy(card)
         resident_episode_transcripts.setdefault(res_id, []).append(turn)
 
+    candidate_memories: list[dict] = []
     cards_used: dict[str, dict[str, list[str]]] = {}   # what each resident's cards have shown tonight, so that it rests
     parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
 
@@ -1275,8 +1276,8 @@ def run_episode(
         state = resident_state.get(res_id) or {}
         afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
         card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), afloat)
-        if state.get("feels_now"):
-            card["felt_last"] = state["feels_now"]
+        if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
+            card["body"]["learned"] = met
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
             if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
                 card["body"]["forgotten"] = back
@@ -1858,7 +1859,6 @@ def run_episode(
     keen_map: dict[tuple[str, str], str] = {}
     room_events_by_place: dict[str, list[str]] = {}
     rounds_log: list[dict[str, Any]] = []
-    candidate_memories: list[dict] = []
     first_contact_fallbacks: list[dict] = []
     exchange_counter = 0
 
@@ -2335,6 +2335,15 @@ def run_episode(
                             "reaction": vctx.block_text_line("holding.exchange_reaction", speaker=resident_state[speaker]["name"]),
                             "touched": med.get("holding_touched") or "your nerve",
                         }
+
+                # What the one who was touched knows of it: something met one part, and then was gone.
+                if med.get("triggers_holding") and not holding_ignored and (part := vvoice.brushed_part(dice, characters[speaker])):
+                    candidate_memories.append({
+                        "id": f"ep{episode_num:03d}-{ex_id}-b{beat_idx}-brushed-{speaker}", "episode": episode_num, "kind": "perceived",
+                        "perspective": speaker, "visible_to": [speaker], "places": [p for p in [tu.on_map(ex_place)] if p], "characters": [speaker],
+                        "tags": [vvoice.BRUSHED, vvoice.part_tag(part)],
+                        "text": vctx.block_text_line("part_memory.brushed", ctx_paths.get("prompts_dir"), part=part,
+                                                     place=_subjective_place(characters[speaker], ex_place, resident_state[speaker].get("somewhere")))})
 
                 # Listener responds via resident.exchange
                 lst = resident_state[listener]

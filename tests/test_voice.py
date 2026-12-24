@@ -92,10 +92,10 @@ def test_reactions_are_saved_under_the_name_old_nights_use():
 def test_the_roll_only_chooses_where_an_evening_begins():
     """June, 2026-12-24: the mood roll chooses a starting mood, and from there it unfolds."""
     say = lambda key, **v: " ".join([key, *map(str, v.values())])
-    begins = vv.card_lines(say, "X", "Dry.", "", {"mood_feel": "One ear itches."}, "round", ["It snaps off short."], "Everything is a game.")
+    begins = vv.card_lines(say, "X", "Dry.", "", {"mood_feel": "One ear itches."}, "opening", ["It snaps off short."], "Everything is a game.")
     assert "mood_one One ear itches." in begins and "ready Everything is a game." in begins and "feeling_moves It snaps off short." in begins
-    later = vv.card_lines(say, "X", "Dry.", "tail flat", {"felt_last": "A loosening."}, "round", [], "Everything is a game.")
-    assert "felt_last A loosening." in later and not any(x.startswith(("mood_", "ready")) for x in later)
+    later = vv.card_lines(say, "X", "Dry.", "tail flat", {"mood_feel": "One ear itches."}, "round", [], "Everything is a game.")
+    assert not any(x.startswith(("mood_", "ready")) for x in later)
 
 
 def test_the_last_feeling_leaves_out_what_was_wanted():
@@ -116,7 +116,7 @@ def test_a_mood_sits_in_the_body_a_new_way_each_turn():
     shown = [vv.roll_card(dice, "x", sheet, used, "bored")["mood_feel"] for _ in range(30)]
     assert set(shown) == {"The tail lies flat.", "One ear itches.", "The jaw wants a yawn."} and all(a != b for a, b in zip(shown, shown[1:]))
     assert "mood_feel" not in vv.roll_card(dice, "x", sheet, used, "calm")
-    said = vv.card_lines(lambda key, **v: " ".join([key, *map(str, v.values())]), "X", "", "The tail lies flat.", {"mood_feel": "One ear itches."}, "round")
+    said = vv.card_lines(lambda key, **v: " ".join([key, *map(str, v.values())]), "X", "", "The tail lies flat.", {"mood_feel": "One ear itches."}, "opening")
     assert any("One ear itches." in line for line in said) and not any("tail" in line for line in said)
     vs.check("x", sheet)
     with pytest.raises(ValueError, match="no line in"):
@@ -154,3 +154,23 @@ def test_what_it_meets_on_arriving_is_asked_once_it_is_there():
     assert keys("opening", {}) == []   # it has only chosen where to go
     assert keys("round", {"just_arrived": True}) == [("first", "before_notices"), ("hum", "before_notices")]
     assert keys("round", {}) == [("look", "before_notices"), ("hum", "before_notices")]
+
+
+def test_one_part_learns_from_what_touches_it_and_the_others_do_not():
+    """3.12: the Jellyfish is told only that something met one part and was gone; that part's lessons add up over the nights."""
+    sheet = {"self": {"where_the_i_lives": "gathers_and_scatters", "parts": ["the rim", "the arms"], "brushed": ["the arms"]}}
+    vs.check("x", sheet)
+    with pytest.raises(ValueError, match="brushed"):
+        vs.check("x", {"self": {**sheet["self"], "brushed": ["the tail"]}})
+    dice = vdice.Dice(3, characters={"x": sheet})
+    assert vv.brushed_part(dice, sheet) == "the arms" and vv.brushed_part(dice, {}) is None
+    met = {"perspective": "x", "tags": [vv.BRUSHED, vv.part_tag("the arms")]}
+    card = {"body": {"awake": ["the rim", "the arms"], "spread": "faint", "at_once": True}}
+    assert vv.learned(card, "x", [met, met, {**met, "perspective": "y"}, {**met, "tags": [vv.part_tag("the rim")]}]) == {"the arms": 2}
+    say = lambda n: [x.split(" ")[0] for x in vv._body_lines(lambda key, **v: " ".join([key, *map(str, v.values())]), {**card["body"], "learned": {"the arms": n}})]
+    assert "part_met_once" in say(1) and "part_learned" in say(vv.LEARNED)
+
+
+def test_a_busy_round_still_leaves_room_for_the_place_itself():
+    quiet, busy = (vn.round_schema(n, ["The Porch"])["properties"]["what_crosses_my_mind"]["type"] for n in (0, 2))
+    assert quiet == "string" and busy == ["string", "null"]

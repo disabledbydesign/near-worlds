@@ -116,8 +116,8 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
     move_prop: dict[str, Any] = {"type": ["string", "null"]}
     properties: dict[str, Any] = {**({"what_this_place_is_to_me": {"type": "string"}} if place_answer else {}),
                                   "meanwhile": {"type": "string"}, "notices": notices_prop}
-    if not notice_count:   # a quiet round still has a thought in it
-        properties["what_crosses_my_mind"] = {"type": "string"}
+    # Its surroundings, beside whatever was caught. A quiet round always has a thought in it; a busy one may not.
+    properties["what_crosses_my_mind"] = {"type": ["string", "null"] if notice_count else "string"}
     if journey:
         properties["journey_choice"] = {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
     if elsewhere:

@@ -112,7 +112,7 @@ def test_the_other_dice_do_not_change(tmp_path, monkeypatch, world):
 def test_it_is_answered_in_its_own_two_fields_only_when_something_came(tmp_path, monkeypatch, world):
     plain, asked = vn.round_schema(1, []), vn.round_schema(1, [], elsewhere=True)
     assert "do_i_follow" not in plain["properties"]
-    assert list(asked["properties"]) == asked["required"] == ["meanwhile", "notices", "from_elsewhere", "do_i_follow", "what_i_wonder", "how_it_feels_in_me", "how_my_body_shows_it", "what_it_makes_me_want", "what_i_do", "move_to"]
+    assert list(asked["properties"]) == asked["required"] == ["meanwhile", "notices", "what_crosses_my_mind", "from_elsewhere", "do_i_follow", "what_i_wonder", "how_it_feels_in_me", "how_my_body_shows_it", "what_it_makes_me_want", "what_i_do", "move_to"]
     always(monkeypatch)
     _, _, _, schemas = t.night(tmp_path, monkeypatch, residents=("octopus", "cat"), openings={"octopus": "The Porch"},
                                rounds={"octopus": [{"move_to": "The Study"}, {}, {}]})

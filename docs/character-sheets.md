@@ -52,6 +52,7 @@ senses = [{ felt = "...", was = "..." }]     # it is given only what it felt. Th
 where_the_i_lives = "one_centre" # one_centre | centre_with_parts | gathers_and_scatters
 parts = ["..."]                  # named parts that may act for themselves
 awake = { 1 = 3, 2 = 2, 3 = 1 }  # odds for how many are awake
+brushed = ["the edge"]             # parts others touch by accident. One that is touched and left keeps it as its own memory, and learns over the nights
 whole_chance = { 1 = 0.25, 2 = 0.375, 3 = 0.5 }    # chance that a pulse takes in the whole body, by parts awake
 gatherings = { no_self = 1, hint = 1, i = 1 }      # what a whole body holds when it gathers
 

@@ -128,7 +128,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "voice": {"attitudes": _lines, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
-    "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(),
+    "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(), "brushed": _lines,
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line},
@@ -153,6 +153,8 @@ def check(resident_id: str, character: dict) -> None:
     me = character.get("self") or {}
     if me.get("where_the_i_lives", ONE_CENTRE) != ONE_CENTRE and not me.get("parts"):
         raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")
+    if unknown := set(me.get("brushed") or []) - set(me.get("parts") or []):
+        raise ValueError(f"{resident_id}.toml [self] brushed names {', '.join(sorted(unknown))}, which `parts` does not")
     most = len(me.get("parts") or [])
     for key in ("awake", "awake_in_water", "whole_chance"):
         if any(int(n) > most for n in me.get(key) or {}):
