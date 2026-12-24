@@ -1160,6 +1160,19 @@ blocks = [
   { id = "storyteller_record" },
 ]
 
+[blocks.storyteller_omissions]
+kind = "file"
+source = "roles/storyteller-omissions.md"
+visibility = ["storyteller"]
+description = "Storyteller: what the passages left out hold"
+
+[contexts."storyteller.omissions"]
+role = "storyteller"
+description = "Storyteller call: the page and the passages left out"
+blocks = [
+  { id = "storyteller_omissions" },
+]
+
 [blocks.storyteller_images]
 kind = "file"
 source = "roles/storyteller-images.md"

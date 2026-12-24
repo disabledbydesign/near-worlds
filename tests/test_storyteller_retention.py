@@ -3,10 +3,74 @@
 from types import SimpleNamespace
 
 import json
+import pytest
 
 from test_venus_storyteller import Answers, Fake, go, night, pond, transcript, turn
 import venus_storyteller as vs
 import venus_voice as voice
+
+
+def _omission_part():
+    def item(id_, text, by="self"):
+        return {"id": id_, "episode": 1, "text": text, "by": by, "kind": "reading", "tense": "present"}
+    first, missing, last = item("a", "First."), item("b", "I wonder."), item("c", "Last.")
+    return {"teller": None, "moments": [{"items": [first, missing, last]}], "let_go": {}, "placed": {"a", "c"}, "shown": [first, last],
+            "scenes": [{"segments": [{"passage_id": "a", "text": "First."}, {"passage_id": "c", "text": "Last."}]}]}
+
+
+def test_omission_check_restores_unique_self_passage_in_place():
+    class Calls:
+        dry_run, embedder = True, None
+        log = []
+        def ask(self, name, kind, teller, material):
+            assert material["page"] == "First.\n\nLast."
+            assert [p["text"] for p in material["passages"]] == ["I wonder."]
+            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
+            return {"issues": [], "replies": [{"passages": [{"number": 1, **a, "has_wondering": "yes", "in_voice": None}]}]}
+    part = _omission_part()
+    record, _ = vs._omissions(Calls(), [part], 10)
+    assert [x["text"] for x in part["scenes"][0]["segments"]] == ["First.", "I wonder.", "Last."]
+    assert part["scenes"][0]["segments"][1]["must_keep"] and record["passages"][0]["restored"]
+
+
+def test_omission_failure_and_deliberate_wondering_leave_page_as_it_was():
+    class Calls:
+        dry_run, embedder = True, None
+        log = []
+        def __init__(self, failed):
+            self.failed = failed
+        def ask(self, name, kind, teller, material):
+            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
+            return {"issues": ["broken"] if self.failed else [], "replies": [{"passages": [{"number": 1, **a, "has_wondering": "yes", "in_voice": None}]}]}
+    for failed in (True, False):
+        part = _omission_part()
+        part["let_go"] = {"b": "Chosen to let go"}
+        record, _ = vs._omissions(Calls(failed), [part], 10)
+        assert [x["text"] for x in part["scenes"][0]["segments"]] == ["First.", "Last."]
+        assert record["status"] == ("failed" if failed else "checked")
+
+
+def test_narrator_restoration_keeps_the_saved_line_beside_the_retelling():
+    class Calls:
+        dry_run, embedder, log = True, None, []
+        def ask(self, name, kind, teller, material):
+            a = {key: "no" for k in vs.OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")}
+            return {"issues": [], "replies": [{"passages": [{"number": 1, **a, "has_move": "yes", "in_voice": "I feel the door open."}]}]}
+    part = _omission_part()
+    part["moments"][0]["items"][1].update(by="narrator", text="The door opened.")
+    record, _ = vs._omissions(Calls(), [part], 4)
+    restored = part["scenes"][0]["segments"][1]
+    assert restored["text"] == "I feel the door open." and restored["original"] == "The door opened."
+    assert restored["must_keep"] and record["passages"][0]["restored"]
+
+
+def test_failed_omission_check_prevents_the_later_image_pass(monkeypatch):
+    part = _omission_part()
+    part.update(tag="", plan=[], items=part["moments"][0]["items"], nights={}, material=set())
+    monkeypatch.setattr(vs, "_images", lambda *args: pytest.fail("Image edits must be skipped"))
+    settings = {"echo_pass": True, "paragraph_pass": False, "recent_ledger_installments": 4}
+    vs._finish_part(None, part, settings, False, [], images_allowed=False)
+    assert part["images"] == [] and part["placed"] == {"a", "c"}
 
 
 def test_each_saved_journal_piece_can_be_chosen_on_its_own():

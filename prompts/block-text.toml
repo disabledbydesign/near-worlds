@@ -876,6 +876,10 @@ intro = "How {speaker}'s own actions and steadiness turned out this round. Keep 
 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
+omissions_intro = "Look at each passage that was left off the page."
+omissions_page = "The page:\n\n{page}"
+omissions_item = "Passage {number}, from {by}:\n{text}"
+retry_omissions = "Please look again: {issues}\nGive one answer for every passage."
 images_user_intro = "Look at each pair, then answer for each one."
 images_page = "The page:\n\n{page}"
 images_pair = "Pair {number}\nEarlier: {earlier}\nLater: {later}\nOther words from this moment:\n{material}"
