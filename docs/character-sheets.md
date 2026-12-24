@@ -63,7 +63,7 @@ for_arranging = "..."            # how its scenes, time and gaps are built
 for_joining = "..."              # how it gets from one moment to the next
 paragraphs = "..."
 own_ways = ["..."]               # habits of a sentence that the mending step leaves alone
-opens_on = ["room", "glint"]     # where a scene may open: body | surface | companion | glint | shift | room (leave out for any but room)
+opens_on = ["room", "glint"]     # where a scene may open: body | surface | companion | glint | shift | room | watched (leave out for any but the last two)
 go_easy_on = ["..."]             # habits to thin when they crowd a story. Left out: only the trailing dots
 
 [nature]                         # rarely needed: what the engine would otherwise work out from the rest of the sheet

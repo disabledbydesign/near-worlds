@@ -173,14 +173,13 @@ calling_multiplier = 2    # a happening whose places-and-residents strand calls 
 [exceptions]
 when_several_apply = "strongest"
 
-# How a creature takes what it meets, by the mood the Narrator says it is in by now.
+# How sure a creature is of a reading that has gone astray, by the mood the Narrator says it is in by now.
 [taking_things]
 sure_moods = ["hyperfixated"]
 sure_conditions = ["absorbed"]
 testing_moods = ["wary"]
 
-# The chance that a travelling pulse carries one part's lesson on to a part that never met it: when it reaches some of the
-# body, and when it takes in all of it. Rolled only when a part that is awake has a lesson to give.
+# The chance that a pulse which gathers the whole body carries one part's lesson on to a part that never met it. Rolled only
+# when a part that is awake has a lesson to give.
 [lessons]
-some = 0.15
 whole = 0.35

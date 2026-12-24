@@ -66,7 +66,7 @@ def show_compare(t, m):
     out += ["", t("compare_kept_heading"), t("compare_before", before=m["before"]) if m["before"] else t("compare_first")]
     for r in m["rounds"]:
         out.append(t("compare_round", evening=r["episode"], place=r["place"] or t("compare_no_place"), company=", ".join(r["companions"]) or t("compare_nobody")))
-        out += [f"- {line}" for line in r["narrator_lines"]]
+        out += [f"- {line}" for line in [*r["narrator_lines"], *r.get("own", [])]]
     return "\n".join(out)
 
 
@@ -83,7 +83,7 @@ def disagreements(reply, m, page):
             a = asked[x["number"]]
             at = page.find(a["quote"]) if a["quote"] else -1
             faults.append({"field": a["field"], "issue": x["what_differs"].strip(), "reader": f"{a['who']}: {a['answer']}" if a["who"] else a["answer"],
-                           "record": [line for r in m["rounds"] for line in r["narrator_lines"]],
+                           "record": [line for r in m["rounds"] for line in [*r["narrator_lines"], *r.get("own", [])]],
                            "nearest_lines": page[-600:] if at < 0 else page[max(0, at - 200):at + len(a["quote"]) + 200], "source_quote": a["quote"]})
     return faults
 
@@ -188,11 +188,19 @@ def reference(scene, records, resident):
                   (o.get("resident") == resident or names.get(o.get("resident")) in people)]
         for exchange in r.get("exchanges") or []:
             if resident in exchange.get("participants", []):
-                lines += [b["what_they_did"] for b in exchange.get("beats", []) if b.get("what_they_did")]
+                for b in exchange.get("beats", []):
+                    truth, felt = b.get("what_happened"), b.get("what_they_did")
+                    if truth and felt and truth != felt:
+                        lines.append(labels("compare_crooked", truth=truth, felt=felt, name=names.get(b.get("listener"), b.get("listener"))))
+                    elif felt:
+                        lines.append(felt)
         for event in (r.get("resolved") or {}).get("room_events") or []:
             if event.get("place") == place and event.get("event"):
                 lines.append(event["event"])
-        rounds.append({"episode": ep, "round": number, "place": place,
+        said = next((t.get("response") or {} for t in (record.get("residents", {}).get(resident) or {}).get("resident_episode_transcript") or []
+                     if t.get("turn_id") == f"round-{number}"), {})
+        own = [labels(key, name=names.get(resident, resident), said=said[k]) for k, key in (("why", "compare_own"), ("move_to", "compare_headed")) if isinstance(said.get(k), str) and said[k].strip()]
+        rounds.append({"episode": ep, "round": number, "place": place, "own": own,
                        "companions": list(dict.fromkeys(people)), "narrator_lines": lines})
     companions = scene.get("companions") or list(dict.fromkeys(person for r in rounds for person in r["companions"]))
     return {"places": scene.get("places") or [], "companions": companions, "rounds": rounds}

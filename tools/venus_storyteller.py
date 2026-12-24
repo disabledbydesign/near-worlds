@@ -1352,7 +1352,7 @@ def _check_outcomes(reply: dict, m: dict) -> list[str]:
 def _show_fit_lines(t: Callable, m: dict) -> str:
     out = [t("fit_lines_user_intro"), *([t("scene_feeling_moves", ways=" ".join(m["feeling_moves"]))] if m.get("feeling_moves") else []), t("fit_lines_heading")]
     for x in m["lines"]:
-        line = t("fit_lines_item_marked" if x["marked"] is True else "fit_lines_item", line=x["line"], text=x["text"],
+        line = t(f"fit_lines_item{'_partial' if x.get('crooked') else ''}{'_marked' if x['marked'] is True else ''}", line=x["line"], text=x["text"],
                  companions="not recorded" if x["companions"] is None else ", ".join(x["companions"]) or "nobody else")
         out.append(line + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else ""))
     return "\n\n".join(out)
@@ -1374,7 +1374,8 @@ def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | Non
     if not (told := (given[0]["told"] or "").strip()):
         return f"Line {number} is to be told afresh, but `told` is empty."
     if line:   # whoever did it is still there, and it has not grown into a scene of its own
-        lost = [who for who in line["companions"] or [] if (short := re.sub(r"^the ", "", who, flags=re.I)).casefold() in line["text"].casefold() and short.casefold() not in told.casefold()]
+        # A body that gathers knows others by glow and edge, so it names nobody.
+        lost = [who for who in ([] if line.get("by_glow") else line["companions"] or []) if (short := re.sub(r"^the ", "", who, flags=re.I)).casefold() in line["text"].casefold() and short.casefold() not in told.casefold()]
         if lost:
             return f"Line {number} no longer says it was {' and '.join(lost)}."
         if len(told.split()) > 2 * len(line["text"].split()) + 10:
@@ -2312,7 +2313,8 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
             if by_id[id_]["by"] == "narrator":
                 x = by_id[id_]
                 asked.append((scene, id_))
-                lines.append({"line": len(lines) + 1, "text": x["text"].strip(), "marked": x["mentions_storyteller"],
+                lines.append({"line": len(lines) + 1, "text": x["text"].strip(), "marked": x["mentions_storyteller"], "by_glow": bool(vctx._gathers(teller.character)),
+                              "crooked": any(f["label"] in ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_passing") for f in x.get("facts") or []),
                               "companions": None if x["nearby"] is None else [vctx.display_name(names.get(r, r)) for r in x["nearby"]],
                               "previous": by_id[scene["placed"][i - 1]]["text"].strip() if i else None})
     if not lines:
@@ -2412,6 +2414,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
+        known_already = {p: how_known(met_before or {}, p) not in ("new", "new_here") for p in places}
         if met_before is not None:   # by the next scene, readers know these
             met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids, *(key for key, _ in _things_in(on_page, nights))]})
         if n == 1 and slots and slots[0]["slot"] == "lead_in" and recent_openings:
@@ -2420,6 +2423,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             last = out[-1] if out else {}
             material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
                                                  goes_on=previous_episode == episode and last.get("places") == places, own=telling.get("opens_on") or ())
+            if material["opens_on"] == "opening_room" and places and all(known_already.values()):   # readers know the room by now
+                material["opens_on"] = "opening_room_again"
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         texts = {k: PASSAGE_LABEL.sub("", v).strip() for k, v in texts.items() if k != STARTS_ON}
         segments = splice(items, scene["placed"], slots, texts)

@@ -1294,8 +1294,8 @@ def run_episode(
         state = resident_state.get(res_id) or {}
         afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
         card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), afloat)
-        if takes := vvoice.how_it_takes_things(dice.rules, state.get("mood_now"), state.get("conditions") or []):
-            card["takes_things"] = takes
+        if card.get("habit"):
+            card["habit_box"] = vctx.block_text_line("voice_card.habit_asked", habit=card["habit"])
         if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
             card["body"]["learned"] = met
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
@@ -1304,6 +1304,12 @@ def run_episode(
             if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
                 card["body"]["forgotten"] = back
         return card
+
+    def how_sure(res_id: str, card: dict, mechanic: str | None) -> None:
+        """Only when a reading goes astray does a mood have a say in how sure of it a creature is."""
+        st = resident_state[res_id]
+        if mechanic and mechanic != "busy_so_it_is_missed" and (takes := vvoice.how_it_takes_things(dice.rules, st.get("mood_now"), st["conditions"])):
+            card["takes_things"] = takes
 
     def thing_astray(res_id: str, notices: list[dict]) -> dict | None:
         """The first thing a creature caught only faintly this round, if it goes astray, with what was really there."""
@@ -2009,6 +2015,7 @@ def run_episode(
                 card["just_arrived"], st["asked_on_arriving"] = True, place
             if astray := things_astray.get(res_id):
                 card["thing_astray"] = astray
+                how_sure(res_id, card, astray["mechanic"])
                 rd_data["normal_for_me"] = astray.get("normal_for_me")
                 if astray["mechanic"] == "body_first" and astray.get("said_first"):
                     rd_data["body_did"] = astray["body_did"] = body_answers(res_id, astray["said_first"], f"round{round_num}.first")
@@ -2406,6 +2413,7 @@ def run_episode(
                 common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"],
                                 divination=div, topside_cues=topside_cues)
                 card = new_card(listener, round_num)
+                how_sure(listener, card, mechanic)
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})

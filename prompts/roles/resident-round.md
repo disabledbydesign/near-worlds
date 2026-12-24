@@ -2,7 +2,7 @@ Respond to this round as {name}, staying strictly inside what your senses caught
 
 Return JSON with:
 
-{place_answer_field}- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.{habit_now}
+{place_answer_field}- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.
 {before_notices_fields}- `notices`: an array with one object per numbered thing you caught above (empty array `[]` if nothing unusual reached you). Each object has:
   - `notice`: its integer number.
   - `how_i_read_it`: what you take this to be and what you think is going on here, in your own world. One to three sentences.

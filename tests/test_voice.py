@@ -204,7 +204,7 @@ def test_each_busy_arm_has_something_of_the_place_within_reach():
     assert "near" not in pulsing["body"]
 
 
-def test_a_lesson_travels_only_with_a_pulse_and_only_to_a_part_without_it():
+def test_a_lesson_travels_only_with_a_gathering_and_only_to_a_part_without_it():
     sheet = {"self": {"parts": ["bell", "arm", "hem"]}}
     rules = vdice.Dice(3, characters={"kite": sheet}).rules
     met = {"perspective": "kite", "tags": [vv.BRUSHED, vv.part_tag("bell")]}
@@ -217,7 +217,7 @@ def test_a_lesson_travels_only_with_a_pulse_and_only_to_a_part_without_it():
                 got.append(x)
         return len(got) / 3000
     assert times("here") == 0 and times("whole", learned={}) == 0
-    assert abs(times("some") - rules["lessons"]["some"]) < 0.04 and abs(times("whole") - rules["lessons"]["whole"]) < 0.04
+    assert times("some") == 0 and abs(times("whole") - rules["lessons"]["whole"]) < 0.04
     everyone = [{"perspective": "kite", "tags": [vv.BRUSHED, vv.part_tag(p)]} for p in sheet["self"]["parts"]]
     assert times("whole", memories=everyone) == 0
 
@@ -229,8 +229,14 @@ def test_the_mood_by_now_says_how_a_creature_takes_things():
     assert vv.how_it_takes_things(rules, "calm", []) is None and vv.how_it_takes_things(rules, None, []) is None
 
 
-def test_the_habit_goes_where_a_box_asks_for_it():
-    assert vv.habit_in_its_box({"habit": "Count twice."}, [], "round") == "Count twice."
-    assert vv.habit_in_its_box({"habit": "Count twice."}, [], "opening") is None
-    own = [{"key": "pulse", "instead_of": ["meanwhile"], "place": "before_notices", "ask": "?"}]
-    assert vv.habit_in_its_box({"habit": "Short lines."}, own, "round") is None
+def test_the_habit_has_a_box_that_may_stay_empty():
+    card = {"habit": "Count twice.", "habit_box": "A small habit: Count twice."}
+    own = vv.boxes({}, "round", card)
+    assert [q["key"] for q in own] == [vv.HABIT] and vv.boxes({}, "exchange", card) == vv.boxes({}, "opening", card) == []
+    schema = vv.with_boxes(vn.round_schema(0, []), own, card)
+    order = list(schema["properties"])
+    assert schema["properties"][vv.HABIT] == {"type": ["string", "null"]} and order.index("notices") < order.index(vv.HABIT) < order.index("what_i_do")
+    assert "own_boxes" not in vv.settle({vv.HABIT: None, "what_i_do": "I sit."}, own, card)
+    assert vv.settle({vv.HABIT: "I count.", "what_i_do": "I sit."}, own, card)["own_boxes"][0]["text"] == "I count."
+    theirs = {"questions": {"round": [{"key": "pulse", "kind": "feeling", "instead_of": ["meanwhile"], "place": "before_action", "ask": "?"}]}}
+    assert [q["key"] for q in vv.boxes(theirs, "round", card)] == ["pulse"]

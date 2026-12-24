@@ -503,3 +503,11 @@ def test_an_unnamed_stretch_is_not_a_new_place_and_a_mark_only_points():
     stretch = vctx.block_text_line("round.where_wandered", words="toward the reeds")
     assert vs._has_a_name("The Dock") and not vs._has_a_name(stretch)
     assert vs._few_words("A wide, slow swell in the air passes through the room.") == "A wide, slow swell in the air…" and vs._few_words("a tin key.") == "a tin key"
+
+
+def test_a_line_that_reached_it_crooked_keeps_what_is_missing_and_a_gathering_body_needs_no_names():
+    line = {"line": 1, "text": "The Cat leans over the rim.", "companions": ["the Cat"], "marked": False, "previous": None, "by_glow": True, "crooked": True}
+    said = {"lines": [{"line": 1, "what_happens": "", "retell": "yes", "told": "A dark edge comes down against the rim."}]}
+    assert vs._line_issue(said, 1, line) is None and vs._line_issue(said, 1, {**line, "by_glow": False})
+    shown = vs._show_fit_lines(vs._labels("The Cat"), {"lines": [line]})
+    assert "Present nearby" not in shown and "stays missing" in shown

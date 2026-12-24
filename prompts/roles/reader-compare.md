@@ -8,6 +8,8 @@ Take the reader's answers one at a time. For each, first say in `what_differs` w
 - `differs`: both cannot be true. A body is somewhere else, somebody else did it, or it was another night.
 - `nothing_kept`: our notes say nothing about it.
 
+Now and then something reached the teller crooked, and we kept it both ways: what happened, and what reached them. A reader who found either one is right, and that is `agrees`.
+
 Most answers will agree, and then `what_differs` stays empty.
 
 Return only the requested JSON, in English.

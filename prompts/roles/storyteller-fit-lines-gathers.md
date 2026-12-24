@@ -11,7 +11,7 @@ Then decide `retell`. Say `"no"` for a line that already sounds like this body; 
 - Everything in `what_happens` is still there, done by the same creature, in the same order, in the same tense.
 - Stay with what reached the body. What the companion meant by it, or felt, is theirs.
 - About as long as it was, and it carries straight on from the words just before it without saying them again.
-- The parts do the noticing, and the body has no single speaker here. Every other creature goes by name, or by `they` and `them`. Nobody speaks in words, and there are no dates or clock times.
+- The parts do the noticing, and the body has no single speaker here. It knows others by glow, edge, current and touch, and by `they` and `them`, so let them come that way; a name can stay away. Nobody speaks in words, and there are no dates or clock times.
 
 Return JSON with this field:
 1. `lines`: one entry for every numbered line, in order, each holding:

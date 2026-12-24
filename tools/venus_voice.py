@@ -141,12 +141,12 @@ def learned(card: dict, who: str, memories: list[dict]) -> dict[str, int]:
 
 
 def pass_on(dice: Any, who: str, character: dict, card: dict, memories: list[dict]) -> dict | None:
-    """Now and then a travelling pulse carries what one part has learned round to a part that never met it. Nothing else
-    moves a lesson about, so parts can go on disagreeing for a long while."""
+    """Now and then a pulse that gathers the whole body carries what one part has learned to a part that never met it.
+    Nothing else moves a lesson about, so parts can go on disagreeing for a long while."""
     body = card.get("body") or {}
-    if body.get("spread") not in (SOME, WHOLE) or not (knows := sorted(body.get("learned") or {})):
+    if body.get("spread") != WHOLE or not (knows := sorted(body.get("learned") or {})):
         return None
-    chance = float(dice.rules["lessons"]["whole" if body["spread"] == WHOLE else "some"])
+    chance = float(dice.rules["lessons"]["whole"])
     if dice._pick("a lesson carried on", who, {"yes": chance, "no": 1 - chance}) == "no":
         return None
     have = {t for m in memories if m.get("perspective") == who and BRUSHED in (m.get("tags") or []) for t in m["tags"]}
@@ -165,10 +165,16 @@ def how_it_takes_things(rules: dict, mood: str | None, conditions: list[dict]) -
     return "testing" if mood in how["testing_moods"] else None
 
 
-def habit_in_its_box(card: dict, own: list[dict], turn: str) -> str | None:
-    """The rolled habit, when the round's first box asks for it. A line on the card with no box to answer it is passed
-    over. A body with boxes of its own instead keeps the habit on its card, as how the lines fall."""
-    return card.get("habit") if turn == "round" and not any("meanwhile" in stands_for(q) for q in own) else None
+HABIT = "a_small_habit"
+
+
+def habit_in_its_box(card: dict, own: list[dict], turn: str) -> dict | None:
+    """The rolled habit as a question of its own, after what was noticed and before what is done, since many habits are
+    deeds that need a cause. It may go unanswered. A line on the card with no box was passed over. A body with boxes of
+    its own in place of `meanwhile` keeps the habit on its card, as how the lines fall."""
+    if turn != "round" or not card.get("habit_box") or any("meanwhile" in stands_for(q) for q in own):
+        return None
+    return {"key": HABIT, "kind": "action", "place": "before_action", "may_be_empty": True, "ask": card["habit_box"]}
 
 
 def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int) -> dict | None:
@@ -241,6 +247,8 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
         # Asked once it is there, not when it only chose where to go. What meets it first stands in for its usual first look.
         first = [{**q, "place": "before_notices"} for q in (character.get("questions") or {}).get("arrival") or []]
         mine = [*first, *(q for q in mine if not (first and q["kind"] == "reading" and q.get("place") == "before_notices" and q.get("per") != "part"))]
+    if habit := habit_in_its_box(card, mine, turn):
+        mine = [*mine, habit]
     return [q for q in mine if here[q.get("when")]]
 
 
@@ -279,7 +287,7 @@ def _properties(own: list[dict], card: dict) -> dict[str, Any]:
             entry["properties"][q["key"]] = {"type": "string"}
             entry["required"].append(q["key"])
         else:
-            out[q["key"]] = {"type": "string"}
+            out[q["key"]] = {"type": ["string", "null"] if q.get("may_be_empty") else "string"}
     return out
 
 

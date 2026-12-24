@@ -186,3 +186,14 @@ def test_the_evening_is_never_shown_to_the_reader_only_to_the_comparison(tmp_pat
     data = reader.run(folder, tmp_path / "out", caller)
     assert "SECRET_LINE" not in sent["scene-1"] and "SECRET_LINE" in sent["scene-1-compared"]
     assert not data["scenes"][0]["faults"] and data["scenes"][0]["compared"]
+
+
+def test_a_thing_that_came_crooked_is_kept_both_ways_with_what_the_teller_said():
+    record = {"residents": {"a": {"name": "The Cat", "resident_episode_transcript": [{"turn_id": "round-1", "kind": "round", "response": {"why": "I want the cup.", "move_to": None}}]},
+                            "b": {"name": "The Octopus"}},
+              "rounds": [{"round": 1, "movements": {}, "resolved": {}, "exchanges": [{"id": "ex1", "participants": ["a", "b"], "beats": [
+                  {"listener": "a", "what_happened": "The Octopus waves.", "what_they_did": "Something cold brushes past."}]}]}]}
+    s = {"places": [], "segments": [{"passage_id": "ep1-r1-do", "text": "x"}]}
+    kept = reader.reference(s, {1: record}, "a")["rounds"][0]
+    assert "The Octopus waves." in kept["narrator_lines"][0] and "Something cold brushes past." in kept["narrator_lines"][0]
+    assert kept["own"] == ["The Cat told us itself: I want the cup."]

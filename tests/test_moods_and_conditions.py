@@ -426,7 +426,7 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert "  " + b[4] not in round_lines
     # `meanwhile` is now a plain question: residents copied the list of ways a mood could go.
     assert b[3] not in round_lines
-    assert any(l.endswith("- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.{habit_now}") for l in round_lines)
+    assert any(l.endswith("- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.") for l in round_lines)
     # 13.3: the six narrator conditions as written, each with set_by from "Role ownership". §14.6
     # supersedes the rest of the block (its growth section comment and the fond, drawn_to and
     # tickled tables): see test_section_14_prompt_text_is_in_place_verbatim.

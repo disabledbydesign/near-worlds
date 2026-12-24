@@ -125,7 +125,7 @@ def _keys(where: str, table: Any, allowed: dict[str, Any]) -> None:
         allowed[key](f"{where} {key}", value)
 
 
-OPENINGS = ("body", "surface", "companion", "glint", "shift", "room")   # block-text.toml [storyteller] opening_*
+OPENINGS = ("body", "surface", "companion", "glint", "shift", "room", "watched")   # block-text.toml [storyteller] opening_*
 
 
 SETTINGS: dict[str, dict[str, Any]] = {
