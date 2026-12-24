@@ -420,17 +420,16 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     new_sleepy = ('frame = "You are drowsy and half-asleep, your body going slack in small, particular ways—letting a hold go loose, '
                   'nodding off mid-habit, losing track of what you meant to check; comfortable spots invite a nap, and half of what '
                   'happens around you goes by unnoticed."')
-    moods = "\n".join(l for l in (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").splitlines() if not l.startswith("takes_things = "))
-    assert moods.strip() == b[0].strip().replace(old_sleepy, new_sleepy)
-    # 13.2: tonight_intro, mood_tell, the [holding] reaction. The `mood` label no longer names the mood, and `why`
+    assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
+    # 13.2: mood_tell (tonight_intro was reworded: the roll only chooses a starting mood), the [holding] reaction. The `mood` label no longer names the mood, and `why`
     # became `what_i_wonder` and the three parts of a feeling (June, 2026-12-24).
-    assert all(line in block_text for line in b[1].splitlines() if not line.startswith(("mood = ", "reaction = ")))
+    assert all(line in block_text for line in b[1].splitlines() if not line.startswith(("mood = ", "reaction = ", "tonight_intro = ")))
     assert b[2] not in block_text and "{mood}" not in labels["holding"]["reaction"]   # the mood is on the card, unnamed
     round_lines = _lines("roles", "resident-round.md")
     assert "  " + b[4] not in round_lines
     # `meanwhile` is now a plain question: residents copied the list of ways a mood could go.
     assert b[3] not in round_lines
-    assert any(l.endswith("- `meanwhile`: how does your mood feel in your body, alongside any quiet ongoing habit? One or two sentences.") for l in round_lines)
+    assert any(l.endswith("- `meanwhile`: how is it in your body now—what has stayed from a moment ago, and what has shifted—alongside any quiet ongoing habit? One or two sentences.") for l in round_lines)
     # 13.3: the six narrator conditions as written, each with set_by from "Role ownership". §14.6
     # supersedes the rest of the block (its growth section comment and the fond, drawn_to and
     # tickled tables): see test_section_14_prompt_text_is_in_place_verbatim.

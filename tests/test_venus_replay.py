@@ -229,7 +229,7 @@ def test_openings_replays_only_housemates_with_saved_setup_and_preserves_pilot(g
             reply = {'what_they_did': 'An arm rose briefly.'}
         elif label.endswith('.opening'):
             text = messages[-1]['content']
-            assert '**In your body right now:**' in text and 'Mood: curious' not in text   # what the mood does, not its name
+            assert '**How this evening finds your body:**' in text and 'Mood: curious' not in text   # what the mood does, not its name
             assert ('Saved Venus 1.' in text) != ('Saved Venus 2.' in text)
             if label == 'octopus.opening' and 'Saved Venus 2.' in text:
                 assert 'Your arms keep to their slow work.' in text and 'absorbed' not in text

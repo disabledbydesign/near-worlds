@@ -47,7 +47,7 @@ MOODS_FILE = "moods.toml"                # optional: a frame and good-at / poor-
 CONDITION_ROLES = ("code", "narrator", "growth")
 # Roles that always work inside one resident's view, and get exactly that resident's visibility tags.
 RESIDENT_ROLES = ("resident", "resident_chronicler", "storyteller")
-MOOD_KEYS = ("frame", "good_at", "poor_at", "takes_things")   # takes_things: how sure it is of what reaches it
+MOOD_KEYS = ("frame", "good_at", "poor_at")
 
 
 class VisibilityError(PermissionError):
@@ -150,8 +150,6 @@ def load_moods(prompts_dir: Path | None = None, board: list[str] | None = None) 
         unknown = set(spec) - set(MOOD_KEYS)
         if unknown:
             raise ValueError(f"{path}: [{name}] has keys code does not use: {sorted(unknown)} (known: {list(MOOD_KEYS)})")
-        if spec.get("takes_things") not in (None, "sure", "twice"):
-            raise ValueError(f"{path}: [{name}] takes_things must be \"sure\" or \"twice\"")
         for key in ("good_at", "poor_at"):
             if key in spec and not (isinstance(spec[key], str) and spec[key].strip()):
                 raise ValueError(f"{path}: [{name}] {key} must be a nonempty string")
@@ -1686,6 +1684,8 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
 
     _append_continuing_views(lines, ctx, "round", rd.get("continuing_views"))
     lines.append("")
+    if rd.get("body_did"):
+        lines += [_t(ctx, "body_first.then_gathers" if ctx.get("own_wording") else "body_first.then", did=rd["body_did"]), ""]
     if notices:
         lines.append(_t(ctx, "round.caught_heading"))
         reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
@@ -1698,8 +1698,9 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     passed = rd.get("passing") or {}
     if passed.get("felt"):
         lines.append(_t(ctx, "round.passing", felt=passed["felt"]))
-    if passed.get("normal_for_me"):
-        lines += ["", passed["normal_for_me"]]
+    for normal in (passed.get("normal_for_me"), rd.get("normal_for_me")):
+        if normal:
+            lines += ["", normal]
 
     ctx["withheld"].append(
         "Missed perception rolls withheld (resident never told what it missed); other residents' inner thoughts & intentions withheld"
@@ -1831,7 +1832,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     lines = venus_voice.card_lines(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
                                    ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],
                                    ready=mood_def.get("frame", "").strip() if (ctx.get("card") or {}).get("mood_feel") else "",
-                                   sure="sure" if any(c.get("name") == "absorbed" for c in conditions) else mood_def.get("takes_things"))
+                                   sure=any(c.get("name") == "absorbed" for c in conditions))
     if conditions:
         lines.append(_t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions)))
     if parts:
@@ -2000,7 +2001,8 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
                   *([_t(ctx, "first_contact.place_open", around=around)] if (around := place_around(ctx, catch["place"])) else []),
                   _t(ctx, "first_contact.happening", happening=catch["happening"]),
                   _t(ctx, "first_contact.strength", strength=catch["strength"]),
-                  _t(ctx, "first_contact.caught_text", text=catch["text"])]
+                  _t(ctx, "first_contact.caught_text", text=catch["text"]),
+                  *([_t(ctx, f"misreading_things.{catch['astray']}", name=display_name(ctx["cast"][rid]["name"]))] if catch.get("astray") else [])]
         # Sensing-only leaves the Inkblob no body lines; its heading is then left out, not shown empty.
         if vocab or not sensing_only:
             lines.append(_t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)))
@@ -2034,7 +2036,7 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
     for res_id, state in (nd.get("residents") or {}).items():
         conds = ", ".join(c["name"] for c in state.get("conditions") or []) or "none"
         lines.append(
-            f"- **`{res_id}`** at **{state['place']}** (mood: {state['mood']}; conditions: {conds})"
+            f"- **`{res_id}`** at **{state['place']}** ({state['mood']}; conditions: {conds})"
         )
         if state.get("movement"):
             # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
@@ -2758,7 +2760,7 @@ def assemble_context(
 
         fills["{wonders}"] = ((characters[resident_id].get("voice") or {}).get("wonders")
                               or block_text["voice_card"]["wonders_gathers" if gathers else "wonders"]).strip()
-        turn = {"opening": "arrival"}.get(turn := context_name.rpartition(".")[2], turn)
+        turn = context_name.rpartition(".")[2]
         own_boxes = venus_voice.boxes(characters[resident_id], turn, card or {})
         for place in venus_sheets.PLACES:
             fills["{%s_fields}" % place] = venus_voice.ask_lines(

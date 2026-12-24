@@ -613,6 +613,8 @@ def first_contact_schema(catches: list[dict]) -> dict:
     fields = {"resident": {"type": "string", "enum": sorted({c["resident"] for c in catches})},
               "happening": {"type": "string", "enum": sorted({c["happening"] for c in catches})},
               "strength": {"type": "string", "enum": ["full", "edge"]},
+              # Answered first, for the one catch whose line asks for it: named here, it stays out of `text`.
+              **{vmis.ANSWERED_FIRST[c["astray"]]: {"type": ["string", "null"]} for c in catches if c.get("astray") in vmis.ANSWERED_FIRST},
               "text": {"type": "string"}}
     return {"type": "object", "properties": {"translations": {"type": "array", "items": {
         "type": "object", "properties": fields, "required": list(fields)}}}, "required": ["translations"]}
@@ -715,6 +717,12 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
         ok, valid = validate_first_contact(reply, catches)
         if ok:
             break
+    for catch in catches:
+        box = vmis.ANSWERED_FIRST.get(catch.get("astray"))
+        rows = (reply or {}).get("translations") if isinstance(reply, dict) else None
+        row = next((r for r in rows or [] if isinstance(r, dict) and (r.get("resident"), r.get("happening")) == (catch["resident"], catch["happening"])), {})
+        if box and _usable_text(row, box):
+            catch["said_first"] = row[box].strip()
     fallbacks = [{"round": round_num, "resident": c["resident"], "happening": c["happening"],
                   "strength": c["strength"], "source_text": c["text"]}
                  for c in catches if (c["resident"], c["happening"]) not in valid]
@@ -1266,11 +1274,42 @@ def run_episode(
     def new_card(res_id: str, round_num: int | None = None) -> dict[str, Any]:
         state = resident_state.get(res_id) or {}
         afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
-        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), state.get("mood"), afloat)
+        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), afloat)
+        if state.get("feels_now"):
+            card["felt_last"] = state["feels_now"]
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
             if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
                 card["body"]["forgotten"] = back
         return card
+
+    def thing_astray(res_id: str, notices: list[dict]) -> dict | None:
+        """The first thing a creature caught only faintly this round, if it goes astray, with what was really there."""
+        faint = next((n for n in notices if n["caught"] == "edge"), None)
+        if faint is None:
+            return None
+        st = resident_state[res_id]
+        earlier = (st.get("met_things") or {}).get(faint["happening_id"])
+        busy = len(notices) > 1 or any(c["name"] == "absorbed" for c in st["conditions"])
+        out = vmis.choose_thing(dice, res_id, characters[res_id], earlier, busy)
+        return out and {**out, "happening_id": faint["happening_id"], "what_was_there": faint["text"]}
+
+    def body_answers(res_id: str, instant: str, stage: str) -> str | None:
+        """A body answers one bare instant, before it is told what it met. Both stay in its conversation."""
+        messages = resident_state[res_id]["messages"]
+        messages.append({"role": "user", "content": vctx.block_text_line("body_first.ask_gathers" if vctx._gathers(characters[res_id]) else "body_first.ask", instant=instant.strip())})
+        quick = caller(f"{res_id}.{stage}", messages,
+                       {"type": "object", "properties": {"my_body_did": {"type": "string"}}, "required": ["my_body_did"]})["parsed"]
+        if not _usable_text(quick, "my_body_did"):
+            messages.pop()
+            return None
+        quick = vreach.withhold_topside(quick, topside_cues) if res_id == "anglerfish" else quick
+        messages.append({"role": "assistant", "content": json.dumps(quick, ensure_ascii=False)})
+        return quick["my_body_did"].strip()
+
+    def how_it_is(res_id: str) -> str:
+        """For the Narrator: the last a creature said of how it feels, or the mood its evening began in."""
+        st = resident_state[res_id]
+        return f"feels: {st['feels_now'].rstrip('.')}" if st.get("feels_now") else f"began the evening {st['mood']}"
 
     def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
@@ -1366,7 +1405,7 @@ def run_episode(
                 places_toml=places_toml, block_text=vctx.load_block_text(),
                 residents={r: entry["name"] for r, entry in cast.items() if r in characters},
                 company=[o for o in active_ids if o != res_id and _together(resident_state[o], st)],
-                mood=", ".join([st["mood"], *(c["name"] for c in st["conditions"])]) + ".",
+                mood=", ".join([(st.get("feels_now") or st["mood"]).rstrip("."), *(c["name"] for c in st["conditions"])]) + ".",
                 doing=st.get("last_doing") or (st.get("opening") or {}).get("my_opening") or st["visible_activity"],
                 episode=episode_num, round_num=round_num, seed=dice.seed, out_dir=out_dir)
         except vrel.CallFailed as exc:
@@ -1671,7 +1710,7 @@ def run_episode(
             if out_dir:
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
             return None
-        own = vvoice.boxes(characters[res_id], "arrival", card)
+        own = vvoice.boxes(characters[res_id], "opening", card)
         res = caller(f"{res_id}.opening", msgs, vvoice.with_boxes(vn.evening_schema(eligible), own, card, action="my_opening"))
         res = {**res, "as_sent": res["parsed"], "parsed": vvoice.settle(res["parsed"], own, card)}
         reply = res["parsed"]
@@ -1834,6 +1873,7 @@ def run_episode(
         # 2a. Catching rolls for every active resident
         round_notices: dict[str, list[dict]] = {}
         round_catch_details: dict[str, list[dict]] = {}
+        things_astray: dict[str, dict | None] = {}
         round_sensing = {
             h["name"]: (
                 {place: sense for place, sense in _sensed_places(h, places_toml, vantage=vantage).items()
@@ -1878,10 +1918,15 @@ def run_episode(
                     notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
             round_notices[res_id] = notices
             round_catch_details[res_id] = details
+            things_astray[res_id] = astray = thing_astray(res_id, notices)
+            if astray and astray["mechanic"] == "busy_so_it_is_missed":   # it was there, and what else held it had all of it
+                round_notices[res_id] = [{**n, "number": i} for i, n in enumerate((n for n in notices if n["happening_id"] != astray["happening_id"]), 1)]
 
         encountered.update((rid, n["happening_id"]) for rid, notices in round_notices.items() for n in notices)
         catches = [{"resident": rid, "place": resident_state[rid]["place"], "happening": n["happening"],
-                    "strength": n["caught"], "text": n["text"]}
+                    "strength": n["caught"], "text": n["text"],
+                    "astray": astray["mechanic"] if (astray := things_astray[rid]) and astray["happening_id"] == n["happening_id"]
+                    and astray["mechanic"] in vmis.THINGS_NARRATED else None}
                    for rid, notices in round_notices.items() for n in notices]
         if catches:
             translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
@@ -1894,6 +1939,13 @@ def run_episode(
                     notice["text"] = resting.line(translations.get((rid, notice["happening"]), notice["source_text"]))
                     if rid == "anglerfish":
                         notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
+                    astray = things_astray[rid]
+                    if astray and astray["happening_id"] == notice["happening_id"]:
+                        astray["said_first"] = next((c.get("said_first") for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"])), None)
+                        if astray["mechanic"] == "the_wrong_moment":
+                            notice["text"] = astray["given_instead"]
+                        astray["was_given"] = notice["text"]
+                    resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
 
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
@@ -1930,6 +1982,13 @@ def run_episode(
                 "place_version": just_met[res_id],
             }
             card = new_card(res_id, round_num)
+            if st.get("asked_on_arriving") != place:
+                card["just_arrived"], st["asked_on_arriving"] = True, place
+            if astray := things_astray.get(res_id):
+                card["thing_astray"] = astray
+                rd_data["normal_for_me"] = astray.get("normal_for_me")
+                if astray["mechanic"] == "body_first" and astray.get("said_first"):
+                    rd_data["body_did"] = astray["body_did"] = body_answers(res_id, astray["said_first"], f"round{round_num}.first")
             vvoice.reach_parts(dice, card, [n["number"] for n in round_notices[res_id]])
             mem_rnd = recall_for(
                 res_id, place,
@@ -1947,7 +2006,7 @@ def run_episode(
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
-            if passed := vvoice.passing(dice, res_id, characters[res_id], any(n["caught"] == "edge" for n in round_notices[res_id]), cards_used.setdefault(res_id, {}), st["place"]):
+            if passed := vvoice.passing(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), st["place"]):
                 card["passing"] = rd_data["passing"] = passed
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
@@ -1975,7 +2034,11 @@ def run_episode(
                 said = vreach.withhold_topside(said, topside_cues) if isinstance(said, str) else said
             if isinstance(said, str) and said.strip():
                 just_met[res_id][vmeet.ANSWER] = said.strip()  # their own answer stays, on their own map
+            if rd_data.get("body_did"):   # its own words, for its story
+                reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": rd_data["body_did"], "place": "before_notices", "on_page": True},
+                                      *(reply.get("own_boxes") or [])]
             st["last_doing"] = reply["what_i_do"]
+            st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
             record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
             st["messages"].append(own_words_message(res_id, as_sent, reply))
@@ -2052,7 +2115,7 @@ def run_episode(
             "residents": {
                 r: {
                     "place": narrator_place(r),
-                    "mood": resident_state[r]["mood"],
+                    "mood": how_it_is(r),
                     "conditions": resident_state[r]["conditions"],
                     "reply": round_replies[r],
                     "movement": movements[r]["narrator_line"],
@@ -2277,18 +2340,9 @@ def run_episode(
                 lst = resident_state[listener]
                 body_did = None
                 if mechanic == "body_first" and _usable_text(med, "first_instant"):
-                    # Its body answers one bare instant, and only then is it told what it met. Both stay in its conversation.
-                    gathers = vctx._gathers(characters[listener])
-                    lst["messages"].append({"role": "user", "content": vctx.block_text_line("body_first.ask_gathers" if gathers else "body_first.ask", instant=med["first_instant"].strip())})
-                    quick = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}.first", lst["messages"],
-                                   {"type": "object", "properties": {"my_body_did": {"type": "string"}}, "required": ["my_body_did"]})["parsed"]
-                    if _usable_text(quick, "my_body_did"):
-                        quick = vreach.withhold_topside(quick, topside_cues) if listener == "anglerfish" else quick
-                        body_did = misread["body_did"] = quick["my_body_did"].strip()
-                        misread["first_instant"] = med["first_instant"].strip()
-                        lst["messages"].append({"role": "assistant", "content": json.dumps(quick, ensure_ascii=False)})
-                    else:
-                        lst["messages"].pop()
+                    body_did = body_answers(listener, med["first_instant"], f"exchange.{ex_id}.b{beat_idx}.first")
+                    if body_did:
+                        misread["body_did"], misread["first_instant"] = body_did, med["first_instant"].strip()
                 ex_turn_data = {
                     "place": ex_place,
                     "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
@@ -2329,6 +2383,7 @@ def run_episode(
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply))
+                lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],

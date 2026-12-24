@@ -19,19 +19,11 @@ import venus_sheets as sheets
 HERE, SOME, WHOLE = "here", "some", "whole"
 
 
-def _said(line: str | dict) -> str:
-    return line if isinstance(line, str) else line["does"]
-
-
-def _moods(line: str | dict) -> list[str]:
-    return [] if isinstance(line, str) else line.get("moods") or []
-
-
-def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list[str]], weights: dict[str, float] | None = None) -> str:
+def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list[str]]) -> str:
     """One line, never one still resting. Half the list rests at most, so that there is always a choice."""
     resting = used.setdefault(kind, [])
     fresh = [x for x in lines if x not in resting] or lines
-    line = dice._pick(kind, who, {x: (weights or {}).get(x, 1) for x in fresh})
+    line = dice._pick(kind, who, dict.fromkeys(fresh, 1))
     resting.append(line)
     del resting[:-max(1, len(lines) // 2)]
     return line
@@ -53,13 +45,7 @@ def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], 
         tell = (character.get("mood_tells") or {}).get(mood) or []
         card["mood_feel"] = _rest(dice, "mood in the body", who, [*([tell] if isinstance(tell, str) else tell), *feels], used)
     if voice.get("attitudes"):
-        # What this mood leans toward comes up more often. Anything on the list still can.
-        leans = sum(mood in _moods(x) for x in voice["attitudes"])
-        share = float(dice.rules["attitude_in_mood"]["share"])
-        # Together they come up that share of the time, however few they are, so the rest of the creature is still there.
-        weight = max(1.0, share / (1 - share) * (len(voice["attitudes"]) - leans) / leans) if leans else 1
-        told = {_said(x): weight if mood in _moods(x) else 1 for x in voice["attitudes"]}
-        card["attitude"] = _rest(dice, "attitude", who, list(told), used, told)
+        card["attitude"] = _rest(dice, "attitude", who, voice["attitudes"], used)
     if voice.get("habits"):
         # A habit that only says the attitude over again sits this turn out.
         others = [h for h in voice["habits"] if not _restates(h, card.get("attitude", ""))]
@@ -91,11 +77,11 @@ def roll_parts(dice: Any, who: str, character: dict, in_water: bool = False) -> 
     return out
 
 
-def passing(dice: Any, who: str, character: dict, faint: bool, used: dict[str, list[str]], place: str | None = None) -> dict[str, Any]:
-    """Something small that brushes past a creature's senses this round, and how a thing gets misread.
+def passing(dice: Any, who: str, character: dict, used: dict[str, list[str]], place: str | None = None) -> dict[str, Any]:
+    """Something small that brushes past a creature's senses this round, felt without its cause.
 
-    Nobody signalled, so there is no roll to be understood. When something small passes, or a catch came only faintly,
-    what this creature takes for granted may be set beside it. `places` on the sheet says where they can happen. It is never told that the two might not belong together."""
+    What this creature takes for granted may be set beside it. (A happening caught faintly goes astray in its own ways:
+    venus_misreading.choose_thing.) `places` on the sheet says where they can happen. It is never told that the two might not belong together."""
     table, out = character.get("passing") or {}, {}
     if (senses := table.get("senses")) and (not table.get("places") or place in table["places"]):
         chance = float(table.get("chance", 0.4))
@@ -103,7 +89,7 @@ def passing(dice: Any, who: str, character: dict, faint: bool, used: dict[str, l
             felt = _rest(dice, "what passes", who, [s["felt"] for s in senses], used)
             out = next(dict(s) for s in senses if s["felt"] == felt)
     normal = (character.get("misreading") or {}).get("normal_for_me")
-    if normal and (out or faint):
+    if normal and out:
         chance = float(dice.rules["misreading_things"]["chance"])
         if dice._pick("a thing misread", who, {"yes": chance, "no": 1 - chance}) == "yes":
             out["normal_for_me"] = _rest(dice, "what is normal", who, normal, used)
@@ -146,7 +132,7 @@ def _listed(t: Callable, names: list[str]) -> str:
 
 
 def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str, moves: list[str] = (),
-               ready: str = "", sure: str | None = None) -> list[str]:
+               ready: str = "", sure: bool = False) -> list[str]:
     """The card as this creature reads it. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
     kind = "gathers" if (card.get("body") or {}).get("spread") else "one"
     def say(key: str, **values: Any) -> str:
@@ -156,13 +142,14 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
     if voice:
         lines.append(t(f"voice_{kind}", voice=voice))
         lines.append(say("feeling_moves", ways=" ".join(moves)).rstrip())
-    if mood_shows := card.get("mood_feel") or mood_shows:
+    if card.get("felt_last"):   # the roll only chose where the evening began; from here a feeling goes its own way
+        lines.append(say("felt_last", felt=card["felt_last"]))
+    elif mood_shows := card.get("mood_feel") or mood_shows:
         lines.append(t(f"mood_{kind}", mood=mood_shows))
-    if turn != "journal":
-        if ready and kind == "one":   # what the mood makes it ready for, beside how the mood sits
+        if ready and kind == "one":
             lines.append(t("ready", ready=ready))
-        if sure:
-            lines.append(say(f"takes_things_{sure}"))
+    if sure and turn != "journal":
+        lines.append(say("takes_things_sure"))
     if card.get("attitude") and turn != "journal":
         lines.append(t("attitude", name=name, attitude=card["attitude"]))
     if card.get("habit"):
@@ -193,7 +180,12 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
     `when = "returns"` only when a forgotten part comes back: a box that is always there is always filled."""
     body = card.get("body") or {}
     here = {None: True, "whole": body.get("spread") == WHOLE, "returns": bool(body.get("forgotten"))}
-    return [q for q in (character.get("questions") or {}).get(turn) or [] if here[q.get("when")]]
+    mine = (character.get("questions") or {}).get(turn) or []
+    if turn == "round" and card.get("just_arrived"):
+        # Asked once it is there, not when it only chose where to go. What meets it first stands in for its usual first look.
+        first = [{**q, "place": "before_notices"} for q in (character.get("questions") or {}).get("arrival") or []]
+        mine = [*first, *(q for q in mine if not (first and q["kind"] == "reading" and q.get("place") == "before_notices" and q.get("per") != "part"))]
+    return [q for q in mine if here[q.get("when")]]
 
 
 def stands_for(q: dict) -> list[str]:
@@ -272,6 +264,16 @@ def _feeling(reply: dict) -> dict:
     """The three parts of a feeling as one passage, under `why`, the name every saved night uses."""
     parts = [x.strip() for k in sheets.FELT if isinstance(x := reply.get(k), str) and x.strip()]
     return {**{k: v for k, v in reply.items() if k not in sheets.FELT}, **({"why": " ".join(parts)} if parts else {})}
+
+
+def feeling_now(sent: Any, own_boxes: list[dict] | None) -> str | None:
+    """How a creature just said it felt and how its body showed it, for the card of its next turn; never what it wanted,
+    which is over. One with boxes of its own instead gives what it said there of the whole body."""
+    sent = sent if isinstance(sent, dict) else {}
+    parts = [x.strip() for k in sheets.FELT[:2] if isinstance(x := sent.get(k), str) and x.strip()]
+    if not any(k in sent for k in sheets.FELT):
+        parts = [b["text"] for b in own_boxes or [] if b["kind"] == "feeling" and not b.get("part")]
+    return " ".join(parts) or None
 
 
 def unasked(exchange: dict | None) -> tuple[str, ...]:

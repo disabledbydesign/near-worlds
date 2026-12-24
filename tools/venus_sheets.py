@@ -124,21 +124,8 @@ def _keys(where: str, table: Any, allowed: dict[str, Any]) -> None:
         allowed[key](f"{where} {key}", value)
 
 
-def _attitudes(where: str, value: Any) -> None:
-    """Lines, or tables of what it `does` with the `moods` that bring it out more often."""
-    if not isinstance(value, list) or not value:
-        raise ValueError(f"{where} must be a list")
-    for n, x in enumerate(value, 1):
-        if isinstance(x, dict):
-            _keys(f"{where} {n}", x, {"does": _line, "moods": _lines})
-            if "does" not in x:
-                raise ValueError(f"{where} {n} has no 'does'")
-        else:
-            _line(f"{where} {n}", x)
-
-
 SETTINGS: dict[str, dict[str, Any]] = {
-    "voice": {"attitudes": _attitudes, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
+    "voice": {"attitudes": _lines, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(),

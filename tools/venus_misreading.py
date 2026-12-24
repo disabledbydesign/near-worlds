@@ -66,7 +66,30 @@ def narrators_line(misread: dict | None, speaker: str, opening: bool, outcome: s
     return "sure_it_landed" if misread and misread["sure_it_landed"] and speaker == misread["listener"] else "clear"
 
 
+# What can go astray when nobody signalled: a thing, caught only faintly. (A slip of the body and being sure it landed
+# both need somebody who made a gesture.)
+THINGS = ("effect_without_a_cause", "details_without_the_whole", "the_wrong_moment", "body_first", "busy_so_it_is_missed", "what_is_normal_for_me")
+
+
+def choose_thing(dice: Any, who: str, character: dict, earlier: str | None, busy: bool) -> dict | None:
+    """How a thing caught only faintly goes astray, or None. By the creature's own leans, among what can happen here: an
+    older glimpse of the same thing has to exist to be met again, and something else has to hold it for this to be missed."""
+    chance = float(dice.rules["misreading_things"]["chance"])
+    if dice._pick("a thing misread", who, {"yes": chance, "no": 1 - chance}) == "no":
+        return None
+    normal = (character.get("misreading") or {}).get("normal_for_me")
+    names = [m for m in THINGS if (m != "the_wrong_moment" or earlier) and (m != "busy_so_it_is_missed" or busy)
+             and (m != "what_is_normal_for_me" or normal)]
+    out = {"mechanic": dice._pick("misreading", who, {m: weight(character, m) for m in names})}
+    if out["mechanic"] == "the_wrong_moment":
+        out["given_instead"] = earlier
+    if out["mechanic"] == "what_is_normal_for_me":
+        out["normal_for_me"] = dice._pick("what is normal", who, dict.fromkeys(normal, 1))
+    return out
+
+
 NARRATED = ("what_is_normal_for_me", "body_first", "effect_without_a_cause", "details_without_the_whole", "the_body_says_something_extra")
 # Asked only in one line, Gemma tells the plain gesture anyway. A box of its own, answered first, makes it happen.
+THINGS_NARRATED = ("effect_without_a_cause", "details_without_the_whole", "body_first")
 ANSWERED_FIRST = {"body_first": "first_instant", "the_body_says_something_extra": "what_slips_out", "details_without_the_whole": "the_plain_main_thing",
                   "what_is_normal_for_me": "what_catches_them"}

@@ -89,21 +89,20 @@ def test_reactions_are_saved_under_the_name_old_nights_use():
     assert out == {"notices": [], "why": "A fizz. It hops. Up.", "what_i_do": "d"}
 
 
-def test_a_mood_brings_out_some_attitudes_and_shuts_out_none():
-    sheet = {"voice": {"attitudes": [{"does": "Yawns.", "moods": ["bored"]}, "Hums.", "Hops.", "Digs."]}}
-    vs.check("x", sheet)
-    dice = vdice.Dice(3, characters={"x": sheet})
-    def share(mood):
-        return sum(vv.roll_card(dice, "x", sheet, {}, mood)["attitude"] == "Yawns." for _ in range(3000)) / 3000
-    assert abs(share("bored") - 1 / 2) < 0.04 and abs(share("calm") - 1 / 4) < 0.04
-
-
-def test_the_card_says_what_the_mood_is_ready_for_and_how_sentences_move():
+def test_the_roll_only_chooses_where_an_evening_begins():
+    """June, 2026-12-24: the mood roll chooses a starting mood, and from there it unfolds."""
     say = lambda key, **v: " ".join([key, *map(str, v.values())])
-    lines = vv.card_lines(say, "X", "Dry.", "", {"mood_feel": "One ear itches."}, "round", ["It snaps off short."], "Everything is a game.", "twice")
-    assert "ready Everything is a game." in lines and "takes_things_twice" in lines and "feeling_moves It snaps off short." in lines
-    parts = vv.card_lines(say, "X", "Dry.", "", {"body": {"awake": ["rim"], "at_once": False, "spread": "some"}}, "round", [], "You feel light.", "sure")
-    assert "takes_things_sure_gathers" in parts and not any("You feel" in x for x in parts)   # no one is there to be told "you"
+    begins = vv.card_lines(say, "X", "Dry.", "", {"mood_feel": "One ear itches."}, "round", ["It snaps off short."], "Everything is a game.")
+    assert "mood_one One ear itches." in begins and "ready Everything is a game." in begins and "feeling_moves It snaps off short." in begins
+    later = vv.card_lines(say, "X", "Dry.", "tail flat", {"felt_last": "A loosening."}, "round", [], "Everything is a game.")
+    assert "felt_last A loosening." in later and not any(x.startswith(("mood_", "ready")) for x in later)
+
+
+def test_the_last_feeling_leaves_out_what_was_wanted():
+    sent = {"how_it_feels_in_me": "A fizz.", "how_my_body_shows_it": "It hops.", "what_it_makes_me_want": "Up."}
+    assert vv.feeling_now(sent, [{"kind": "feeling", "text": "Half in shadow."}]) == "A fizz. It hops."
+    assert vv.feeling_now({}, [{"kind": "feeling", "text": "All of it closes."}, {"kind": "feeling", "text": "one edge", "part": "rim"}]) == "All of it closes."
+    assert vv.feeling_now(None, None) is None
 
 
 def test_an_instruction_file_loses_the_lines_that_were_replaced():
@@ -127,7 +126,7 @@ def test_a_mood_sits_in_the_body_a_new_way_each_turn():
 def test_a_passing_sense_keeps_to_where_it_can_happen():
     pond = {"passing": {"chance": 1, "places": ["The Pond"], "senses": [{"felt": "a stir.", "was": "a leaf."}]}}
     dice = vdice.Dice(3, characters={"x": pond})
-    assert vv.passing(dice, "x", pond, False, {}, "The Pond") and not vv.passing(dice, "x", pond, False, {}, "The Shelf")
+    assert vv.passing(dice, "x", pond, {}, "The Pond") and not vv.passing(dice, "x", pond, {}, "The Shelf")
 
 
 def test_more_parts_are_free_in_the_water():
@@ -146,3 +145,12 @@ def test_wondering_is_asked_once_and_an_edge_that_leans_is_not_a_question():
     lean = {"key": "lean", "kind": "reading", "instead_of": "what_i_wonder", "ask": "What pulls?"}
     assert vv.settle({"far": "Who lit it?"}, [far], {})["what_i_wonder"] == "Who lit it?"
     assert "what_i_wonder" not in vv.settle({"lean": "Toward the glow."}, [lean], {})
+
+
+def test_what_it_meets_on_arriving_is_asked_once_it_is_there():
+    sheet = {"questions": {"arrival": [{"key": "first", "kind": "reading", "place": "after_action", "ask": "What meets you?"}],
+                           "round": [{"key": "look", "kind": "reading", "place": "before_notices", "ask": "What moved?"}, {"key": "hum", "kind": "feeling", "place": "before_notices", "ask": "How?"}]}}
+    keys = lambda turn, card: [(q["key"], q["place"]) for q in vv.boxes(sheet, turn, card)]
+    assert keys("opening", {}) == []   # it has only chosen where to go
+    assert keys("round", {"just_arrived": True}) == [("first", "before_notices"), ("hum", "before_notices")]
+    assert keys("round", {}) == [("look", "before_notices"), ("hum", "before_notices")]

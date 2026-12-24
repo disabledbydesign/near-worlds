@@ -580,6 +580,11 @@ class _Night:
                 passed = (((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("passing") or {})
                 if passed.get("felt") and passed.get("normal_for_me"):   # a small thing it took for something else
                     facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
+                thing = ((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("thing_astray") or {}
+                if thing:
+                    there = thing["what_was_there"] if thing["mechanic"] != "details_without_the_whole" else thing.get("said_first") or thing["what_was_there"]
+                    facts.append({"label": "scene_slot_thing_unnoticed" if thing["mechanic"] == "busy_so_it_is_missed" else "scene_slot_thing_missed",
+                                  "who": self.out["names"].get(self.resident, self.resident), "text": there})
                 for ex in rd.get("exchanges") or []:
                     for beat in ex.get("beats") or []:
                         if (miss := beat.get("misread")) and self.resident == miss["listener"]:
@@ -1335,7 +1340,7 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
-FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
+FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed")
 
 
 def _show_scene(intro: str) -> Callable:

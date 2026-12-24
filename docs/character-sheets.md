@@ -14,7 +14,7 @@ others_find = "..."              # what others learn by meeting it that it does 
 in_play = "..."                  # what comes of its own way of acting. Only the Narrator is told
 
 [voice]                          # reaches the creature on the card just above its reply
-attitudes = [{ does = "...", moods = ["bored"] }]   # things it tends to do; one is rolled each turn, more often in the moods beside it (a plain line has none)
+attitudes = ["..."]              # things it tends to do; one is rolled each turn
 feeling_moves = ["..."]          # how its sentences move with whatever it is feeling as it tells a thing; all are shown
 wonders = "..."                  # what its wondering is like; asked once a round and once in a meeting, and it may have none
 habits = ["..."]                 # ways of thinking or telling; one is rolled, never one that restates the attitude

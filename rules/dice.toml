@@ -152,15 +152,10 @@ chance = 0.5
 plain = 0.6
 
 # ---- Misreading things (agreed 2026-12-24) ----
-# When something small passes a creature's senses, or a happening is caught only faintly, how often what that creature takes
-# for granted (its sheet's normal_for_me) is set beside it. Nobody signalled, so no roll to be understood applies.
+# Nobody signalled, so no roll to be understood applies. A happening caught only faintly goes astray this often, in a way the
+# creature leans toward. When something small passes its senses, what it takes for granted is set beside it as often.
 [misreading_things]
 chance = 0.34
-
-# How often a turn's attitude is one the mood brings out (the `moods` beside it on the sheet). The rest of the time it is one of
-# the others, so that a mood never becomes the whole creature.
-[attitude_in_mood]
-share = 0.5
 
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]

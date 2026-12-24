@@ -55,10 +55,21 @@ def test_a_small_thing_can_be_taken_for_something_else():
 
     pond = {"misreading": {"normal_for_me": ["A stir means company."]}, "passing": {"chance": 0.4, "senses": [{"felt": "a stir", "was": "a pebble"}, {"felt": "a tug", "was": "a root"}]}}
     dice = vdice.Dice(5, characters={"x": pond})
-    rolled = [vvoice.passing(dice, "x", pond, False, {}) for _ in range(4000)]
+    rolled = [vvoice.passing(dice, "x", pond, {}) for _ in range(4000)]
     passed = [r for r in rolled if r]
     assert abs(len(passed) / 4000 - 0.4) < 0.03 and all({"felt", "was"} <= set(r) for r in passed)
     assert abs(sum("normal_for_me" in r for r in passed) / len(passed) - 0.34) < 0.05
-    plain = {"misreading": {"normal_for_me": ["A stir means company."]}}
-    assert not vvoice.passing(dice, "x", plain, False, {}) and any(vvoice.passing(dice, "x", plain, True, {}) for _ in range(30))   # a faint catch is enough
-    assert vvoice.passing(dice, "x", {}, True, {}) == {}
+    assert vvoice.passing(dice, "x", {"misreading": pond["misreading"]}, {}) == vvoice.passing(dice, "x", {}, {}) == {}
+
+
+def test_a_thing_caught_faintly_goes_astray_the_way_this_creature_leans():
+    """June: a faint catch can bring in a mechanic. A slip of the body and being sure it landed need somebody who signalled."""
+    sheet = {"misreading": {"normal_for_me": ["A stir means company."], "leans": {"busy_so_it_is_missed": 6}}}
+    dice = vdice.Dice(5, characters={"x": sheet})
+    drawn = [vmis.choose_thing(dice, "x", sheet, "an older glint", busy=True) for _ in range(6000)]
+    astray = [x["mechanic"] for x in drawn if x]
+    assert abs(len(astray) / 6000 - 0.34) < 0.03 and set(astray) == set(vmis.THINGS)
+    assert abs(astray.count("busy_so_it_is_missed") / len(astray) - 7 / 12) < 0.05
+    assert {x["given_instead"] for x in drawn if x and x["mechanic"] == "the_wrong_moment"} == {"an older glint"}
+    bare = {x["mechanic"] for x in (vmis.choose_thing(dice, "x", {}, None, busy=False) for _ in range(2000)) if x}
+    assert bare == {"effect_without_a_cause", "details_without_the_whole", "body_first"}   # nothing older, nothing else holding it, no fact on its sheet

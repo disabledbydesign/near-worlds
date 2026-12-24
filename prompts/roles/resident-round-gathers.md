@@ -2,7 +2,7 @@ Write this round for {name}, staying strictly inside what reached its senses and
 
 Return JSON with:
 
-{place_answer_field}- `meanwhile`: how the starting mood sits in this body right now, alongside any quiet ongoing habit. One or two sentences.
+{place_answer_field}- `meanwhile`: how it is in this body now—what has stayed from a moment ago, and what has shifted—alongside any quiet ongoing habit. One or two sentences.
 {before_notices_fields}- `notices`: an array with one object per numbered thing that reached the body above (empty array `[]` if nothing unusual arrived). Each object has:
   - `notice`: its integer number.
   - `how_i_read_it`: what the body and senses take this to be, and what seems to be happening here. One to three sentences.
