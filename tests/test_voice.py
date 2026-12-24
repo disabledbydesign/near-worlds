@@ -162,15 +162,20 @@ def test_one_part_learns_from_what_touches_it_and_the_others_do_not():
     vs.check("x", sheet)
     with pytest.raises(ValueError, match="brushed"):
         vs.check("x", {"self": {**sheet["self"], "brushed": ["the tail"]}})
-    dice = vdice.Dice(3, characters={"x": sheet})
-    assert vv.brushed_part(dice, sheet) == "the arms" and vv.brushed_part(dice, {}) is None
     met = {"perspective": "x", "tags": [vv.BRUSHED, vv.part_tag("the arms")]}
     card = {"body": {"awake": ["the rim", "the arms"], "spread": "faint", "at_once": True}}
     assert vv.learned(card, "x", [met, met, {**met, "perspective": "y"}, {**met, "tags": [vv.part_tag("the rim")]}]) == {"the arms": 2}
-    say = lambda n: [x.split(" ")[0] for x in vv._body_lines(lambda key, **v: " ".join([key, *map(str, v.values())]), {**card["body"], "learned": {"the arms": n}})]
-    assert "part_met_once" in say(1) and "part_learned" in say(vv.LEARNED)
+    say = lambda body: vv._body_lines(lambda key, **v: key, body)
+    assert say({**card["body"], "learned": {"the arms": 4}}) == say(card["body"])   # counted for the record; the creature is not told
 
 
 def test_a_busy_round_still_leaves_room_for_the_place_itself():
     quiet, busy = (vn.round_schema(n, ["The Porch"])["properties"]["what_crosses_my_mind"]["type"] for n in (0, 2))
     assert quiet == "string" and busy == ["string", "null"]
+
+
+def test_a_touch_is_kept_only_where_the_narrator_says_one_happened():
+    import venus_narrator as vnarr
+    asked = vnarr.exchange_mediation_schema(None, ["the arms"])
+    assert asked["properties"]["what_was_brushed"]["enum"] == ["the arms", None] and "what_was_brushed" in asked["required"]
+    assert "what_was_brushed" not in vnarr.exchange_mediation_schema()["properties"]

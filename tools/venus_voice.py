@@ -119,15 +119,10 @@ def part_tags(card: dict) -> list[str]:
 BRUSHED = "brushed"   # marks a part's memory of something that touched it and sprang away
 
 
-def brushed_part(dice: Any, character: dict) -> str | None:
-    """The part somebody has just touched and jolted back from, for a body whose sheet says which parts others brush."""
-    parts = (character.get("self") or {}).get("brushed")
-    return dice.rng.choice(parts) if parts else None
-
-
 def learned(card: dict, who: str, memories: list[dict]) -> dict[str, int]:
     """How often each awake part has felt something touch it and go. Counted from its own memories, so that it lasts from
-    night to night, and one part's lesson is never another's."""
+    night to night, and one part's lesson is never another's.
+    Kept with the card for the record. The creature is not told: each part has its own memories to go by."""
     counts = {p: sum(m.get("perspective") == who and {BRUSHED, part_tag(p)} <= set(m.get("tags") or []) for m in memories)
               for p in ((card.get("body") or {}).get("awake") or [])}
     return {p: n for p, n in counts.items() if n}
@@ -178,9 +173,6 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
     return lines
 
 
-LEARNED = 3   # times a part has felt it before it moves sooner of itself
-
-
 def _body_lines(t: Callable, body: dict) -> list[str]:
     awake = _listed(t, body["awake"])
     if "spread" not in body:   # a centre with parts that act for themselves
@@ -190,12 +182,7 @@ def _body_lines(t: Callable, body: dict) -> list[str]:
         return lines
     lines = [t("awake_one" if len(body["awake"]) == 1 else "awake_at_once" if body["at_once"] else "awake_in_turn", parts=awake)]
     key = f"pulse_{body['gathering']}" if body["spread"] == WHOLE else f"pulse_{body['spread']}"
-    lines.append(t(key, first=body["awake"][0]))
-    met = body.get("learned") or {}
-    lines += [t("part_learned" if n >= LEARNED else "part_met_once", part=p) for p, n in met.items()]
-    if body["spread"] == WHOLE and sum(n >= LEARNED for n in met.values()) > 1:   # several lessons held at once, for one beat
-        lines.append(t("lessons_meet"))
-    return lines
+    return [*lines, t(key, first=body["awake"][0])]
 
 
 # ---- a creature's own boxes ----

@@ -325,6 +325,9 @@ speaker_grounded = "- Keep every detail grounded in the speaker's real body and 
 speaker_recognisable = "Keep the speaker's body plainly recognisable."
 sure_it_landed = "Show only {speaker}'s plain outward posture and movement in answer, calm and matter-of-fact."
 
+# Told only to the Narrator, when {speaker} has parts that others can come up against.
+could_be_brushed = "**What {listener} came up against:** in `what_was_brushed`, name the one part of {speaker} that truly met {listener}'s body in this gesture—{parts}—or `null`, when none of these did."
+
 [misreading_things]
 # The same, for a thing caught only faintly (told only to the Narrator, under that one catch).
 effect_without_a_cause = "- **How this one arrives:** as a bare sensation at the exact spot where {name} meets it—its touch, warmth, chill, glint or stir, how firm or light, how long it stays—as if the place had stirred on its own. Leave where it came from, and whether anything made it, out of `text`."
@@ -357,10 +360,6 @@ brushed = "At {place}, something small came up against {part}, there all at once
 heading = "**Writing as {name} right now**"
 heading_gathers = "**How things stand with {name} right now**"
 and = " and "
-# What one awake part has learned by being touched and left. Never what it did to whoever touched it.
-part_met_once = "**Something {part} has met before:** a small thing comes up against it, and then is gone."
-part_learned = "**Something {part} knows by now, and no other part does:** hanging loose, whatever comes near is there and gone; drawn in close, the small thing stays a little longer."
-lessons_meet = "For one beat, what these parts each know lies side by side, almost one thing. Then it loosens."
 voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
 voice_gathers = "**Voice and cadence:** {voice}"
 feeling_moves = "**As a feeling moves through you, let it move your sentences:** how long they run, how they join, where they break. Go by the feeling in the very thing you are telling, and when it turns partway through, let the sentences turn with it. {ways}"

@@ -419,8 +419,9 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
 
 
 
-def exchange_mediation_schema(first: str | None = None) -> dict:
-    """`first` is a box answered before the rest, for a gesture that goes astray (venus_misreading.ANSWERED_FIRST)."""
+def exchange_mediation_schema(first: str | None = None, brushed: list[str] | None = None) -> dict:
+    """`first` is a box answered before the rest, for a gesture that goes astray (venus_misreading.ANSWERED_FIRST).
+    `brushed`: the parts of the speaker that others can come up against, so that a touch is recorded only where one happened."""
     return {
         "type": "object",
         "properties": {
@@ -429,8 +430,9 @@ def exchange_mediation_schema(first: str | None = None) -> dict:
             "how_it_landed": {"type": "string"},
             "triggers_holding": {"type": "boolean"},
             "holding_touched": {"type": ["string", "null"]},
+            **({"what_was_brushed": {"type": ["string", "null"], "enum": [*brushed, None]}} if brushed else {}),
         },
-        "required": [*([first] if first else []), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched"],
+        "required": [*([first] if first else []), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched", *(["what_was_brushed"] if brushed else [])],
     }
 
 
@@ -1939,13 +1941,14 @@ def run_episode(
                     notice["text"] = resting.line(translations.get((rid, notice["happening"]), notice["source_text"]))
                     if rid == "anglerfish":
                         notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
+                    # Its own truest glimpse of the thing, never an old one handed back, so the same words can't come round for good.
+                    resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
                     astray = things_astray[rid]
                     if astray and astray["happening_id"] == notice["happening_id"]:
                         astray["said_first"] = next((c.get("said_first") for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"])), None)
                         if astray["mechanic"] == "the_wrong_moment":
                             notice["text"] = astray["given_instead"]
                         astray["was_given"] = notice["text"]
-                    resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
 
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
@@ -2271,6 +2274,7 @@ def run_episode(
                 comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
                 how = vmis.narrators_line(misread, speaker, opening=beat_idx == rolled_beat, outcome=comm_roll.outcome if comm_roll else None)
 
+                brushed = (characters[speaker].get("self") or {}).get("brushed")
                 ex_med_data = {
                     "place": ex_place,
                     "speaker": speaker,
@@ -2284,6 +2288,7 @@ def run_episode(
                     "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}", speaker=vctx.display_name(resident_state[speaker]["name"]),
                                                                 listener=vctx.display_name(resident_state[listener]["name"]),
                                                                 normal=(misread or {}).get("normal_for_me", "").rstrip(".")),
+                    "could_be_brushed": brushed,
                     "sender_unknown": how == "effect_without_a_cause",
                     "speaker_action": speaker_action,
                     "speaker_rolls": own_rolls.get(speaker, []),
@@ -2294,7 +2299,7 @@ def run_episode(
                 med_res = caller(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
-                    exchange_mediation_schema(vmis.ANSWERED_FIRST.get(how)),
+                    exchange_mediation_schema(vmis.ANSWERED_FIRST.get(how), brushed),
                 )
                 med = resting.fields(med_res["parsed"], "what_they_did")
                 if listener == "anglerfish":
@@ -2337,7 +2342,7 @@ def run_episode(
                         }
 
                 # What the one who was touched knows of it: something met one part, and then was gone.
-                if med.get("triggers_holding") and not holding_ignored and (part := vvoice.brushed_part(dice, characters[speaker])):
+                if med.get("triggers_holding") and not holding_ignored and (part := med.get("what_was_brushed")) in (brushed or []):
                     candidate_memories.append({
                         "id": f"ep{episode_num:03d}-{ex_id}-b{beat_idx}-brushed-{speaker}", "episode": episode_num, "kind": "perceived",
                         "perspective": speaker, "visible_to": [speaker], "places": [p for p in [tu.on_map(ex_place)] if p], "characters": [speaker],

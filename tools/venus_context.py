@@ -2155,6 +2155,8 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     else:
         lines += [
             *([f"**How it reaches them:** {nd['how_it_reaches_them']}"] if nd.get("how_it_reaches_them") else []),
+            *([_t(ctx, "misreading.could_be_brushed", speaker=display_name(nd["speaker_name"]), listener=display_name(nd["listener_name"]),
+                  parts=", ".join(nd["could_be_brushed"]))] if nd.get("could_be_brushed") else []),
             "",
             f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
         ]

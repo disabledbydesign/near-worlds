@@ -21,7 +21,7 @@ habits = ["..."]                 # ways of thinking or telling; one is rolled, n
 comparison_sources = ["..."]     # things from its own life to compare with
 comparison_odds = { none = 5, one = 3, two = 1 }   # "none" asks for plain telling
 
-[[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.arrival
+[[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.opening, and questions.arrival (asked in the first round at a new place)
 key = "what_holds_my_watch"
 kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it
 place = "before_action"          # before_notices | before_action | after_action
