@@ -93,3 +93,32 @@ def test_what_a_creature_does_not_know_about_itself_reaches_everyone_else():
            "block_text": vctx.load_block_text(), "block_text_used": set(), "active_residents": [me]}
     narrator = vctx._gen_narrator_cast_dossier(ctx)[0]
     assert "FIXTURE_FOUND" in narrator and "FIXTURE_PLAY" in narrator
+
+
+def test_a_body_that_gathers_and_scatters_is_never_addressed():
+    """Every prompt it meets in a night, with one of everything in it. Only a rolled gathering may bring an `I`."""
+    import re
+
+    import config
+    import venus_context as vctx
+    import venus_night as vn
+
+    _, chars = vctx.load_characters(config.story_paths()["worldbuilding"])
+    scattered = [k for k, c in chars.items() if (c.get("self") or {}).get("where_the_i_lives") == "gathers_and_scatters"]
+    assert scattered
+    for who in scattered:
+        body = chars[who]["self"]["parts"][:2]
+        card = {"attitude": "ATTITUDE", "habit": "HABIT", "comparisons": ["A"], "body": {"awake": body, "at_once": True, "spread": "whole", "gathering": "no_self", "reached": {"1": body[0]}}}
+        common = dict(resident_id=who, mood="longing", card=card, conditions=[{"name": "SECRET_NAME", "frame": "One edge stays cold."}])
+        turns = {
+            "system": {}, "opening": {"divination": vn.sample_divination(), "eligible_places": ["The Deep"]},
+            "round": {"round_data": {"place": "The Deep", "notices": [{"number": 1, "text": "A light slides by."}], "others_here": [], "previous_outcome": "The water turns.",
+                                     "holding_reaction": {"reaction": "A cold rush.", "touched": "the dark"}}},
+            "exchange": {"exchange_data": {"place": "The Deep", "with_who": "The Anglerfish", "what_they_did": "One slow pulse."}},
+            "journal": {"journal_data": {"ending_place": "The Deep"}}}
+        for turn, more in turns.items():
+            text = vctx.assemble_context(f"resident.{turn}", **common, **more).verbatim
+            assert "SECRET_NAME" not in text and not re.search(r"\bsting", text, re.I), turn
+            quoted_out = re.sub(r"`[^`]*`|\"[^\"]*\"", "", text)
+            lines = [x for x in quoted_out.splitlines() if re.search(r"\b([Yy]ou|[Yy]ours?|[Yy]ourself|I|[Mm]y|[Mm]e|[Mm]ine|[Mm]yself)\b", x)]
+            assert not lines, (turn, lines)

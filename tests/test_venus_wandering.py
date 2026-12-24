@@ -1,4 +1,5 @@
 """Wandering at Openings (Pilot 7 A6): body horizons, landing checks, the rolled hint, and arrival text."""
+import re
 import json
 import sys
 from pathlib import Path
@@ -266,7 +267,8 @@ def test_resident_evening_prompt_is_the_one_the_opening_loads():
     _, characters, _ = _standin()
     text = (Path(__file__).resolve().parent.parent / "prompts" / "roles" / "resident-evening.md").read_text(encoding="utf-8")
     assert "wander past the edge of what you know" in text
-    assert text.strip() in _opening(characters, None).verbatim
+    shown = _opening(characters, None).verbatim
+    assert all(re.sub(r"\{\w+_fields\}", "", line) in shown for line in text.strip().splitlines())   # a sheet's own boxes stand between
 
 
 def test_where_unfamiliar_only_on_the_wander_arrival_round():

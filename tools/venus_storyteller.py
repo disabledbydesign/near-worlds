@@ -1438,11 +1438,11 @@ class Calls:
                                        worldbuilding=teller.worldbuilding, story_dir=teller.story, scene_places=material.get("places"))
         blocks = [{"id": b.block_id, "file": Path(b.source).name if b.kind == "file" else None, "text": b.text, "from": "prompts/"}
                   for b in prompt.blocks]
+        if kind == "arrange" and material.get("journal_ending") == "woven":   # the same role, with the journal inside the last scene
+            role = vctx.fill_placeholders((vctx.PROMPTS / "roles/storyteller-arrange-woven.md").read_text(encoding="utf-8").strip(), {"name": teller.name})
+            blocks = [{**b, "text": role} if b["file"] == "storyteller-arrange.md" else b for b in blocks]
         if self.prompts:
             blocks = _reworded(blocks, teller.name, self.prompts)
-        if kind == "arrange" and material.get("journal_ending") == "woven":
-            replacement = _labels(teller.name)("arrange_woven_role")
-            blocks = [{**b, "text": replacement, "from": "prompts/block-text.toml"} if b["file"] == "storyteller-arrange.md" else b for b in blocks]
         schema, first = call.shape(material), _messages(blocks, call.show(t, material))
         base = self.out / f"{len(self.log) + 1:02d}-{name}"
         entry = {"name": name, "kind": kind, "file": base.name, "replies": [], "issues": [], "first_issues": []}

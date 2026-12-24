@@ -623,4 +623,4 @@ def test_a_place_whose_relationships_are_not_named_is_left_as_it_is(tmp_path, mo
 def test_situated_mode_meets_nothing(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch, mode="situated_knowledge")
     assert not any(c.startswith("narrator.meet") for c in calls) and "places_not_met" not in episode
-    assert schemas["cat.round1"] == vn.round_schema(0, []) and "links" not in schemas["cat.journal"]["properties"]
+    assert set(vn.round_schema(0, [])["properties"]) <= set(schemas["cat.round1"]["properties"]) and "links" not in schemas["cat.journal"]["properties"]

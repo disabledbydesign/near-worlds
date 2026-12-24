@@ -67,6 +67,7 @@ from_below = "Felt from the water's surface far above: {edge}"
 refracted = "Refracted down through the water from above: {edge}"
 
 [places_for_resident]
+places_intro = "These are the places as you know or understand them; your impressions may change."
 # Natural-language layout + descriptions from seed section 5 (graph connections stay in places.toml for code).
 intro = "How the places sit in relation to one another: {layout}"
 place = "- **{place}:** {description}"
@@ -317,41 +318,48 @@ the_body_says_something_extra = "Along with the gesture, {speaker}'s body lets o
 sure_it_landed = "Show only {speaker}'s plain outward posture and movement in answer, calm and matter-of-fact."
 
 [narrator_cast]
+no_you = "- **How to write to {name}:** this body notices in parts, and nobody in it answers to `You`. In its `outcome`, its `holding_reaction` and the `frame` of any condition, name the part that was met and what the meeting did to it, the way one would describe weather crossing a field."
 look = "- **Looks like:** {look}"
 in_play = "- **What comes of it when they do this:** {text}"
 others_find = "- **What others find up close, which {name} has never worked out:** {text} {name} is told only what met their own body: something brushed a part of it, and then was gone."
+
+[part_memory]
+# What one part of a body met, kept as that part's own memory. It comes back when the same part is awake.
+met = "At {place}, {part} met this: {text}"
+took_it_for = "What it took this for: {text}"
+moved = "How it moved: {text}"
 
 [voice_card]
 # The card just above a reply (tools/venus_voice.py). `gathers` lines are for a body whose parts act for themselves and only
 # sometimes come together: they describe the body and address nobody.
 heading = "**Writing as {name} right now**"
-heading_gathers = "**{name} right now**"
+heading_gathers = "**How things stand with {name} right now**"
 and = " and "
 voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
 voice_gathers = "**Voice and cadence:** {voice}"
 mood_one = "**In your body right now:** {mood} Let it colour what catches your eye and what you want, alongside what is happening around you and who is here."
-mood_gathers = "**How the body and the water feel right now:** {mood}"
+mood_gathers = "**How the body feels right now:** {mood}"
 attitude = "**Something {name} might do:** {attitude} If the moment opens room for it, lean that way. If it pulls elsewhere, follow the moment."
 habit = "**A habit for this turn:** {habit}"
 habit_gathers = "**How the lines fall this time:** {habit}"
 plainly = "**Say it plainly this turn.** Name what is there and what happens in direct, concrete words, and let the small true details do the work."
 comparison = "**If a comparison sharpens something, draw it from {name}'s own life:** {sources}. One is enough."
-comparison_gathers = "**What the light and water bend toward:** {sources}. Carry one image through, changed by the time it comes back."
+comparison_gathers = "**What the light bends toward:** {sources}. Carry one image through, changed by the time it comes back."
 parts_busy = "**Busy on their own right now:** {parts}."
 part_returns = "**Something you had lost track of:** {part} has been at this the whole while: {was}"
 each_part = "- `awake_parts`: one entry for each part that is awake: {parts}. Each has `part`, its name exactly as written here, and then:"
-awake_one = "**Awake:** {parts}. The rest of the body hangs slack in the current. Each part notices, acts and learns on its own."
+awake_one = "**Awake:** {parts}. The rest of the body hangs slack. Each part notices, acts and learns on its own."
 awake_in_turn = "**Awake, one after another:** {parts}. Each part notices, acts and learns on its own, and answers only what reached it."
 awake_at_once = "**Awake, all at once:** {parts}. Each part notices, acts and learns on its own, and answers only what reached it."
 pulse_here = "**The pulse** begins at {first} and stays there."
-pulse_some = "**The pulse** begins at {first} and travels partway round, lifting some of the body with it. The rest hangs still in the current."
-pulse_no_self = "**The pulse** begins at {first} and goes all the way round, and the whole body opens and closes together: one shared motion of body, water and light, told through the moving parts."
+pulse_some = "**The pulse** begins at {first} and travels partway round, lifting some of the body with it. The rest hangs still."
+pulse_no_self = "**The pulse** begins at {first} and goes all the way round, and the whole body opens and closes together: one shared motion of the body and everything it touches, told through the moving parts."
 pulse_hint = "**The pulse** begins at {first} and gathers the whole body for one hovering instant, long enough for a faint flicker of something here that is being moved and is also the moving. Then it loosens."
-pulse_i = "**The pulse** begins at {first} and draws every edge into one brief, bright moment where a single `I` arrives. Then it loosens back into the water."
+pulse_i = "**The pulse** begins at {first} and draws every edge into one brief, bright moment where a single `I` arrives. Then every edge loosens again."
 
 [holding]
-# A failed holding roll, in a round or an exchange (Option 1B + S1). With no tells, code drops "; {mood_tells}".
-reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your current mood (**{mood}**; {mood_tells}) and nature lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
+# A failed holding roll, in a round or an exchange. The mood is on the card just below, so it is not named here.
+reaction = "**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.) Your body acts on impulse before you choose—play that involuntary movement in the direction your mood and nature already lean (whether pouncing, drifting closer, pulling back, turning away, freezing, or staying curled), and go on from there."
 # The `reaction` code writes for an exchange's failed holding roll (no narrator call writes one there).
 exchange_reaction = "A sudden, close movement from {speaker} hit your senses before you could steady yourself."
 
@@ -924,17 +932,6 @@ arrange_readers_met_same = "- **Readers have met this moment before (much the sa
 arrange_sheet = "For this creature's story: {instruction}"
 arrange_journal_woven = "Let the kept parts of the journal belong to the last scene of their evening."
 arrange_journal_alone = "Let the kept parts of the journal stand together as their own short closing section for their evening."
-arrange_woven_role = """
-We are making a story of this lakeside for human readers, built around {name}'s own saved words placed word for word. This step arranges the kept moments of one evening into scenes. The next writer will set your placed passages unchanged on the page and write only the connecting lines around them.
-
-Walk through the moments in order. Place a passage when it brings a fresh image, a change in action, place, company, mood or attention, or a detail that returns later. Leave out repetition when another passage already carries the beat. Keep every kept moment in a scene through at least one passage or Narrator line. Any passage marked must be placed stays on the page.
-
-The journal looks back in past tense. Let its kept passages belong to the last scene of their evening, alongside the live passages; their past tense may remain as it was written. Keep what adds an afterthought, what lingers, or a turn in hindsight. Do not rewrite the words.
-
-Leave an attempt that went another way out of placed_ids and fold in the Narrator's outcome instead. Narrator lines marked as placeable may be placed or folded in; fold-only lines may only be folded in. Use each ID at most once and keep placed IDs in their original order. A scene may hold several moments; use brief_bridge for a quiet stretch or crossing. Give a strong opening, returning detail, or closing beat room when the kept material carries it; do not invent one.
-
-Return JSON with a scenes list in chronological order. Each scene has tense (present or past), shape (full_scene or brief_bridge), placed_ids (ordered IDs of passages to place word for word), and fold_in_ids (Narrator IDs for the next writer). The scene's tense follows its live passages; the journal may look back in a different tense within that scene. Write in English. Return only valid JSON.
-"""
 arrange_wondered_line = "- `{id}` ({name} wonders): {text}"
 arrange_thought_line = "- `{id}` (a thought crossing {name}'s mind): {text}"
 arrange_own_box_line = "- `{id}` ({name}'s own {kind}): {text}"
@@ -992,7 +989,7 @@ scene_slot_material_heading = "What happened here, not yet on the page:"
 scene_slot_material_item = "- {text}"
 scene_slot_facts_heading = "The saved movements and positions around this gap are facts to help you find the way; do not copy them as passages:"
 scene_slot_activity = "- {who}: {text}"
-scene_slot_missed = "- {who} met only part of what {other} did here, and took it their own way. What {other} was really doing: {text}. Let a reader glimpse the difference without making {who} understand it."
+scene_slot_missed = "- {who} met only part of what {other} did here, and took it their own way. What {other} was really doing: {text} Let a reader glimpse the difference without making {who} understand it."
 scene_slot_movement = "- {who}: {from_place} → {to_place}; intended: {intent}"
 scene_slot_attempt = "- **What {name} reached for (background, only so you know what they hoped; it did not come out this way):** {text}"
 scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {name}'s own body):** {text}"
@@ -1038,3 +1035,131 @@ fit_lines_user_intro = "Check these placed Narrator lines for {name}'s story, me
 retry_fit_lines = "One of your mended lines could not be applied cleanly:\n{issues}\nInclude every line number from `## Placed Narrator lines for {name}'s story`, keep any line that needs no change as `needs_mending: \"no\"` with `mended: null`, and keep the body's own way of telling with no spoken words or dates. Return the full JSON again."
 retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with non-empty prose in the body's own way of telling, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
 retry_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with a brief paragraph in the body's own way of telling, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
+
+# For a body whose parts notice, move and learn for themselves (`where_the_i_lives = "gathers_and_scatters"`). These stand in for
+# the lines of the same name above, and address nobody: a line that said "you" would call up one speaker.
+[gathers.headings]   # by block, from context-map.toml
+resident_part = "## The body this conversation writes: {name}"
+seed_vibe_tone = "## The world around this body"
+character_world_knowledge = "## What is known about this world"
+character_self = "## What this body is"
+explain_character_sheets = "## How to read the stats"
+character_stats = "## The character sheet"
+resident_story_so_far = "## The story so far"
+turn_round_instructions = "## What this body makes of it, and what it does"
+turn_exchange_instructions = "## The answer"
+turn_journal_instructions = "## What the evening leaves"
+
+[gathers.story_start]
+resident = "This is the first episode recorded for this body. It shares its home with familiar companions, and its habits, pulls, and memories will grow from here."
+resident_solo = "This is the first episode recorded for this body. It moves through this world on its own, and its habits, pulls, and encounters will grow from here."
+resident_deep = "This is the first episode recorded for this body. It moves through the dark reaches on its own, and its habits, memories, and quiet exchanges with the sky and the deep will grow from here."
+
+[gathers.places_for_resident]
+places_intro = "The places this body has drifted through, as they have seemed to it; they may seem otherwise tonight."
+wandered_unmapped_note = "A corner drifted into past the known edges; still mostly texture and first impression."
+
+[gathers.world_knowledge]
+intro = "Impressions gathered from earlier nights—held lightly as passing experience rather than fixed laws, since every stretch of the world can behave differently tonight:"
+
+[gathers.personality]
+heading = "### Temperament, cadence, and shifting tendencies"
+intro = "Where this body's tendencies stand right now—fluid and open to surprise, shifting and deepening through whatever each night brings:"
+voice = "**Cadence and phrasing:** {voice}"
+emergent_heading = "**Shifts gathered across earlier nights (lived impressions that may return or bend away as tonight's mood and moment pull elsewhere):**"
+
+[gathers.body_vocab]
+physical_heading = "### Body, parts, and signals"
+physical_intro = "Lead with these real bodily parts, senses, and creature habits, answering the world through physical motion, light, colour, shape, or sound, with no spoken words:"
+form_heading = "### Form vocabulary"
+form_intro = "Shifting shape and echoing nearby outlines is how this body feels, answers, and learns about the world. Keep its shapes grounded in these idioms as new recurring forms grow:"
+
+[gathers.character_sheet]
+housemates_heading = "### Housemates"
+housemates_intro = "Companions who share the same home:"
+others_heading = "### Others known"
+regard = "  - *How this body meets them:* {text}"
+ways = "  - *Ways of meeting from earlier nights (past habits that may return or shift tonight):* {items}."
+nobody_known = "No one here is known yet."
+tonight_intro = "A **starting mood** is rolled each episode and carries its own lean, bodily tell, and light edge—stay inside it and let it colour how each part meets whatever arrives, shifting only when something genuinely moves the body. Any **condition** stays through the episode, shaping posture and movement as well as dice rolls where it plainly bears."
+mood = "- **Starting lean for this episode:** {frame}"
+condition = "- **Carried through this episode:** {frame}"
+condition_default_frame = "Carried through the episode."
+mood_tell = "  - *How it sits in this body:* {tell}"
+
+[gathers.evening]
+leavers_heading = "**Seen setting out just before this turn:**"
+no_leavers = "**Before this turn:** No one else has left yet."
+conditions = "**Carried into tonight:** {frames}"
+places = "**Known places:** {places}."
+places_glimpse_heading = "**A couple of familiar spots drifting close tonight:**"
+wandering_hint_heading = "**Catching faintly from somewhere past the known edges (drift toward it into unnamed ground if it pulls, or move toward a familiar place instead):**"
+
+[gathers.memories]
+intro = "Memories from earlier episodes surfacing right now:"
+kind_journal = "an earlier evening's record"
+kind_perceived = "what reached these senses"
+kind_continuing = "a continuing encounter"
+kind_place_version = "what a place became then"
+
+[gathers.round]
+where = "**Current place:** {place}."
+neighbours = "**Nearby places within reach:** {neighbours}."
+conditions = "**Carried right now:** {conditions}"
+last_action = "**What came of the last movement:** {outcome}"
+room_event = "**What just visibly happened nearby:** {event}"
+views_heading = "**Continuing encounters:**"
+caught_heading = "**What reaches the body's senses this round:**"
+caught_nothing = "**What reaches the body's senses this round:** Nothing out of the ordinary arrives right now."
+wander_arrival = "Following the drift past the edge ({direction}), the body has come out into an unnamed stretch altogether new—meeting it fresh through whatever light, current, air, sound, or touch reaches its edges first."
+where_unfamiliar = "an unnamed stretch past the known edges"
+where_wandered = "the unnamed stretch drifted into ({words})"
+on_the_way = "**Under way:** Passing through {place} on the way toward {destination} (with {next_step} next along the way). The body may continue toward {destination}, linger here with whatever met it, or turn aside another way."
+on_the_way_next = "**Under way:** Passing through {place} on the way toward {destination}, just one stretch farther ahead. The body may continue toward {destination}, linger here with whatever met it, or turn aside another way."
+
+[gathers.journey]
+journal_paused_on_the_way = "The body had been on its way toward **{destination}** when the night settled here at **{place}**."
+
+[gathers.from_elsewhere]
+wish = "**Elsewhere tonight:** A faint trace of {friend} lingers at the edge of awareness—a pull toward wherever they may be tonight."
+
+[gathers.taken_up]
+nothing_happened = "The reach went out, and the evening went on unchanged. The body rests right where it was."
+evening_after = "**After last night:** Last night left this body somewhere off familiar paths ({somewhere}); tonight the known world sits squarely around it again—let the evening's mood draw it wherever it leans."
+
+[gathers.exchange]
+where = "**Current place:** {place}."
+who = "**Presence turned this way:** {who}."
+focus = "**Shared point of attention:** {focus}."
+what = "**What reached this body's senses from them:** {what}"
+who_unknown = "**Something reached this body's edges.**"
+
+[gathers.holding]
+reaction = "**Something struck before the body could steady:** {reaction} (Touched: {touched}.) The body acts on impulse first—follow that involuntary motion the way its mood and nature already pull, and continue from there."
+exchange_reaction = "A sudden, close movement from {speaker} struck these senses before the body could steady."
+
+[gathers.journal]
+place = "This episode settles at **{place}**."
+place_default = "where this episode settled"
+conditions = "**Still carried as things quiet:** {frames}"
+last_action = "**How the final movement settled:** {outcome}"
+room_event = "**What visibly happened nearby as the episode settled:** {event}"
+views_heading = "**Continuing encounters:**"
+episode_notes_heading = "**Noticed moments and exchanges from this episode:**"
+
+[gathers.turn_recap]
+carrying = "**Carried right now:** {conditions}"
+checklist_heading = "**Before answering:**"
+journal_checklist = "- Write in {name}'s own cadence, grounded in its body, parts, and senses.\n- Keep strictly to what this body and its parts lived and sensed; others' inner thoughts stay their own.\n- Let the evening's shifts, moods, and small moments come through.\n- Return only valid JSON matching the fields below."
+
+[gathers.state_render]
+resident_where_heading = "### Earlier evenings"
+resident_pulls_heading = "### Unfinished pulls"
+resident_recent_heading = "### Recent closing records"
+resident_recent_item = "- **Episode {episode} (settling at {place}):**\n  {entry}\n  *What lingered:* {what_lingers}"
+resident_deep_reply_heading = "### Waiting in the deep"
+
+[gathers.place_meeting]
+resident_heading = "### How this place meets this body on arrival"
+resident_intro = "This is what the place becomes around {name} tonight. Answer in `what_this_place_is_to_me`, saying in {name}'s own senses what this place is; that answer may differ from what is below, and it is the one that stays."
+answer_field = "- `what_this_place_is_to_me`: in this body's own senses, what this place is right now."

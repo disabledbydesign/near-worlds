@@ -1883,13 +1883,16 @@ def run_episode(
                 "somewhere": st.get("somewhere"),
                 "place_version": just_met[res_id],
             }
+            card = new_card(res_id, round_num)
+            vvoice.reach_parts(dice, card, [n["number"] for n in round_notices[res_id]])
             mem_rnd = recall_for(
                 res_id, place,
                 others_here_ids,
                 [n["text"] for n in round_notices[res_id]]
                 + ([st["last_outcome"]] if st["last_outcome"] else [])
                 + place_events,
-                happening_tags=[n["happening_id"] for n in round_notices[res_id] if n["happening_id"] in carried_ids],
+                happening_tags=[*(n["happening_id"] for n in round_notices[res_id] if n["happening_id"] in carried_ids),
+                                *vvoice.part_tags(card)],   # what these same parts met before
             )
             established_by_resident[res_id] = {
                 "memories": [memory.record["text"] for memory in mem_rnd.memories],
@@ -1898,8 +1901,6 @@ def run_episode(
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
-            card = new_card(res_id, round_num)
-            vvoice.reach_parts(dice, card, [n["number"] for n in round_notices[res_id]])
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
@@ -1950,6 +1951,15 @@ def run_episode(
                     mem_parts.append(f"What I wondered: {wonder}")
                 if why:
                     mem_parts.append(f"How it felt: {why}")
+                part = vvoice.part_that_met(card, n["number"])
+                if part:   # one part's own memory: what it met, what it took that for, and how it moved
+                    of_part = {k: " ".join(b["text"] for b in reply.get("own_boxes") or [] if b.get("part") == part and b["kind"] == k)
+                               for k in ("reading", "action")}
+                    reading, why = of_part["reading"], of_part["action"]
+                    mem_parts = [vctx.block_text_line("part_memory.met", ctx_paths.get("prompts_dir"), part=part, text=n["text"].strip(),
+                                                      place=_subjective_place(characters[res_id], place, rd_data["somewhere"]))]
+                    mem_parts += [vctx.block_text_line(f"part_memory.{key}", ctx_paths.get("prompts_dir"), text=text)
+                                  for key, text in (("took_it_for", reading), ("moved", why)) if text]
                 slug = vctx.slug(n["happening"])
                 memory_key = (n["happening_id"]
                               if n["happening_id"] in carried_ids or slug in duplicate_slugs else slug)
@@ -1961,7 +1971,7 @@ def run_episode(
                     "visible_to": [res_id],
                     "places": [p for p in [tu.on_map(place)] if p],
                     "characters": sorted({res_id, *others_here_ids}),
-                    "tags": [f"caught:{n['caught']}", vctx.slug(n["happening"]), n["happening_id"]],
+                    "tags": [f"caught:{n['caught']}", vctx.slug(n["happening"]), n["happening_id"], *([vvoice.part_tag(part)] if part else [])],
                     "happening_id": n["happening_id"],
                     "caught": n["caught"],
                     "source": n["happening"],

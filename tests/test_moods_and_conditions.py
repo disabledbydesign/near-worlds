@@ -417,8 +417,8 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
     # 13.2: tonight_intro, mood_tell, the [holding] reaction. The `mood` label no longer names the mood, and `why`
     # became `what_i_wonder` and `my_reaction` (June, 2026-12-24).
-    assert all(line in block_text for line in b[1].splitlines() if not line.startswith("mood = "))
-    assert b[2] in block_text and labels["holding"]["reaction"] in b[2]
+    assert all(line in block_text for line in b[1].splitlines() if not line.startswith(("mood = ", "reaction = ")))
+    assert b[2] not in block_text and "{mood}" not in labels["holding"]["reaction"]   # the mood is on the card, unnamed
     round_lines = _lines("roles", "resident-round.md")
     assert "  " + b[4] not in round_lines
     # `meanwhile` is now a plain question: residents copied the list of ways a mood could go.
@@ -527,7 +527,9 @@ def _holding_prompt(chars, mood="curious") -> str:
     return next(l for l in prompt.splitlines() if "A splash." in l)
 
 
-def test_holding_line_with_and_without_tells_never_leaves_an_empty_slot():
+def test_holding_line_with_and_without_tells_never_leaves_an_empty_slot(monkeypatch):
+    assert "**curious**" not in _holding_prompt(_characters_with_tells({"curious": "FIXTURE_TELL"}))   # the card shows the mood; its name stays out
+    _with_label(monkeypatch, "holding", "reaction", "{reaction} {touched} (**{mood}**; {mood_tells})")   # a world may still ask for both
     with_tells = _holding_prompt(_characters_with_tells({"curious": "FIXTURE_TELL", "bored": ["T1", "T2"]}))
     assert "(**curious**; FIXTURE_TELL)" in with_tells
     joined = _holding_prompt(_characters_with_tells({"bored": ["T1", "T2"]}), mood="bored")

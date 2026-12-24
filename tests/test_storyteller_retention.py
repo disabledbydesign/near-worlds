@@ -137,9 +137,6 @@ def test_optional_arranging_settings_leave_no_extra_instruction():
 
 
 def test_seed_and_journal_choice_are_saved_and_repeated_on_retell(pond, monkeypatch):
-    # The local Jellyfish sheet currently uses a list unsupported by the merged sheet validator;
-    # this test concerns the Cat's storytelling roll, so isolate it from that unrelated error.
-    monkeypatch.setattr(vs.vctx.venus_sheets, "check", lambda *args: None)
     first, record = go(pond, Fake(), resident="cat", seed=42)
     saved = json.loads((first / "story.json").read_text())
     assert saved["seed"] == 42 and saved["journal_ending"] == record["journal_ending"] == "woven"
@@ -147,7 +144,7 @@ def test_seed_and_journal_choice_are_saved_and_repeated_on_retell(pond, monkeypa
     assert json.loads((second / "story.json").read_text())["journal_ending"] == redone["journal_ending"] == saved["journal_ending"]
     arrange_file = next(first.glob('*arrange*-material.json'))
     prompt = json.loads(arrange_file.read_text())["messages"][0]["content"]
-    assert "alongside the live passages" in prompt
+    assert "inside the last scene of the evening" in prompt and "What to return" in prompt
     assert "never mixed with present-tense passages" not in prompt
 
 

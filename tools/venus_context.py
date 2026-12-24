@@ -514,6 +514,11 @@ def _format_source_links(block: RenderedBlock, base_dir: Path | None) -> str:
 # wording can be edited there without touching code. Each generator also reports which seed lines
 # it used (meta["seed_lines"]) so the withheld audit can be computed rather than asserted.
 
+def _gathers(character: dict | None) -> bool:
+    """Whether this body notices in parts that only sometimes come together. Nothing addresses it as "you"."""
+    return ((character or {}).get("self") or {}).get("where_the_i_lives") == venus_sheets.GATHERS
+
+
 def _t(ctx: dict, key: str, **values: Any) -> str:
     """Fill one template from prompts/block-text.toml. Fails loudly on a missing or unfilled key."""
     section, name = key.split(".", 1)
@@ -534,14 +539,14 @@ def _t_dropping(ctx: dict, key: str, slot: str, **values: Any) -> str:
     "; " or ", " before it goes with it, and so does a label colon ("…:** {slot}" keeps the "**")."""
     section, name = key.split(".", 1)
     try:
-        template = ctx["block_text"][section][name]
+        template = (ctx.get("own_wording") or {}).get(section, {}).get(name) or ctx["block_text"][section][name]
     except KeyError as exc:
         raise KeyError(f"prompts/block-text.toml has no [{section}] {name}") from exc
     token = re.escape("{" + slot + "}")
     dropped = re.sub(r":(\**)[ \t]*" + token, r"\1", template)
     dropped = re.sub(r"[ \t]*[;,][ \t]*" + token, "", dropped)
     dropped = re.sub(r"[ \t]*" + token, "", dropped)
-    return _t({**ctx, "block_text": {**ctx["block_text"], section: {**ctx["block_text"][section], name: dropped}}},
+    return _t({**ctx, "own_wording": {}, "block_text": {**ctx["block_text"], section: {**ctx["block_text"][section], name: dropped}}},
               key, **values)
 
 
@@ -822,7 +827,7 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
             or any(x.get("description") for x in [*(e.get("knowledge") or []), *(e.get("spatial_relationships") or [])]))]
         if not known:
             return "", f"{resident_id}.toml [world.known_places]: nothing for this scene", {"places": []}
-    lines = ["These are the places as you know or understand them; your impressions may change."]
+    lines = [_t(ctx, "places_for_resident.places_intro")]
     for entry in known:
         lines.append(f"\n### {entry['place']}")
         if entry.get("source") == resident_map.WANDERED_SOURCE and not entry.get("knowledge"):
@@ -1061,6 +1066,8 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
     # label ({tell}; {tells} is accepted too).
     character = (ctx.get("characters") or {}).get(resident_id) or {}
     sheet_tells = mood_tells(character, mood) if isinstance(character.get("mood_tells"), dict) else []
+    if sheet_tells and ctx.get("own_wording"):   # the shared frame speaks to a "you", so this body's own tells stand in for it
+        mood_line, sheet_tells = _t(ctx, "character_sheet.mood", mood=mood, frame="; ".join(sheet_tells)), []
     tell_label = (ctx["block_text"].get("character_sheet") or {}).get("mood_tell", "")
     if sheet_tells and tell_label.strip():
         joined = "; ".join(sheet_tells)
@@ -2045,6 +2052,8 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
             # Brief 24 §3: this round's step, in the `[journey]` narrator wording code filled in.
             lines.append(f"  - {state['movement']}")
         lines += [f"  - {note}" for note in state.get("taken_up") or []]
+        if _gathers((ctx.get("characters") or {}).get(res_id)):
+            lines.append("  " + _t(ctx, "narrator_cast.no_you", name=display_name(ctx["cast"][res_id]["name"])))
         established = state.get("established") or {}
         for key in (("memories", "knowledge", "views") if ctx["perspective_mode"] == "multinatural" else ("memories", "knowledge")):
             items = [str(i).strip() for i in established.get(key) or [] if str(i).strip()]
@@ -2701,6 +2710,8 @@ def assemble_context(
             if perspective_mode == "multinatural" else ""
         ),
     }
+    gathers = bool(resident_id) and role in RESIDENT_ROLES and _gathers(characters.get(resident_id))
+    own_wording: dict = (block_text.get("gathers") or {}) if gathers else {}
     if resident_id:
         if resident_id not in cast:
             raise ValueError(f"Unknown resident {resident_id!r}; available in seed.md: {sorted(cast)}")
@@ -2711,7 +2722,7 @@ def assemble_context(
         fills["{Name}"] = full_name
         fills["{name}"] = display_name(full_name)
         fills["{name's}"] = display_name(full_name) + "'s"
-        fills["{place_answer_field}"] = (block_text["place_meeting"]["answer_field"] + "\n"
+        fills["{place_answer_field}"] = (_t({"block_text": block_text, "block_text_used": set(), "own_wording": own_wording}, "place_meeting.answer_field") + "\n"
                                          if (round_data or {}).get("place_version") else "")
 
         turn = {"opening": "arrival"}.get(turn := context_name.rpartition(".")[2], turn)
@@ -2719,8 +2730,6 @@ def assemble_context(
         for place in venus_sheets.PLACES:
             fills["{%s_fields}" % place] = venus_voice.ask_lines(
                 lambda key, **v: _t({"block_text": block_text, "block_text_used": set()}, f"voice_card.{key}", **v), own_boxes, place, card or {})
-    gathers = bool(resident_id) and role in RESIDENT_ROLES and (
-        (characters[resident_id].get("self") or {}).get("where_the_i_lives") == venus_sheets.GATHERS)
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
@@ -2768,7 +2777,7 @@ def assemble_context(
         "journal_data": journal_data or {},
         "card": card or {},
         # A body whose parts act for themselves is described, never addressed: [gathers.*] rewords the lines that say "you".
-        "own_wording": block_text.get("gathers") if gathers else None,
+        "own_wording": own_wording,
         "memory_result": memory_result,
         "active_residents": active_residents,
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},
@@ -2820,7 +2829,8 @@ def assemble_context(
             continue
 
         kind = bdef["kind"]
-        heading = fill_placeholders(bdef["heading"], fills) if bdef.get("heading") else None
+        heading = (own_wording.get("headings") or {}).get(block_id) or bdef.get("heading")
+        heading = fill_placeholders(heading, fills) if heading else None
         meta: dict[str, Any] = {}
         source_links: list[dict[str, str]] = []
 

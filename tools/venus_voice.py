@@ -79,6 +79,20 @@ def reach_parts(dice: Any, card: dict, numbers: list[int]) -> None:
         card["body"]["reached"] = {str(n): dice.rng.choice(card["body"]["awake"]) for n in numbers}
 
 
+def part_that_met(card: dict, number: int) -> str | None:
+    return ((card.get("body") or {}).get("reached") or {}).get(str(number))
+
+
+def part_tag(part: str) -> str:
+    """Marks a memory as one part's own, so that it surfaces when that part is awake again."""
+    return "part:" + re.sub(r"[^a-z0-9]+", "-", part.lower()).strip("-")
+
+
+def part_tags(card: dict) -> list[str]:
+    body = card.get("body") or {}
+    return [part_tag(p) for p in body["awake"]] if "spread" in body else []
+
+
 def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int) -> dict | None:
     """A part that was busy a round or two ago and is not awake now: what it was at comes back, unasked for."""
     awake = (card.get("body") or {}).get("awake") or []
@@ -88,6 +102,10 @@ def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int
     part = dice.rng.choice(sorted(waiting))
     doing.pop(part)
     return {"part": part, "was": waiting[part]["text"]}
+
+
+def _listed(t: Callable, names: list[str]) -> str:
+    return t("and").join(x for x in (", ".join(names[:-1]), names[-1]) if x)
 
 
 def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str) -> list[str]:
@@ -113,7 +131,7 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
 
 
 def _body_lines(t: Callable, body: dict) -> list[str]:
-    awake = t("and").join(body["awake"])
+    awake = _listed(t, body["awake"])
     if "spread" not in body:   # a centre with parts that act for themselves
         lines = [t("parts_busy", parts=awake)]
         if back := body.get("forgotten"):
@@ -178,7 +196,7 @@ def ask_lines(t: Callable, own: list[dict], place: str, card: dict) -> str:
     each = [q for q in mine if q.get("per") == "part"] if (card.get("body") or {}).get("awake") else []
     lines = []
     if each:
-        lines.append(t("each_part", parts=t("and").join(card["body"]["awake"])))
+        lines.append(t("each_part", parts=_listed(t, card["body"]["awake"])))
         lines += [f"  - `{q['key']}`: {q['ask']}" for q in each]
     lines += [f"- `{q['key']}`: {q['ask']}" for q in mine if q not in each]
     return "".join(line + "\n" for line in lines)

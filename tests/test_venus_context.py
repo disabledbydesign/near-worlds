@@ -462,10 +462,8 @@ def test_all_six_characters_follow_audience_and_relationship_contracts(tmp_path)
         assert "character_world_knowledge" in ids
         assert "character_personality" in ids
         assert "character_body_vocab" in ids
-        if res_id == "inkblob":
-            assert "Your form vocabulary" in vocab
-        else:
-            assert "Your body and signals" in vocab
+        gathers = (CHARACTERS[res_id].get("self") or {}).get("where_the_i_lives") == "gathers_and_scatters"
+        assert ("Your form vocabulary" if res_id == "inkblob" else "Body, parts, and signals" if gathers else "Your body and signals") in vocab
 
         if res_id in trio:
             assert "seedling" in wk.lower()
@@ -479,7 +477,7 @@ def test_all_six_characters_follow_audience_and_relationship_contracts(tmp_path)
         else:
             assert "seedling" not in wk.lower()
             assert "### Your housemates" not in others
-            assert "You do not know anyone here yet." in others
+            assert ("No one here is known yet." if gathers else "You do not know anyone here yet.") in others
             for other in (trio | strangers) - {res_id}:
                 assert CAST[other]["name"] not in sys_p.verbatim
             if res_id == "anglerfish":
@@ -487,7 +485,7 @@ def test_all_six_characters_follow_audience_and_relationship_contracts(tmp_path)
                 assert "dark reaches of the water" in story
             else:
                 assert "seed_sky_deep_conversation" not in ids
-                assert "move through this lakeside world on your own" in story
+                assert ("moves through this world on its own" if gathers else "move through this lakeside world on your own") in story
             # Non-house strangers never get The Study / Lakeside house overview
             assert "seed_lakeside_environment" not in ids
             if res_id == "jellyfish":

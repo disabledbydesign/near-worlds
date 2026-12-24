@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import config  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_narrator as vnarr  # noqa: E402
@@ -34,7 +35,7 @@ def test_holding_wrapper_is_1b():
     text = vctx.load_block_text()["holding"]
     # Option 1B + S1 (drafts section 12.1): the jolt, then the resident plays the impulse the mood leans toward.
     assert text["reaction"].startswith("**Something caught you before you could steady yourself:** {reaction} (This moment touched: {touched}.)")
-    assert "{mood}" in text["reaction"]
+    assert "{mood}" not in text["reaction"]   # the card just below shows the mood; its name is never given
     assert "{speaker}" in text["exchange_reaction"]
 
 
@@ -217,4 +218,5 @@ def test_episode_opening_recall_includes_the_rolled_mood(tmp_path, monkeypatch):
     for rid in ("cat", "octopus"):
         first = next(q for who, q, tags in log if who == rid)
         mood = ep["residents"][rid]["starting_mood"]
-        assert first == " ".join([mood, div["venus_message"].strip(), div["sky_and_weather"].strip()])
+        assert first == " ".join([mood, div["venus_message"].strip(), div["sky_and_weather"].strip(),
+                                   *((vctx.load_characters(config.story_paths()["worldbuilding"])[1][rid].get("recall") or {}).get("prefer") or [])])

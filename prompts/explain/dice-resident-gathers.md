@@ -1,0 +1,6 @@
+The narrator rolls every die behind the scenes using {name}'s stats, exceptions, and active conditions; replies here state only what reaches {name}'s parts and what the body sets out to do:
+
+- **Catching (perception):** Decides how much of a happening reaches {name}'s senses—all of it, a faint edge, or nothing (what goes uncaught stays unseen). How {name}'s parts read what arrived belongs wholly to {name}'s own senses.
+- **Holding (nerve):** Rolled automatically when something sharp or sudden strikes before the body can steady itself. On a fail, the body acts on impulse first—leaning the way its current mood and nature already pull—and the moment goes on from there.
+- **Attempting (nimbleness, wits, rapport, nerve):** Uncertain actions either work with something extra, work, work partway or at a price, or go another way than meant. Nothing in this world does real harm.
+- **Between residents:** Every communication is physical (posture, colour, shape, light, sound, movement), with no spoken words. Familiar companions read everyday gestures more easily, while unfamiliar creatures take time to read until their signals become familiar. Rapport shapes how clearly a gesture crosses, leaving how the other creature answers wholly to them.

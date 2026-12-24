@@ -137,7 +137,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             chosen = "The Study windowsill"
             return {"parsed": {"where_i_go": chosen, "my_opening": f"I settle quietly in {chosen}."}, "raw": {}, "seconds": 0.1}
         if ".round" in label:
-            min_n = schema["properties"]["notices"].get("minItems", 0)
+            min_n = schema["properties"].get("notices", {}).get("minItems", 0)
             notices = [{"notice": i + 1, "how_i_read_it": "Something faint stirred near the glass.", "why": "My ears pricked."} for i in range(min_n)]
             return {
                 "parsed": {
@@ -546,6 +546,9 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             # In-character perceived memories never leak "(edge)"/"(full)" and include reading + emotional reaction
             assert "(edge)" not in r["text"]
             assert "(full)" not in r["text"]
+            if r["perspective"] == "jellyfish":   # a part's own memory, marked so that it returns when that part is awake
+                assert " met this: " in r["text"] and "I noticed" not in r["text"] and any(t.startswith("part:") for t in r["tags"])
+                continue
             assert "How I made sense of it:" in r["text"]
             assert "How it felt:" in r["text"]
 
@@ -970,7 +973,7 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
             return {"parsed": {"where_i_go": where, "my_opening": "I settle in.", "parting_gesture": gestures.get(r)},
                     "raw": {}, "seconds": 0.1}
         if ".round" in label:
-            n = schema["properties"]["notices"].get("minItems", 0)
+            n = schema["properties"].get("notices", {}).get("minItems", 0)
             return {"parsed": {"notices": [{"notice": i + 1, "how_i_read_it": "Faint.", "why": "Ears."} for i in range(n)],
                                "what_i_do": "I sit.", "move_to": None, "meanwhile": "Sitting."}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.judge"):
