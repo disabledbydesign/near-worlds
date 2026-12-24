@@ -126,7 +126,7 @@ def test_opening_labels_follow_resident_and_phase(resident, phase):
     assert assembled.verbatim.index(line) < assembled.verbatim.index(venus)
     assert ("SKY_SENTINEL" in assembled.verbatim) is not deep
     if deep:
-        assert "Topside sky_and_weather withheld from deep-only Anglerfish" in assembled.render_annotated()
+        assert "Topside sky_and_weather withheld from a creature that knows only the deep" in assembled.render_annotated()
     if phase == "deep_night":
         assert memory.opening_query_texts(mood="calm", venus_message=None, sky_and_weather="sky", phase_text=phase_text) == [
             "sky", phase_text, "calm"]

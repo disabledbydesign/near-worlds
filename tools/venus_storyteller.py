@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
 import venus_context as vctx  # noqa: E402
@@ -1149,7 +1150,7 @@ def sky_lines(night: dict) -> tuple[str, str] | None:
     if not text:
         return None
     phase, _, rest = text.partition(" — ")   # both parts are our own wording, block-text.toml [episode_sky]
-    if night["resident"] != "anglerfish":
+    if not vcast.knows_only_the_deep(night["resident"]):
         rest += " " + vctx.load_block_text()["episode_sky"]["weather_" + night["sky"]["sky_weather"]]
     return phase, rest
 
@@ -2975,6 +2976,14 @@ def _world_of(story: Path) -> Path:
     return beside if beside.is_dir() else config.story_paths()["worldbuilding"]
 
 
+def _with_the_household(story: Path, settings: dict) -> dict:
+    """An empty `core_residents` means whoever lives in the house, by the sheets beside this story."""
+    if settings["core_residents"]:
+        return settings
+    sheets = {p.stem: tomllib.loads(p.read_text(encoding="utf-8")) for p in sorted((_world_of(story) / "characters").glob("*.toml")) if not p.name.startswith("_")}
+    return {**settings, "core_residents": [rid for rid, sheet in sheets.items() if vcast.nature_of(sheet)["lives_here"]]}
+
+
 def _whose_turn(story: Path, through: int, state: dict, settings: dict, resident: str | None) -> dict[str, Any] | None:
     nights = attendance(vchron.load_ledger(story))
     if resident is None:
@@ -3009,6 +3018,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     if any(out == Path(p).resolve() or Path(p).resolve() in out.parents for p in (story, runs) if p):
         raise ValueError("--out must be outside the story and runs folders")
     _check_prompts_folder(prompts)
+    settings = _with_the_household(story, settings)
     state = load_state(out, settings)
     if any(i["dry_run"] != dry_run for i in state["installments"]):
         raise ValueError(f"{out} holds {'real' if dry_run else 'dry-run'} installments; use another --out")

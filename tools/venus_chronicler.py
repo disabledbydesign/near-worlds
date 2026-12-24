@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
 import venus_dice as vdice
 import venus_carry as vcarry
@@ -88,8 +89,6 @@ from venus_world_entries import (active_world_entries, apply_code_fades, apply_w
 
 REPO = config.REPO
 EPISODE_OUTPUT = REPO / "private" / "night" / "episode"
-
-HOUSEMATE_SET = frozenset({"cat", "octopus", "inkblob"})
 
 
 def cross_episode_conditions() -> list[str]:
@@ -587,7 +586,7 @@ def resident_chronicler_schema(
             "world_knowledge": _numbered_edit_schema(),
             "relationship_updates": rel_prop,
             "known_places_add": places_add_prop,
-            "form_vocabulary": _numbered_edit_schema(disabled=(resident_id != "inkblob")),
+            "form_vocabulary": _numbered_edit_schema(disabled=not vcast.takes_shapes(resident_id)),
             "conditions_set": {
                 "type": "array",
                 **({} if growth_conditions else {"maxItems": 0}),
@@ -1224,7 +1223,7 @@ def build_world_chronicler_slice(
             "opening_place": info.get("opening_resolved_place") or op.get("where_i_go", "?"),
             "ending_place": info.get("ending_place", "?"),
         }
-        if r == "anglerfish" and (j.get("deep_signal") or "").strip():
+        if vcast.sends_signals(r) and (j.get("deep_signal") or "").strip():
             traj["deep_signal"] = str(j["deep_signal"]).strip()
         resident_trajectories.append(traj)
 
@@ -1832,7 +1831,7 @@ def validate_and_prepare_updates(
             label=f"{res_id}.world.knowledge",
             soft_adjustments=soft_adjustments,
         )
-        if res_id in HOUSEMATE_SET and not any("seedling" in k.lower() for k in next_knowledge):
+        if vcast.lives_here(res_id) and not any("seedling" in k.lower() for k in next_knowledge):
             seedling_bullet = next((k for k in prev_knowledge if "seedling" in k.lower()), None)
             if seedling_bullet:
                 next_knowledge.insert(min(1, len(next_knowledge)), seedling_bullet)
@@ -1843,11 +1842,11 @@ def validate_and_prepare_updates(
             )
         world_tbl["knowledge"] = next_knowledge
 
-        # Inkblob form_vocabulary growth (`append` + numbered `revise`)
+        # A shape-taker's form_vocabulary growth (`append` + numbered `revise`)
         fv_obj = rep.get("form_vocabulary") if isinstance(rep.get("form_vocabulary"), dict) else {}
         if fv_obj.get("append") or fv_obj.get("revise"):
-            if res_id != "inkblob":
-                soft_adjustments.append(f"{res_id}: ignored form_vocabulary edits (Inkblob only)")
+            if not vcast.takes_shapes(res_id):
+                soft_adjustments.append(f"{res_id}: ignored form_vocabulary edits (it takes no shapes)")
             else:
                 body_tbl = ch.setdefault("body", {})
                 prev_forms = list(body_tbl.get("form_vocabulary") or [])
@@ -1856,7 +1855,7 @@ def validate_and_prepare_updates(
                     append=fv_obj.get("append"),
                     revise=fv_obj.get("revise"),
                     clean_item=lambda s: re.sub(r"^category:\s*description:\s*", "", s.strip(), flags=re.I),
-                    label="inkblob.form_vocabulary",
+                    label=f"{res_id}.form_vocabulary",
                     soft_adjustments=soft_adjustments,
                 )
                 if next_forms != prev_forms:
@@ -1868,7 +1867,7 @@ def validate_and_prepare_updates(
                         if f_item not in prev_forms:
                             evolution_events.append({
                                 "episode": episode_num,
-                                "resident": "inkblob",
+                                "resident": res_id,
                                 "kind": "form_vocabulary_added",
                                 "form": f_item,
                             })
@@ -1928,7 +1927,7 @@ def validate_and_prepare_updates(
             regard_obj = ru.get("regard")
             regard_str = str((regard_obj.get("text") if isinstance(regard_obj, dict) else regard_obj) or prev_rel.get("regard") or "").strip()
             new_rel: dict[str, Any] = copy.deepcopy(prev_rel)
-            if res_id in HOUSEMATE_SET and who in HOUSEMATE_SET:
+            if vcast.lives_here(res_id) and vcast.lives_here(who):
                 new_rel["group"] = "housemate"
             new_rel["regard"] = regard_str
             new_rel["ways"] = ways_clean
@@ -2044,17 +2043,18 @@ def validate_and_prepare_updates(
         active_sig = (dsu.get("active_signal_for_diviner") or "").strip() or None
         pending_rep = (dsu.get("pending_reply_for_away_anglerfish") or "").strip() or None
 
-        # Safeguard: if Anglerfish played and emitted a journal deep_signal, make sure it isn't dropped
+        # Safeguard: a signal sent in a journal tonight is never dropped
         ang_journal_sig = None
-        if "anglerfish" in active_ids:
-            ang_j = (ep["residents"].get("anglerfish") or {}).get("journal") or {}
+        signaller = vcast.signaller(active_ids)
+        if signaller:
+            ang_j = (ep["residents"].get(signaller) or {}).get("journal") or {}
             ang_journal_sig = (ang_j.get("deep_signal") or "").strip() or None
         if ang_journal_sig and not active_sig:
             active_sig = ang_journal_sig
             soft_adjustments.append("world: preserved Anglerfish's journal deep_signal in active_signal_for_diviner")
 
-        if "anglerfish" in active_ids:
-            # Active Anglerfish receives deep happenings directly; clear any old pending_deep_reply
+        if signaller:
+            # Being here, it receives deep happenings directly; clear any old pending_deep_reply
             if pending_rep:
                 soft_adjustments.append(
                     "world: cleared pending_reply_for_away_anglerfish because Anglerfish was active this episode"
@@ -2111,17 +2111,18 @@ def validate_and_prepare_updates(
             story_arc=r_led.get("story_arc") or "",
             lingering_pulls=r_led.get("lingering_pulls") or [],
             recent_journals=r_led.get("recent_journals") or [],
-            pending_deep_reply=next_ledger.get("pending_deep_reply") if res_id == "anglerfish" else None,
+            pending_deep_reply=next_ledger.get("pending_deep_reply") if vcast.sends_signals(res_id) else None,
         )
 
-    if "anglerfish" in away_ids and next_ledger.get("pending_deep_reply"):
-        ang_led = next_ledger["residents"].setdefault("anglerfish", {
+    away_signaller = vcast.signaller(away_ids)
+    if away_signaller and next_ledger.get("pending_deep_reply"):
+        ang_led = next_ledger["residents"].setdefault(away_signaller, {
             "conditions": [],
             "lingering_pulls": [],
             "recent_journals": [],
         })
         ang_arc = ang_led.get("story_arc") or ang_led.get("where_things_stand") or block_text["story_start"]["resident_deep"]
-        new_resident_states["anglerfish"] = render_resident_state_md(
+        new_resident_states[away_signaller] = render_resident_state_md(
             block_text,
             story_arc=ang_arc,
             lingering_pulls=ang_led.get("lingering_pulls") or [],
@@ -2129,14 +2130,14 @@ def validate_and_prepare_updates(
             pending_deep_reply=next_ledger["pending_deep_reply"],
         )
         note = "queued pending_deep_reply while away"
-        if note not in resident_change_notes.setdefault("anglerfish", []):
-            resident_change_notes["anglerfish"].append(note)
+        if note not in resident_change_notes.setdefault(away_signaller, []):
+            resident_change_notes[away_signaller].append(note)
 
     # Resident Markdown comes from the archived pass. The Anglerfish note can contain
     # the current world's pending reply, so regenerate that projection from the combined state.
     if reused_residents is not None:
         new_resident_states.update({
-            rid: state for rid, state in reused_residents["resident_md"].items() if rid != "anglerfish"
+            rid: state for rid, state in reused_residents["resident_md"].items() if not vcast.sends_signals(rid)
         })
 
     # ---- 4. Serialize modified `<char>.toml` files & verify TOML round-trip ----
@@ -3103,7 +3104,7 @@ def run_chronicler(
 
     for res_id in resident_ids:
         r_slice = build_resident_chronicler_slice(ep, res_id, characters, cast, prior_ledger, valid_places=valid_places)
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             r_slice = vreach.withhold_topside(r_slice, topside_cues)
         old_scope = ((prior_ledger.get("continuity") or {}).get("residents") or {}).get(res_id) or {}
         remembered = {other for note in old_scope.get("developing_notes", []) if isinstance(note, dict)
@@ -3300,7 +3301,7 @@ def run_chronicler(
                                        "dropped": failure["dropped"], "errors": failure["errors"], "dossier": failure["dossier"]})
             world_reply = world_passes.empty_growth()
             # With Pass 2 dropped, an active Anglerfish's fresh journal signal still reaches the Diviner.
-            ang_signal = ((ep["residents"].get("anglerfish") or {}).get("journal") or {}).get("deep_signal") if "anglerfish" in active_ids else None
+            ang_signal = ((ep["residents"].get(vcast.signaller(active_ids)) or {}).get("journal") or {}).get("deep_signal")
             if isinstance(ang_signal, str) and ang_signal.strip():
                 world_reply["deep_signal_update"]["active_signal_for_diviner"] = ang_signal.strip()
             if verbose:
@@ -3379,7 +3380,7 @@ def run_chronicler(
     if reused_residents is None:
         gathered = vplaces.copy_to_maps(
             characters, place_details, place_lines, residents=active_ids,
-            for_resident=lambda rid, text: vreach.withhold_topside(text, topside_cues) if rid == "anglerfish" else text)
+            for_resident=lambda rid, text: vreach.withhold_topside(text, topside_cues) if vcast.knows_only_the_deep(rid) else text)
         for res_id in resident_ids:
             if gathered.get(res_id, {}).get("items"):
                 _resident_prompt(res_id)
@@ -3712,7 +3713,7 @@ def run_chronicler(
             world_diagnostics["happening_entry_links"] = _stage_carry_state(
                 ep, div, prior_ledger, prepared, places_data, chron_dir, entry_embedder)
     for res_id in list(prepared["resident_states_md"]):
-        if reused_residents is not None and res_id != "anglerfish":
+        if reused_residents is not None and not vcast.sends_signals(res_id):
             continue
         scope = continuity["residents"].get(res_id) or {"episodes": [], "arc": []}
         led = prepared["next_ledger"]["residents"].get(res_id) or {}
@@ -3720,7 +3721,7 @@ def run_chronicler(
         state = render_resident_state_md(
             block_text, story_arc="", lingering_pulls=led.get("lingering_pulls") or [],
             recent_journals=led.get("recent_journals") or led.get("recent_episodes") or [],
-            pending_deep_reply=prepared["next_ledger"].get("pending_deep_reply") if res_id == "anglerfish" else None,
+            pending_deep_reply=prepared["next_ledger"].get("pending_deep_reply") if vcast.sends_signals(res_id) else None,
         )
         prepared["resident_states_md"][res_id] = _render_history(scope, resident=True, include_recent=False) + "\n" + state
     escalate_after = continuity_settings["consolidation_after_observations"]

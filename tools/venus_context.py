@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
 import venus_dice as vdice
 import venus_memory as vm  # noqa: E402
@@ -209,6 +210,7 @@ def load_characters(worldbuilding: Path) -> tuple[dict, dict[str, dict]]:
     for res_id, character in characters.items():
         _check_mood_tells(res_id, character, shared.get("board"))
         venus_sheets.check(res_id, character)
+    vcast.learn(characters)
     return shared, characters
 
 
@@ -1143,7 +1145,7 @@ def _gen_resident_story_so_far(ctx: dict) -> tuple[str, str, dict]:
                 text = (text + "\n\n" + vcontinuity.render_recent_journals(ctx["block_text"], journals)).strip()
                 links.append(_link_spec("state/ledger.json (own journals)", ledger_file))
         return text, f"world/story/state/{ctx['resident_id']}.md + own journal window", {"links": links}
-    if ctx["resident_id"] == "anglerfish":
+    if vcast.knows_only_the_deep(ctx["resident_id"]):
         key = "story_start.resident_deep"
     else:
         rels = ctx["characters"][ctx["resident_id"]].get("relationships") or {}
@@ -1155,7 +1157,7 @@ def episode_phase_text(record: dict, resident_id: str | None = None, block_text:
     sky = vdice.episode_sky(record)
     if not sky:
         return ""
-    prefix = "phase_deep_" if resident_id == "anglerfish" else "phase_"
+    prefix = "phase_deep_" if vcast.knows_only_the_deep(resident_id) else "phase_"
     labels = (block_text if block_text is not None else load_block_text())["episode_sky"]
     return labels[prefix + sky["time_of_day"]]
 
@@ -1308,7 +1310,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     eligible = resident_map.names(ctx["characters"][ctx["resident_id"]])
     conditions = ctx.get("conditions") or []
 
-    deep = ctx["resident_id"] == "anglerfish"
+    deep = vcast.knows_only_the_deep(ctx["resident_id"])
     phase_text = episode_phase_text(divination, ctx["resident_id"], ctx["block_text"])
     lines = []
     venus_key = "evening.venus_deep" if deep else "evening.venus"
@@ -1325,7 +1327,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     if message or not phase_text or divination["time_of_day"] == "deep_night":
         lines.append(_t(ctx, venus_key, venus_message=message))
     if deep:
-        ctx["withheld"].append("Topside sky_and_weather withheld from deep-only Anglerfish")
+        ctx["withheld"].append("Topside sky_and_weather withheld from a creature that knows only the deep")
     else:
         lines.extend(["", _t(ctx, "evening.sky", sky_and_weather=(divination.get("sky_and_weather") or "").strip()), ""])
     # Each leaver is (who, place), (who, place, "place" | "direction") or (who, place, shown, gesture),
@@ -1379,7 +1381,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.extend(["", _t(ctx, "evening.wandering_hint_heading"), wandering_hint["line"]])
         source += " + places.toml (wandering_hints)"
 
-    if ctx["resident_id"] == "anglerfish":
+    if vcast.knows_only_the_deep(ctx["resident_id"]):
         ctx["withheld"].append(
             "Diviner hidden fields withheld: episode_weave, non-deep happenings, and for deep happenings: "
             "name, carries, woven_into_the_currents/soul/places_and_residents, what_begins, where, what_it_leaves_open"
@@ -1987,7 +1989,7 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
     for catch in catches:
         rid = catch["resident"]
         character = ctx["characters"][rid]
-        kind = "form_vocabulary" if rid == "inkblob" else "physical_vocabulary"
+        kind = "form_vocabulary" if vcast.nature_of(character)["takes_shapes"] else "physical_vocabulary"
         vocab, dropped = first_contact_body_lines(character, kind, sensing_only)
         if dropped:
             dropped_by_resident[rid] = dropped
@@ -2237,7 +2239,7 @@ def _gen_chronicler_resident_dossier(ctx: dict) -> tuple[str, str, dict]:
     lines.extend(_numbered_chronicler_items(ctx, emergent, 15, field="emergent_traits"))
     lines.append("")
 
-    if res_id == "inkblob":
+    if vcast.nature_of(ch)["takes_shapes"]:
         forms = (ch.get("body") or {}).get("form_vocabulary") or []
         lines.append("### Current numbered `form_vocabulary` (soft consolidation threshold: 25)")
         lines.extend(_numbered_chronicler_items(ctx, forms, 25, field="form_vocabulary"))
@@ -2659,9 +2661,7 @@ def compute_effective_audience(
         for tag, rule in (audiences or {}).items():
             if "home_place" in rule and rule["home_place"] in (home_places or []):
                 tags.add(tag)
-            if "resident" in rule and rule["resident"] == resident_id:
-                tags.add(tag)
-            if "residents" in rule and resident_id in rule["residents"]:
+            if "nature" in rule and resident_id and getattr(vcast, rule["nature"])(resident_id) is rule.get("is", True):
                 tags.add(tag)
     return tags
 
@@ -2771,7 +2771,7 @@ def assemble_context(
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
-    if resident_id == "anglerfish" and role in RESIDENT_ROLES:
+    if vcast.knows_only_the_deep(resident_id) and role in RESIDENT_ROLES:
         deep_place = cmap["blocks"].get("anglerfish_deep_sight", {}).get("place")
         for happening in (divination or {}).get("happenings") or []:
             protected.update(venus_reach.topside_sensing(
@@ -2846,7 +2846,7 @@ def assemble_context(
             withheld.append(f"Mode block {block_id!r} skipped (requires {ref['mode']!r})")
             continue
 
-        # Conditional inclusion (e.g. when = "study_resident" or "anglerfish")
+        # Conditional inclusion (e.g. when = "study_resident")
         when_tag = ref.get("when")
         if when_tag and when_tag not in audience:
             skipped_conditional.append({"id": block_id, "requires": when_tag})

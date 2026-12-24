@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
 import venus_activity as va  # noqa: E402
 import venus_context as vctx  # noqa: E402
@@ -167,7 +168,7 @@ def journal_schema(resident_id: str | None = None, link_choices: list[dict] = ()
         "what_lingers": {"type": "string"},
     }
     required = ["entry", "thoughts_on_others", "what_lingers"]
-    if resident_id == "anglerfish":
+    if vcast.sends_signals(resident_id):
         props["deep_signal"] = {"type": ["string", "null"]}
         required.append("deep_signal")
     schema = {
@@ -516,7 +517,7 @@ def cmd_inspect_resident(args) -> int:
 def cmd_inspect_all(args) -> int:
     wb = config.story_paths()["worldbuilding"]
     _, characters = vctx.load_characters(wb)
-    order = ["cat", "octopus", "inkblob", "axolotl", "anglerfish", "jellyfish"]
+    order = sorted(characters, key=lambda rid: (not vcast.lives_here(rid), rid))
     residents = [r for r in order if r in characters] + sorted(r for r in characters if r not in order)
 
     dice_seed = args.seed if args.seed is not None else vc.keep("dice_seed", lambda: random.randrange(10 ** 6))

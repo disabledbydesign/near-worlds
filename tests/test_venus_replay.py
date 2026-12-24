@@ -62,7 +62,7 @@ def openings_pilot(pilot, monkeypatch):
         previous = json.loads(ledger(n - 1))
         if n == 2:
             previous['residents'] = {
-                r: {'last_physical_place': 'The Study'} for r in replay.narrator.CORE_RESIDENTS
+                r: {'last_physical_place': 'The Study'} for r in ["cat", "octopus", "inkblob"]
             }
             previous['residents']['octopus']['conditions'] = [
                 {'name': 'absorbed', 'frame': 'Your arms keep to their slow work.', 'future_episodes': 1},

@@ -23,6 +23,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
+import venus_cast as vcast
 import config
 import venus_carry as vcarry
 import venus_context as vctx
@@ -707,7 +708,7 @@ class WorldPasses:
         if self.delivered_signal:
             self.signal_delivery_lines.append(self._fill("signal_delivered", signal=self.delivered_signal,
                                                          venus_message=message))
-            if not any(row["id"] == "anglerfish" for row in self.episode_slice.get("resident_trajectories") or []):
+            if not any(vcast.sends_signals(row["id"]) for row in self.episode_slice.get("resident_trajectories") or []):
                 self.signal_delivery_lines.append(self.labels["signal_delivered_anglerfish_away"])
         self.skipped_live_fades = []
         self.growth_partial: list[tuple[list[str], list[dict], list[dict]]] = []

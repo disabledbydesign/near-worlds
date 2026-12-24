@@ -11,16 +11,17 @@ schema_version = 1
 # AUDIENCES (extra visibility tags a resident earns)
 # ============================================================================
 # Every context gets "all_roles" and its role ("diviner", "resident", ...). A resident also gets
-# each tag below whose rule it meets: `residents` (listed residents) or `resident` (that resident).
+# each tag below whose rule it meets: `nature` is read from its sheet (tools/venus_cast.py), and `is` may turn it round.
 
 [audiences.study_resident]
-residents = ["cat", "octopus", "inkblob"]
+nature = "lives_here"
 
 [audiences.surface_world]
-residents = ["cat", "octopus", "inkblob", "axolotl", "jellyfish"]
+nature = "knows_only_the_deep"
+is = false
 
-[audiences.anglerfish]
-resident = "anglerfish"
+[audiences.deep_resident]
+nature = "knows_only_the_deep"
 
 # ============================================================================
 # BLOCKS (sources of truth + visibility rules)
@@ -195,7 +196,7 @@ description = "Potted seedling on The Study windowsill and how the Cat, Octopus,
 [blocks.seed_sky_deep_conversation]
 kind = "seed_section"
 source = "### Sky and Deep Conversation (Diviner and Deep)"
-visibility = ["diviner", "anglerfish", "narrator", "chronicler"]
+visibility = ["diviner", "deep_resident", "narrator", "chronicler"]
 description = "Sky <-> Deep conversation framing verbatim from seed.md §3 (restricted to diviner, Anglerfish, narrator, chronicler)"
 
 [blocks.seed_tone_guardrails]
@@ -225,7 +226,7 @@ description = "Natural-language spatial layout from places.toml + place descript
 kind = "generator"
 source = "places_for_anglerfish"
 heading = "### The Waters You Know"
-visibility = ["anglerfish"]
+visibility = ["deep_resident"]
 optional = true
 description = "Deep-only spatial horizon for the Anglerfish: The Deep plus a minimal alien view of The Water's Surface (no topside house, woods, porch, dock, or study)"
 
@@ -324,7 +325,7 @@ description = "Diviner's venus_message & sky_and_weather, prior leavers in this 
 kind = "generator"
 source = "anglerfish_deep_sight"
 heading = "## What reaches the deep"
-visibility = ["anglerfish"]
+visibility = ["deep_resident"]
 optional = true
 place = "The Deep"   # the place whose full sense the Anglerfish is shown
 description = "Anglerfish-only diviner cosmology strand and full sense of deep happenings"
@@ -396,7 +397,7 @@ description = "Private journal prompt and JSON schema instructions"
 kind = "file"
 source = "roles/anglerfish-journal-signal.md"
 heading = "### Sending a signal into the deep"
-visibility = ["anglerfish"]
+visibility = ["deep_resident"]
 description = "Optional Anglerfish-only deep_signal field: one unspoken light-question or pulse per episode that feeds back to the diviner in a later episode"
 
 # ---- Narrator blocks (single-source cast dossier, divination, and round/exchange steps) ----
@@ -676,9 +677,9 @@ blocks = [
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },
-  { id = "places_for_anglerfish", when = "anglerfish" },
+  { id = "places_for_anglerfish", when = "deep_resident" },
   { id = "character_world_knowledge" },
-  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "seed_sky_deep_conversation", when = "deep_resident" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
   { id = "character_personality" },
@@ -697,7 +698,7 @@ role = "resident"
 description = "Turn 1 user message: resident chooses where to go as the episode begins before knowing what is stirring"
 blocks = [
   { id = "evening_situation" },
-  { id = "anglerfish_deep_sight", when = "anglerfish" },
+  { id = "anglerfish_deep_sight", when = "deep_resident" },
   { id = "recalled_memories" },
   { id = "turn_recap" },
   { id = "turn_evening_instructions" },
@@ -730,7 +731,7 @@ blocks = [
   { id = "journal_situation" },
   { id = "turn_recap" },
   { id = "turn_journal_instructions" },
-  { id = "anglerfish_journal_signal", when = "anglerfish" },
+  { id = "anglerfish_journal_signal", when = "deep_resident" },
 ]
 
 # Narrator contexts (Piece 3 & Piece 4)
@@ -818,8 +819,8 @@ blocks = [
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },
-  { id = "places_for_anglerfish", when = "anglerfish" },
-  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "places_for_anglerfish", when = "deep_resident" },
+  { id = "seed_sky_deep_conversation", when = "deep_resident" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
   { id = "character_personality" },
@@ -1094,8 +1095,8 @@ blocks = [
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },
-  { id = "places_for_anglerfish", when = "anglerfish" },
-  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "places_for_anglerfish", when = "deep_resident" },
+  { id = "seed_sky_deep_conversation", when = "deep_resident" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
   { id = "character_personality" },
@@ -1113,8 +1114,8 @@ blocks = [
   { id = "seed_vibe_tone" },
   { id = "seed_lakeside_environment", when = "study_resident" },
   { id = "places_for_resident", when = "surface_world" },
-  { id = "places_for_anglerfish", when = "anglerfish" },
-  { id = "seed_sky_deep_conversation", when = "anglerfish" },
+  { id = "places_for_anglerfish", when = "deep_resident" },
+  { id = "seed_sky_deep_conversation", when = "deep_resident" },
   { id = "seed_tone_guardrails" },
   { id = "character_self" },
   { id = "character_personality" },

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
 import venus_carry as vcarry  # noqa: E402
@@ -61,8 +62,6 @@ import venus_taken_up as tu  # noqa: E402
 REPO = config.REPO
 OUTPUT = REPO / "private" / "night" / "episode"
 
-CORE_RESIDENTS = ["cat", "octopus", "inkblob"]
-SUPPORTING_RESIDENTS = ["axolotl", "anglerfish", "jellyfish"]
 STATS = ["perception", "nimbleness", "wits", "rapport", "nerve"]
 DIFFICULTIES = list(vdice.load_rules()["attempt"]["ladder"])
 
@@ -1238,8 +1237,8 @@ def run_episode(
         core_ids = [r for r in residents_override if r in characters]
         supporting_ids: list[str] = []
     else:
-        core_ids = [r for r in CORE_RESIDENTS if r in characters]
-        supporting_ids = [r for r in SUPPORTING_RESIDENTS if r in characters]
+        core_ids = [r for r in characters if vcast.lives_here(r)]
+        supporting_ids = [r for r in characters if not vcast.lives_here(r)]
 
     # Memory store + optional embedder
     stored_memories = vm.load_memory_store(story_dir)
@@ -1267,7 +1266,7 @@ def run_episode(
         turn = {"turn_id": turn_id, "kind": kind}
         if system_input is not None:
             turn["system_input"] = system_input
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             memories = vreach.withhold_topside(memories, topside_cues)
         turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
         if card:
@@ -1311,7 +1310,7 @@ def run_episode(
         if not _usable_text(quick, "my_body_did"):
             messages.pop()
             return None
-        quick = vreach.withhold_topside(quick, topside_cues) if res_id == "anglerfish" else quick
+        quick = vreach.withhold_topside(quick, topside_cues) if vcast.knows_only_the_deep(res_id) else quick
         messages.append({"role": "assistant", "content": json.dumps(quick, ensure_ascii=False)})
         return quick["my_body_did"].strip()
 
@@ -1322,7 +1321,7 @@ def run_episode(
 
     def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
-        own = vreach.withhold_topside(sent, topside_cues) if res_id == "anglerfish" else sent
+        own = vreach.withhold_topside(sent, topside_cues) if vcast.knows_only_the_deep(res_id) else sent
         return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
@@ -1348,7 +1347,7 @@ def run_episode(
             record = memory.record
             if res_id not in (record.get("visible_to") or []):
                 raise RuntimeError(f"Memory recall returned a record not visible to {res_id}")
-        if res_id == "anglerfish" and topside_cues:
+        if vcast.knows_only_the_deep(res_id) and topside_cues:
             result = replace(result, memories=[replace(memory, record={
                 **memory.record, "text": vreach.withhold_topside(memory.record["text"], topside_cues),
             }) for memory in result.memories])
@@ -1420,7 +1419,7 @@ def run_episode(
         except vrel.CallFailed as exc:
             meetings_missed.append({**missed, "reason": str(exc)})
             return None
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             version = resident_map.entry_at(characters[res_id], place)[resident_map.VERSION_KEY] = vreach.withhold_topside(version, topside_cues)
         st.setdefault("place_versions", []).append({"place": place, "why": why, "version": version})
         if verbose:
@@ -1451,7 +1450,7 @@ def run_episode(
         if record["kind"] == elsewhere.WISH:
             text = resident_state[record["who"]]["name"]
             text = "the " + text[4:] if text.startswith("The ") else text  # it stands mid-sentence
-        return {"kind": record["kind"], "text": vreach.withhold_topside(text, topside_cues) if res_id == "anglerfish" else text}
+        return {"kind": record["kind"], "text": vreach.withhold_topside(text, topside_cues) if vcast.knows_only_the_deep(res_id) else text}
 
     taken_up: list[dict[str, Any]] = []
 
@@ -1474,7 +1473,7 @@ def run_episode(
             caller, label=f"narrator.taken_up.{stage}.{res_id}", words=vctx.load_block_text()["taken_up"], resident_id=res_id,
             resident_name=st["name"], character=character, places=places_toml, current_place=here, somewhere=st.get("somewhere"),
             what_they_sent=sent, earlier_readings=list(earlier), candidates=near, others=others_for(res_id), round_num=round_num)
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             t.update(vreach.withhold_topside({k: t[k] for k in ("what_comes_of_it", "somewhere")}, topside_cues))
         taken_up.append(t)
         if t["place"] not in (here, landed):
@@ -1723,7 +1722,7 @@ def run_episode(
         res = caller(f"{res_id}.opening", msgs, vvoice.with_boxes(vn.evening_schema(eligible), own, card, action="my_opening"))
         res = {**res, "as_sent": res["parsed"], "parsed": vvoice.settle(res["parsed"], own, card)}
         reply = res["parsed"]
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             reply = vreach.withhold_topside(reply, topside_cues)
         t = None
         if not _usable_text(reply, "where_i_go"):
@@ -1921,7 +1920,7 @@ def run_episode(
                         details.append({"happening": h_name, "happening_id": h["id"], "from": adj, "from_neighbour": True, "outcome": r.outcome, "total": r.total, "natural": r.natural})
                         if r.outcome != "nothing":
                             notices.append({"number": len(notices) + 1, "happening": h_name, "happening_id": h["id"], "caught": "edge", "text": entry["edge"], "place": adj})
-            if res_id == "anglerfish":
+            if vcast.knows_only_the_deep(res_id):
                 for notice in notices:
                     notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
             round_notices[res_id] = notices
@@ -1945,7 +1944,7 @@ def run_episode(
                 for notice in notices:
                     notice["source_text"] = notice["text"]
                     notice["text"] = resting.line(translations.get((rid, notice["happening"]), notice["source_text"]))
-                    if rid == "anglerfish":
+                    if vcast.knows_only_the_deep(rid):
                         notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
                     # Its own truest glimpse of the thing, never an old one handed back, so the same words can't come round for good.
                     resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
@@ -2038,7 +2037,7 @@ def run_episode(
                 kept = reply if isinstance(reply, dict) else {}
                 reply = {"notices": kept.get("notices") if isinstance(kept.get("notices"), list) else [], "what_i_do": "",
                          "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else ""}
-            if res_id == "anglerfish":
+            if vcast.knows_only_the_deep(res_id):
                 reply = vreach.withhold_topside(reply, topside_cues)
                 said = vreach.withhold_topside(said, topside_cues) if isinstance(said, str) else said
             if isinstance(said, str) and said.strip():
@@ -2312,7 +2311,7 @@ def run_episode(
                     exchange_mediation_schema(vmis.ANSWERED_FIRST.get(how), brushed),
                 )
                 med = resting.fields(med_res["parsed"], "what_they_did")
-                if listener == "anglerfish":
+                if vcast.knows_only_the_deep(listener):
                     med = vreach.withhold_topside(med, topside_cues)
 
                 mechanic = misread["mechanic"] if misread and beat_idx == rolled_beat else None
@@ -2336,7 +2335,7 @@ def run_episode(
                         "listener_reply": {"how_i_read_it": "", "what_i_do": "", "pulling_away": False}})
                     for obs in also_present_ids:
                         seen = {"other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {what_happened}"}
-                        beats_by_resident[obs].append(vreach.withhold_topside(seen, topside_cues) if obs == "anglerfish" else seen)
+                        beats_by_resident[obs].append(vreach.withhold_topside(seen, topside_cues) if vcast.knows_only_the_deep(obs) else seen)
                     break
 
                 # Optional Holding check on listener if gesture was startling. A speaker's natural 1
@@ -2403,7 +2402,7 @@ def run_episode(
                 if body_did:   # its own words, for its story
                     l_reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": body_did, "place": "before_notices", "on_page": True},
                                             *(l_reply.get("own_boxes") or [])]
-                if listener == "anglerfish":
+                if vcast.knows_only_the_deep(listener):
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply))
@@ -2419,7 +2418,7 @@ def run_episode(
                         "other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {what_happened}",
                     }
                     beats_by_resident[obs].append(vreach.withhold_topside(observed, topside_cues)
-                                                  if obs == "anglerfish" else observed)
+                                                  if vcast.knows_only_the_deep(obs) else observed)
                 ex_transcript_beats.append({
                     "beat": beat_idx,
                     "speaker": speaker,
@@ -2542,7 +2541,7 @@ def run_episode(
         for key in ("resident_happening_views", "outcomes"):
             if key in resolved:
                 resolved[key] = [vreach.withhold_topside(item, topside_cues)
-                                 if isinstance(item, dict) and item.get("resident") == "anglerfish"
+                                 if isinstance(item, dict) and vcast.knows_only_the_deep(item.get("resident"))
                                  else item for item in resolved[key] or []]
         if "room_events" in resolved:
             resolved["room_events"] = [vreach.withhold_topside(item, topside_cues) if item.get("place") == deep_place
@@ -2607,7 +2606,7 @@ def run_episode(
             entry = {"resident": r_id, "place": here, "step_target": target,
                      "retry_new_place": (retried or {}).get("new_place"), "retry_reply": retry_call.get("parsed")}
             if retried and retried.get("new_place") == target and isinstance(retried.get("outcome"), str):
-                if r_id == "anglerfish":
+                if vcast.knows_only_the_deep(r_id):
                     retried = vreach.withhold_topside(retried, topside_cues)
                 resolved["outcomes"][out_idx] = copy.deepcopy(retried)
                 entry["moved"] = True
@@ -2844,7 +2843,7 @@ def run_episode(
         j_res = caller(f"{res_id}.journal", st["messages"], vn.journal_schema(res_id, link_choices))
         j_reply = dict(j_res["parsed"])
         links = vlinks.picked(j_reply.pop(vlinks.FIELD, None), link_choices)
-        if res_id == "anglerfish":
+        if vcast.knows_only_the_deep(res_id):
             j_reply = vreach.withhold_topside(j_reply, topside_cues)
         record_resident_turn(res_id, "journal", "journal", jrn_p.verbatim.strip(), j_reply, card=card)
         st["messages"].append({"role": "assistant", "content": json.dumps(j_reply, ensure_ascii=False, indent=1)})

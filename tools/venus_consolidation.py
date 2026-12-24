@@ -6,7 +6,7 @@ active observations (default 3; the cap monitor's warning, ``tools/venus_cap_mon
 code runs one separate call whose only job is to fold that group's overlapping entries.
 
 A *group* is one field on one resident's sheet: ``world.knowledge``, ``emergent_traits``,
-one relationship's ``ways``, the Inkblob's ``form_vocabulary``, or one place's
+one relationship's ``ways``, a shape-taker's ``form_vocabulary``, or one place's
 ``knowledge``. An *active observation* is an episode the resident played (the cap monitor
 samples a resident's lists only then). Forms and place knowledge require their own
 prompt rules before the call can run. The world group (lasting changes anchored to
@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+import venus_cast as vcast
 import venus_chronicler_drafts as vdrafts
 import config
 import venus_context as vctx
@@ -92,7 +93,7 @@ def resident_groups(resident: str, character: dict) -> list[Group]:
     for who in sorted((character.get("relationships") or {})):
         groups.append(Group("resident", resident, "ways", f"resident.{resident}.relationships.{who}.ways",
                             f"relationship_updates.{who}.ways", f"The numbered `ways` list for {who}", who))
-    if resident == "inkblob":
+    if vcast.nature_of(character)["takes_shapes"]:
         groups.append(Group("resident", resident, "form_vocabulary", f"resident.{resident}.body.form_vocabulary",
                             "form_vocabulary", "The numbered `form_vocabulary` list"))
     for place in (character.get("world") or {}).get("known_places") or []:

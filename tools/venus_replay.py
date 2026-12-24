@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import config
+import venus_cast as vcast
 import venus_chronicler as chronicler
 import venus_carry as carry
 import venus_context as vctx
@@ -885,7 +886,7 @@ def loop(pilot_dir, out_dir, episodes, *, currents_replay, dry_run=False, signal
             raise ValueError('--signal-after must name one of the selected episodes')
         signal_run = runs[episodes.index(signal_after)]
         saved = _read_json(signal_run / 'episode/episode.json')
-        signal = ((((saved.get('residents') or {}).get('anglerfish') or {}).get('journal') or {})
+        signal = ((((saved.get('residents') or {}).get(vcast.signaller(saved.get('residents') or {})) or {}).get('journal') or {})
                   .get('deep_signal') or '').strip()
         if not signal:
             raise ValueError(f'The pilot Anglerfish journal has no signal in episode {signal_after}')

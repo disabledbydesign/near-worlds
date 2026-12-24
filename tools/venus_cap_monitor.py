@@ -12,6 +12,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import venus_cast as vcast
+
 
 def _items(value: Any) -> list:
     return value if isinstance(value, list) else []
@@ -74,7 +76,7 @@ def track_caps(
             key = place["id"]
             samples.append((f"resident.{rid}.known_places.{key}.knowledge", len(_items(place.get("knowledge"))), place_knowledge_cap))
             samples.append((f"resident.{rid}.known_places.{key}.spatial_relationships", len(_items(place.get("spatial_relationships"))), 12))
-        if rid == "inkblob":
+        if vcast.nature_of(ch)["takes_shapes"]:
             samples.append((f"resident.{rid}.body.form_vocabulary", len(_items(_dict(ch.get("body")).get("form_vocabulary"))), 25))
         for other, relationship in sorted(_dict(ch.get("relationships")).items()):
             samples.append((f"resident.{rid}.relationships.{other}.ways", len(_items(_dict(relationship).get("ways"))), 15))

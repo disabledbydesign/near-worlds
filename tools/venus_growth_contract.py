@@ -5,6 +5,7 @@ import copy
 import re
 from typing import Any
 
+import venus_cast as vcast
 import venus_numbered_targets as vtargets
 from venus_reply_parts import PartError, tag as _tag
 
@@ -91,7 +92,7 @@ def validate_experiences(item: Any, allowed: set[str], label: str, *, lookup: bo
 
 def seedling_errors(resident: str, existing: list, *, revise: Any = None, remove: Any = None) -> list[str]:
     """A housemate's foundational seedling line in `world.knowledge` may be revised but not removed or revised away."""
-    if resident not in {"cat", "octopus", "inkblob"}:
+    if not vcast.lives_here(resident):
         return []
     errors: list[str] = []
     for item in remove or []:
@@ -225,8 +226,8 @@ def validate_growth(obj: dict, allowed: set[str], character: dict, resident: str
                 text = re.sub(r"^category:\s*description:\s*", "", item["text"].strip(), flags=re.I)
                 if not text.strip():
                     errors.append("form_vocabulary text must remain nonempty after normalization")
-    if resident != "inkblob" and isinstance(fv, dict) and (fv.get("append") or fv.get("revise")):
-        errors.append("form_vocabulary is only available to inkblob")
+    if not vcast.takes_shapes(resident) and isinstance(fv, dict) and (fv.get("append") or fv.get("revise")):
+        errors.append("form_vocabulary is only for a creature that takes shapes")
     _tag(errors, start, ("form_vocabulary",))
     rels = obj.get("relationship_updates")
     if not isinstance(rels, list):
@@ -384,13 +385,13 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
     personality["emergent_traits"] = edit_list(personality.get("emergent_traits") or [], with_promotions("emergent_traits"))
     world = result.setdefault("world", {})
     world["knowledge"] = edit_list(world.get("knowledge") or [], with_promotions("world_knowledge"))
-    if resident in {"cat", "octopus", "inkblob"} and not any("seedling" in item.lower() for item in world["knowledge"]):
+    if vcast.lives_here(resident) and not any("seedling" in item.lower() for item in world["knowledge"]):
         anchor = next((item for item in (character.get("world") or {}).get("knowledge") or [] if "seedling" in item.lower()), None)
         if anchor:
             world["knowledge"].insert(min(1, len(world["knowledge"])), anchor)
     world["known_places"], map_history = resident_map.apply_edits(resident_map.entries(character, resident), draft["known_places"], resident=resident, episode=episode, allowed=allowed, known_residents=targets)
     map_history.extend(resident_map.dedupe_spatial_relationships(world["known_places"]))
-    if resident == "inkblob":
+    if vcast.takes_shapes(resident):
         body = result.setdefault("body", {})
         body["form_vocabulary"] = edit_list(body.get("form_vocabulary") or [], draft["form_vocabulary"],
                                             clean=lambda text: re.sub(r"^category:\s*description:\s*", "", text.strip(), flags=re.I))
@@ -401,7 +402,7 @@ def preview(character: dict, notes: list[dict], draft: dict, *, resident: str, e
             continue
         old = relationships.get(who) or {}
         current = copy.deepcopy(old)
-        if resident in {"cat", "octopus", "inkblob"} and who in {"cat", "octopus", "inkblob"}:
+        if vcast.lives_here(resident) and vcast.lives_here(who):
             current["group"] = "housemate"
         if rel["regard"] is not None:
             current["regard"] = rel["regard"]["text"].strip()

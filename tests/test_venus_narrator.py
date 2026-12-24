@@ -920,7 +920,7 @@ def _known_origin_ledger():
     """Every core housemate starts beside The Study, so each one's move into it is a real departure."""
     places, _ = _departure_world()
     ledger = vnarr.vchron.default_ledger()
-    ledger["residents"] = {r: {"last_physical_place": places["The Study"]["neighbours"][0]} for r in vnarr.CORE_RESIDENTS}
+    ledger["residents"] = {r: {"last_physical_place": places["The Study"]["neighbours"][0]} for r in ["cat", "octopus", "inkblob"]}
     return ledger
 
 
@@ -1005,7 +1005,7 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
 
 def test_all_housemates_stay_and_drawn_in_friend_hears_no_departures(tmp_path, monkeypatch):
     ledger = vnarr.vchron.default_ledger()
-    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in vnarr.CORE_RESIDENTS}
+    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in ["cat", "octopus", "inkblob"]}
     original_load = vctx.load_characters
 
     def load_characters(worldbuilding):
@@ -1022,7 +1022,7 @@ def test_all_housemates_stay_and_drawn_in_friend_hears_no_departures(tmp_path, m
     monkeypatch.setattr(vctx, "load_characters", load_characters)
     monkeypatch.setattr(vnarr, "roll_supporting_cast", supporting_cast)
     monkeypatch.setattr(vnarr, "_engrossed", lambda *args: True)
-    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in vnarr.CORE_RESIDENTS}
+    gestures = {r: f"RAW_GESTURE_{r.upper()}" for r in ["cat", "octopus", "inkblob"]}
     ep, calls, prompts, out = _run_parting_episode(
         tmp_path, monkeypatch, ledger=ledger, gestures=gestures, supporting=True,
         parting_reply=lambda *args: pytest.fail("A stayer's gesture reached the caller"),
@@ -1050,10 +1050,10 @@ def test_all_housemates_stay_and_drawn_in_friend_hears_no_departures(tmp_path, m
 
 def test_a_real_unseen_departure_hides_the_no_leavers_line(tmp_path, monkeypatch):
     ledger = vnarr.vchron.default_ledger()
-    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in vnarr.CORE_RESIDENTS}
+    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in ["cat", "octopus", "inkblob"]}
     places, characters = _departure_world()
     destination = places["The Study"]["neighbours"][0]
-    first = vnarr.vdice.Dice(seed=7, characters=characters).evening_order(vnarr.CORE_RESIDENTS)[0]
+    first = vnarr.vdice.Dice(seed=7, characters=characters).evening_order(["cat", "octopus", "inkblob"])[0]
     monkeypatch.setattr(vnarr, "_engrossed", lambda *args: True)
     monkeypatch.setattr(vnarr.vdice.Dice, "d20", lambda self: 1)
     ep, _, prompts, out = _run_parting_episode(
@@ -1342,7 +1342,7 @@ def test_wander_arrival_wording_reaches_only_the_resident_who_wandered_somewhere
     landing = next(n for n in places[start]["neighbours"] if n not in known and n in places
                    and vnarr.navigation.wandering.place_zone(places, n) in zones)
     ledger = vnarr.vchron.default_ledger()
-    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in vnarr.CORE_RESIDENTS}
+    ledger["residents"] = {r: {"last_physical_place": "The Study"} for r in ["cat", "octopus", "inkblob"]}
     ledger["residents"]["cat"] = {"last_physical_place": start}
     ep, calls, prompts, _ = _run_parting_episode(
         tmp_path, monkeypatch, ledger=ledger, gestures={}, destinations={"cat": landing},

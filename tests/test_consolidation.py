@@ -114,7 +114,8 @@ def test_threshold_and_groups_come_from_config_and_sheet():
     character["relationships"] = {"octopus": {"ways": ["a"]}}
     assert [g.scope for g in vconsol.resident_groups("cat", character)] == [
         "resident.cat.world.knowledge", SCOPE, "resident.cat.relationships.octopus.ways"]
-    assert {group.kind for group in vconsol.resident_groups("inkblob", character)} == {
+    character["body"] = {**character.get("body", {}), "form_vocabulary": ["a puddle"]}   # whoever keeps forms, whatever it is called
+    assert {group.kind for group in vconsol.resident_groups("cat", character)} == {
         "world_knowledge", "emergent_traits", "ways", "form_vocabulary"}
 
 

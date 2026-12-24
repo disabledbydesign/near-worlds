@@ -616,7 +616,7 @@ def test_the_settings_in_config_toml_are_valid():
     assert set(SETTINGS) <= set(config.storyteller_settings())
 
 
-@pytest.mark.parametrize("key, value", [("start_at_episode", 0), ("min_untold", True), ("core_residents", []), ("core_residents", ["cat", "cat"]),
+@pytest.mark.parametrize("key, value", [("start_at_episode", 0), ("min_untold", True), ("core_residents", ["cat", "cat"]),
                                         ("coda_residents", "anglerfish"), ("coda_uses_up_night", 1), ("max_lookup_rounds", -1),
                                         ("max_quote_edit_ratio", 1.5)])
 def test_wrong_settings_are_refused(monkeypatch, key, value):

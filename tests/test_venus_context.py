@@ -249,7 +249,7 @@ def test_no_resident_prompt_leaks_meta_or_others_private_text(resident_id):
             assert not re.search(pattern, text, re.I), f"Machinery term {pattern!r} in {where}"
         for line in META_LINES:
             assert line not in text, f"Seed meta text in {where}: {line[:60]!r}"
-        if "anglerfish" not in prompt.effective_audience:
+        if "deep_resident" not in prompt.effective_audience:
             for line in SKY_DEEP_LINES:
                 assert line not in text, f"Sky & Deep text in {where}: {line[:60]!r}"
         for line in others_private:

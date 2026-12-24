@@ -236,8 +236,8 @@ def world_entries_settings() -> dict:
 
 def storyteller_settings() -> dict:
     """Merged [storyteller] config: who tells the story, when, and the limits of its passes."""
-    settings = {"start_at_episode": 3, "min_untold": 2, "core_residents": ["cat", "octopus", "inkblob"],
-                "coda_enabled": True, "coda_residents": ["anglerfish"], "coda_uses_up_night": True,
+    settings = {"start_at_episode": 3, "min_untold": 2, "core_residents": [],
+                "coda_enabled": True, "coda_residents": [], "coda_uses_up_night": True,
                 "polish_pass": True, "echo_pass": True, "paragraph_pass": True, "recent_ledger_installments": 4, "max_lookup_rounds": 2,
                 "max_quote_edit_ratio": 0.20, **_merged_section("storyteller")}
     for key in ("coda_enabled", "coda_uses_up_night", "polish_pass", "echo_pass", "paragraph_pass"):
@@ -250,8 +250,6 @@ def storyteller_settings() -> dict:
         names = settings[key]
         if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names) or len(set(names)) != len(names):
             raise ValueError(f"[storyteller].{key} must list resident ids, each once")
-    if not settings["core_residents"]:
-        raise ValueError("[storyteller].core_residents must name at least one resident")
     ratio = settings["max_quote_edit_ratio"]
     if type(ratio) not in (int, float) or not 0 <= ratio <= 1:
         raise ValueError("[storyteller].max_quote_edit_ratio must be a number from 0 to 1")
