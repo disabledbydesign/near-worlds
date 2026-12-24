@@ -1057,11 +1057,7 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
         mood_line = _t(ctx, "character_sheet.mood", mood=mood, frame=frame or mood)
     else:  # a `mood` label without {frame}: the frame follows it
         mood_line = _t(ctx, "character_sheet.mood", mood=mood) + (" " + frame if frame else "")
-    if mood_def:
-        mods = [_t(ctx, f"character_sheet.condition_{key}", what=mood_def[key])
-                for key in ("good_at", "poor_at") if mood_def.get(key)]
-        if mods:
-            mood_line += _t(ctx, "character_sheet.condition_mods", mods="; ".join(mods))
+    # What a mood is good or poor at is not listed here: it goes with whatever mood the evening brings, not with the first.
     # The sheet's own [mood_tells] line(s) for this mood, joined, only under a written `mood_tell`
     # label ({tell}; {tells} is accepted too).
     character = (ctx.get("characters") or {}).get(resident_id) or {}
@@ -2043,6 +2039,11 @@ def _gen_narrator_round_input(ctx: dict) -> tuple[str, str, dict]:
             lines.append(f"  - {state['movement']}")
         lines += [f"  - {note}" for note in state.get("taken_up") or []]
         lines.append("  ```json\n  " + json.dumps(state["reply"], ensure_ascii=False) + "\n  ```")
+    if lend := nd.get("moods_lend"):
+        lines += ["", _t(ctx, "moods_lend.heading"), ""]
+        for mood, spec in lend.items():
+            mods = "; ".join(_t(ctx, f"character_sheet.condition_{key}", what=spec[key]) for key in ("good_at", "poor_at") if spec.get(key))
+            lines.append(_t(ctx, "moods_lend.line", mood=mood, mods=mods))
     return "\n".join(lines), f"narrator round {nd.get('round_num', 1)} state", {}
 
 

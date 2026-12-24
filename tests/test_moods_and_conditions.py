@@ -71,22 +71,17 @@ def test_no_moods_file_leaves_the_mood_a_bare_word(tmp_path, monkeypatch):
     assert vctx.mood_as_condition({}, "bored") is None
 
 
-def test_mood_frame_and_modifiers_render_like_a_condition(tmp_path, monkeypatch):
+def test_a_mood_shows_its_frame_and_never_its_edge(tmp_path, monkeypatch):
     _use_moods(monkeypatch, _write_moods(tmp_path, {
         "playful": {"frame": "FRAME_PLAY.", "good_at": GAME},
         "bored": {"frame": "FRAME_BORED.", "good_at": "G_BORED", "poor_at": "P_BORED"},
         "calm": {"frame": "FRAME_CALM."},
     }))
     labels = vctx.load_block_text()["character_sheet"]
-    for mood, frame, mods in [("playful", "FRAME_PLAY.", [labels["condition_good_at"].format(what=GAME)]),
-                              ("bored", "FRAME_BORED.", [labels["condition_good_at"].format(what="G_BORED"),
-                                                         labels["condition_poor_at"].format(what="P_BORED")]),
-                              ("calm", "FRAME_CALM.", [])]:
+    for mood, frame in [("playful", "FRAME_PLAY."), ("bored", "FRAME_BORED."), ("calm", "FRAME_CALM.")]:
         tonight = _tonight(vctx.assemble_context("resident.system", resident_id="cat", mood=mood).verbatim)
-        expected = labels["mood"].format(mood=mood, frame=frame)  # the frame fills {frame} (drafts §13.2)
-        if mods:
-            expected += labels["condition_mods"].format(mods="; ".join(mods))
-        assert expected + "\n" in tonight
+        assert labels["mood"].format(mood=mood, frame=frame) + "\n" in tonight  # the frame fills {frame} (drafts §13.2)
+        assert not any(edge in tonight for edge in (GAME, "G_BORED", "P_BORED"))   # that goes with the mood of the moment
     # A mood without a table has only its name to show.
     bare = _tonight(vctx.assemble_context("resident.system", resident_id="cat", mood="curious").verbatim)
     assert labels["mood"].format(frame="curious") + "\n" in bare
@@ -124,20 +119,21 @@ def test_a_skill_still_counts_when_the_narrator_copies_it_with_its_label():
     assert vctx.mood_as_condition({"calm": {"name": "calm", "frame": "F"}}, "calm") is None  # frame only: no modifier
 
 
-@pytest.mark.parametrize("with_moods", [False, True])
-def test_judge_can_apply_the_rolled_moods_phrase(tmp_path, monkeypatch, with_moods):
-    if with_moods:
-        _use_moods(monkeypatch, _write_moods(tmp_path / "moods", _all_moods_fixture()))
-    judge = {"action_judgments": [{"resident": "cat", "needs_roll": True, "stat": "wits", "difficulty": "ordinary",
-                                   "applies": [GAME], "toward": None, "what": "batting at it"}]}
-    ep, _, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], judge_extra=judge)
+@pytest.mark.parametrize("now", ["playful", "bored", None])
+def test_a_moods_edge_follows_the_mood_a_creature_is_in_now(tmp_path, monkeypatch, now):
+    """June, 2026-12-24. The Narrator names the mood each round; the one that was rolled lends nothing by itself."""
+    _use_moods(monkeypatch, _write_moods(tmp_path / "moods", {
+        **{m: {"frame": "F"} for m in _board()}, "playful": {"frame": "F", "good_at": GAME}, "bored": {"frame": "F", "good_at": "DOZING"}}))
+    judge = {"moods_now": {"cat": now, "octopus": None},
+             "action_judgments": [{"resident": "cat", "needs_roll": True, "stat": "wits", "difficulty": "ordinary",
+                                   "applies": [GAME, "DOZING"], "toward": None, "what": "batting at it"}]}
+    _, _, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], judge_extra=judge)
     rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
     attempt = next(r for r in rolls if r.get("kind") == "attempting" and r["who"] == "cat")
-    mood = ep["residents"]["cat"]["starting_mood"]
-    if with_moods:
-        assert attempt["applies"] == [{"kind": "good_at", "text": GAME, "source": f"mood {mood}"}]
-    else:
-        assert "applies" not in attempt  # unknown phrase dropped, as before
+    edge = {"playful": GAME, "bored": "DOZING"}.get(now)
+    assert attempt.get("applies", []) == ([{"kind": "good_at", "text": edge, "source": f"mood {now}"}] if edge else [])
+    seen = (out_dir / "narrator-judge-r1-input.txt").read_text(encoding="utf-8")
+    assert GAME in seen and "What each mood lends a body" in seen   # it can only copy a phrase it has been shown
 
 
 # ---- 2. Mood tells -------------------------------------------------------------------------------
@@ -420,7 +416,8 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     new_sleepy = ('frame = "You are drowsy and half-asleep, your body going slack in small, particular ways—letting a hold go loose, '
                   'nodding off mid-habit, losing track of what you meant to check; comfortable spots invite a nap, and half of what '
                   'happens around you goes by unnoticed."')
-    assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
+    no_comments = lambda text: "\n".join(l for l in text.splitlines() if not l.startswith("#")).strip()
+    assert no_comments((ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8")) == no_comments(b[0].strip().replace(old_sleepy, new_sleepy))
     # 13.2: mood_tell (tonight_intro was reworded: the roll only chooses a starting mood), the [holding] reaction. The `mood` label no longer names the mood, and `why`
     # became `what_i_wonder` and the three parts of a feeling (June, 2026-12-24).
     assert all(line in block_text for line in b[1].splitlines() if not line.startswith(("mood = ", "reaction = ", "tonight_intro = ")))
@@ -511,14 +508,13 @@ def test_section_14_prompt_text_is_in_place_verbatim():
         assert old not in everything
 
 
-def test_mood_frame_fills_the_frame_slot_then_its_modifiers():
+def test_mood_frame_fills_the_frame_slot():
     moods = vctx.load_moods(board=_board())
     assert set(moods) == set(_board())
     labels = vctx.load_block_text()["character_sheet"]
     tonight = _tonight(vctx.assemble_context("resident.system", resident_id="cat", mood="curious").verbatim)
-    expected = (labels["mood"].format(mood="curious", frame=moods["curious"]["frame"])
-                + labels["condition_mods"].format(mods=labels["condition_good_at"].format(what=moods["curious"]["good_at"])))
-    assert expected in tonight
+    assert labels["mood"].format(mood="curious", frame=moods["curious"]["frame"]) in tonight
+    assert moods["curious"]["good_at"] not in tonight
     assert "{frame}" not in tonight
     # With no frame for a mood the slot and its colon go.
     ctx = {"block_text": {"character_sheet": {"mood": labels["mood"]}}, "block_text_used": set()}

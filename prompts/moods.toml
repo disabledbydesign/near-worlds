@@ -2,8 +2,8 @@
 # (world/worldbuilding/characters/_shared.toml).
 #
 # Each mood reaches the resident under "This episode" alongside that resident's own
-# [mood_tells] line from their character sheet. `good_at` / `poor_at` work as light
-# temporary modifiers applied only where they plainly bear.
+# [mood_tells] line from their character sheet. `good_at` / `poor_at` go only to the Narrator, who names
+# the mood each creature is in as a round is judged: a light edge that follows the mood, where it plainly bears.
 
 [calm]
 frame = "You begin unhurried, level, and unruffled; nothing hurries you or easily shakes your footing."

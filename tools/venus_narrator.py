@@ -223,12 +223,15 @@ def _write_json(path: Path, data: Any) -> None:
 # Narrator JSON Schemas
 # ============================================================================
 
-def judge_schema(active_residents: list[str], active_happenings: list[str], valid_places: list[str]) -> dict:
+def judge_schema(active_residents: list[str], active_happenings: list[str], valid_places: list[str], moods: list[str] = ()) -> dict:
+    """`moods`: the board. The Narrator first names the one each creature is nearest to now, so that a mood's edge follows it."""
     res_enum = list(active_residents)
     hap_enum = list(active_happenings) if active_happenings else [""]
     return {
         "type": "object",
         "properties": {
+            **({"moods_now": {"type": "object", "required": res_enum, "properties": {
+                r: {"type": ["string", "null"], "enum": [*moods, None]} for r in res_enum}}} if moods else {}),
             "action_judgments": {
                 "type": "array",
                 "items": {
@@ -1183,8 +1186,9 @@ def run_episode(
     mood_defs = vctx.load_moods(board=shared.get("board"))
 
     def _roll_conditions(st: dict[str, Any]) -> list[dict[str, Any]]:
-        """Active conditions, plus the starting mood's good_at / poor_at when moods.toml gives them."""
-        mood_cond = vctx.mood_as_condition(mood_defs, st.get("mood"))
+        """Active conditions, plus what the mood it is in now is good or poor at. The rolled mood only opened the evening
+        (June, 2026-12-24), so it is the Narrator who says, each round, which mood that has become."""
+        mood_cond = vctx.mood_as_condition(mood_defs, st.get("mood_now"))
         return [*st["conditions"], *([mood_cond] if mood_cond else [])]
 
     def _starting_conditions(res_id: str) -> list[dict[str, Any]]:
@@ -2117,6 +2121,7 @@ def run_episode(
             "round_num": round_num,
             "max_rounds": max_rounds,
             "active_happenings": active_happenings,
+            "moods_lend": mood_defs,
             "residents": {
                 r: {
                     "place": narrator_place(r),
@@ -2137,13 +2142,16 @@ def run_episode(
         judge_res = caller(
             f"narrator.judge.r{round_num}",
             judge_messages,
-            judge_schema(active_ids, [h["name"] for h in active_happenings], all_places),
+            judge_schema(active_ids, [h["name"] for h in active_happenings], all_places, list(mood_defs)),
         )
         judgments = judge_res["parsed"]
         if verbose:
             print(f"  [Narrator Judge] ({judge_res['seconds']}s): "
                   f"{sum(1 for a in judgments['action_judgments'] if a['needs_roll'])} roll(s), "
                   f"{len(judgments['holding_checks'])} holding, {len(judgments['exchanges'])} exchange(s)")
+
+        for r in active_ids:
+            resident_state[r]["mood_now"] = (judgments.get("moods_now") or {}).get(r)
 
         # Update keen_on map for next round
         for k in judgments.get("keen_on") or []:
