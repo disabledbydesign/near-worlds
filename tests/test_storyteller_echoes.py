@@ -40,7 +40,7 @@ def test_only_what_is_said_again_is_mended_and_only_a_little():
     done, issues = vs.echoes_mended(answer("p2", "hangs heavily", "hangs"), m)
     assert not issues and done[0]["text"] == "The air hangs over the reeds."
     assert vs.echoes_mended(answer("p2", None, None, "changed"), m) == ([], []) == vs.echoes_mended(answer("p2", None, None, "just_there"), m)
-    for find, new in (("not there", ""), (HEAVY[1], ""), ("hangs heavily", "sits heavy")):
+    for find, new in (("not there", ""), (HEAVY[1], ""), ("hangs heavily", "sits heavy"), ("air hangs heavily", "hangs, hangs")):
         done, issues = vs.echoes_mended(answer("p2", find, new), m)
         assert not done and issues
     assert vs.echoes_mended(answer("p1", "heavy ", ""), m)[1]          # the first is where a reader meets it

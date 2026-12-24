@@ -1364,6 +1364,11 @@ def _shape_echoes(m: dict) -> dict:
                                                     comes_back={"type": "string", "enum": ["changed", "said_again", "just_there"]}, find=maybe, replace=maybe)})})
 
 
+def _said_twice(text: str) -> int:
+    """How often a word is followed at once by itself ("a single, single shape")."""
+    return len(re.findall(r"\b(\w+)\b[ ,;—-]+\1\b", text, re.I))
+
+
 def echoes_mended(reply: dict, m: dict) -> tuple[list[dict], list[str]]:
     """The mends that can land, in order, and what is wrong with the others."""
     texts, done, issues = {x["id"]: x["text"] for g in m["groups"] for x in g["passages"]}, [], []
@@ -1379,7 +1384,8 @@ def echoes_mended(reply: dict, m: dict) -> tuple[list[dict], list[str]]:
                        f"“{find}” is not in `{id_}` exactly once." if not find or texts[id_].count(find) != 1 else
                        f"The mend to `{id_}` changes too much of it." if max(len(find), len(new)) > max(80, m["most_changed"] * len(texts[id_])) else
                        f"The new words for `{id_}` bring back an image that already returns too often." if images & set(_roots(new)) else
-                       f"Nothing would be left of `{id_}`." if not texts[id_].replace(find, new).strip() else None)
+                       f"Nothing would be left of `{id_}`." if not texts[id_].replace(find, new).strip() else
+                       f"The mend to `{id_}` says one word twice over." if _said_twice(texts[id_].replace(find, new)) > _said_twice(texts[id_]) else None)
             if problem:
                 issues.append(problem)
                 continue
