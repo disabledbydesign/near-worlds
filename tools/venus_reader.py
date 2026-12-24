@@ -24,7 +24,8 @@ def shape(_material):
     item = teller._object(quote=TEXT, how_sure={"type": "string", "enum": SURE}, who=TEXT, answer=TEXT)
     return teller._object(place=answer(), companions=answer({"type": "array", "items": TEXT}),
                           bodies={"type": "array", "items": item}, happenings={"type": "array", "items": item},
-                          wanting=answer(), evening=answer(), movement=answer())
+                          wanting=answer(), evening=answer(), movement=answer(),
+                          never_introduced={"type": "array", "maxItems": 5, "items": teller._object(quote=TEXT, answer=TEXT)})
 
 
 def show(t, material):
@@ -39,7 +40,7 @@ def stand_in(_call, _messages, _schema, _temperature):
     def blank(value=""):
         return {"quote": "", "how_sure": "i_am_lost", "answer": value}
     reply = {"place": blank(), "companions": blank([]), "bodies": [], "happenings": [],
-             "wanting": blank(), "evening": blank(), "movement": blank()}
+             "wanting": blank(), "evening": blank(), "movement": blank(), "never_introduced": []}
     return {"message": {"content": json.dumps(reply)}}
 
 
@@ -150,7 +151,11 @@ def check(reply, pages, scene, ref):
         if at < 0:
             return page[-600:]
         return page[max(0, at - 200):min(len(page), at + len(quote) + 200)]
+    for thing in reply["never_introduced"]:
+        faults.append({"field": "something never introduced", "issue": thing["answer"], "nearest_lines": nearby(thing["quote"])})
     for field, value in reply.items():
+        if field == "never_introduced":
+            continue
         for entry in value if isinstance(value, list) else [value]:
             quote = entry["quote"]
             on_page = all(normal(bit).strip(" .") in normal(pages) for bit in re.split(r"\.\.\.|…", quote))
@@ -179,7 +184,7 @@ def report(data):
             value = ", ".join(value) or "None named"
         who = (entry.get("who") + ": ") if entry.get("who") else ""
         quote = f' — “{entry["quote"]}”' if entry["quote"] else ""
-        sure = entry["how_sure"].replace("_", " ")
+        sure = entry.get("how_sure", "never introduced").replace("_", " ")
         return f"{who}{value or 'No answer'} ({sure}){quote}"
     lines = ["# A reader's bearings", "", "## Places to look again", ""]
     for scene in data["scenes"]:
@@ -194,7 +199,7 @@ def report(data):
         lines += ["No places flagged by this reading.", ""]
     # A page can't show what its teller meant, so these are for a person to judge, not faults and not cleared.
     gaps = [f"- Scene {scene['number']}, {key.replace('_', ' ')}: {describe(entry)}" for scene in data["scenes"] for key, value in scene["reader"].items()
-            for entry in (value if isinstance(value, list) else [value]) if entry["how_sure"] == "left_open_on_purpose"]
+            for entry in (value if isinstance(value, list) else [value]) if entry.get("how_sure") == "left_open_on_purpose"]
     lines += ["## Gaps the reader took as meant: are they?", "", *(gaps or ["- None."]), ""]
     lines += ["## Scene by scene", ""]
     for scene in data["scenes"]:

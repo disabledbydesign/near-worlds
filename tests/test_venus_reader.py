@@ -11,7 +11,7 @@ def response():
     def a(value, sure="the_page_says", quote=""):
         return {"answer": value, "how_sure": sure, "quote": quote}
     return {"place": a("The Room"), "companions": a([]), "bodies": [], "happenings": [],
-            "wanting": a("waits"), "evening": a("first"), "movement": a("stayed")}
+            "wanting": a("waits"), "evening": a("first"), "movement": a("stayed"), "never_introduced": []}
 
 
 def scene():
@@ -43,6 +43,13 @@ def test_wrong_place_is_caught():
     reply["place"]["answer"] = "The Garden"
     faults, _ = reader.check(reply, "I wait by the window.", scene(), {"places": ["The Room"], "companions": []})
     assert any(f["field"] == "place" and "did not name" in f["issue"] for f in faults)
+
+
+def test_a_thing_never_introduced_is_listed_with_the_readers_question():
+    reply = response()
+    reply["never_introduced"] = [{"quote": "the window", "answer": "Which window?"}]
+    faults, _ = reader.check(reply, "I wait by the window.", scene(), {"places": ["The Room"], "companions": []})
+    assert [f["issue"] for f in faults] == ["Which window?"]
 
 
 def test_left_open_is_never_a_fault():

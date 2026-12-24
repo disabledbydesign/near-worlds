@@ -557,7 +557,9 @@ class _Night:
                         beside = (mv.get("now_beside") or "").strip()
                         facts.append({"label": "scene_slot_moved_beside" if beside else "scene_slot_moved", "who": self.out["names"].get(mv["who_or_what"], mv["who_or_what"]), "text": mv["how"].rstrip(" ."),
                                       "how": mv["how"].rstrip(" ."), "from_where": mv["from_where"], "to_where": mv["to_where"], "beside": beside,
-                                      "told_by": [x["id"] for x in self.out["items"] if x["round"] == number and x["kind"] == "action"] if mv["who_or_what"] == self.resident else []})
+                                      "mine": mv["who_or_what"] == self.resident,
+                                      "told_by": [x["id"] for x in self.out["items"] if x["round"] == number and x["by"] == "self" and (
+                                          x["kind"] == "action" if mv["who_or_what"] == self.resident else mv["who_or_what"] in _company(x))]})
                 passed = (((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("passing") or {})
                 if passed.get("felt") and passed.get("normal_for_me"):   # a small thing it took for something else
                     facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
@@ -679,12 +681,13 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
         for side in (here, *stretch, there):
             unfinished = side and there and same_round(side, there)   # how a round ended is not told before its next passage
             for fact in (side or {}).get("facts", []):
-                # The teller's own words on the page already tell its own move; the Narrator's note of it may differ.
+                # The teller's own words on the page already tell its own move, or what a companion did as they met; the
+                # Narrator's note of how somebody got there may differ. Where everyone ended up is still handed over.
                 if fact not in facts and not (unfinished and fact["label"] in ROUND_ENDED) and not set(placed) & set(fact.get("told_by") or []):
                     facts.append(fact)
         # Someone or something shifted within the place, between one round's passages and the next. A small call decides
         # whether a reader would lose them without a line.
-        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved") and f in facts] if here and there and not same_round(here, there) else []
+        shifts = [f for f in (here or {}).get("facts", []) if f["label"].startswith("scene_slot_moved") and (f in facts or not f.get("mine"))] if here and there and not same_round(here, there) else []
         if not (found or night or shifts or place and any(f.get("moved") for f in facts)):
             return []
         return [{"slot": name, "items": _with_attempts(found, items), "around": near, "facts": facts,
