@@ -139,6 +139,49 @@ def test_polish_protects_required_outcome_and_last_beats_but_can_mend_other_text
     assert len(issues) == 4
 
 
+def test_polish_sees_one_scene_saved_moves_previous_end_and_telling_notes():
+    class Teller:
+        character = {"storytelling": {"for_joining": "A quiet voice.", "polish_exceptions": ["Let sentences wander."]}}
+    class Calls:
+        def __init__(self):
+            self.materials = []
+        def ask(self, name, kind, teller, material):
+            self.materials.append(material)
+            return {"issues": [], "replies": [{"snags": {k: "no" for k in vs.POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}]}
+    movement = {"label": "scene_slot_movement", "who": "Someone", "from_place": "bank", "to_place": "room", "intent": "room"}
+    items = [{"id": "a", "facts": [movement]}, {"id": "b", "facts": []}]
+    scenes = [{"tense": "present", "segments": [{"passage_id": "a", "by": "self", "text": "First."}]},
+              {"tense": "present", "segments": [{"passage_id": "b", "by": "self", "text": "Second."}]}]
+    calls = Calls()
+    vs._polish(calls, Teller(), scenes, 0.2, "", items)
+    assert len(calls.materials) == 2 and all(len(m["scenes"]) == 1 for m in calls.materials)
+    assert calls.materials[0]["facts"] == [movement]
+    assert calls.materials[1]["previous"] == "First."
+    assert "Let sentences wander." in calls.materials[1]["exceptions"]
+
+
+def test_polish_rejects_protected_or_failed_edits_and_keeps_passages_nonempty():
+    scene = {"tense": "present", "segments": [
+        {"id": "action", "by": "self", "source_kind": "action", "text": "I move."},
+        {"id": "wonder", "by": "self", "source_kind": "wondering", "text": "I wonder."},
+        {"id": "restored", "by": "self", "must_keep": True, "text": "I pause."},
+        {"id": "seam", "by": "weave", "has_move": True, "text": "The door opens."},
+        {"id": "last", "by": "self", "text": "I wait."}]}
+    material = {"most_changed": 1.0, "strict": True, "scenes": [scene]}
+    edits = [{"passage_id": k, "issue_kind": "jump", "find": text, "replace": "", "why": "x"}
+             for k, text in [("action", "I move."), ("wonder", "I wonder."), ("restored", "I pause.")] ]
+    reply = {"snags": {k: "yes" if k == "jump" else "no" for k in vs.POLISH_SNAGS}, "needs_mending": "yes",
+             "weave_revisions": [{"segment_id": "seam", "issue_kind": "jump", "issue": "x", "revised_text": "A door."}], "quote_edits": edits}
+    done, issues = vs.polished(reply, material)
+    assert done == {} and len(issues) == 4
+    class Calls:
+        def ask(self, name, kind, teller, sent):
+            return {"issues": ["failed"], "replies": [reply]}
+    page = [{"tense": "present", "segments": [{"passage_id": "x", "by": "self", "text": "I move."}]}]
+    vs._polish(Calls(), None, page, 1.0, "")
+    assert page[0]["segments"][0]["text"] == "I move."
+
+
 def test_scene_breaks_distinguish_the_same_evening_from_the_next():
     scenes = [
         {"episodes": [1], "segments": [{"text": "First."}]},

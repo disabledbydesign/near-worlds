@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import difflib
 import json
 import random
 import re
@@ -1430,8 +1431,17 @@ def _check_scene(reply: dict, m: dict) -> list[str]:
 
 
 # ---- polish ----
+POLISH_SNAGS = ("jump", "gesture", "image", "impossible", "named_feeling", "vague_body", "trying", "two_events")
+
+
 def _show_polish(t: Callable, m: dict) -> str:
     out = [t("polish_user_intro")]
+    if m.get("previous"):
+        out.append(t("polish_previous", text=m["previous"]))
+    if m.get("exceptions"):
+        out.append(t("polish_exceptions", text=m["exceptions"]))
+    if m.get("facts"):
+        out.append(t("polish_facts", text="\n".join(t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in m["facts"])))
     for n, scene in enumerate(m["scenes"], 1):
         out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"]))
         for x in scene["segments"]:
@@ -1446,27 +1456,35 @@ def _shape_polish(m: dict) -> dict:
     segments = [x for s in m["scenes"] for x in s["segments"]]
     weaves, quotes = [x["id"] for x in segments if x["by"] == "weave"], [x["id"] for x in segments if x["by"] != "weave"]
     return _object(
+        snags=_object(**{k: YES_NO for k in POLISH_SNAGS}),
         needs_mending=YES_NO,
         weave_revisions={"type": "array", "maxItems": len(weaves), "items": _object(
-            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue=TEXT, revised_text=TEXT)},
-        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, find=TEXT, replace=TEXT, why=TEXT)})
+            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, issue=TEXT, revised_text=TEXT)},
+        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, find=TEXT, replace=TEXT, why=TEXT)})
 
 
 def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
     """The mends that can land, by segment id, and what is wrong with the others."""
     texts = {x["id"]: x["text"] for s in m["scenes"] for x in s["segments"]}
-    protected = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep") or x.get("has_outcome") or x.get("source_kind") in ("outcome", "startle")}
+    protected = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep") or x.get("has_outcome") or x.get("has_move") or x.get("source_kind") in ("outcome", "startle", "action", "wondering")}
     protected.update(scene["segments"][-1]["id"] for scene in m["scenes"] if scene["segments"])
     done: dict[str, dict] = {}
     issues: list[str] = []
     if reply["needs_mending"] == "no":
-        return done, issues
+        return done, (["Leave both lists empty when nothing needs mending."] if m.get("strict") and (reply["weave_revisions"] or reply["quote_edits"]) else [])
+    if m.get("strict"):
+        issues += [f"The snag for `{e.get('segment_id') or e.get('passage_id')}` was not found." for e in reply["weave_revisions"] + reply["quote_edits"]
+                   if reply["snags"].get(e["issue_kind"]) != "yes"]
     for r in reply["weave_revisions"]:
         id_, problems = r["segment_id"], _dates(f"`{r['segment_id']}`", r["revised_text"])
         if id_ in protected and r["revised_text"] != texts[id_]:
             problems.append(_labels("")("protected_beat_revision", id=id_))
         if not r["revised_text"].strip():
             problems.append(f"`{id_}` has an empty `revised_text`.")
+        if m.get("strict"):
+            change = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, texts[id_], r["revised_text"]).get_opcodes() if op != "equal")
+            if change > m["most_changed"] * len(texts[id_]):
+                problems.append(f"The mend to `{id_}` changes too much of it.")
         if id_ in done:
             problems.append(f"`{id_}` is revised more than once.")
         issues += problems
@@ -1479,6 +1497,7 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
         problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new else
                    f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
                    f"The edits to `{id_}` change too much of it." if changed > m["most_changed"] * len(texts[id_]) else
+                   f"`{id_}` cannot be left empty." if not now["text"].replace(find, new).strip() else
                    next(iter(_dates(f"`{id_}`", new)), None))
         if problem:
             issues.append(problem)
@@ -2246,6 +2265,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             if s["kind"] == "weave":
                 s["segment_id"] = f"s{n}-{s['slot']}"
                 s["has_outcome"] = any(x["kind"] in ("outcome", "startle") for x in slot[s["slot"]]["items"])
+                around = [*slot[s["slot"]]["items"], *slot[s["slot"]]["around"]]
+                s["has_move"] = any(x.get("kind") in ("action", "wondering") or any(f.get("label") in ("scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside") for f in x.get("facts", [])) for x in around)
             elif s["passage_id"] in mended:
                 s.update(original=s["text"], text=mended[s["passage_id"]])
         night = nights[shown[0]["episode"]]
@@ -2329,16 +2350,44 @@ def _join_scenes(scenes: list[dict], render: Callable) -> str:
     return "\n\n".join(out)
 
 
-def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str) -> None:
+def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str,
+            items: list[dict] | None = None, plan: list[list[dict]] | None = None) -> None:
     """Small mends, made in place. Each changed segment keeps its text from before."""
-    material = {"most_changed": most_changed, "scenes": [{"tense": s["tense"], "segments": [
-        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"], "source_kind": x.get("source_kind"), "must_keep": x.get("must_keep", False), "has_outcome": x.get("has_outcome", False)} for x in s["segments"]]} for s in scenes]}
-    entry = calls.ask(f"polish{tag}", "polish", teller, material)
-    done = polished(entry["replies"][-1], material)[0] if entry["replies"] else {}
-    for x in (x for s in scenes for x in s["segments"]):
-        mend = done.get(x.get("segment_id") or x["passage_id"])
-        if mend:
-            x.update(mend, before_polish=x["text"])
+    by_id = {x["id"]: x for x in items or []}
+    telling = ((teller.character if teller else {}).get("storytelling") or {})
+    hints = [telling.get(k) for k in ("for_joining", "for_polishing", "polish_exceptions") if telling.get(k)]
+    exceptions = "\n".join("; ".join(x) if isinstance(x, list) else str(x) for x in hints)
+    for n, scene in enumerate(scenes, 1):
+        facts = []
+        sources = [by_id[s["passage_id"]] for s in scene["segments"] if s.get("passage_id") in by_id]
+        if plan and n <= len(plan):
+            sources += [x for slot in plan[n - 1] for x in [*slot["items"], *slot["around"]]]
+        for item in sources:
+            for fact in item.get("facts", []):
+                if fact.get("label") in ("scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_activity") and fact not in facts:
+                    facts.append(fact)
+        material = {"most_changed": most_changed, "strict": True, "facts": facts, "exceptions": exceptions,
+                    "previous": _page(scenes[n - 2]["segments"]).rsplit("\n\n", 1)[-1] if n > 1 else None,
+                    "scenes": [{"tense": scene["tense"], "segments": [
+                        {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"],
+                         "source_kind": x.get("source_kind"), "must_keep": x.get("must_keep", False), "has_move": x.get("has_move", False),
+                         "has_outcome": x.get("has_outcome", False)} for x in scene["segments"]]}]}
+        try:
+            entry = calls.ask(f"polish-scene-{n}{tag}", "polish", teller, material)
+        except Exception as exc:
+            calls.log.append({"name": f"polish-scene-{n}{tag}", "kind": "polish", "file": "polish", "replies": [], "issues": [str(exc)], "first_issues": []})
+            continue
+        if entry["issues"]:
+            continue
+        if not entry["replies"]:
+            continue
+        done, issues = polished(entry["replies"][-1], material)
+        if issues:
+            continue
+        for x in scene["segments"]:
+            mend = done.get(x.get("segment_id") or x["passage_id"])
+            if mend:
+                x.update(mend, before_polish=x["text"])
 
 
 MOST_KEPT = 2   # how many later places a returning image may keep, beside the first
@@ -2793,7 +2842,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         parts = [told] + ([closing] if closing else [])
         if polish:
             for part in parts:
-                _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"])
+                _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"], part["items"], part["plan"])
         omission_record, left_out = _omissions(calls, parts, dice.seed)
         for part in parts:
             _finish_part(calls, part, settings, polish, installments, images_allowed=omission_record["status"] != "failed")
@@ -2964,7 +3013,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"passages": [{"number": p["number"], **{key: "no" for k in OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")},
                                 "in_voice": None} for p in m["passages"]]}
     elif kind == "polish":
-        reply = {"needs_mending": "no", "weave_revisions": [], "quote_edits": []}
+        reply = {"snags": {k: "no" for k in POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":
         reply = {"title_one": f"Stand-In Title {len(m['recent']) + 1}", "title_two": f"Another Stand-In Title {len(m['recent']) + 1}"}
     elif kind == "record":

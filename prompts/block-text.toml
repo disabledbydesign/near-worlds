@@ -891,7 +891,7 @@ arrange_user_intro = "Arrange these kept moments from one of {name}'s evenings i
 fit_lines_user_intro = "Check these placed Narrator lines for {name}'s story, mending only the ones that do not sit naturally in {name}'s first-person telling:"
 weave_user_intro = "Step inside {name}'s senses and fill every open slot in this scene:"
 coda_user_intro = "Drop into the dark water for {name}'s closing scene and fill every open slot:"
-polish_user_intro = "Read {name}'s assembled pages once by lamplight and return only the small mends needed:"
+polish_user_intro = "Read this scene by lamplight and return only small mends it needs:"
 title_user_intro = "Read {name}'s finished story and choose two quiet titles:"
 title_prompt = """
 We are choosing a quiet cover-page title for **{name}**'s finished lakeside story, written for human readers picking up this installment. You will offer **two distinct titles** drawn strictly from {name}'s own pages so a human reader can compare them and pick one.
@@ -1049,6 +1049,9 @@ scene_slot_attempt = "- **What {name} reached for (background, only so you know 
 scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {name}'s own body):** {text}"
 
 # --- 6. polish labels ---
+polish_previous = "## The scene before ended here\n{text}"
+polish_exceptions = "## How this creature tells\n{text}"
+polish_facts = "## What the saved evening says\n{text}"
 polish_scene_heading = "## Scene {scene_num} (Tense: {tense})"
 polish_weave_segment = "**Connecting passage (`{segment_id}`):**\n{text}"
 polish_quote_self = "**{name}'s own words (`{passage_id}`):**\n> {text}"
@@ -1079,7 +1082,7 @@ retry_gaps = "A few entries in your last gap check did not line up cleanly:\n{is
 retry_fit_lines = "One of your mended lines could not be applied cleanly:\n{issues}\nInclude every line number from `## Placed Narrator lines for {name}'s story`, keep any line that needs no change as `needs_mending: \"no\"` with `mended: null`, and keep mended lines in {name}'s first person with no spoken words or dates. Return the full JSON again."
 retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with non-empty prose in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
 retry_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with a brief paragraph in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."
-retry_polish = "One of your small mends could not land cleanly:\n{issues}\nIn `weave_revisions`, target only `segment_id`s marked `Connecting passage`; in `quote_edits`, copy the exact short phrase from the placed passage into `find` while leaving the rest untouched—or set `needs_mending: \"no\"` with empty lists where the pages already hold. Return the full JSON again."
+retry_polish = "Some mends could not land:\n{issues}\nChoose a smaller mend, or leave the lists empty and set `needs_mending` to `no`. Return the full JSON."
 paragraphs_user_intro = "Read this scene from {name}'s story in order and decide, for every passage after the first, whether it runs straight on in the same paragraph or opens a new one:"
 paragraphs_lean = "## How paragraphs lean here\n\n{guidance}"
 paragraphs_passage = "### Passage {number}\n\n> {text}"
