@@ -14,7 +14,7 @@ def _omission_part():
     def item(id_, text, by="self"):
         return {"id": id_, "episode": 1, "text": text, "by": by, "kind": "reading", "tense": "present"}
     first, missing, last = item("a", "First."), item("b", "I wonder."), item("c", "Last.")
-    return {"teller": None, "moments": [{"items": [first, missing, last]}], "let_go": {}, "placed": {"a", "c"}, "shown": [first, last],
+    return {"teller": None, "items": [first, missing, last], "moments": [{"items": [first, missing, last]}], "let_go": {}, "placed": {"a", "c"}, "shown": [first, last],
             "scenes": [{"segments": [{"passage_id": "a", "text": "First."}, {"passage_id": "c", "text": "Last."}]}]}
 
 
@@ -387,3 +387,12 @@ def test_a_woven_journal_can_share_a_live_scene_but_alone_cannot():
     separate = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["live"], "fold_in_ids": []},
                            {"tense": "past", "shape": "full_scene", "placed_ids": ["journal"], "fold_in_ids": []}]}
     assert not vs._check_arrange(separate, {**material, "journal_ending": "alone"})
+
+
+def test_unique_narrator_passage_needs_words_in_the_tellers_voice():
+    fields = {key: "no" for kind in vs.OMISSION_KINDS for key in (f"has_{kind}", f"page_has_{kind}")}
+    answer = {"number": 1, **fields, "has_move": "yes", "in_voice": None}
+    material = {"passages": [{"number": 1, "by": "narrator"}]}
+    assert vs._check_omissions({"passages": [answer]}, material)
+    answer["in_voice"] = "I see it move."
+    assert not vs._check_omissions({"passages": [answer]}, material)

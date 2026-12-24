@@ -760,7 +760,7 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
     folder, done = go(pond, fake, 4)
     assert done["pov_resident"] == "octopus" and done["installment"] == 2
     compared = [text for name, text in fake.sent if name.startswith("compare")]
-    others = "\n".join(text for name, text in fake.sent if not name.startswith("compare"))
+    others = "\n".join(text for name, text in fake.sent if not name.startswith(("compare", "continuity")))
     assert compared and all("CATWORDS" in text and "OCTOWORDS" in text for text in compared)
     assert "OCTOWORDS" in others and "CATWORDS" not in others
     everything = "\n".join(text for _, text in fake.sent)
@@ -923,10 +923,11 @@ def test_the_smaller_calls_fall_back(pond):
     folder, done = go(pond, fake)
     assert done["title"] == done["title_one"] and done["title_two"]
     assert done["record_missing"] and done["reader_summary"] is None
-    assert fake.names().count("polish") == 2
+    polished = [name for name in fake.names() if name.startswith("polish-scene-")]
+    assert polished and all(polished.count(name) == 2 for name in set(polished))
     quiet = Fake()
     go((*pond[:2], pond[2].parent / "quiet"), quiet, polish=False)
-    assert "polish" not in quiet.names()
+    assert not any(name.startswith("polish") for name in quiet.names())
 
 
 def test_title_step_without_two_titles_stops_and_leaves_state_alone(pond):

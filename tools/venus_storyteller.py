@@ -1657,7 +1657,13 @@ def _shape_omissions(m: dict) -> dict:
 
 def _check_omissions(reply: dict, m: dict) -> list[str]:
     numbers = [x["number"] for x in reply["passages"]]
-    return [f"Passage {x['number']} needs one answer." for x in m["passages"] if numbers.count(x["number"]) != 1]
+    issues = [f"Passage {x['number']} needs one answer." for x in m["passages"] if numbers.count(x["number"]) != 1]
+    answers = {x["number"]: x for x in reply["passages"]}
+    for passage in m["passages"]:
+        answer = answers.get(passage["number"])
+        if passage["by"] == "narrator" and answer and any(answer[f"has_{k}"] == "yes" and answer[f"page_has_{k}"] == "no" for k in OMISSION_KINDS) and not (answer.get("in_voice") or "").strip():
+            issues.append(f"Passage {passage['number']} needs the teller's words.")
+    return issues
 
 
 ENDING_LOSSES = ("wondering", "view", "mood", "move", "introduction", "cause", "changed_image", "needed_later")
@@ -2638,7 +2644,7 @@ def _omissions(calls: Calls, parts: list[dict], seed: int) -> tuple[dict, str]:
     for part_no, part in enumerate(parts):
         scenes = part["scenes"]
         page_ids = {s.get("passage_id") for scene in scenes for s in scene["segments"]}
-        items = [x for mo in part["moments"] for x in mo["items"]]
+        items = part["items"]
         positions = {x["id"]: n for n, x in enumerate(items)}
         anchors = [(positions[s["passage_id"]], scene_no, index, s) for scene_no, scene in enumerate(scenes)
                    for index, s in enumerate(scene["segments"]) if s.get("passage_id") in positions]
@@ -2768,8 +2774,6 @@ def _finish_part(calls: Calls, part: dict, settings: dict, polish: bool, install
     for x in (x for x in part["items"] if x.get("must_keep")):
         if not any(seg.get("passage_id") == x["id"] and seg["text"] == x["text"] for scene in pages for seg in scene["segments"]):
             raise Stopped(f"Required passage `{x['id']}` is missing or changed on the finished page.")
-    if settings.get("paragraph_pass"):
-        _paragraphs(calls, teller, pages, tag)
     page_ids = {s.get("passage_id") for scene in pages for s in scene["segments"]}
     part["placed"] = {x["id"] for x in part["items"] if x["id"] in page_ids}
     part["shown"] = [x for x in part["items"] if x["id"] in part["placed"] | part["material"]]
@@ -3069,11 +3073,17 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
             for part in parts:
                 _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"], part["items"], part["plan"])
         omission_record, left_out = _omissions(calls, parts, dice.seed)
+        if any(x.get("unresolved") for x in omission_record["passages"]):
+            vchron._atomic_write_text(folder / "left-out.md", left_out)
+            raise Stopped("An omitted passage may be needed, but its place could not be settled. See `left-out.md`.")
         for part in parts:
             _finish_part(calls, part, settings, polish, installments, images_allowed=omission_record["status"] != "failed")
         image_failed = any(e["kind"] == "images" and e["issues"] for e in calls.log)
         can_cut = omission_record["status"] != "failed" and not image_failed and bool(settings["echo_pass"] and (calls.embedder or calls.dry_run))
         ending_record = _ending(calls, parts[-1], can_cut=can_cut)
+        if settings.get("paragraph_pass"):
+            for part in parts:
+                _paragraphs(calls, part["teller"], part["scenes"], part["tag"])
         continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
