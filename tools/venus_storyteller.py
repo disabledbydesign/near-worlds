@@ -61,7 +61,7 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
     "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
     "round": {"notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
               "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY,
-              "what_crosses_my_mind": STORY, "own_boxes": STORY, "gathering": STORY},
+              "what_crosses_my_mind": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY},
     "exchange": {"how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
     "outcome": {},
     "journal": {"entry": STORY, "thoughts_on_others": STORY, "what_lingers": STORY, "deep_signal": STORY},
@@ -397,6 +397,7 @@ class _Night:
         self.add(f"{r}-mind", "self", "thought", reply.get("what_crosses_my_mind"))
         self.elsewhere(turn_id, r, reply)
         self.own(r, reply, "before_action")
+        self.add(f"{r}-felt", "self", "feeling", reply.get("why"))
         self.add(f"{r}-do", "self", "action", self.shared(reply, "what_i_do"),
                  went_another_way=self.out["landed_as_written"].get(self.round) is False and not self.met_after())
         self.own(r, reply, "after_action")
@@ -1221,7 +1222,10 @@ def _show_arrange(t: Callable, m: dict) -> str:
 
 def _shape_arrange(m: dict) -> dict:
     items = [x for mo in m["moments"] for x in mo["items"]]
-    return _object(scenes={"type": "array", "minItems": 1, "maxItems": m["most_scenes"], "items": _object(
+    wondered = [x["id"] for x in items if x.get("kind") == "wondering" and not x.get("must_keep")]
+    let_go = {"wonderings_let_go": {"type": "array", "maxItems": len(wondered), "items": _object(
+        id={"type": "string", "enum": wondered}, why=TEXT)}} if wondered else {}
+    return _object(**let_go, scenes={"type": "array", "minItems": 1, "maxItems": m["most_scenes"], "items": _object(
         tense={"type": "string", "enum": ["present", "past"]}, shape={"type": "string", "enum": ["full_scene", "brief_bridge"]},
         placed_ids=_list_of(x["id"] for x in items if x["placeable"]), fold_in_ids=_list_of(x["id"] for x in items if x["by"] == "narrator"))})
 
@@ -1247,6 +1251,9 @@ def _check_arrange(reply: dict, m: dict) -> list[str]:
         # Every moment the chooser kept must reach a scene.
         if mo["items"] and not any(x["id"] in seen for x in mo["items"]):
             issues.append(f"Moment {mo['moment']} was kept, but none of its passages or lines are in a scene.")
+    for x in reply.get("wonderings_let_go") or []:
+        if x["id"] in seen:
+            issues.append(f"`{x['id']}` (“{_start_of(by_id[x['id']]['text'])}”) is let go, and is in a scene too.")
     for x in items:
         if x.get("must_keep") and not any(x["id"] in scene["placed_ids"] for scene in reply["scenes"]):
             issues.append(_labels("")("required_passage_missing", id=x["id"]))
@@ -1344,6 +1351,8 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_paragraphs", guidance=m["paragraphs"]))
         if m.get("voice"):
             out.append(t("scene_voice", voice=m["voice"]))
+        if m.get("feeling_moves"):
+            out.append(t("scene_feeling_moves", ways=" ".join(m["feeling_moves"])))
         card = m.get("voice_card") or {}
         if card.get("habit"):
             out.append(t("scene_voice_habit", habit=card["habit"]))
@@ -1892,7 +1901,9 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
     if entry["issues"] and (reply is None or _check_arrange(reply, material)):
         calls.stop(entry)
     reply = reply or entry["replies"][-1]
-    return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"])} for s in reply["scenes"]]
+    let_go = {x["id"]: x["why"] for x in reply.get("wonderings_let_go") or []}
+    return [{"tense": s["tense"], "shape": s["shape"], "placed": list(s["placed_ids"]), "folded": list(s["fold_in_ids"]),
+             **({"let_go": let_go} if n == 0 and let_go else {})} for n, s in enumerate(reply["scenes"])]
 
 
 def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None) -> list[dict]:
@@ -1907,13 +1918,15 @@ def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dic
     return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending)]
 
 
-def _keep_wondering(items: list[dict], scenes: list[dict]) -> None:
+def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
     """What a creature wondered goes, in place, wherever the passage that raised it went. (June: wondering stays.) An
-    arranger that keeps a scene lean takes it for an extra."""
+    arranger that keeps a scene lean takes it for an extra. One that goes nowhere may be dropped, if the arranger says so
+    outright; those come back, each with its reason, for the tally."""
+    let_go = {i: why for scene in scenes for i, why in scene.pop("let_go", {}).items()}
     for scene in scenes:
         placed = set(scene["placed"])
         for x, before in zip(items[1:], items):
-            if x["kind"] == "wondering" and before["id"] in placed and (x["episode"], x["round"]) == (before["episode"], before["round"]):
+            if x["kind"] == "wondering" and x["id"] not in let_go and before["id"] in placed and (x["episode"], x["round"]) == (before["episode"], before["round"]):
                 placed.add(x["id"])
         # A part that comes back from being forgotten needs what it was last seen at, or nobody knows what it left.
         for n, x in enumerate(items):
@@ -1925,6 +1938,7 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> None:
         placed -= {i for other in scenes if other is not scene for i in other["placed"]}
         scene["placed"] = [x["id"] for x in items if x["id"] in placed]
         scene["folded"] = [i for i in scene["folded"] if i not in placed]
+    return let_go
 
 
 def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: list[dict], told_already_by: Iterable[str], tag: str) -> list[dict]:
@@ -2121,6 +2135,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                                 if (how := how_known(met_before, key))] if met_before is not None else [],
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
+                    "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         if met_before is not None:   # by the next scene, readers know these
             met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids]})
@@ -2242,8 +2257,9 @@ def _echoes(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> list[
     return done
 
 
-def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[list[dict]]) -> dict:
+def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[list[dict]], let_go: dict[str, str] | None = None) -> dict:
     """Count quoted material on the page; facts given to a writer cannot be counted as prose kept."""
+    let_go = let_go or {}
     def quoted(matches):
         selected = [x for x in items if matches(x)]
         return {"available": len(selected), "kept": sum(x["id"] in placed for x in selected)}
@@ -2260,6 +2276,7 @@ def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[l
                 key = (n["episode"], x.get("round"), fact.get("who"), fact.get("from_place"), fact.get("to_place"))
                 if fact.get("label") == "scene_slot_movement" and fact.get("moved") and key not in facts:
                     facts.append(key)
+    dropped = [{"text": x["text"].strip(), "why": let_go[x["id"]]} for x in items if x["id"] in let_go and x["id"] not in placed]
     supplied = set()
     for slots in plan:
         for slot in slots:
@@ -2267,7 +2284,7 @@ def _tally(nights: list[dict], items: list[dict], placed: set[str], plan: list[l
                 if fact.get("label") == "scene_slot_movement":
                     supplied.add((fact.get("who"), fact.get("from_place"), fact.get("to_place")))
     return {
-        "wondering": {**quoted(lambda x: x["kind"] == "wondering"), "given_to_chooser": len(views)},
+        "wondering": {**quoted(lambda x: x["kind"] == "wondering"), "given_to_chooser": len(views), **({"let_go": dropped} if dropped else {})},
         "impressions": quoted(lambda x: x.get("journal_part") == "impression"),
         "moves": {"available": len(facts), "kept": None, "given_to_gap_writer": sum((who, old, new) in supplied for _, _, who, old, new in facts)},
         "live_passages": quoted(lambda x: x["by"] == "self" and x["kind"] != "journal"),
@@ -2297,7 +2314,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
     scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending)
-    _keep_wondering(items, scenes)
+    let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
@@ -2319,7 +2336,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
     return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes, "echoes": echoes,
-            "tally": _tally([n for n in by_night.values() if n["episode"] in {x["episode"] for x in items}], items, placed, plan), "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
+            "tally": _tally([n for n in by_night.values() if n["episode"] in {x["episode"] for x in items}], items, placed, plan, let_go), "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
 
 
 # ============================================================================
@@ -2546,7 +2563,8 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         tally = part["tally"]
         rows = [f"- {kind.replace('_', ' ')}: {v['kept'] if v['kept'] is not None else 'unknown'} kept / {v['available']} available" for kind, v in tally.items()]
         out += [f"## Tally: {who}", "\n".join(rows), "Wondering counts passages placed; open questions in the saved facts are separate inputs. Code cannot verify whether a writer conveyed a move. "
-                f"Open questions given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}."]
+                f"Open questions given to the chooser: {tally['wondering']['given_to_chooser']}; moves given to a gap writer: {tally['moves']['given_to_gap_writer']}.",
+                *(f"Wondering let go: “{x['text']}” ({x['why']})" for x in tally["wondering"].get("let_go", []))]
         out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:

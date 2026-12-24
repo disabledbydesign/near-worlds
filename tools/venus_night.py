@@ -82,13 +82,19 @@ def evening_schema(eligible_places: list[str]) -> dict:
     }
 
 
+# One feeling in three parts (June, 2026-12-24), ending in what it makes a creature want. Each has a box of its own: folded
+# into one, Gemma answered the first part and passed over the last.
+from venus_sheets import FELT  # noqa: E402
+
+
 def round_schema(notice_count: int, neighbouring_places: list[str], journey: bool = False, elsewhere: bool = False,
                  place_answer: bool = False) -> dict:
     """A round's reply. While a journey is under way (brief 24 §3) `journey_choice` sits after
     `notices` and before `what_i_do`, so the resident reacts to what met it, then commits.
     When something came from elsewhere (never on a journey), the same place holds how it takes that and
     whether it follows (brief 42): a line with no field to answer it was passed over.
-    How the mood feels in the body comes first, so that it can reach what is noticed and done.
+    How the mood feels in the body comes first, so that it can reach what is noticed and done. The feeling of the moment
+    comes last before the action, quiet rounds too: what it is, how the body shows it, and what it makes them want.
     With `place_answer` (multinatural mode, a place just written for them) they first say what it is to them."""
     if notice_count > 0:
         notices_prop: dict[str, Any] = {
@@ -101,9 +107,8 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
                     "notice": {"type": "integer", "enum": list(range(1, notice_count + 1))},
                     "how_i_read_it": {"type": "string"},
                     "what_i_wonder": {"type": "string"},
-                    "my_reaction": {"type": "string"},
                 },
-                "required": ["notice", "how_i_read_it", "what_i_wonder", "my_reaction"],
+                "required": ["notice", "how_i_read_it", "what_i_wonder"],
             },
         }
     else:
@@ -120,6 +125,7 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
         properties["from_elsewhere"] = {"type": "string"}
         properties["do_i_follow"] = {"type": "string", "enum": ["follow", "stay"]}
     properties.update({
+        **{key: {"type": "string"} for key in FELT},
         "what_i_do": {"type": "string"},
         "move_to": move_prop,
     })
@@ -136,11 +142,11 @@ def exchange_schema() -> dict:
         "properties": {
             "how_i_read_it": {"type": "string"},
             "what_i_wonder": {"type": "string"},
-            "my_reaction": {"type": "string"},
+            **{key: {"type": "string"} for key in FELT},
             "what_i_do": {"type": "string"},
             "pulling_away": {"type": "boolean"},
         },
-        "required": ["how_i_read_it", "what_i_wonder", "my_reaction", "what_i_do", "pulling_away"],
+        "required": ["how_i_read_it", "what_i_wonder", *FELT, "what_i_do", "pulling_away"],
     }
 
 

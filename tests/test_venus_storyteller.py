@@ -1315,3 +1315,16 @@ def test_what_one_part_is_at_reads_as_a_sentence():
     assert say("the left middle arm", "curled loosely near my mantle") == "The left middle arm is curled loosely near my mantle."
     assert say("the left tip", "still on the brass.") == "The left tip, still on the brass."
     assert say("the left tip", "The left tip rests.") == "The left tip rests." and say("the left tip", "I rest it.") == "I rest it."
+
+
+def test_a_wondering_stays_with_what_raised_it_unless_the_arranger_lets_it_go():
+    items = [{"id": i, "kind": k, "episode": 1, "round": r, "text": i} for i, k, r in
+             (("saw", "reading", 1), ("guess", "wondering", 1), ("heard", "reading", 2), ("idle", "wondering", 2))]
+    scenes = [{"placed": ["saw", "heard"], "folded": [], "let_go": {"idle": "nothing takes it up"}}]
+    assert vs._keep_wondering(items, scenes) == {"idle": "nothing takes it up"}
+    assert scenes == [{"placed": ["saw", "guess", "heard"], "folded": []}]
+    shown = {"most_scenes": 1, "moments": [{"moment": 1, "items": [{"id": x["id"], "text": x["id"], "by": "self", "tense": "present", "placeable": True,
+                                                                  "kind": x["kind"]} for x in items]}]}
+    scene = {"tense": "present", "shape": "full_scene", "placed_ids": ["saw", "idle"], "fold_in_ids": []}
+    assert list(vs._shape_arrange(shown)["properties"]) == ["wonderings_let_go", "scenes"]
+    assert any("let go" in x for x in vs._check_arrange({"wonderings_let_go": [{"id": "idle", "why": "w"}], "scenes": [scene]}, shown))

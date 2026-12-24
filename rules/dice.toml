@@ -157,6 +157,10 @@ plain = 0.6
 [misreading_things]
 chance = 0.34
 
+# How much likelier an attitude is on a night whose mood brings it out (the `moods` beside it on the sheet). The others weigh 1.
+[attitude_in_mood]
+weight = 4
+
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]
 calling_multiplier = 2    # a happening whose places-and-residents strand calls to it doubles its odds at that place

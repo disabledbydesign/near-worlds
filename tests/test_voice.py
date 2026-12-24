@@ -12,7 +12,7 @@ import venus_voice as vv  # noqa: E402
 from test_sheets import KITE  # noqa: E402
 
 OWN = [
-    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": ["notices", "what_crosses_my_mind"], "ask": "What met it?"},
+    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": ["notices", "what_crosses_my_mind", *vs.FELT], "ask": "What met it?"},
     {"key": "moved", "kind": "action", "place": "before_action", "per": "part", "ask": "How did it move?"},
     {"key": "all_of_it", "kind": "feeling", "place": "before_action", "when": "whole", "ask": "What gathers?"},
     {"key": "record", "kind": "action", "place": "after_action", "instead_of": "what_i_do", "on_page": False, "ask": "Where is it now?"},
@@ -85,8 +85,25 @@ def test_a_forgotten_part_comes_back_a_round_or_two_later_and_only_once():
 
 
 def test_reactions_are_saved_under_the_name_old_nights_use():
-    out = vv.settle({"notices": [{"notice": 1, "how_i_read_it": "r", "what_i_wonder": "w", "my_reaction": "x"}], "what_i_do": "d"}, [], {})
-    assert out["notices"][0] == {"notice": 1, "how_i_read_it": "r", "what_i_wonder": "w", "why": "x"} and "own_boxes" not in out
+    out = vv.settle({"notices": [], "how_it_feels_in_me": "A fizz.", "how_my_body_shows_it": "It hops.", "what_it_makes_me_want": "Up.", "what_i_do": "d"}, [], {})
+    assert out == {"notices": [], "why": "A fizz. It hops. Up.", "what_i_do": "d"}
+
+
+def test_a_mood_brings_out_some_attitudes_and_shuts_out_none():
+    sheet = {"voice": {"attitudes": [{"does": "Yawns.", "moods": ["bored"]}, "Hums.", "Hops.", "Digs."]}}
+    vs.check("x", sheet)
+    dice = vdice.Dice(3, characters={"x": sheet})
+    def share(mood):
+        return sum(vv.roll_card(dice, "x", sheet, {}, mood)["attitude"] == "Yawns." for _ in range(3000)) / 3000
+    assert abs(share("bored") - 4 / 7) < 0.04 and abs(share("calm") - 1 / 4) < 0.04
+
+
+def test_the_card_says_what_the_mood_is_ready_for_and_how_sentences_move():
+    say = lambda key, **v: " ".join([key, *map(str, v.values())])
+    lines = vv.card_lines(say, "X", "Dry.", "", {"mood_feel": "One ear itches."}, "round", ["It snaps off short."], "Everything is a game.", "twice")
+    assert "ready Everything is a game." in lines and "takes_things_twice" in lines and "feeling_moves It snaps off short." in lines
+    parts = vv.card_lines(say, "X", "Dry.", "", {"body": {"awake": ["rim"], "at_once": False, "spread": "some"}}, "round", [], "You feel light.", "sure")
+    assert "takes_things_sure_gathers" in parts and not any("You feel" in x for x in parts)   # no one is there to be told "you"
 
 
 def test_an_instruction_file_loses_the_lines_that_were_replaced():

@@ -47,7 +47,7 @@ MOODS_FILE = "moods.toml"                # optional: a frame and good-at / poor-
 CONDITION_ROLES = ("code", "narrator", "growth")
 # Roles that always work inside one resident's view, and get exactly that resident's visibility tags.
 RESIDENT_ROLES = ("resident", "resident_chronicler", "storyteller")
-MOOD_KEYS = ("frame", "good_at", "poor_at")
+MOOD_KEYS = ("frame", "good_at", "poor_at", "takes_things")   # takes_things: how sure it is of what reaches it
 
 
 class VisibilityError(PermissionError):
@@ -150,6 +150,8 @@ def load_moods(prompts_dir: Path | None = None, board: list[str] | None = None) 
         unknown = set(spec) - set(MOOD_KEYS)
         if unknown:
             raise ValueError(f"{path}: [{name}] has keys code does not use: {sorted(unknown)} (known: {list(MOOD_KEYS)})")
+        if spec.get("takes_things") not in (None, "sure", "twice"):
+            raise ValueError(f"{path}: [{name}] takes_things must be \"sure\" or \"twice\"")
         for key in ("good_at", "poor_at"):
             if key in spec and not (isinstance(spec[key], str) and spec[key].strip()):
                 raise ValueError(f"{path}: [{name}] {key} must be a nonempty string")
@@ -1825,8 +1827,11 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     # What the mood does in this body, never the name of the mood.
     shows = "; ".join(mood_tells(character, ctx["mood"])) or ((ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}).get("frame", "").strip() or ctx["mood"]
     turn = (ctx.get("context_name") or "").rpartition(".")[2]
+    mood_def = (ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}
     lines = venus_voice.card_lines(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
-                                   ctx.get("card") or {}, turn)
+                                   ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],
+                                   ready=mood_def.get("frame", "").strip() if (ctx.get("card") or {}).get("mood_feel") else "",
+                                   sure="sure" if any(c.get("name") == "absorbed" for c in conditions) else mood_def.get("takes_things"))
     if conditions:
         lines.append(_t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions)))
     if parts:
@@ -2540,6 +2545,8 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
                 lines.append(f"- **{t['name']}**:")
                 for notice in t.get("caught_and_read") or []:
                     lines.append(f"  - Sensed ({notice.get('happening', '?')}): {notice.get('text', '')} | Read: {notice.get('how_i_read_it', '')} | Felt: {notice.get('why', '')}")
+                if t.get("why"):
+                    lines.append(f"  - Felt: {t['why']}")
                 if t.get("what_i_do"):
                     lines.append(f"  - Action: {t['what_i_do']} (moving toward: {t.get('move_to') or 'no move'})")
                 if t.get("meanwhile"):

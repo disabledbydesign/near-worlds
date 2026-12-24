@@ -35,7 +35,7 @@ def lighter(text: str, describes: str) -> str | None:
     for word in sorted({w for w in re.findall(r"[A-Za-z]{4,}", text_held) if w.lower() in forms}, key=len, reverse=True):
         w, start = re.escape(word), r"(?:^|(?<=[.!?] )|(?<=[.!?][\"”’] ))"
         if word.lower().endswith("ly"):
-            out = re.sub(rf"(?<=\w) {w}(?= \w|[.,;!?])", "", out)
+            out = re.sub(rf"(?<=\w)(?<!\bas) {w}(?= (?!as\b)\w|[.,;!?])", "", out)   # not "as heavily as it is"
             continue
         out = re.sub(rf", {w} as [^,.;:!?—]+(?=[,.;:!?—])", "", out)            # ", heavy as a passing cloud"
         out = re.sub(rf"\b{w} and {NOT_NAMED}(?=\w)", "", out)                              # "limbs heavy and warm"

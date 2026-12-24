@@ -19,11 +19,19 @@ import venus_sheets as sheets
 HERE, SOME, WHOLE = "here", "some", "whole"
 
 
-def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list[str]]) -> str:
+def _said(line: str | dict) -> str:
+    return line if isinstance(line, str) else line["does"]
+
+
+def _moods(line: str | dict) -> list[str]:
+    return [] if isinstance(line, str) else line.get("moods") or []
+
+
+def _rest(dice: Any, kind: str, who: str, lines: list[str], used: dict[str, list[str]], weights: dict[str, float] | None = None) -> str:
     """One line, never one still resting. Half the list rests at most, so that there is always a choice."""
     resting = used.setdefault(kind, [])
     fresh = [x for x in lines if x not in resting] or lines
-    line = dice._pick(kind, who, dict.fromkeys(fresh, 1))
+    line = dice._pick(kind, who, {x: (weights or {}).get(x, 1) for x in fresh})
     resting.append(line)
     del resting[:-max(1, len(lines) // 2)]
     return line
@@ -45,7 +53,9 @@ def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], 
         tell = (character.get("mood_tells") or {}).get(mood) or []
         card["mood_feel"] = _rest(dice, "mood in the body", who, [*([tell] if isinstance(tell, str) else tell), *feels], used)
     if voice.get("attitudes"):
-        card["attitude"] = _rest(dice, "attitude", who, voice["attitudes"], used)
+        # What this mood leans toward comes up more often. Anything on the list still can.
+        told = {_said(x): (float(dice.rules["attitude_in_mood"]["weight"]) if mood in _moods(x) else 1) for x in voice["attitudes"]}
+        card["attitude"] = _rest(dice, "attitude", who, list(told), used, told)
     if voice.get("habits"):
         # A habit that only says the attitude over again sits this turn out.
         others = [h for h in voice["habits"] if not _restates(h, card.get("attitude", ""))]
@@ -131,7 +141,8 @@ def _listed(t: Callable, names: list[str]) -> str:
     return t("and").join(x for x in (", ".join(names[:-1]), names[-1]) if x)
 
 
-def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str) -> list[str]:
+def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str, moves: list[str] = (),
+               ready: str = "", sure: str | None = None) -> list[str]:
     """The card as this creature reads it. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
     kind = "gathers" if (card.get("body") or {}).get("spread") else "one"
     def say(key: str, **values: Any) -> str:
@@ -140,8 +151,14 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
     lines = [say("heading", name=name)]
     if voice:
         lines.append(t(f"voice_{kind}", voice=voice))
+        lines.append(say("feeling_moves", ways=" ".join(moves)).rstrip())
     if mood_shows := card.get("mood_feel") or mood_shows:
         lines.append(t(f"mood_{kind}", mood=mood_shows))
+    if turn != "journal":
+        if ready and kind == "one":   # what the mood makes it ready for, beside how the mood sits
+            lines.append(t("ready", ready=ready))
+        if sure:
+            lines.append(say(f"takes_things_{sure}"))
     if card.get("attitude") and turn != "journal":
         lines.append(t("attitude", name=name, attitude=card["attitude"]))
     if card.get("habit"):
@@ -189,7 +206,7 @@ def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_
     for key, value in schema["properties"].items():
         if key == "notices" or (key == action and "notices" not in schema["properties"]):
             properties.update(made.pop("before_notices", {}))
-        if key == action:
+        if key in (sheets.FELT[0], action):   # what it wants leads straight into what it does, with nothing between
             properties.update(made.pop("before_action", {}))
         if key not in replaced:
             properties[key] = value
@@ -246,8 +263,10 @@ def without_replaced(text: str, own: list[dict]) -> str:
 
 
 # ---- settling ----
-# `my_reaction` took over from `why`, the name every saved night uses.
-SETTLED = {"my_reaction": "why"}
+def _feeling(reply: dict) -> dict:
+    """The three parts of a feeling as one passage, under `why`, the name every saved night uses."""
+    parts = [x.strip() for k in sheets.FELT if isinstance(x := reply.get(k), str) and x.strip()]
+    return {**{k: v for k, v in reply.items() if k not in sheets.FELT}, **({"why": " ".join(parts)} if parts else {})}
 
 
 def settle(reply: Any, own: list[dict], card: dict) -> Any:
@@ -256,9 +275,7 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
     A reply that did not come through as asked is returned as it is, for whoever handles that."""
     if not isinstance(reply, dict):
         return reply
-    out = {SETTLED.get(k, k): v for k, v in reply.items()}
-    if isinstance(out.get("notices"), list):
-        out["notices"] = [{SETTLED.get(k, k): v for k, v in n.items()} if isinstance(n, dict) else n for n in out["notices"]]
+    out = _feeling(reply)
     kept, stands_in = [], {}
     asked = {q["key"]: q for q in own}
     for entry in out.pop("awake_parts", None) or []:
@@ -272,7 +289,7 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
     if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes
     for q, name in ((q, name) for q in own for name in stands_for(q)):
-        if name != "notices":
+        if name != "notices" and name not in sheets.FELT:
             stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
     for name, texts in stands_in.items():
         if texts:

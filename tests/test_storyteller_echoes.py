@@ -87,6 +87,7 @@ def test_the_page_changes_and_keeps_what_stood_there():
 def test_a_question_or_a_likeness_keeps_its_describing_word():
     assert vw.lighter("Is it a steady light, or a fleeing glint?", "steady") is None
     assert vw.lighter("a glow that feels like a steady current", "steady") is None
+    assert vw.lighter("pressing as heavily as it is on my own skin", "heavy") is None
     assert vw.lighter("My mantle hitches in a rhythmic response to the light.", "rhythmic") is None
     assert vw.lighter("A steady hum. It feels like a steady current.", "steady") == "A hum. It feels like a steady current."
 

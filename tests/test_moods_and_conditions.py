@@ -420,9 +420,10 @@ def test_section_13_prompt_text_is_in_place_verbatim():
     new_sleepy = ('frame = "You are drowsy and half-asleep, your body going slack in small, particular ways—letting a hold go loose, '
                   'nodding off mid-habit, losing track of what you meant to check; comfortable spots invite a nap, and half of what '
                   'happens around you goes by unnoticed."')
-    assert (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").strip() == b[0].strip().replace(old_sleepy, new_sleepy)
+    moods = "\n".join(l for l in (ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8").splitlines() if not l.startswith("takes_things = "))
+    assert moods.strip() == b[0].strip().replace(old_sleepy, new_sleepy)
     # 13.2: tonight_intro, mood_tell, the [holding] reaction. The `mood` label no longer names the mood, and `why`
-    # became `what_i_wonder` and `my_reaction` (June, 2026-12-24).
+    # became `what_i_wonder` and the three parts of a feeling (June, 2026-12-24).
     assert all(line in block_text for line in b[1].splitlines() if not line.startswith(("mood = ", "reaction = ")))
     assert b[2] not in block_text and "{mood}" not in labels["holding"]["reaction"]   # the mood is on the card, unnamed
     round_lines = _lines("roles", "resident-round.md")

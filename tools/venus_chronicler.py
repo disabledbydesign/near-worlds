@@ -1337,6 +1337,7 @@ def build_story_chronicler_slice(
                 "name": nm,
                 "place": places_at_round_start.get(r, "?"),
                 "caught_and_read": caught_and_read,
+                "why": str(rep.get("why") or "").strip(),
                 "what_i_do": str(rep.get("what_i_do") or "").strip(),
                 "move_to": rep.get("move_to"),
                 "meanwhile": str(rep.get("meanwhile") or "").strip(),

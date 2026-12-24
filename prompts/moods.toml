@@ -17,6 +17,7 @@ poor_at = "hurrying after a commotion"
 [curious]
 frame = "A bright, attentive interest leads you forward; strange little details tug at you as puzzles to test, taste, or follow rather than threats."
 good_at = "noticing small oddities and trying something new"
+takes_things = "twice"
 
 [playful]
 frame = "You feel light, mischievous, and ready to treat whatever turns up as a game, a dare, or something worth poking at."
@@ -27,6 +28,7 @@ poor_at = "sitting still and being solemn"
 frame = "You feel buoyant, generous, and easily delighted—the world feels bright and welcoming, and small wonders land with real warmth."
 good_at = "sharing delight and winning others over"
 poor_at = "staying guarded"
+takes_things = "sure"
 
 [contemplative]
 frame = "Your attention sits unhurried and inward, tuned to slow patterns, echoes, and how one quiet thing answers another."
@@ -37,16 +39,19 @@ poor_at = "snapping to quick action"
 frame = "Your attention pulls wholly into one texture, detail, or oddity until the rest of your surroundings fade to background noise."
 good_at = "staying absorbed in one specific detail"
 poor_at = "noticing what happens off to the side"
+takes_things = "sure"
 
 [shy]
 frame = "You feel soft-edged and self-conscious, happier watching from a safe half-step back than stepping straight into the middle of things."
 good_at = "slipping past unnoticed or reading subtle cues from a distance"
 poor_at = "making the first bold move"
+takes_things = "twice"
 
 [wary]
 frame = "You are watchful and slow to take anything at face value, testing the ground before stepping closer and keeping an easy way back."
 good_at = "spotting sudden changes"
 poor_at = "relaxing into an unfamiliar moment"
+takes_things = "twice"
 
 [bored]
 frame = "You feel unimpressed, restless, and hard to amuse—a strange light or faint hum has to work hard to earn more than a lazy glance or a turned back."
@@ -57,6 +62,7 @@ poor_at = "staying patient with slow, ordinary waiting"
 frame = "You feel prickly, keyed-up, and quick to fidget or snap; stillness feels tight rather than soothing."
 good_at = "reacting fast"
 poor_at = "settling still or reading subtle cues patiently"
+takes_things = "sure"
 
 [longing]
 frame = "You feel tender, wistful, and drawn toward what sits just out of reach—distant light, quiet company, or something half-remembered."

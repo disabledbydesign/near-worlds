@@ -54,7 +54,11 @@ def test_four_turn_schemas_match_design():
     assert rnd_empty["properties"]["notices"]["maxItems"] == 0
 
     ex = vn.exchange_schema()
-    assert set(ex["required"]) == {"how_i_read_it", "what_i_wonder", "my_reaction", "what_i_do", "pulling_away"}
+    assert set(ex["required"]) == {"how_i_read_it", "what_i_wonder", "how_it_feels_in_me", "how_my_body_shows_it", "what_it_makes_me_want", "what_i_do", "pulling_away"}
+    # The three parts of a feeling end in what it makes them want, straight before what they do, on a quiet round too.
+    for schema in (rnd, rnd_empty, ex):
+        keys = list(schema["properties"])
+        assert keys[(at := keys.index("what_i_do")) - 3:at] == list(vn.FELT)
 
     jrn = vn.journal_schema()
     assert set(jrn["required"]) == {"entry", "thoughts_on_others", "what_lingers"}

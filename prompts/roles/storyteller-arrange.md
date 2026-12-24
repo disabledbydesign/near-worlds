@@ -23,6 +23,7 @@ Visible companion gestures, sensory arrivals, and outcomes: place lines marked "
   - **Leave a passage out** when the passage beside it already carries the beat: a reaction or body-state line that only restates the feeling or posture already clear in {name}'s action or reading right beside it; a repeated round of watching or waiting on the same detail with no real change; or a Narrator line whose gesture or sensation {name}'s own placed passage already covers (leave it out of both `placed_ids` and `fold_in_ids`; fold a Narrator line in only for an arrival, a parting, an outcome of an attempt that went another way, or a companion's move no placed passage covers).
 - Group this evening's passages into **1 to 3 scenes** in chronological order: one or two `"present"` scenes for the evening as it unfolds, plus one `"past"` scene only when journal passages are kept. A single scene can hold several moments; begin a new scene only for a real break in place, time, or company.
 - **Keep every kept moment in the evening.** Every kept moment must reach a scene through at least one of its passages (in `placed_ids` or `fold_in_ids`), so nothing kept from this evening is dropped. Only a journal moment may be left out, when all of it tells the evening again.
+- **Let a wondering stay with what raised it.** A guess, theory, or question—a mistaken one too—belongs on the page beside the thing that set it off. Let one go only when it leads nowhere: nothing after it takes it up, and losing it costs the page neither a glimpse of how {name} thinks nor a loose thread worth leaving in the dark. Name each one in `wonderings_let_go`.
 - **Trim journal retellings.** A journal passage right after the evening it looks back on often tells that evening again. In the `"past"` scene, place only what the evening's own passages have not already told—an afterthought, what lingered, or a turn in hindsight—leaving out lines that simply replay the evening.
 - Keep placed passages in their original order, use each ID at most once, and leave interrupted attempts out of `placed_ids` (folding their outcomes into `fold_in_ids` so the next writer can weave the reach and what met it together).
 - Use `"brief_bridge"` when a quiet stretch or crossing needs only a short span with few or no placed passages.
@@ -30,8 +31,9 @@ Visible companion gestures, sensory arrivals, and outcomes: place lines marked "
 
 # What to return
 
-Return JSON with this field:
-1. `scenes`: a list of 1 to 3 scene objects in chronological order (1 or 2 `"present"` scenes for the evening, plus 1 `"past"` scene only when journal passages are kept), each holding:
+Return JSON with these fields:
+1. `wonderings_let_go` (when it is asked for): the wonderings that lead nowhere, each with its `id` and, in a few words, `why` the page is better without it; `[]` when they all earn their place. Leave these out of every scene.
+2. `scenes`: a list of 1 to 3 scene objects in chronological order (1 or 2 `"present"` scenes for the evening, plus 1 `"past"` scene only when journal passages are kept), each holding:
    - `tense`: `"present"` (for passages marked "in the moment") or `"past"` (for passages marked "looking back").
    - `shape`: `"full_scene"` or `"brief_bridge"`.
    - `placed_ids`: ordered list of IDs whose marks allow them to be placed, to set word for word onto the page in this scene (may be `[]` for a `brief_bridge` or an interrupted-attempt scene), matching the scene's `tense`.

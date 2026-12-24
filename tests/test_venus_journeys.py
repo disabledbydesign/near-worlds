@@ -134,10 +134,10 @@ def test_round_view_names_the_next_step_only_when_known_and_not_the_destination(
 
 def test_journey_choice_sits_between_notices_and_what_i_do_only_on_a_journey():
     plain = vn.round_schema(1, [])
-    assert list(plain["properties"]) == ["meanwhile", "notices", "what_i_do", "move_to"]
+    assert list(plain["properties"]) == ["meanwhile", "notices", *vn.FELT, "what_i_do", "move_to"]
     assert plain["required"] == list(plain["properties"])
     on_way = vn.round_schema(0, [], journey=True)
-    assert list(on_way["properties"]) == ["meanwhile", "notices", "what_crosses_my_mind", "journey_choice", "what_i_do", "move_to"]
+    assert list(on_way["properties"]) == ["meanwhile", "notices", "what_crosses_my_mind", "journey_choice", *vn.FELT, "what_i_do", "move_to"]
     assert on_way["required"] == list(on_way["properties"])
     assert on_way["properties"]["journey_choice"] == {"type": "string", "enum": ["continue", "linger", "turn_aside"]}
 

@@ -1990,7 +1990,8 @@ def run_episode(
             for n in round_notices[res_id]:
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
-                why = (rn.get("why") or "").strip()
+                # Felt once for the whole round, after everything caught: it goes with the last of them.
+                why = (rn.get("why") or (reply.get("why") if n is round_notices[res_id][-1] else "") or "").strip()
                 wonder = (rn.get("what_i_wonder") or "").strip()
                 mem_parts = [f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}, I noticed: {n['text'].strip()}"]
                 if reading:

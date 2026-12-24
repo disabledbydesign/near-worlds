@@ -22,7 +22,8 @@ MECHANICS = ("effect_without_a_cause", "details_without_the_whole", "the_wrong_m
 SPEAKERS_MECHANICS = ("the_body_says_something_extra", "sure_it_landed")
 KINDS = ("reading", "wondering", "feeling", "action", "thread")          # how the Storyteller treats an answer
 PLACES = ("before_notices", "before_action", "after_action")   # where its box stands in the reply
-SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", "my_reaction", "my_opening")   # one of its own can stand in for these, or for several
+FELT = ("how_it_feels_in_me", "how_my_body_shows_it", "what_it_makes_me_want")   # one feeling, in three parts
+SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", *FELT, "my_opening")   # one of its own can stand in for these, or for several
 ONE_CENTRE, WITH_PARTS, GATHERS = WHERE_THE_I_LIVES = ("one_centre", "centre_with_parts", "gathers_and_scatters")
 GATHERINGS = ("no_self", "hint", "i")
 
@@ -123,8 +124,21 @@ def _keys(where: str, table: Any, allowed: dict[str, Any]) -> None:
         allowed[key](f"{where} {key}", value)
 
 
+def _attitudes(where: str, value: Any) -> None:
+    """Lines, or tables of what it `does` with the `moods` that bring it out more often."""
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{where} must be a list")
+    for n, x in enumerate(value, 1):
+        if isinstance(x, dict):
+            _keys(f"{where} {n}", x, {"does": _line, "moods": _lines})
+            if "does" not in x:
+                raise ValueError(f"{where} {n} has no 'does'")
+        else:
+            _line(f"{where} {n}", x)
+
+
 SETTINGS: dict[str, dict[str, Any]] = {
-    "voice": {"attitudes": _lines, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
+    "voice": {"attitudes": _attitudes, "feeling_moves": _lines, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(),

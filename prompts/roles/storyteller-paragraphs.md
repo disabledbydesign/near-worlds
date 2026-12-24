@@ -24,6 +24,7 @@ Keep these rhythms in mind across the whole scene:
 
 - **Most consecutive passages inside one beat belong together.** Unless **{name}**'s lean asks for airy space between small pieces, expect plenty of `"runs_on"` answers whenever passages stay with the same noticed moment.
 - **Let paragraph lengths vary.** Follow **{name}**'s lean rather than any fixed length—leaving room for an occasional long paragraph where a moment unfolds unbroken, and an occasional single line standing alone.
+- **Break where the feeling turns.** While one feeling holds, let its passages run on together. Where it jolts, sours, warms, or gives way to another, open a fresh paragraph on the passage that turns.
 - **Look again when a paragraph has run on for a good while.** When several passages have already joined together, pause and check once more for one of the real turns above where the breath genuinely shifts.
 - **Give a lone line space on both sides.** Whenever a passage opens with `"lands_alone"`, let the passage after it open a fresh paragraph too (picking the turn that opens it, or `"lands_alone"` if it also stands by itself) rather than running back onto the lone line.
 
