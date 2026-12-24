@@ -52,6 +52,13 @@ def test_a_thing_never_introduced_is_listed_with_the_readers_question():
     assert [f["issue"] for f in faults] == ["Which window?"]
 
 
+def test_the_first_scene_has_no_evening_before_it():
+    reply, ref = response(), {"places": ["The Room"], "companions": []}
+    reply["evening"] = {"answer": "It begins mid-scene.", "how_sure": "i_am_lost", "quote": ""}
+    first, later = (reader.check(reply, pages, scene(), ref)[0] for pages in ("I wait by the window.", "It rained.\n\nI wait by the window."))
+    assert not first and [f["field"] for f in later] == ["evening"]
+
+
 def test_left_open_is_never_a_fault():
     reply = response()
     reply["place"] = {"answer": "The Garden", "how_sure": "left_open_on_purpose", "quote": "invented"}

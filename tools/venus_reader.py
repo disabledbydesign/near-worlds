@@ -160,7 +160,8 @@ def check(reply, pages, scene, ref):
             quote = entry["quote"]
             on_page = all(normal(bit).strip(" .") in normal(pages) for bit in re.split(r"\.\.\.|…", quote))
             quotes.append({"field": field, "who": entry.get("who"), "quote": quote, "on_page": on_page})
-            if entry["how_sure"] == "i_am_lost":
+            first_scene = field == "evening" and normal(pages) == normal(page)   # nothing came before it to be the same evening as
+            if entry["how_sure"] == "i_am_lost" and not first_scene:
                 faults.append({"field": field, "issue": "Reader is lost", "nearest_lines": nearby(quote)})
     place = reply["place"]
     expected = ref["places"]
