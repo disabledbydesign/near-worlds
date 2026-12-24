@@ -16,6 +16,7 @@ in_play = "..."                  # what comes of its own way of acting. Only the
 [voice]                          # reaches the creature on the card just above its reply
 attitudes = [{ does = "...", moods = ["bored"] }]   # things it tends to do; one is rolled each turn, more often in the moods beside it (a plain line has none)
 feeling_moves = ["..."]          # how its sentences move with whatever it is feeling as it tells a thing; all are shown
+wonders = "..."                  # what its wondering is like; asked once a round and once in a meeting, and it may have none
 habits = ["..."]                 # ways of thinking or telling; one is rolled, never one that restates the attitude
 comparison_sources = ["..."]     # things from its own life to compare with
 comparison_odds = { none = 5, one = 3, two = 1 }   # "none" asks for plain telling

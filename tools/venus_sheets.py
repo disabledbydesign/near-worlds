@@ -138,7 +138,7 @@ def _attitudes(where: str, value: Any) -> None:
 
 
 SETTINGS: dict[str, dict[str, Any]] = {
-    "voice": {"attitudes": _attitudes, "feeling_moves": _lines, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
+    "voice": {"attitudes": _attitudes, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(),

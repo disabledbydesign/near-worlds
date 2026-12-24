@@ -3,7 +3,7 @@
 Return JSON with:
 
 {before_notices_fields}- `how_i_read_it`: what this body reckons they are up to, after, or making of it right now—and what it takes them for—through its own habits and way of noticing. One or two sentences.
-- `what_i_wonder`: one open-ended question about them or what just reached this body—asking what is behind it or what would happen if the body answered back—something to find out, or keep turning over. One sentence.
+- `what_i_wonder`: {wonders} In whatever words this moment brings, a sentence or two; or `null`, when nothing here stirs a question.
 {before_action_fields}- `how_it_feels_in_me`: the feeling the other has just stirred in the body, and the part where it sits. One sentence.
 - `how_my_body_shows_it`: what that part does with the feeling, plainly enough for someone nearby to see or brush against. One sentence, with the part doing the moving.
 - `what_it_makes_me_want`: which way the feeling pulls the body this very moment. One sentence.

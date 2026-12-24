@@ -12,7 +12,7 @@ import venus_voice as vv  # noqa: E402
 from test_sheets import KITE  # noqa: E402
 
 OWN = [
-    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": ["notices", "what_crosses_my_mind", *vs.FELT], "ask": "What met it?"},
+    {"key": "met", "kind": "reading", "place": "before_action", "per": "part", "instead_of": ["notices", "what_crosses_my_mind", "what_i_wonder", *vs.FELT], "ask": "What met it?"},
     {"key": "moved", "kind": "action", "place": "before_action", "per": "part", "ask": "How did it move?"},
     {"key": "all_of_it", "kind": "feeling", "place": "before_action", "when": "whole", "ask": "What gathers?"},
     {"key": "record", "kind": "action", "place": "after_action", "instead_of": "what_i_do", "on_page": False, "ask": "Where is it now?"},
@@ -95,7 +95,7 @@ def test_a_mood_brings_out_some_attitudes_and_shuts_out_none():
     dice = vdice.Dice(3, characters={"x": sheet})
     def share(mood):
         return sum(vv.roll_card(dice, "x", sheet, {}, mood)["attitude"] == "Yawns." for _ in range(3000)) / 3000
-    assert abs(share("bored") - 4 / 7) < 0.04 and abs(share("calm") - 1 / 4) < 0.04
+    assert abs(share("bored") - 1 / 2) < 0.04 and abs(share("calm") - 1 / 4) < 0.04
 
 
 def test_the_card_says_what_the_mood_is_ready_for_and_how_sentences_move():
@@ -135,3 +135,14 @@ def test_more_parts_are_free_in_the_water():
     dice = vdice.Dice(3)
     busy = lambda afloat: len(vv.roll_card(dice, "w", walker, {}, in_water=afloat)["body"]["awake"])
     assert busy(False) == 1 and busy(True) == 3
+
+
+def test_wondering_is_asked_once_and_an_edge_that_leans_is_not_a_question():
+    assert vv.unasked({"wondered_already": True}) == ("what_i_wonder",) and vv.unasked(None) == vv.unasked({}) == ()
+    again = vv.with_boxes(vn.exchange_schema(), [], {}, without=("what_i_wonder",))
+    assert "what_i_wonder" not in again["properties"] and "what_i_wonder" not in again["required"]
+    assert vv.without_replaced("- `what_i_wonder`: w\n- `what_i_do`: d", [], ("what_i_wonder",)) == "- `what_i_do`: d"
+    far = {"key": "far", "kind": "wondering", "instead_of": "what_i_wonder", "ask": "What is out there?"}
+    lean = {"key": "lean", "kind": "reading", "instead_of": "what_i_wonder", "ask": "What pulls?"}
+    assert vv.settle({"far": "Who lit it?"}, [far], {})["what_i_wonder"] == "Who lit it?"
+    assert "what_i_wonder" not in vv.settle({"lean": "Toward the glow."}, [lean], {})

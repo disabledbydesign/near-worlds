@@ -106,9 +106,8 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
                 "properties": {
                     "notice": {"type": "integer", "enum": list(range(1, notice_count + 1))},
                     "how_i_read_it": {"type": "string"},
-                    "what_i_wonder": {"type": "string"},
                 },
-                "required": ["notice", "how_i_read_it", "what_i_wonder"],
+                "required": ["notice", "how_i_read_it"],
             },
         }
     else:
@@ -125,6 +124,7 @@ def round_schema(notice_count: int, neighbouring_places: list[str], journey: boo
         properties["from_elsewhere"] = {"type": "string"}
         properties["do_i_follow"] = {"type": "string", "enum": ["follow", "stay"]}
     properties.update({
+        "what_i_wonder": {"type": ["string", "null"]},   # once a round, and only if something does (June, 2026-12-24)
         **{key: {"type": "string"} for key in FELT},
         "what_i_do": {"type": "string"},
         "move_to": move_prop,
@@ -141,7 +141,7 @@ def exchange_schema() -> dict:
         "type": "object",
         "properties": {
             "how_i_read_it": {"type": "string"},
-            "what_i_wonder": {"type": "string"},
+            "what_i_wonder": {"type": ["string", "null"]},
             **{key: {"type": "string"} for key in FELT},
             "what_i_do": {"type": "string"},
             "pulling_away": {"type": "boolean"},

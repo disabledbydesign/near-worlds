@@ -61,7 +61,7 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
     "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
     "round": {"notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
               "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY,
-              "what_crosses_my_mind": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY},
+              "what_crosses_my_mind": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY},
     "exchange": {"how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
     "outcome": {},
     "journal": {"entry": STORY, "thoughts_on_others": STORY, "what_lingers": STORY, "deep_signal": STORY},
@@ -396,6 +396,7 @@ class _Night:
             self.add(f"{r}-felt-{number}", "self", "feeling", n.get("why"), happening_id=happenings.get(number))
         self.add(f"{r}-mind", "self", "thought", reply.get("what_crosses_my_mind"))
         self.elsewhere(turn_id, r, reply)
+        self.add(f"{r}-wonder", "self", "wondering", self.shared(reply, "what_i_wonder"))
         self.own(r, reply, "before_action")
         self.add(f"{r}-felt", "self", "feeling", reply.get("why"))
         self.add(f"{r}-do", "self", "action", self.shared(reply, "what_i_do"),
@@ -469,7 +470,7 @@ class _Night:
         hidden = any((b.get("misread") or {}).get("mechanic") == "effect_without_a_cause" and b.get("listener") == self.resident for b in ex.get("beats") or [])
         met = [] if hidden else [x for x in ex.get("participants") or [] if x != self.resident]   # nobody it never knew was there
         self.add(f"{base}-read", "self", "reading", reply.get("how_i_read_it"), answers=f"{base}-seen", exchange=ex_id, met=met)
-        self.add(f"{base}-wonder", "self", "wondering", reply.get("what_i_wonder"), exchange=ex_id, met=met)
+        self.add(f"{base}-wonder", "self", "wondering", self.shared(reply, "what_i_wonder"), exchange=ex_id, met=met)
         self.add(f"{base}-felt", "self", "feeling", reply.get("why"), exchange=ex_id, met=met)
         self.own(base, reply, "before_notices", "before_action")
         self.add(f"{base}-do", "self", "action", self.shared(reply, "what_i_do"), exchange=ex_id, met=met)
@@ -1925,8 +1926,9 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
     let_go = {i: why for scene in scenes for i, why in scene.pop("let_go", {}).items()}
     for scene in scenes:
         placed = set(scene["placed"])
-        for x, before in zip(items[1:], items):
-            if x["kind"] == "wondering" and x["id"] not in let_go and before["id"] in placed and (x["episode"], x["round"]) == (before["episode"], before["round"]):
+        for n, x in enumerate(items):
+            here = lambda y: (y["episode"], y["round"], y.get("exchange_id"))
+            if x["kind"] == "wondering" and x["id"] not in let_go and any(y["id"] in placed and here(y) == here(x) for y in items[:n]):
                 placed.add(x["id"])
         # A part that comes back from being forgotten needs what it was last seen at, or nobody knows what it left.
         for n, x in enumerate(items):
@@ -2325,7 +2327,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before)
-    echoes = _echoes(calls, teller, pages, tag) if settings["echo_pass"] else []
+    echoes = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
     if polish:
         _polish(calls, teller, pages, settings["max_quote_edit_ratio"], tag)
     for x in (x for x in items if x.get("must_keep")):

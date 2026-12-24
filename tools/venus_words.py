@@ -57,6 +57,10 @@ def lighter(text: str, describes: str) -> str | None:
 RETURNING_WORDS = Path(__file__).resolve().parents[1] / "prompts" / "returning-words.toml"
 
 
+def lifting() -> bool:
+    return tomllib.loads(RETURNING_WORDS.read_text(encoding="utf-8"))["lift"]
+
+
 def returning_words() -> list[str]:
     return tomllib.loads(RETURNING_WORDS.read_text(encoding="utf-8"))["words"]
 
@@ -65,11 +69,12 @@ class Resting:
     """One evening's worn words. Each may colour `most` lines; after that it rests, and later lines do without it where
     they can. A creature's own words never pass through here."""
 
-    def __init__(self, most: int = 2):
+    def __init__(self, most: int = 2, lift: bool = True):
+        self.lift = lift
         self.words, self.most, self.used, self.lifted = returning_words(), most, Counter(), []
 
     def line(self, text: Any) -> Any:
-        if not isinstance(text, str):
+        if not self.lift or not isinstance(text, str):
             return text
         before = text
         for word in self.words:

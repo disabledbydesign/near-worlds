@@ -6,11 +6,11 @@ Return JSON with:
 {before_notices_fields}- `notices`: an array with one object per numbered thing you caught above (empty array `[]` if nothing unusual reached you). Each object has:
   - `notice`: its integer number.
   - `how_i_read_it`: what you take this to be and what you think is going on here, in your own world. One to three sentences.
-  - `what_i_wonder`: one open-ended question this wakes in you—asking what is behind it or what would happen if you did something about it—the kind you could go and find out, or keep turning over. One sentence.
 - `what_crosses_my_mind` *(only when `notices` is empty)*: something in this place, about a companion here, or lingering from earlier that catches your attention right now, and what it makes you want to do. One or two sentences.
 - `from_elsewhere` *(only when something reached you from elsewhere above)*: how that faint sign, passing thought of a friend, or distant hint lands in your current mood and body—whether it draws you away from what you are doing here, or barely tugs at you where you are. One or two sentences.
 - `do_i_follow` *(only when something reached you from elsewhere above)*: choose `"follow"` to leave where you are and head toward that sign, go looking for that friend, or drift toward that hint; choose `"stay"` to remain where you are and let it pass.
 - `journey_choice` *(only when you are currently on your way somewhere)*: choose `"continue"` to keep moving along your way toward your destination, `"linger"` to pause and stay here with whatever met you, or `"turn_aside"` to head somewhere else instead.
+- `what_i_wonder`: {wonders} In whatever words this moment gives you, a sentence or two; or `null`, when nothing here sets you wondering.
 {before_action_fields}- `how_it_feels_in_me`: the feeling this moment has stirred—from what you noticed, wondered, or only had cross your mind—and the place in your body where it sits. One sentence.
 - `how_my_body_shows_it`: what that part of you does with the feeling, plainly enough for someone nearby to see, hear, or brush against. One sentence, with the body doing the moving.
 - `what_it_makes_me_want`: what you want to do this very moment, about the feeling or about the thing you wondered, before you think better of it. One sentence.

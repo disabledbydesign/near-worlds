@@ -1,3 +1,6 @@
+# Nothing is lifted while this is false.
+lift = false
+
 # Words that colour a moment and go flat when a page leans on them. When one keeps coming back, the last step of a story
 # keeps it where it does the most and lifts it out of the other places. Only words listed here are ever lifted, with
 # the form that ends in -ly (heavy: heavily). Add a line's word or cut one freely. Leave out any word that is also a thing or

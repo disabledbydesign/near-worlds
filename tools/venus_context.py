@@ -2756,6 +2756,8 @@ def assemble_context(
         fills["{place_answer_field}"] = (_t({"block_text": block_text, "block_text_used": set(), "own_wording": own_wording}, "place_meeting.answer_field") + "\n"
                                          if (round_data or {}).get("place_version") else "")
 
+        fills["{wonders}"] = ((characters[resident_id].get("voice") or {}).get("wonders")
+                              or block_text["voice_card"]["wonders_gathers" if gathers else "wonders"]).strip()
         turn = {"opening": "arrival"}.get(turn := context_name.rpartition(".")[2], turn)
         own_boxes = venus_voice.boxes(characters[resident_id], turn, card or {})
         for place in venus_sheets.PLACES:
@@ -2884,7 +2886,7 @@ def assemble_context(
                     raw = "\n".join(lines).strip()
             line_count = last
             if resident_id:
-                raw = venus_voice.without_replaced(raw, own_boxes)
+                raw = venus_voice.without_replaced(raw, own_boxes, venus_voice.unasked(exchange_data))
             body = fill_placeholders(raw, fills)
             file_source = fpath.relative_to(pdir).as_posix()
             source_detail = f"machinery/prompts/{file_source} (L{first}-L{line_count})"

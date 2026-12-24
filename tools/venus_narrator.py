@@ -1195,7 +1195,7 @@ def run_episode(
     div = normalize_divination_places(divination, valid_places, reaches=reaches)
     # Worn words rest tonight, in what the Diviner hands over and then in the Narrator's own lines, or they go round:
     # into what a creature senses, what it carries, and the evening after. Counted apart: the Diviner's text is read whole.
-    from_diviner, resting = vwords.Resting(most=1), vwords.Resting()
+    from_diviner, resting = vwords.Resting(most=1, lift=vwords.lifting()), vwords.Resting(lift=vwords.lifting())
     div = from_diviner.fields(div, "venus_message", "sky_and_weather")
     div["happenings"] = [{**from_diviner.fields(h, "what_begins"), **({"how_it_can_be_sensed": [from_diviner.fields(x, "what", "edge") for x in h["how_it_can_be_sensed"]]}
                           if isinstance(h.get("how_it_can_be_sensed"), list) else {})} for h in div.get("happenings") or []]
@@ -1990,9 +1990,9 @@ def run_episode(
             for n in round_notices[res_id]:
                 rn = reply_notices_by_num.get(n["number"]) or {}
                 reading = (rn.get("how_i_read_it") or "").strip()
-                # Felt once for the whole round, after everything caught: it goes with the last of them.
+                # Wondered and felt once for the whole round, after everything caught: it goes with the last of them.
                 why = (rn.get("why") or (reply.get("why") if n is round_notices[res_id][-1] else "") or "").strip()
-                wonder = (rn.get("what_i_wonder") or "").strip()
+                wonder = (rn.get("what_i_wonder") or (reply.get("what_i_wonder") if n is round_notices[res_id][-1] else "") or "").strip()
                 mem_parts = [f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}, I noticed: {n['text'].strip()}"]
                 if reading:
                     mem_parts.append(f"How I made sense of it: {reading}")
@@ -2294,6 +2294,7 @@ def run_episode(
                     "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
                     "normal_for_me": misread.get("normal_for_me") if mechanic else None,
                     "sits": sits["line"] if sits else None,
+                    "wondered_already": any(b["listener"] == listener for b in ex_transcript_beats),
                     "also_present": also_present_names,
                     "focus": focus,
                     "active_happenings": active_happenings,
@@ -2310,7 +2311,7 @@ def run_episode(
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
                 l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"],
-                               vvoice.with_boxes(vn.exchange_schema(), own, card))
+                               vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
                 taken = None
                 if not (_usable_text(l_reply, "what_i_do") and isinstance(l_reply.get("pulling_away"), bool)):

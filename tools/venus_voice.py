@@ -54,7 +54,11 @@ def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], 
         card["mood_feel"] = _rest(dice, "mood in the body", who, [*([tell] if isinstance(tell, str) else tell), *feels], used)
     if voice.get("attitudes"):
         # What this mood leans toward comes up more often. Anything on the list still can.
-        told = {_said(x): (float(dice.rules["attitude_in_mood"]["weight"]) if mood in _moods(x) else 1) for x in voice["attitudes"]}
+        leans = sum(mood in _moods(x) for x in voice["attitudes"])
+        share = float(dice.rules["attitude_in_mood"]["share"])
+        # Together they come up that share of the time, however few they are, so the rest of the creature is still there.
+        weight = max(1.0, share / (1 - share) * (len(voice["attitudes"]) - leans) / leans) if leans else 1
+        told = {_said(x): weight if mood in _moods(x) else 1 for x in voice["attitudes"]}
         card["attitude"] = _rest(dice, "attitude", who, list(told), used, told)
     if voice.get("habits"):
         # A habit that only says the attitude over again sits this turn out.
@@ -198,9 +202,10 @@ def stands_for(q: dict) -> list[str]:
     return names if isinstance(names, list) else [names]
 
 
-def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_do") -> dict:
-    """The shared reply with a creature's own boxes set in. A box can stand in for a shared one."""
-    replaced = {name for q in own for name in stands_for(q)}
+def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_do", without: tuple[str, ...] = ()) -> dict:
+    """The shared reply with a creature's own boxes set in. A box can stand in for a shared one. `without` names shared
+    boxes this turn does not ask for."""
+    replaced = {*without, *(name for q in own for name in stands_for(q))}
     made = {place: _properties([q for q in own if q.get("place", "before_action") == place], card) for place in sheets.PLACES}
     properties: dict[str, Any] = {}
     for key, value in schema["properties"].items():
@@ -242,9 +247,9 @@ def ask_lines(t: Callable, own: list[dict], place: str, card: dict) -> str:
     return "".join(line + "\n" for line in lines)
 
 
-def without_replaced(text: str, own: list[dict]) -> str:
+def without_replaced(text: str, own: list[dict], without: tuple[str, ...] = ()) -> str:
     """An instruction file without the lines about boxes that one of its own now stands in for."""
-    replaced = {name for q in own for name in stands_for(q)}
+    replaced = {*without, *(name for q in own for name in stands_for(q))}
     out, skipping = [], False
     for line in text.splitlines():
         if box := re.match(r"((?:\{\w+\})*)(\s*)- `(\w+)`", line):
@@ -269,6 +274,11 @@ def _feeling(reply: dict) -> dict:
     return {**{k: v for k, v in reply.items() if k not in sheets.FELT}, **({"why": " ".join(parts)} if parts else {})}
 
 
+def unasked(exchange: dict | None) -> tuple[str, ...]:
+    """Shared boxes this turn of a meeting leaves out: a creature is asked what it wonders once in a meeting."""
+    return ("what_i_wonder",) if (exchange or {}).get("wondered_already") else ()
+
+
 def settle(reply: Any, own: list[dict], card: dict) -> Any:
     """A reply under the field names of every saved night, with its own boxes kept whole in `own_boxes`.
 
@@ -290,7 +300,8 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
         out["notices"] = []   # answered part by part, in its own boxes
     for q, name in ((q, name) for q in own for name in stands_for(q)):
         if name != "notices" and name not in sheets.FELT:
-            stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
+            if name != "what_i_wonder" or q["kind"] == "wondering":   # an edge that leans is not a question
+                stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
     for name, texts in stands_in.items():
         if texts:
             out[name] = "\n".join(texts)

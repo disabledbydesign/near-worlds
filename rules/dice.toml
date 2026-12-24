@@ -157,9 +157,10 @@ plain = 0.6
 [misreading_things]
 chance = 0.34
 
-# How much likelier an attitude is on a night whose mood brings it out (the `moods` beside it on the sheet). The others weigh 1.
+# How often a turn's attitude is one the mood brings out (the `moods` beside it on the sheet). The rest of the time it is one of
+# the others, so that a mood never becomes the whole creature.
 [attitude_in_mood]
-weight = 4
+share = 0.5
 
 # ---- Supporting cast (agreed 2026-12-06 / 2026-12-08) ----
 [whereabouts]
