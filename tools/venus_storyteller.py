@@ -1630,7 +1630,8 @@ def _shape_images(m: dict) -> dict:
     numbers = [p["number"] for p in m["pairs"]]
     return _object(pairs={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
         number={"type": "integer", "enum": numbers}, same_image=YES_NO, changed=YES_NO,
-        holds_later=YES_NO, action={"type": "string", "enum": ["leave", "trim", "replace", "drop"]},
+        holds_later=YES_NO, what_in_saved_moment=TEXT, true_of_this_moment=YES_NO,
+        action={"type": "string", "enum": ["leave", "trim", "replace", "drop"]},
         find=TEXT, replace=TEXT)})
 
 
@@ -2545,7 +2546,7 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
                                                           a["holds_later"] == "yes" for _, a in related):
             continue
         for pair, answer in related:
-            if answer["same_image"] != "yes" or answer["changed"] != "no":
+            if answer["same_image"] != "yes" or answer["changed"] != "no" or answer.get("true_of_this_moment") != "yes":
                 continue
             old_text, action, find, replace = segment["text"], answer["action"], answer["find"], answer["replace"]
             if action == "drop" and segment.get("source_kind") in ("reading", "thought", "feeling"):
@@ -3247,7 +3248,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"groups": [{"group": g["group"], "what_it_is": "names_a_thing", "strongest": [], "loses_its_sense": []} for g in m["groups"]]}
     elif kind == "images":
         reply = {"pairs": [{"number": p["number"], "same_image": "no", "changed": "no", "holds_later": "no",
-                            "action": "leave", "find": "", "replace": ""} for p in m["pairs"]]}
+                            "what_in_saved_moment": "", "true_of_this_moment": "no", "action": "leave", "find": "", "replace": ""} for p in m["pairs"]]}
     elif kind == "omissions":
         reply = {"passages": [{"number": p["number"], **{key: "no" for k in OMISSION_KINDS for key in (f"has_{k}", f"page_has_{k}")},
                                 "in_voice": None} for p in m["passages"]]}

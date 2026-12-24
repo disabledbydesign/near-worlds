@@ -110,12 +110,12 @@ def test_images_compare_a_recent_story_and_keep_the_original(tmp_path):
         log = []
         def ask(self, name, kind, teller, material):
             assert material["pairs"][0]["earlier"] == "An old blue glow."
-            assert material["pairs"][0]["material"] == ["I brush the wet stones."]
-            return {"issues": [], "replies": [{"pairs": [{"number": p["number"], "same_image": "yes", "changed": "no", "holds_later": "no", "action": "replace", "find": "blue glow", "replace": "wet stones"} for p in material["pairs"]]}]}
+            assert material["pairs"][0]["material"] == ["I see wet stones."]
+            return {"issues": [], "replies": [{"pairs": [{"number": p["number"], "same_image": "yes", "changed": "no", "holds_later": "no", "what_in_saved_moment": "wet stones", "true_of_this_moment": "yes", "action": "replace", "find": "blue glow", "replace": "wet stones"} for p in material["pairs"]]}]}
 
     scenes = page("I see blue glow.", "I turn away.")
     scenes[0]["segments"][0]["source_kind"] = "reading"
-    moments = [{"items": [{"id": "p1", "text": "I see blue glow."}, {"id": "p2", "text": "I brush the wet stones."}]}]
+    moments = [{"items": [{"id": "p1", "text": "I see blue glow."}, {"id": "p2", "text": "I see wet stones."}]}]
     changes = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "")
     assert scenes[0]["segments"][0]["text"] == "I see wet stones."
     assert changes[0]["before"] == "I see blue glow."
