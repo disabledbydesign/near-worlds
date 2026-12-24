@@ -111,3 +111,10 @@ def test_a_passing_sense_keeps_to_where_it_can_happen():
     pond = {"passing": {"chance": 1, "places": ["The Pond"], "senses": [{"felt": "a stir.", "was": "a leaf."}]}}
     dice = vdice.Dice(3, characters={"x": pond})
     assert vv.passing(dice, "x", pond, False, {}, "The Pond") and not vv.passing(dice, "x", pond, False, {}, "The Shelf")
+
+
+def test_more_parts_are_free_in_the_water():
+    walker = {"self": {"where_the_i_lives": "centre_with_parts", "parts": ["a", "b", "c"], "awake": {"1": 1}, "awake_in_water": {"3": 1}}}
+    dice = vdice.Dice(3)
+    busy = lambda afloat: len(vv.roll_card(dice, "w", walker, {}, in_water=afloat)["body"]["awake"])
+    assert busy(False) == 1 and busy(True) == 3

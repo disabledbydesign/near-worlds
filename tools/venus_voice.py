@@ -38,7 +38,7 @@ def _restates(line: str, other: str) -> bool:
     return len(a & b) >= 3 and len(a & b) >= 0.35 * min(len(a), len(b))
 
 
-def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], mood: str | None = None) -> dict[str, Any]:
+def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], mood: str | None = None, in_water: bool = False) -> dict[str, Any]:
     """What this turn's card holds. Empty for a sheet with none of these settings: no dice are rolled for it."""
     voice, card = character.get("voice") or {}, {}
     if feels := (character.get("mood_feels") or {}).get(mood):   # the same mood sits in the body a new way each turn
@@ -54,17 +54,18 @@ def roll_card(dice: Any, who: str, character: dict, used: dict[str, list[str]], 
         many = dice._pick("comparison", who, voice.get("comparison_odds") or {"none": 1, "one": 1})
         card["comparisons"] = [_rest(dice, "comparison source", who, voice["comparison_sources"], used)
                                for _ in range({"none": 0, "one": 1, "two": 2}[many])]
-    if parts := roll_parts(dice, who, character):
+    if parts := roll_parts(dice, who, character, in_water):
         card["body"] = parts
     return card
 
 
-def roll_parts(dice: Any, who: str, character: dict) -> dict[str, Any] | None:
-    """Which parts are awake, where a pulse begins and how far it goes. Code decides, so Gemma never has to."""
+def roll_parts(dice: Any, who: str, character: dict, in_water: bool = False) -> dict[str, Any] | None:
+    """Which parts are awake, where a pulse begins and how far it goes. Code decides, so Gemma never has to.
+    Afloat, a body that needs fewer parts to hold it up can have more of them busy (`awake_in_water`)."""
     me = character.get("self") or {}
     if me.get("where_the_i_lives", sheets.ONE_CENTRE) == sheets.ONE_CENTRE:
         return None
-    many = int(dice._pick("parts awake", who, me.get("awake") or {"1": 1}))
+    many = int(dice._pick("parts awake", who, (in_water and me.get("awake_in_water")) or me.get("awake") or {"1": 1}))
     awake = dice.rng.sample(me["parts"], many)
     out: dict[str, Any] = {"awake": awake, "at_once": many > 1 and dice.rng.random() < 0.5}
     if me["where_the_i_lives"] == sheets.GATHERS:

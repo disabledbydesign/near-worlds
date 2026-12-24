@@ -44,6 +44,7 @@ import venus_diviner as vd  # noqa: E402
 import venus_misreading as vmis
 import venus_moments as vmom  # noqa: E402
 import venus_voice as vvoice
+import venus_wandering as vwand  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
@@ -1248,7 +1249,9 @@ def run_episode(
     parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
 
     def new_card(res_id: str, round_num: int | None = None) -> dict[str, Any]:
-        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), (resident_state.get(res_id) or {}).get("mood"))
+        state = resident_state.get(res_id) or {}
+        afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
+        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), state.get("mood"), afloat)
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
             if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
                 card["body"]["forgotten"] = back
