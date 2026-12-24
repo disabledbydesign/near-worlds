@@ -287,6 +287,26 @@ def catalogue_findings(story, data, folder, version):
     return found
 
 
+def ticked(root):
+    """What June ticked on each story's left-out.md, beside what the check had said of the same passage."""
+    found = []
+    for sheet in sorted(Path(root).glob("**/left-out.md")):
+        saved = sheet.with_name("story.json")
+        if not saved.is_file():
+            continue
+        story = json.loads(saved.read_text(encoding="utf-8"))
+        said = {x["id"]: x for x in (story.get("omissions") or {}).get("passages", [])}
+        for part in sheet.read_text(encoding="utf-8").split("\n## ")[1:]:
+            id_, x = re.search(r"<!-- (\S+) -->", part), None
+            boxes = [name for name in ("right to drop", "should have stayed") if re.search(rf"- \[[xX]\] {name}", part)]
+            if id_ and len(boxes) == 1 and (x := said.get(id_[1])):
+                found.append({"story": str(sheet.parent), "story_fingerprint": sheet.parent.name, "scene": None, "kind": f"left out: {boxes[0]}", "field": "left out",
+                              "finding": "the check thought it was needed" if x["only_bearer"] else "the check thought it was safe to drop",
+                              "passage": x["text"], "quote": id_[1], "creature": story.get("pov_resident"), "night": x.get("episode"), "night_candidates": [],
+                              "date": datetime.now(timezone.utc).date().isoformat(), "prompt_version": "", "who_spotted_it": "June", "what_fixed_it": ""})
+    return found
+
+
 def update_catalogue(path, findings):
     path = Path(path)
     catalog = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"findings": []}
@@ -297,6 +317,8 @@ def update_catalogue(path, findings):
         base = json.dumps(key, sort_keys=True, ensure_ascii=False)
         occurrences[base] = occurrences.get(base, 0) + 1
         id_ = hashlib.sha256(f"{base}\n{occurrences[base]}".encode("utf-8")).hexdigest()
+        if id_ in existing and finding["field"] == "left out":
+            continue   # a tick is read again every time, and counts once
         if id_ in existing:
             entry = existing[id_]
             entry["last_seen"] = finding["date"]
@@ -347,7 +369,8 @@ def run(folder, out, caller, *, dry_run=False):
     (out / "reader.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "reader.md").write_text(report(data), encoding="utf-8")
     if not (dry_run or caller is stand_in or story.get("dry_run")):
-        update_catalogue(catalogue_path(folder), catalogue_findings(story, data, folder, prompt_version(role)))
+        path = catalogue_path(folder)
+        update_catalogue(path, catalogue_findings(story, data, folder, prompt_version(role)) + ticked(path.parent))
     return data
 
 

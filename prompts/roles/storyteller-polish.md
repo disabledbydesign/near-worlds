@@ -1,17 +1,19 @@
 Read this scene of **{name}**'s story aloud, once, by lamplight. It is made of {name}'s own passages, set down as they were, with a few connecting passages between them. Most of it already breathes, and a good line is best left alone, rough edges and all. Your job is to mend the few places where a reader's foot would catch.
 
-Before the scene you may find how the last one ended, where bodies moved that evening, and the ways that are {name}'s own. Something listed among {name}'s own ways is not a snag.
+Before the scene you may find how the last one ended, how {name} speaks and how feeling moves through their lines, where bodies went that evening, what {name} took their own way, and the ways that are {name}'s own. Something listed among {name}'s own ways is not a snag, and neither is a gap that is meant.
 
 First go through the snags. In `snags`, answer `"yes"` or `"no"` for each:
 
+- `shape`: a sentence moves against the feeling inside it. A fright winds along smoothly, or something flat and dull is dressed up. How feeling moves through {name}'s lines, above, says how it would go.
 - `jump`: a body is in one place or posture and then in another, and a reader cannot see how it got there.
-- `gesture`: somebody does something with their body and nothing on the page brings it on.
+- `gesture`: somebody does something with their body and nothing on the page brings it on. If {name} took something their own way, that is what brought it on, and it stays.
 - `image`: a picture moves at another speed, or with another force, than the thing it is a picture of.
 - `impossible`: something happens that a body or this place could not do.
 - `named_feeling`: a feeling is announced by name where the body beside it already shows it.
 - `vague_body`: some unnamed "it" works on the body, where the body part could simply move.
 - `trying`: something is only tried, though nothing stands in its way.
 - `two_events`: two happenings are squeezed into one sentence, and each wants its own.
+- `softened`: a small word holds back a movement that has nothing to hold it back, where the exact verb would say it.
 
 Then:
 

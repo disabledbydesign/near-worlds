@@ -1033,7 +1033,7 @@ gaps_scene_ends = "**After the gap:** The scene ends here."
 
 # --- 5 & 5b. weave and coda labels ---
 scene_heading = "## Scene {scene_num} — {place} (Tense: {tense})"
-scene_orientation = "### Where and when this scene sits\n- **Evening:** {evening} *(since the scene before: {elapsed})*\n- **Place:** {place}\n- **Nearby:** {company}\nWhenever the scene opens or moves to a new spot, let a reader feel where this sits, how time has turned since the scene before (an evening opening fresh, the same evening carrying on, or a later dusk come round), and who is near (or the quiet of an empty stretch)—woven straight into this body's own senses, light, texture, movement, and cadence alongside what the placed passages already show."
+scene_orientation = "### Where and when this scene sits\n- **Evening:** {evening} *(since the scene before: {elapsed})*\n- **Place:** {place}\n- **Nearby:** {company}\nAll this is for you, so that nothing comes loose. How much of it a reader is given, how soon, and by what small signs, is {name}'s own way of telling, just below."
 scene_joining = "**How the connecting lines move:** {guidance}"
 scene_recent_openings = "## How the last few stories opened\n{openings}\n\nLet this one come in by another way."
 scene_paragraphs = "**Paragraphs and spacing:** {guidance}"
@@ -1083,6 +1083,10 @@ scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {nam
 # --- 6. polish labels ---
 polish_previous = "## How the scene before ended\n{text}"
 polish_exceptions = "## Ways that are {name}'s own\n{text}"
+polish_meant = "## What {name} met in their own way\n{text}\nThese gaps are meant. A reader may wonder at them, and {name} never finds out here."
+polish_missed = "- {who} took what {other} did their own way. What {other} was really doing: {text}"
+polish_thing_missed = "- {who} met something and took it their own way. What was really there: {text}"
+polish_thing_unnoticed = "- While something else held {who}, this went by unmet: {text}"
 polish_facts = "## Where bodies were and where they went\n{text}"
 polish_scene_heading = "## Scene {scene_num} (Tense: {tense})"
 polish_weave_segment = "**Connecting passage (`{segment_id}`):**\n{text}"

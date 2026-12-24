@@ -143,3 +143,17 @@ def test_catalogue_records_open_questions_and_unfound_quotations(tmp_path):
     catalog = json.loads(reader.catalogue_path(folder).read_text())
     assert catalog["counts"] == {"wanting: quotation not found": 1, "wanting: left open": 1}
     assert all(x["night"] is None for x in catalog["findings"])
+
+
+def test_junes_ticks_are_read_once_beside_what_the_check_said(tmp_path):
+    folder = tmp_path / "night-001-a"
+    folder.mkdir()
+    (folder / "story.json").write_text(json.dumps({"pov_resident": "a", "omissions": {"passages": [
+        {"id": "p1", "episode": 1, "text": "I wonder.", "only_bearer": False}, {"id": "p2", "episode": 1, "text": "I wait.", "only_bearer": True}]}}))
+    boxes = lambda drop, stay: f"- [{drop}] right to drop\n- [{stay}] should have stayed\n"
+    (folder / "left-out.md").write_text("# Left out\n\n## 1. Evening 1\n<!-- p1 -->\n" + boxes(" ", "x") + "\n## 2. Evening 1\n<!-- p2 -->\n" + boxes(" ", " "))
+    found = reader.ticked(tmp_path)
+    assert [(x["kind"], x["finding"], x["passage"]) for x in found] == [("left out: should have stayed", "the check thought it was safe to drop", "I wonder.")]
+    for _ in range(2):
+        saved = reader.update_catalogue(tmp_path / "catalogue.json", reader.ticked(tmp_path))
+    assert saved["counts"] == saved["sightings"] == {"left out: should have stayed": 1}
