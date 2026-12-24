@@ -1429,3 +1429,19 @@ def test_a_move_waits_for_the_round_it_happens_in():
     assert vs._still_to_come(move, at("The Grotto")) and not vs._still_to_come(move, at("The Water's Surface"))
     assert not vs._still_to_come(move, at("The Grotto", "outcome"))   # the outcome is where it lands
     assert not vs._still_to_come({"label": "scene_slot_thing_missed"}, at("The Grotto"))
+
+
+def test_the_jolt_comes_before_the_body_it_leaves_behind():
+    turns = transcript()
+    reply = next(t for t in turns if t["kind"] == "round")["response"]
+    box = lambda key, text: {"key": key, "kind": "action", "place": "before_notices", "text": text, "on_page": True}
+    reply["own_boxes"] = [box("first_glimpse", "A shape."), box("my_body_did", "My fur stands up.")]
+    did, body = reply.pop("what_i_do"), reply.pop("meanwhile", None) or "My fur is settling."
+    reply.update(meanwhile=body, what_i_do=did)
+    texts = [x["text"] for x in told(transcript=turns)["items"] if x["round"] == 1]
+    assert texts.index("My fur stands up.") < texts.index(body) < texts.index("A shape.") and texts.count("My fur stands up.") == 1
+
+
+def test_a_bare_place_name_is_not_put_back():
+    x = {"id": "a", "kind": "arrival", "by": "narrator", "place": "The Study", "text": "You settled in at The Study."}
+    assert vs._put_back({}, {"item": x, "before": (0, 0, {}), "after": (2, 0, {})}, {"in_voice": "I settled in."}) is False

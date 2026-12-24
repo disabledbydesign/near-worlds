@@ -380,6 +380,7 @@ class _Night:
         happenings = {}
         # Written first since 2026-12-24, and last before then: each stays where it was written.
         body_first = "meanwhile" in reply and "what_i_do" in reply and list(reply).index("meanwhile") < list(reply).index("what_i_do")
+        self.own(r, reply, "before_notices", jolt=True)   # it came before the body it leaves behind
         if body_first:
             self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
         self.own(r, reply, "before_notices")
@@ -409,10 +410,11 @@ class _Night:
         if not body_first:
             self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
 
-    def own(self, base: str, reply: dict, *places: str) -> None:
-        """A creature's answers to its own questions. Of a body that comes together only sometimes, the gathering must stay."""
+    def own(self, base: str, reply: dict, *places: str, jolt: bool = False) -> None:
+        """A creature's answers to its own questions. Of a body that comes together only sometimes, the gathering must stay.
+        `jolt`: only what its body did by itself before it knew. A round takes that first, on its own."""
         for n, box in enumerate(reply.get("own_boxes") or [], 1):
-            if box["place"] not in places:
+            if box["place"] not in places or base.startswith("r") and "-" not in base and (box["key"] == JOLT) != jolt:
                 continue
             if not box["on_page"]:
                 self.out["background"].append({"turn_id": base, "field": f"own_boxes.{box['key']}", "value": box["text"]})
@@ -1715,6 +1717,7 @@ def _check_images(reply: dict, m: dict) -> list[str]:
     return [f"Pair {p['number']} needs one answer." for p in m["pairs"] if given.count(p["number"]) != 1]
 
 
+JOLT = "my_body_did"
 OMISSION_KINDS = ("a_wondering", "how_another_creature_seems", "a_mood_shaping_an_act", "a_move_or_a_change", "someone_met_or_arriving",
                   "why_something_happens")
 AT_A_TIME = 24   # passages in one look: more than this and the later ones get the same answer
@@ -2862,6 +2865,8 @@ def _omissions(calls: Calls, parts: list[dict]) -> dict:
 def _put_back(part: dict, c: dict, answer: dict) -> bool:
     """Set a passage between its two neighbours, where both stand in one scene and the tense fits."""
     x, before, after = c["item"], c["before"], c["after"]
+    if x["kind"] == "arrival" and x["text"].strip() == f"You settled in at {x['place']}.":
+        return False   # only the name of the place, which says nothing a reader would miss
     voiced = x["text"] if x["by"] == "self" else (answer["in_voice"] or "").strip()
     if not (before and after and before[1] == after[1]) or not voiced or _dates("restored passage", voiced):
         return False

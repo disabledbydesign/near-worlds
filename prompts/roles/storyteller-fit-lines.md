@@ -10,6 +10,7 @@ Then decide `retell`. Say `"already_there"` when the words just after it already
 - Let the sentence move the way {name}'s sentences move, and the way this moment feels to {name}.
 - Everything in `what_happens` is still there, done by the same creature, in the same order, in the same tense.
 - Stay with what reached {name}. What the companion meant by it, or felt, is theirs, and {name} only has the outside of it.
+- The Narrator watches from outside, so a "wobbling mass" or a "dark shape" in the line may be {name}'s own body. The words just before it show what {name} was doing. That one is `me`.
 - About as long as it was, and it carries straight on from the words just before it without saying them again.
 - {name} is `I`. Every other creature goes by name, or by `they` and `them`. Nobody speaks in words, and there are no dates or clock times.
 

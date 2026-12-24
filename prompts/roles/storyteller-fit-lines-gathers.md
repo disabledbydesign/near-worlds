@@ -10,6 +10,7 @@ Then decide `retell`. Say `"already_there"` when the words just after it already
 - Tell it out of brightness, edges, current and touch, in lines that move the way this moment feels.
 - Everything in `what_happens` is still there, done by the same creature, in the same order, in the same tense.
 - Stay with what reached the body. What the companion meant by it, or felt, is theirs.
+- The Narrator watches from outside, so a "glowing shape" or a "drifting bell" in the line may be this very body. The words just before it show what it was doing. Tell that one from within, as a part or an edge.
 - About as long as it was, and it carries straight on from the words just before it without saying them again.
 - The parts do the noticing, and the body has no single speaker here. It knows others by glow, edge, current and touch, and by `they` and `them`, so let them come that way; a name can stay away. Nobody speaks in words, and there are no dates or clock times.
 
