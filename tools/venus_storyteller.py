@@ -412,7 +412,8 @@ class _Night:
                 self.out["background"].append({"turn_id": base, "field": f"own_boxes.{box['key']}", "value": box["text"]})
                 continue
             whole = bool(reply.get("gathering")) and not box.get("part")
-            self.add(f"{base}-own-{n}", "self", box["kind"], box["text"], own_box=box["key"], **({"sets_out": True} if base == "open" and box["place"] != "after_action" else {}), **({"part": box["part"]} if box.get("part") else {}),
+            text = _with_its_part(box["part"], box["text"]) if box["kind"] == "thread" and box.get("part") else box["text"]
+            self.add(f"{base}-own-{n}", "self", box["kind"], text, own_box=box["key"], **({"sets_out": True} if base == "open" and box["place"] != "after_action" else {}), **({"part": box["part"]} if box.get("part") else {}),
                      **({"gathering": reply["gathering"], "must_keep": True} if whole else {}))
 
     @staticmethod
@@ -613,6 +614,15 @@ def _placed(items: list[dict], placed: list[str]) -> list[int]:
     if not order or order != sorted(set(order)):
         raise ValueError("Placed passages must follow the timeline, each once, and there must be at least one")
     return order
+
+
+def _with_its_part(part: str, text: str) -> str:
+    """What one part is at, as a sentence: the reply names the part apart from the line, so on a page "pressing against
+    the rug" would belong to nobody."""
+    if part.lower().removeprefix("the ") in text.lower() or not re.match(r"[a-z]", text):
+        return text
+    joined = f"{part[:1].upper()}{part[1:]}{' is' if re.match(r'(?:[a-z]+ly )?[a-z]+(?:ing|ed)\b', text) else ','} {text}"
+    return joined if re.search(r"[.!?…]$", joined) else joined + "."
 
 
 def _sets_out(x: dict) -> bool:

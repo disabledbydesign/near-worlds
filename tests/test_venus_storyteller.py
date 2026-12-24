@@ -1308,3 +1308,10 @@ def test_a_passage_label_never_reaches_the_page():
     parts = {"parts": [{"slot": "after_Q2"}]}
     assert vs._check_scene({"after_Q2": "I wait. Q3"}, parts) == []
     assert "label" in vs._check_scene({"after_Q2": "I wait, as in Q3, for rain."}, parts)[0] and "empty" in vs._check_scene({"after_Q2": "Q3"}, parts)[0]
+
+
+def test_what_one_part_is_at_reads_as_a_sentence():
+    say = vs._with_its_part
+    assert say("the left middle arm", "curled loosely near my mantle") == "The left middle arm is curled loosely near my mantle."
+    assert say("the left tip", "still on the brass.") == "The left tip, still on the brass."
+    assert say("the left tip", "The left tip rests.") == "The left tip rests." and say("the left tip", "I rest it.") == "I rest it."
