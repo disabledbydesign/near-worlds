@@ -765,14 +765,38 @@ A_WHILE = 4   # evenings after which a reader may be glad of a reminder
 
 
 def readers_have_met(installments: list[dict], teller: str, through: int) -> dict[str, dict]:
-    """Every creature and place readers have come across in earlier stories: when last, and whether through this teller."""
+    """What earlier story records say readers met, and through whose senses."""
     met: dict[str, dict] = {}
     for told in (x for x in installments if x["episode"] < through):   # a story told again does not know itself
-        for who in {told["pov_resident"], *told.get("companions_seen", []), *told.get("places_visited", [])}:
+        things = {_thing_key(h.get("happening_id"), h.get("name")) for h in told.get("happenings_shown", [])}
+        for who in {told["pov_resident"], *told.get("companions_seen", []), *told.get("places_visited", []), *things} - {None}:
             entry = met.setdefault(who, {"last": told["episode"], "through_teller": False})
             entry["last"] = max(entry["last"], told["episode"])
             entry["through_teller"] |= told["pov_resident"] == teller
     return {k: {**v, "ago": through - v["last"]} for k, v in met.items()}
+
+
+def _thing_key(id_: str | None, name: str | None) -> str | None:
+    """Names tie a recurring thing together; the saved ID is the fallback."""
+    identity = " ".join(name.casefold().split()) if isinstance(name, str) and name.strip() else id_
+    return f"happening:{identity}" if identity else None
+
+
+def _things_in(items: Iterable[dict], nights: dict[int, dict]) -> list[tuple[str, str]]:
+    """Point to the teller's own saved words, keeping the Diviner's name out of the prompt."""
+    found = {}
+    for item in items:
+        id_ = item.get("happening_id")
+        night = nights.get(item.get("episode"), {})
+        key = _thing_key(id_, (night.get("happening_names") or {}).get(id_)) if id_ else None
+        if key:
+            found.setdefault(key, item["text"].strip())
+    return list(found.items())
+
+
+def _reader_notes(met: dict[str, dict], entries: Iterable[tuple[str, str]]) -> list[dict]:
+    return [{"label": f"scene_readers_{how_known(met, key) or 'seen'}", "who": who,
+             "ago": (met.get(key) or {}).get("ago", 0)} for key, who in dict(entries).items()]
 
 
 def how_known(met: dict[str, dict], who: str) -> str | None:
@@ -1218,6 +1242,8 @@ def _show_arrange(t: Callable, m: dict) -> str:
             lines.append(t("arrange_readers_met_same"))
         elif mo["met"]:
             lines.append(t("arrange_readers_met_differ", passage_ids=", ".join(f"`{i}`" for i in mo["differs_in"])))
+        if mo.get("readers"):
+            lines.extend([t("arrange_readers_heading"), *(t(x["label"], who=x["who"], ago=x["ago"]) for x in mo["readers"])])
         out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"], kind=x.get("kind", ""), part=x.get("part", "")) for x in mo["items"])]))
     return "\n\n".join(out)
 
@@ -1910,7 +1936,8 @@ def _with_every_moment(reply: dict, m: dict) -> dict:
     return {**reply, "scenes": sorted(scenes, key=lambda s: min((at[i] for i in s["placed_ids"] or s["fold_in_ids"]), default=-1))}
 
 
-def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None) -> list[dict]:
+def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None,
+             met_before: dict | None = None, nights: dict[int, dict] | None = None) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
             special = ("arrange_gathering_line" if x.get("gathering") else "arrange_own_part_line" if x.get("own_box") and x.get("part") else "arrange_own_box_line" if x.get("own_box") else {"wondering": "arrange_wondered_line", "thought": "arrange_thought_line"}.get(x["kind"]))
@@ -1919,9 +1946,21 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
             return {"lingers": "arrange_lingers_line", "impression": "arrange_impression_line", "signal": "arrange_signal_line"}.get(x.get("journal_part")) or ("arrange_passage_attempt_other" if x.get("went_another_way") else f"arrange_passage_{x['tense']}" + ("_about" if x.get("about") else ""))
         return "arrange_narrator_placeable" if _placeable(x) else "arrange_narrator_fold_only"
 
+    def readers(mo: dict) -> list[dict]:
+        if met_before is None:
+            return []
+        night = (nights or {}).get(mo["episode"], {})
+        names = night.get("names") or {}
+        people = sorted({r for x in mo["items"] for r in (x.get("nearby") or [])} - ({teller.resident} if teller else set()))
+        things = _things_in(mo["items"], nights or {})
+        entries = ([(mo["place"], mo["place"])] if mo["place"] != NO_PLACE else []) + [(r, names.get(r, r)) for r in people]
+        entries += [(key, _labels("")("scene_readers_thing", text=text)) for key, text in things]
+        return _reader_notes(met_before, entries)
+
     material = {"most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
+         "readers": readers(mo),
          "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x), "kind": x["kind"], "journal": x["kind"] == "journal", "part": x.get("part", ""), "must_keep": x.get("must_keep", False)}
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     entry = calls.ask(f"arrange{tag}", "arrange", teller, material)
@@ -1934,16 +1973,17 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
              **({"let_go": let_go} if n == 0 and let_go else {})} for n, s in enumerate(reply["scenes"])]
 
 
-def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None) -> list[dict]:
+def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None,
+                        met_before: dict | None = None, nights: dict[int, dict] | None = None) -> list[dict]:
     """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
     scenes and the rest were lost. A night is asked for up to two scenes in the moment and one looking back, with room for one for every kept
     moment, since each often gets its own; a coda has one."""
     if coda:
-        return _arrange(calls, teller, kept, met, 1, tag, journal_ending)
-    nights: dict[int, list[dict]] = {}
+        return _arrange(calls, teller, kept, met, 1, tag, journal_ending, met_before, nights)
+    groups: dict[int, list[dict]] = {}
     for mo in kept:
-        nights.setdefault(mo["episode"], []).append(mo)
-    return [s for episode, some in nights.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending)]
+        groups.setdefault(mo["episode"], []).append(mo)
+    return [s for episode, some in groups.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending, met_before, nights)]
 
 
 def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
@@ -2158,17 +2198,19 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 plain = {k: v for k, v in fact.items() if k != "label"}
                 if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
                     misreadings.append(plain)
+        relevant = [*shown, *(x for s in slots for x in s["items"])]
+        things = _things_in(relevant, nights)
+        entries = [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
+        entries += [(key, _labels("")("scene_readers_thing", text=text)) for key, text in things]
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
                     "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "somewhere left unnamed", "company": company},
-                    "readers": [{"label": f"scene_readers_{how}", "who": who, "ago": (met_before.get(key) or {}).get("ago", 0)}
-                                for key, who in [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
-                                if (how := how_known(met_before, key))] if met_before is not None else [],
+                    "readers": _reader_notes(met_before, entries) if met_before is not None else [],
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
                     "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         if met_before is not None:   # by the next scene, readers know these
-            met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids]})
+            met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids, *(key for key, _ in _things_in(on_page, nights))]})
         if n == 1 and slots and slots[0]["slot"] == "lead_in" and recent_openings:
             material["recent_openings"] = recent_openings
         if slots and slots[0]["slot"] == "lead_in" and not coda:
@@ -2459,13 +2501,13 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
-    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending)
+    met_before = readers_have_met(installments, teller.resident, through)
+    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night)
     let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
-    met_before = readers_have_met(installments, teller.resident, through)
     introduce(items, scenes, plan, _looks(teller, names), met_before)
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}

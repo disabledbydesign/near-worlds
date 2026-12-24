@@ -6,6 +6,38 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import venus_context as vctx  # noqa: E402
+import venus_storyteller as storyteller  # noqa: E402
+
+
+def test_happening_familiarity_uses_saved_identity_and_tellers_words():
+    old = [{"episode": 2, "pov_resident": "a", "happenings_shown": [{"happening_id": "old", "name": "A saved name"}]}]
+    met = storyteller.readers_have_met(old, "b", 6)
+    items = [{"episode": 6, "happening_id": "new", "text": "The light bends."}]
+    nights = {6: {"happening_names": {"new": "A saved name"}}}
+    key, words = storyteller._things_in(items, nights)[0]
+    assert words == "The light bends." and met[key]["ago"] == 4
+    note, = storyteller._reader_notes(met, [(key, words)])
+    assert note["label"] == "scene_readers_new_here" and note["ago"] == 4
+    assert storyteller._reader_notes({}, [(key, words)])[0]["label"] == "scene_readers_new"
+    same = storyteller.readers_have_met(old, "a", 6)
+    assert storyteller._reader_notes(same, [(key, words)])[0]["label"] == "scene_readers_a_while"
+    assert storyteller._reader_notes(storyteller.readers_have_met(old, "a", 3), [(key, words)])[0]["label"] == "scene_readers_seen"
+
+
+def test_arranging_receives_familiarity_without_the_saved_name():
+    class Teller:
+        resident = "b"
+        character = {}
+    class Calls:
+        def ask(self, name, kind, teller, material):
+            notes = material["moments"][0]["readers"]
+            assert any("The light bends." in n["who"] and n["label"] == "scene_readers_new_here" for n in notes)
+            assert "private name" not in str(notes)
+            return {"issues": [], "replies": [{"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["p"], "fold_in_ids": []}]}]}
+    item = {"id": "p", "episode": 2, "round": 1, "text": "The light bends.", "happening_id": "h", "kind": "reading", "by": "self", "tense": "present", "place": "The Room"}
+    moment = {"moment": 1, "episode": 2, "part": "round 1", "place": "The Room", "items": [item]}
+    met = storyteller.readers_have_met([{"episode": 1, "pov_resident": "a", "happenings_shown": [{"happening_id": "h", "name": "private name"}]}], "b", 2)
+    storyteller._arrange(Calls(), Teller(), [moment], {}, 1, "", met_before=met, nights={2: {"happening_names": {"h": "private name"}}})
 
 
 @pytest.mark.parametrize("kind", ["choose", "arrange"])
