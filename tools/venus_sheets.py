@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "self", "storytelling", "recall")   # written back whole by the Chronicler
+import venus_moments as vmoments
+
+TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "storytelling", "recall")   # written back whole by the Chronicler
 # In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
 # its own way of acting (for the Narrator, who has to let it lead somewhere).
 BODY_LINES = ("look", "others_find", "in_play")
@@ -75,6 +77,10 @@ def _odds(*names: str, chance: bool = False):
     return check
 
 
+def _kinds(which: str):
+    return lambda where, value: _odds(*vmoments.kinds(which))(where, value)   # the kinds are whatever prompts/moments.toml lists
+
+
 def _one_of(*names: str):
     def check(where: str, value: Any) -> None:
         if value not in names:
@@ -125,7 +131,8 @@ SETTINGS: dict[str, dict[str, Any]] = {
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line},
-    "passing": {"chance": _chance, "senses": _passing_senses},
+    "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
+    "moments": {"tried": _kinds("tried"), "read": _kinds("read")},
     "recall": {"prefer": _lines, "slots": _count},
 }
 

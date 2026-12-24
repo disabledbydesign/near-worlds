@@ -146,6 +146,11 @@ second_night_chance = 0.5
 [returning_threads]
 chance = 0.5
 
+# ---- Kinds of moment (agreed 2026-12-24; the list itself is in prompts/moments.toml) ----
+# How often something that was rolled for stays plain, with no particular turn to it.
+[moments]
+plain = 0.6
+
 # ---- Misreading things (agreed 2026-12-24) ----
 # When something small passes a creature's senses, or a happening is caught only faintly, how often what that creature takes
 # for granted (its sheet's normal_for_me) is set beside it. Nobody signalled, so no roll to be understood applies.

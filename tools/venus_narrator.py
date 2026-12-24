@@ -42,6 +42,7 @@ import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
 import venus_misreading as vmis
+import venus_moments as vmom  # noqa: E402
 import venus_voice as vvoice
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
@@ -1918,7 +1919,7 @@ def run_episode(
             }
             common = dict(**ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"],
                           divination=div, topside_cues=topside_cues)
-            if passed := vvoice.passing(dice, res_id, characters[res_id], any(n["caught"] == "edge" for n in round_notices[res_id]), cards_used.setdefault(res_id, {})):
+            if passed := vvoice.passing(dice, res_id, characters[res_id], any(n["caught"] == "edge" for n in round_notices[res_id]), cards_used.setdefault(res_id, {}), st["place"]):
                 card["passing"] = rd_data["passing"] = passed
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
@@ -2070,7 +2071,9 @@ def run_episode(
                 toward = None
             r = dice.attempt(r_id, aj["stat"], aj["difficulty"], applies=applies, conditions=conds, toward=toward, what=aj.get("what", ""))
             action_outcomes.setdefault(r_id, []).append(r.outcome)
-            roll_lines.append(format_roll_for_narrator(r))
+            turned = None if r.natural_1 or r.natural_20 else vmom.roll(dice, r_id, "tried", ch, cards_used.setdefault(r_id, {}),
+                                                                              vmom.kinds("tried", alone=not any(o != r_id and _together(resident_state[r_id], resident_state[o]) for o in active_ids)))
+            roll_lines.append(format_roll_for_narrator(r) + (f" — {turned['line']}" if turned else ""))
             own_rolls.setdefault(r_id, []).append(roll_lines[-1])
 
         for hc in judgments.get("holding_checks") or []:
@@ -2166,6 +2169,10 @@ def run_episode(
                     misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker))
                     if misread:
                         misread["what_was_meant"] = speaker_action
+                sits = None   # how a gesture that came across sits with whoever took it in
+                if comm_roll and not misread and not comm_roll.natural_1:
+                    sits = vmom.roll(dice, listener, "read", characters[listener], cards_used.setdefault(listener, {}),
+                                     vmom.kinds("read", gathers=vctx._gathers(characters[listener])))
                 # The record keeps the roll. The Narrator is told how the gesture reaches them, never that it was unclear.
                 comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
                 how = vmis.narrators_line(misread, speaker, opening=beat_idx == 1, outcome=comm_roll.outcome if comm_roll else None)
@@ -2244,6 +2251,7 @@ def run_episode(
                     "place": ex_place,
                     "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
                     "normal_for_me": misread.get("normal_for_me") if mechanic else None,
+                    "sits": sits["line"] if sits else None,
                     "also_present": also_present_names,
                     "focus": focus,
                     "active_happenings": active_happenings,
@@ -2299,6 +2307,7 @@ def run_episode(
                     "what_they_did": med["what_they_did"],
                     "how_it_landed": med["how_it_landed"],
                     **({"misread": misread, "what_happened": what_happened} if mechanic else {}),
+                    **({"kind_of_moment": sits["kind"]} if sits else {}),
                     "triggers_holding": bool(med.get("triggers_holding")),
                     **({"holding_ignored": holding_ignored} if holding_ignored else {}),
                     "listener_reply": l_reply,

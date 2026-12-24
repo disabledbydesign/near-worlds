@@ -37,8 +37,13 @@ normal_for_me = ["..."]          # what it takes for granted, which may be set b
 [mood_feels]                     # more ways each mood sits in this body. One is rolled each turn, among these and the line in [mood_tells]
 calm = ["...", "..."]            # each a small bodily happening, whole on its own
 
+[moments]                        # which kinds of moment this creature leans toward (names from prompts/moments.toml)
+tried = { interrupted = 1 }      # when it attempts something
+read = { a_dry_joke = 2 }        # when another's gesture comes across to it
+
 [passing]                        # small things that brush past its senses, on some rounds, with nobody signalling
 chance = 0.4
+places = ["..."]                 # where they can happen (leave out for anywhere)
 senses = [{ felt = "...", was = "..." }]     # it is given only what it felt. The Storyteller is told what it was
 
 [self]

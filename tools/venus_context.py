@@ -1581,11 +1581,20 @@ def _resident_place_label(ctx: dict, place: str) -> str:
     return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
+def _knows_place(ctx: dict, place: str | None) -> bool:
+    """Whether this resident has the place by name on its own map."""
+    return any(name.casefold() == str(place or "").casefold() for name in resident_map.names(ctx["characters"][ctx["resident_id"]]))
+
+
+def place_around(ctx: dict, place: str | None) -> str:
+    """What a place opens onto, as places.toml says it: enough to know air from water, and it names no place."""
+    return "; ".join(((ctx.get("places_toml") or {}).get(place) or {}).get("open_to") or [])
+
+
 def _round_place_label(ctx: dict, rd: dict) -> str:
     """The round's place; on the first round after a wander into an unknown place, the unnamed-stretch wording."""
     label = _resident_place_label(ctx, rd["place"])
-    known = resident_map.names(ctx["characters"][ctx["resident_id"]])
-    if rd.get("wander_arrival") and not any(name.casefold() == str(rd["place"] or "").casefold() for name in known):
+    if rd.get("wander_arrival") and not _knows_place(ctx, rd["place"]):
         return _t(ctx, "round.where_unfamiliar")
     return label
 
@@ -1624,6 +1633,9 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     notices = rd.get("notices") or []
 
     lines = [_t(ctx, "round.where", place=_round_place_label(ctx, rd))]
+    # A creature that wandered somewhere it has no name for still knows whether it is in the open, under trees or in water.
+    if not _knows_place(ctx, place) and (around := place_around(ctx, place)):
+        lines.append(_t(ctx, "round.around", around=around))
     journey_line = _on_the_way_line(ctx, rd)
     if journey_line:
         lines.append(journey_line)
@@ -1729,6 +1741,8 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ]
     if ex.get("normal_for_me"):
         lines += ["", ex["normal_for_me"]]
+    if ex.get("sits"):
+        lines += ["", ex["sits"]]
     if ex.get("holding_reaction"):
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
@@ -1978,6 +1992,7 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
         perception = (character.get("stats") or {}).get("perception") or {}
         lines += ["", _t(ctx, "first_contact.resident", resident=rid, name=ctx["cast"][rid]["name"]),
                   _t(ctx, "first_contact.place", place=catch["place"]),
+                  *([_t(ctx, "first_contact.place_open", around=around)] if (around := place_around(ctx, catch["place"])) else []),
                   _t(ctx, "first_contact.happening", happening=catch["happening"]),
                   _t(ctx, "first_contact.strength", strength=catch["strength"]),
                   _t(ctx, "first_contact.caught_text", text=catch["text"])]

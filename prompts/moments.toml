@@ -1,0 +1,38 @@
+# What kind of moment something becomes, beside how well it went (tools/venus_moments.py; odds in rules/dice.toml [moments]).
+# Cut a line and that kind stops happening. Plain is the commonest and has no line.
+# [tried]: a creature attempts something. The Narrator reads the line after the roll's result.
+# [read]: another's gesture came across to a creature. It reads the line itself, before it answers.
+# [read_gathers]: the same, for a body whose parts act for themselves.
+
+needs_company = ["someone_joins"]     # left out when the creature is alone
+
+[tried]
+useful_elsewhere = "Let what happens turn out useful for something other than what they aimed for."
+disturbs_something = "Let what happens wake or disturb something small that was resting nearby."
+interrupted = "Let something cut right across the moment before it is quite over."
+someone_joins = "Let someone else nearby join in on what is happening, or borrow it for themselves."
+off_kilter = "Let the moment turn awkwardly lopsided or faintly ridiculous, leaving everyone completely fine."
+leaves_a_trace = "Let what happens leave a small trace behind that will still be there next time."
+becomes_something_else = "Let the moment slip halfway through into being about something else altogether."
+dropped_for_better = "Let something nearby turn out far more inviting than what they aimed for, so what they started is simply left behind."
+overshoots = "Let what they do carry a touch too far, turning out rather more than they meant."
+draws_in_a_bystander = "Let something small that had nothing to do with it get drawn right into what is happening."
+shifts_the_corner = "Let what happens shift the feel of the place right around them, without anyone quite aiming to."
+
+[read]
+an_earlier_night = "It lands plainly for you, and brings back an earlier night."
+a_game_or_dare = "You catch their meaning plainly, and it lands on you like a game or a dare."
+not_bothered = "You catch what they mean completely, and just now you simply do not care."
+wants_to_find_out = "You catch what they mean so far, and it leaves you wanting to find out more."
+catches_the_mood = "You take their meaning plainly, though their mood reaches you first and begins to turn yours its way."
+a_private_ritual = "You catch what they mean, and to you it sits like a small private ritual you both keep."
+a_dry_joke = "You understand them well enough, and the whole thing sits with you like a dry joke."
+
+[read_gathers]
+an_earlier_night = "What arrived at this edge lands plainly, and the parts already know it from an earlier night."
+a_game_or_dare = "What reached this edge comes through plainly, meeting the parts like a game or a dare."
+not_bothered = "What arrived at this edge comes through completely, and none of the parts can be bothered with it just now."
+wants_to_find_out = "What reached this edge comes through clearly so far, leaving more to it that the parts want to find out."
+catches_the_mood = "What arrived comes through plainly, though the mood carried with it reaches this edge first and starts passing through the parts."
+a_private_ritual = "What arrived at this edge lands plainly, sitting with the parts like a small private ritual kept between what meets here."
+a_dry_joke = "What reached this edge comes through clearly, passing across the parts like a dry joke."

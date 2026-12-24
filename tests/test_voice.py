@@ -105,3 +105,9 @@ def test_a_mood_sits_in_the_body_a_new_way_each_turn():
     vs.check("x", sheet)
     with pytest.raises(ValueError, match="no line in"):
         vs.check("x", {**sheet, "mood_feels": {"giddy": ["Fizz."]}})
+
+
+def test_a_passing_sense_keeps_to_where_it_can_happen():
+    pond = {"passing": {"chance": 1, "places": ["The Pond"], "senses": [{"felt": "a stir.", "was": "a leaf."}]}}
+    dice = vdice.Dice(3, characters={"x": pond})
+    assert vv.passing(dice, "x", pond, False, {}, "The Pond") and not vv.passing(dice, "x", pond, False, {}, "The Shelf")
