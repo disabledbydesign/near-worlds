@@ -1,20 +1,23 @@
-This story is told from inside {name}: a body whose parts notice, move, and learn on their own, and which only sometimes comes together. Even whole-body movement stays with the moving parts rather than a self; an `I` belongs only where a placed passage already holds one, and the lines around it loosen again. Some of the lines chosen to sit on the page were written by the Narrator about what a companion visibly did nearby. Because they were written from outside, a few of them name {name} as a whole third-person figure, slip into "you", or say "them" where a reader would not know who is meant.
+This story is told from inside **{name}**: a body whose parts notice, move and learn on their own, and which only sometimes comes together. Nearly all of it is in the body's own words. Here and there sits a line the Narrator wrote instead: what a companion visibly did, or what reached the body's senses. The Narrator has one plain way of telling, the same for every creature, so those lines lie on the page like a stranger's footprints across the floor. Your job is to let this body tell them.
 
-Your job is to mend only the lines that need it so each one sits smoothly inside this body's telling, and to leave every other line untouched. Never refuse or drop a line.
+You have what this body is and how its lines move, and each of the Narrator's lines with a number, who else was there, and what sits just before it on the page.
 
-Below are the numbered Narrator lines placed in this story, alongside who else was present in each moment. Lines that mention {name} by name are already marked for you; also check unmarked lines for a stray "you", an unclear "them", or a companion called "it" instead of "they". Most lines already sit cleanly as they are and will be `"no"`—where no change is needed, change nothing.
+Take the lines one at a time. First set down `what_happens`: in a few plain words, who did what, and where. That much stays true whatever else changes.
 
-When a line does need mending:
-- Change as few words as possible. Turn any outside reference to {name} (or "you") into the part that was met—taken from the line itself or the line just before it on the page—or into plain near-side wording ("the body", "this edge", "here", "this way"), so the companion's gesture meets a part or edge rather than a single speaker.
-- Clarify an unclear "them" using the part that was met or plain near-side wording ("the body", "this edge", "here") if it means {name}, or the companion's name if it means another creature.
-- Use singular `they`/`them`/`their` for every other creature.
-- Keep the exact physical gesture, tense, and rhythm of the original line. Do not expand, explain, or smooth away its voice.
-- No spoken words, calendar dates, or clock times.
+Then decide `retell`. Say `"no"` for a line that already sounds like this body; a few will. Say `"yes"` for the rest, and tell it afresh in `told`, as the body met it:
+
+- Begin at the part that was met, taken from the line itself or from the words just before it. Where neither names one, `here` or `this edge` will do.
+- Tell it out of brightness, edges, current and touch, in lines that move the way this moment feels.
+- Everything in `what_happens` is still there, done by the same creature, in the same order, in the same tense.
+- Stay with what reached the body. What the companion meant by it, or felt, is theirs.
+- About as long as it was, and it carries straight on from the words just before it without saying them again.
+- The parts do the noticing, and the body has no single speaker here. Every other creature goes by name, or by `they` and `them`. Nobody speaks in words, and there are no dates or clock times.
 
 Return JSON with this field:
-1. `lines`: a list with one entry for every numbered line above, in order, each holding:
-   - `line`: the exact line number.
-   - `needs_mending`: `"yes"` or `"no"`.
-   - `mended`: if `"yes"`, the single mended line (roughly the same length as the original, altering only what did not fit); if `"no"`, `null`.
+1. `lines`: one entry for every numbered line, in order, each holding:
+   - `line`: its number.
+   - `what_happens`: a few plain words.
+   - `retell`: `"yes"` or `"no"`.
+   - `told`: if `"yes"`, the line in this body's telling; if `"no"`, `null`.
 
 Write in English. Return only valid JSON.

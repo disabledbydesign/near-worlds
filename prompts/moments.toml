@@ -27,6 +27,7 @@ wants_to_find_out = "You catch what they mean so far, and it leaves you wanting 
 catches_the_mood = "You take their meaning plainly, though their mood reaches you first and begins to turn yours its way."
 a_private_ritual = "You catch what they mean, and to you it sits like a small private ritual you both keep."
 a_dry_joke = "You understand them well enough, and the whole thing sits with you like a dry joke."
+sees_more = "You catch what they mean, and along with it something they never meant to show you."
 
 [read_gathers]
 an_earlier_night = "What arrived at this edge lands plainly, and the parts already know it from an earlier night."
@@ -36,3 +37,4 @@ wants_to_find_out = "What reached this edge comes through clearly so far, leavin
 catches_the_mood = "What arrived comes through plainly, though the mood carried with it reaches this edge first and starts passing through the parts."
 a_private_ritual = "What arrived at this edge lands plainly, sitting with the parts like a small private ritual kept between what meets here."
 a_dry_joke = "What reached this edge comes through clearly, passing across the parts like a dry joke."
+sees_more = "What reached this edge comes through plainly, and something else slips in along with it that was not meant to be felt."

@@ -157,3 +157,32 @@ def test_junes_ticks_are_read_once_beside_what_the_check_said(tmp_path):
     for _ in range(2):
         saved = reader.update_catalogue(tmp_path / "catalogue.json", reader.ticked(tmp_path))
     assert saved["counts"] == saved["sightings"] == {"left out: should have stayed": 1}
+
+
+def test_answers_are_laid_beside_the_evening_commonest_trouble_first():
+    reply = response()
+    item = lambda who, answer, sure="the_page_says": {"who": who, "answer": answer, "how_sure": sure, "quote": ""}
+    reply["bodies"], reply["happenings"] = [item("The Cat", "on the sill")], [item("The Cat", "knocks a cup"), item("The Cat", "maybe", "left_open_on_purpose")]
+    first = reader.to_compare(reply, {"happenings: differs from saved record": 4, "bodies: left open": 9})
+    assert [x["field"] for x in first] == ["happenings", "bodies", "movement", "evening", "wanting"] and [x["number"] for x in first] == [1, 2, 3, 4, 5]
+    m = {"answers": first, "before": None, "rounds": [{"episode": 1, "round": 1, "place": "The Room", "companions": [], "narrator_lines": ["The Octopus tips the cup."]}]}
+    said = {"answers": [{"number": n, "what_differs": "The Octopus did it." if n == 1 else "", "verdict": "differs" if n == 1 else "agrees"} for n in range(1, 6)]}
+    assert not reader.compare_issues(said, m) and reader.compare_issues({"answers": said["answers"][1:]}, m)
+    faults = reader.disagreements(said, m, "A cup goes over.")
+    assert [(f["field"], f["issue"], f["reader"]) for f in faults] == [("happenings", "The Octopus did it.", "The Cat: knocks a cup")]
+    assert "The Octopus tips the cup." in reader.show_compare(reader.labels, m)
+
+
+def test_the_evening_is_never_shown_to_the_reader_only_to_the_comparison(tmp_path, monkeypatch):
+    folder = tmp_path / "story"
+    folder.mkdir()
+    (folder / "story.json").write_text(json.dumps({"pov_resident": "a", "scenes": [scene()]}))
+    kept = {"places": ["The Room"], "companions": [], "rounds": [{"episode": 1, "round": 1, "place": "The Room", "companions": [], "narrator_lines": ["SECRET_LINE"]}]}
+    monkeypatch.setattr(reader, "reference", lambda *_: kept)
+    sent = {}
+    def caller(call, messages, schema, temperature):
+        sent[call["name"]] = json.dumps(messages)
+        return reader.stand_in(call, messages, schema, temperature) if "answers" in schema["properties"] else {"message": {"content": json.dumps(response())}}
+    data = reader.run(folder, tmp_path / "out", caller)
+    assert "SECRET_LINE" not in sent["scene-1"] and "SECRET_LINE" in sent["scene-1-compared"]
+    assert not data["scenes"][0]["faults"] and data["scenes"][0]["compared"]

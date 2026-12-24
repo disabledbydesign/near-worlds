@@ -140,6 +140,37 @@ def learned(card: dict, who: str, memories: list[dict]) -> dict[str, int]:
     return {p: n for p, n in counts.items() if n}
 
 
+def pass_on(dice: Any, who: str, character: dict, card: dict, memories: list[dict]) -> dict | None:
+    """Now and then a travelling pulse carries what one part has learned round to a part that never met it. Nothing else
+    moves a lesson about, so parts can go on disagreeing for a long while."""
+    body = card.get("body") or {}
+    if body.get("spread") not in (SOME, WHOLE) or not (knows := sorted(body.get("learned") or {})):
+        return None
+    chance = float(dice.rules["lessons"]["whole" if body["spread"] == WHOLE else "some"])
+    if dice._pick("a lesson carried on", who, {"yes": chance, "no": 1 - chance}) == "no":
+        return None
+    have = {t for m in memories if m.get("perspective") == who and BRUSHED in (m.get("tags") or []) for t in m["tags"]}
+    lacking = [p for p in character["self"]["parts"] if part_tag(p) not in have]
+    if not lacking:
+        return None
+    body["passed_on"] = {"from": dice.rng.choice(knows), "to": dice.rng.choice(lacking)}
+    return body["passed_on"]
+
+
+def how_it_takes_things(rules: dict, mood: str | None, conditions: list[dict]) -> str | None:
+    """`sure` or `testing`, by the mood it is in by now or by what has hold of it. Most moods say nothing of it."""
+    how = rules["taking_things"]
+    if mood in how["sure_moods"] or any(c.get("name") in how["sure_conditions"] for c in conditions):
+        return "sure"
+    return "testing" if mood in how["testing_moods"] else None
+
+
+def habit_in_its_box(card: dict, own: list[dict], turn: str) -> str | None:
+    """The rolled habit, when the round's first box asks for it. A line on the card with no box to answer it is passed
+    over. A body with boxes of its own instead keeps the habit on its card, as how the lines fall."""
+    return card.get("habit") if turn == "round" and not any("meanwhile" in stands_for(q) for q in own) else None
+
+
 def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int) -> dict | None:
     """A part that was busy a round or two ago and is not awake now: what it was at comes back, unasked for."""
     awake = (card.get("body") or {}).get("awake") or []
@@ -156,7 +187,7 @@ def _listed(t: Callable, names: list[str]) -> str:
 
 
 def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str, moves: list[str] = (),
-               ready: str = "", sure: bool = False) -> list[str]:
+               ready: str = "", habit_asked: bool = False) -> list[str]:
     """The card as this creature reads it. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
     kind = "gathers" if (card.get("body") or {}).get("spread") else "one"
     def say(key: str, **values: Any) -> str:
@@ -172,11 +203,11 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
         lines.append(t(f"mood_{kind}", mood=mood_shows))
         if ready and kind == "one":
             lines.append(t("ready", ready=ready))
-    if sure and turn != "journal":
-        lines.append(say("takes_things_sure"))
+    if card.get("takes_things") and turn != "journal":
+        lines.append(say(f"takes_things_{card['takes_things']}"))
     if card.get("attitude") and turn != "journal":
         lines.append(t("attitude", name=name, attitude=card["attitude"]))
-    if card.get("habit"):
+    if card.get("habit") and not habit_asked:
         lines.append(say("habit", habit=card["habit"]))
     if "comparisons" in card:
         lines.append(say("comparison", name=name, sources=t("and").join(card["comparisons"])) if card["comparisons"] else t("plainly"))

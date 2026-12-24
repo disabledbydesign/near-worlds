@@ -30,6 +30,8 @@ Then:
   - `replace`: the words that take their place, in {name}'s voice.
   - `why`: what catches, in a few words.
 
+{name}'s own passages are the heart of this, so they are touched least: a word or a phrase, and only where a reader would truly stumble. The connecting passages and the companion lines can take more.
+
 Everything that happens in the scene still happens after your mends: every move, every question, how things turned out, and the last line.
 
 Write in English. Return only valid JSON.

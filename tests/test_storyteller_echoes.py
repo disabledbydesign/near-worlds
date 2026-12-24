@@ -202,3 +202,10 @@ def test_paragraph_lands_alone_needs_space_after_it():
 def test_marked_image_revision_shows_its_original():
     scenes = [{"segments": [{"kind": "quote", "by": "self", "text": "After.", "before_images": "Before."}]}]
     assert "Before." in vs._marked(scenes) and "After." in vs._marked(scenes)
+
+
+def test_a_sheet_can_let_a_scene_open_on_the_whole_room():
+    dice, used = vs.vdice.Dice(3), {}
+    ways = [vs.opening_angle(dice, "x", used, company=False, goes_on=False, own=["room", "companion"]) for _ in range(4)]
+    assert set(ways) == {"opening_room"}
+    assert "opening_room" not in {vs.opening_angle(dice, "x", {}, company=True, goes_on=True, own=["room"]) for _ in range(20)}

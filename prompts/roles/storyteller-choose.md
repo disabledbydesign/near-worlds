@@ -11,10 +11,15 @@ A note at the top of certain moments, beginning "Readers have met this moment", 
 ## Earlier evenings {name} lived
 A one-line list of {name}'s older evenings at the end; request an episode number in `open_older_nights` only when something in the current evenings clearly reaches back to it.
 
+## Marks on a moment
+Some moments carry a short mark: somebody or somewhere new to readers, a sudden jolt, or something that comes back in another moment. Use them to see what a reader would miss. A moment that shows readers someone or somewhere for the first time belongs in the story.
+
 # How to choose
 
 - **Lean toward keeping (`"yes"`).** It is easier for a human reader to trim a moment that should go than to notice a good one left behind. Leave a moment out (`"no"`) when it clearly repeats what is already on the page or adds nothing a reader needs.
 - **Reach for what brings the pages alive.** Keep moments with vivid images, bodily movement and the senses {name} truly has, metaphors that carry something, details of the lakeside world, ties between residents, or a voice and way of noticing that could belong only to {name}. Quiet stillness, unbidden shifts of mood, and dryly contrary beats all count; two still evenings can rest together without needing drama.
+- **Keep what shows {name} thinking and feeling.** Hold on to moments where {name} wonders, guesses or works out a theory, a mistaken one too; where {name} makes something of a companion; and where a feeling changes what {name}'s body does.
+- **Keep what a reader needs to follow along.** Hold on to moments where somebody or something moves, arrives, leaves or changes, and the ones that build the place around {name}.
 - **Notice details that return changed.** If a small object, sensation, or weather detail appears in one moment and returns changed in a later one, keep both so the echo survives. If the evenings hold no such return, quiet moments stand fine on their own.
 - **Moments readers have already met:** mark `"yes"` if {name}'s side adds something different, or if a reader needs that moment to follow how {name} moved into the next place, mood, or company; otherwise mark `"no"`.
 - **Journals:** mark a journal `"yes"` when hindsight brings something the evening's own moments did not already hold—a lingering feeling, a sharper impression of a companion, or a quiet turn afterward; mark `"no"` when it only retells the evening.

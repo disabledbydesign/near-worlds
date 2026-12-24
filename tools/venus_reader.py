@@ -38,7 +38,60 @@ def labels(key, **values):
     return vctx.load_block_text()["reader"][key].format(**values)
 
 
+COMPARED = ("bodies", "happenings", "movement", "evening", "wanting")   # place and company are compared by code, in check()
+AGREES = ["agrees", "differs", "nothing_kept"]
+
+
+def to_compare(reply, counts):
+    """The reader's answers worth laying beside the evening, the kinds that have gone wrong most often first. What the
+    reader left open, or was lost in, is not an answer."""
+    often = lambda field: sum(n for kind, n in counts.items() if kind.startswith(f"{field}:") and "left open" not in kind)
+    found = []
+    for field in sorted(COMPARED, key=often, reverse=True):
+        for entry in reply[field] if isinstance(reply[field], list) else [reply[field]]:
+            if entry["how_sure"] in SURE[:2] and entry["answer"].strip():
+                found.append({"number": len(found) + 1, "field": field, "who": entry.get("who") or "", "answer": entry["answer"], "quote": entry["quote"]})
+    return found
+
+
+def shape_compare(m):
+    n = len(m["answers"])
+    return teller._object(answers={"type": "array", "minItems": n, "maxItems": n, "items": teller._object(
+        number={"type": "integer", "enum": [x["number"] for x in m["answers"]]}, what_differs=TEXT, verdict={"type": "string", "enum": AGREES})})
+
+
+def show_compare(t, m):
+    out = [t("compare_answers_heading")]
+    out += [t("compare_answer", number=x["number"], about=t(f"compare_{x['field']}"), who=f"{x['who']}: " if x["who"] else "", answer=x["answer"]) for x in m["answers"]]
+    out += ["", t("compare_kept_heading"), t("compare_before", before=m["before"]) if m["before"] else t("compare_first")]
+    for r in m["rounds"]:
+        out.append(t("compare_round", evening=r["episode"], place=r["place"] or t("compare_no_place"), company=", ".join(r["companions"]) or t("compare_nobody")))
+        out += [f"- {line}" for line in r["narrator_lines"]]
+    return "\n".join(out)
+
+
+def compare_issues(reply, m):
+    got = sorted(x["number"] for x in reply["answers"])
+    return [] if got == [x["number"] for x in m["answers"]] else [labels("compare_missing")]
+
+
+def disagreements(reply, m, page):
+    """What differs, as faults beside the ones code finds."""
+    asked, faults = {x["number"]: x for x in m["answers"]}, []
+    for x in reply["answers"]:
+        if x["verdict"] == "differs" and x["what_differs"].strip():
+            a = asked[x["number"]]
+            at = page.find(a["quote"]) if a["quote"] else -1
+            faults.append({"field": a["field"], "issue": x["what_differs"].strip(), "reader": f"{a['who']}: {a['answer']}" if a["who"] else a["answer"],
+                           "record": [line for r in m["rounds"] for line in r["narrator_lines"]],
+                           "nearest_lines": page[-600:] if at < 0 else page[max(0, at - 200):at + len(a["quote"]) + 200], "source_quote": a["quote"]})
+    return faults
+
+
 def stand_in(_call, _messages, _schema, _temperature):
+    if "answers" in _schema["properties"]:
+        numbers = _schema["properties"]["answers"]["items"]["properties"]["number"]["enum"]
+        return {"message": {"content": json.dumps({"answers": [{"number": n, "what_differs": "", "verdict": "agrees"} for n in numbers]})}}
     def blank(value=""):
         return {"quote": "", "how_sure": "i_am_lost", "answer": value}
     reply = {"place": blank(), "companions": blank([]), "bodies": [], "happenings": [],
@@ -274,6 +327,8 @@ def catalogue_findings(story, data, folder, version):
         for fault in result["faults"]:
             field, issue, quote = fault["field"], fault["issue"], fault.get("source_quote", "")
             kind = "never introduced" if field == "something never introduced" else f"{field}: " + ("reader lost" if issue == "Reader is lost" else "differs from saved record")
+            if "record" in fault and field in COMPARED:
+                issue = f"{fault['reader']} / {issue}"
             add(kind, field, issue, quote, fault["nearest_lines"], "saved record comparison" if "record" in fault else "reader")
         for quote in result["quotations"]:
             if not quote["on_page"]:
@@ -353,6 +408,10 @@ def run(folder, out, caller, *, dry_run=False):
     calls = teller.Calls(caller, out)
     role = (vctx.PROMPTS / "roles" / "reader.md").read_text(encoding="utf-8").strip()
     call = teller.Call(show, shape, lambda _reply, _material: [])
+    compare_role = (vctx.PROMPTS / "roles" / "reader-compare.md").read_text(encoding="utf-8").strip()
+    compare = teller.Call(show_compare, shape_compare, compare_issues)
+    known = catalogue_path(folder)
+    counts = json.loads(known.read_text(encoding="utf-8")).get("counts", {}) if known.is_file() else {}
     data = {"story": str(folder), "episode_records": notes, "scenes": []}
     for i, scene in enumerate(scenes):
         pages = teller._pages(scenes[:i + 1])
@@ -365,7 +424,16 @@ def run(folder, out, caller, *, dry_run=False):
         ref = reference(scene, coda_records if is_coda else records,
                         coda_resident if is_coda else story.get("pov_resident"))
         faults, quotes = check(reply, pages, scene, ref)
-        data["scenes"].append({"number": i + 1, "pages": pages, "reader": reply, "record": ref, "faults": faults, "quotations": quotes})
+        compared = None
+        if ref["rounds"] and (answers := to_compare(reply, counts)):
+            earlier = scene_rounds(scenes[i - 1]) if i else []
+            m = {"answers": answers, "rounds": ref["rounds"], "before": earlier[-1][0] if earlier else None}
+            entry = calls.ask_prepared(f"scene-{i + 1}-compared", "compare", m, compare, labels,
+                                       [{"id": "reader_compare", "file": "reader-compare.md", "text": compare_role, "from": "prompts/"}])
+            if not entry["issues"]:   # one that would not settle leaves only what code could check
+                compared = entry["replies"][-1]["answers"]
+                faults += disagreements(entry["replies"][-1], m, teller._page(scene["segments"]))
+        data["scenes"].append({"number": i + 1, "pages": pages, "reader": reply, "record": ref, "faults": faults, "quotations": quotes, "compared": compared})
     (out / "reader.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "reader.md").write_text(report(data), encoding="utf-8")
     if not (dry_run or caller is stand_in or story.get("dry_run")):

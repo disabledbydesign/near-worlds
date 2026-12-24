@@ -202,3 +202,35 @@ def test_each_busy_arm_has_something_of_the_place_within_reach():
     pulsing = {"body": {"awake": ["the rim"], "spread": "here"}}
     vv.within_reach(dice, "x", pulsing, ["a jar"], used)
     assert "near" not in pulsing["body"]
+
+
+def test_a_lesson_travels_only_with_a_pulse_and_only_to_a_part_without_it():
+    sheet = {"self": {"parts": ["bell", "arm", "hem"]}}
+    rules = vdice.Dice(3, characters={"kite": sheet}).rules
+    met = {"perspective": "kite", "tags": [vv.BRUSHED, vv.part_tag("bell")]}
+    def times(spread, learned={"bell": "warm"}, memories=(met,)):
+        dice, got = vdice.Dice(5, characters={"kite": sheet}), []
+        for _ in range(3000):
+            card = {"body": {"spread": spread, "learned": learned}}
+            if x := vv.pass_on(dice, "kite", sheet, card, list(memories)):
+                assert x["from"] == "bell" and x["to"] in ("arm", "hem") and card["body"]["passed_on"] == x
+                got.append(x)
+        return len(got) / 3000
+    assert times("here") == 0 and times("whole", learned={}) == 0
+    assert abs(times("some") - rules["lessons"]["some"]) < 0.04 and abs(times("whole") - rules["lessons"]["whole"]) < 0.04
+    everyone = [{"perspective": "kite", "tags": [vv.BRUSHED, vv.part_tag(p)]} for p in sheet["self"]["parts"]]
+    assert times("whole", memories=everyone) == 0
+
+
+def test_the_mood_by_now_says_how_a_creature_takes_things():
+    rules = vdice.Dice(3, characters={}).rules
+    assert vv.how_it_takes_things(rules, "wary", []) == "testing"
+    assert vv.how_it_takes_things(rules, "wary", [{"name": "absorbed"}]) == "sure"
+    assert vv.how_it_takes_things(rules, "calm", []) is None and vv.how_it_takes_things(rules, None, []) is None
+
+
+def test_the_habit_goes_where_a_box_asks_for_it():
+    assert vv.habit_in_its_box({"habit": "Count twice."}, [], "round") == "Count twice."
+    assert vv.habit_in_its_box({"habit": "Count twice."}, [], "opening") is None
+    own = [{"key": "pulse", "instead_of": ["meanwhile"], "place": "before_notices", "ask": "?"}]
+    assert vv.habit_in_its_box({"habit": "Short lines."}, own, "round") is None

@@ -1830,7 +1830,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     lines = venus_voice.card_lines(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
                                    ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],
                                    ready=mood_def.get("frame", "").strip() if (ctx.get("card") or {}).get("mood_feel") else "",
-                                   sure=any(c.get("name") == "absorbed" for c in conditions))
+                                   habit_asked=bool(venus_voice.habit_in_its_box(ctx.get("card") or {}, (character.get("questions") or {}).get(turn) or [], turn)))
     if conditions:
         lines.append(_t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions)))
     if parts:
@@ -2765,6 +2765,8 @@ def assemble_context(
                               or block_text["voice_card"]["wonders_gathers" if gathers else "wonders"]).strip()
         turn = context_name.rpartition(".")[2]
         own_boxes = venus_voice.boxes(characters[resident_id], turn, card or {})
+        habit = venus_voice.habit_in_its_box(card or {}, own_boxes, turn)
+        fills["{habit_now}"] = " " + block_text["voice_card"]["habit_asked"].format(habit=habit) if habit else ""
         for place in venus_sheets.PLACES:
             fills["{%s_fields}" % place] = venus_voice.ask_lines(
                 lambda key, **v: _t({"block_text": block_text, "block_text_used": set()}, f"voice_card.{key}", **v), own_boxes, place, card or {})

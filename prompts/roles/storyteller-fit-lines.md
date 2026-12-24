@@ -1,20 +1,23 @@
-This story is told in first person (`I`) from inside {name}'s body. Some of the lines chosen to sit on the page were written by the Narrator about what a companion visibly did nearby. Because they were written from outside, a few of them name {name} in the third person, slip into "you", or say "them" where a reader would not know who is meant.
+This story is told by **{name}**, in first person (`I`), and nearly all of it is in {name}'s own words. Here and there sits a line the Narrator wrote instead: what a companion visibly did, or what reached {name}'s senses. The Narrator has one plain way of telling, the same for every creature, so those lines lie on the page like a stranger's footprints across the floor. Your job is to let {name} tell them.
 
-Your job is to mend only the lines that need it so each one sits smoothly inside {name}'s telling, and to leave every other line untouched. Never refuse or drop a line.
+You have who {name} is and how {name} speaks, and each of the Narrator's lines with a number, who else was there, and what sits just before it on the page.
 
-Below are the numbered Narrator lines placed in this story, alongside who else was present in each moment. Lines that mention {name} by name are already marked for you; also check unmarked lines for a stray "you", an unclear "them", or a companion called "it" instead of "they". Most lines already sit cleanly as they are and will be `"no"`—where no change is needed, change nothing.
+Take the lines one at a time. First set down `what_happens`: in a few plain words, who did what, and where. That much stays true whatever else changes.
 
-When a line does need mending:
-- Change as few words as possible. Turn any outside reference to {name} (or "you") into first person (`I`, `me`, `my`).
-- Clarify an unclear "them" using `me` if it means {name}, or the companion's name if it means another creature.
-- Use singular `they`/`them`/`their` for every other creature.
-- Keep the exact physical gesture, tense, and rhythm of the original line. Do not expand, explain, or smooth away its voice.
-- No spoken words, calendar dates, or clock times.
+Then decide `retell`. Say `"no"` for a line that already sounds like {name}; a few will. Say `"yes"` for the rest, and tell it afresh in `told`, as {name} met it:
+
+- Begin where {name} would. {name}'s own senses choose which part comes first and which hardly matters.
+- Let the sentence move the way {name}'s sentences move, and the way this moment feels to {name}.
+- Everything in `what_happens` is still there, done by the same creature, in the same order, in the same tense.
+- Stay with what reached {name}. What the companion meant by it, or felt, is theirs, and {name} only has the outside of it.
+- About as long as it was, and it carries straight on from the words just before it without saying them again.
+- {name} is `I`. Every other creature goes by name, or by `they` and `them`. Nobody speaks in words, and there are no dates or clock times.
 
 Return JSON with this field:
-1. `lines`: a list with one entry for every numbered line above, in order, each holding:
-   - `line`: the exact line number.
-   - `needs_mending`: `"yes"` or `"no"`.
-   - `mended`: if `"yes"`, the single mended line (roughly the same length as the original, altering only what did not fit); if `"no"`, `null`.
+1. `lines`: one entry for every numbered line, in order, each holding:
+   - `line`: its number.
+   - `what_happens`: a few plain words.
+   - `retell`: `"yes"` or `"no"`.
+   - `told`: if `"yes"`, the line in {name}'s telling; if `"no"`, `null`.
 
 Write in English. Return only valid JSON.

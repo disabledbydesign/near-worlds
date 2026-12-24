@@ -222,10 +222,21 @@ def _write_json(path: Path, data: Any) -> None:
 # Narrator JSON Schemas
 # ============================================================================
 
+MOOD_BEARS = {"helps": "good_at", "gets_in_the_way": "poor_at", "neither": None}
+
+
+def with_mood(applies: list[str], judged: dict, conditions: list[dict]) -> list[str]:
+    """The phrases that bear on a roll, with the side of the present mood the Narrator chose. Asked for a phrase, it gave
+    the mood's name, which says nothing about which way it bears (2026-12-24)."""
+    mood, kind = next((c for c in conditions if c.get("_mood")), {}), MOOD_BEARS.get(judged.get("mood_bears"))
+    return [*applies, mood[kind]] if kind and mood.get(kind) and mood[kind] not in applies else applies
+
+
 def judge_schema(active_residents: list[str], active_happenings: list[str], valid_places: list[str], moods: list[str] = ()) -> dict:
     """`moods`: the board. The Narrator first names the one each creature is nearest to now, so that a mood's edge follows it."""
     res_enum = list(active_residents)
     hap_enum = list(active_happenings) if active_happenings else [""]
+    bears = {"mood_bears": {"type": "string", "enum": list(MOOD_BEARS)}} if moods else {}
     return {
         "type": "object",
         "properties": {
@@ -241,10 +252,11 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                         "stat": {"type": ["string", "null"], "enum": STATS + [None]},
                         "difficulty": {"type": ["string", "null"], "enum": DIFFICULTIES + [None]},
                         "applies": {"type": "array", "items": {"type": "string"}},
+                        **bears,
                         "toward": {"type": ["string", "null"], "enum": res_enum + [None]},
                         "what": {"type": "string"},
                     },
-                    "required": ["resident", "needs_roll", "stat", "difficulty", "applies", "toward", "what"],
+                    "required": ["resident", "needs_roll", "stat", "difficulty", "applies", *bears, "toward", "what"],
                 },
             },
             "holding_checks": {
@@ -254,10 +266,11 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                     "properties": {
                         "resident": {"type": "string", "enum": res_enum},
                         "applies": {"type": "array", "items": {"type": "string"}},
+                        **bears,
                         "touched": {"type": "string"},
                         "what": {"type": "string"},
                     },
-                    "required": ["resident", "applies", "touched", "what"],
+                    "required": ["resident", "applies", *bears, "touched", "what"],
                 },
             },
             "exchanges": {
@@ -304,7 +317,7 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                 },
             },
         },
-        "required": ["action_judgments", "holding_checks", "exchanges", "contests", "keen_on"],
+        "required": [*(["moods_now"] if moods else []), "action_judgments", "holding_checks", "exchanges", "contests", "keen_on"],
     }
 
 
@@ -1281,6 +1294,8 @@ def run_episode(
         state = resident_state.get(res_id) or {}
         afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
         card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), afloat)
+        if takes := vvoice.how_it_takes_things(dice.rules, state.get("mood_now"), state.get("conditions") or []):
+            card["takes_things"] = takes
         if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
             card["body"]["learned"] = met
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
@@ -2052,6 +2067,13 @@ def run_episode(
             st["messages"].append(own_words_message(res_id, as_sent, reply))
             st["holding_reaction"] = None  # consumed this round
             round_replies[res_id] = reply
+            if lesson := vvoice.pass_on(dice, res_id, characters[res_id], card, [*stored_memories, *candidate_memories]):
+                candidate_memories.append({
+                    "id": f"ep{episode_num:03d}-r{round_num}-passed-on-{res_id}", "episode": episode_num, "kind": "perceived",
+                    "perspective": res_id, "visible_to": [res_id], "places": [p for p in [tu.on_map(place)] if p], "characters": [res_id],
+                    "tags": [vvoice.BRUSHED, vvoice.part_tag(lesson["to"]), "passed-on"],
+                    "text": vctx.block_text_line("part_memory.passed_on", ctx_paths.get("prompts_dir"), part=lesson["to"],
+                                                 place=_subjective_place(characters[res_id], place, rd_data["somewhere"]))})
 
             # Record enriched perceived memories now that we have the resident's own reading
             reply_notices_by_num = {
@@ -2169,7 +2191,7 @@ def run_episode(
                 continue
             ch = characters[r_id]
             conds = _roll_conditions(resident_state[r_id])
-            applies = filter_valid_applies(ch, aj["stat"], aj.get("applies") or [], conds)
+            applies = with_mood(filter_valid_applies(ch, aj["stat"], aj.get("applies") or [], conds), aj, conds)
             toward = aj.get("toward")
             if toward and (aj["stat"] != "rapport" or toward not in ch.get("relationships", {})):
                 toward = None
@@ -2184,7 +2206,7 @@ def run_episode(
             r_id = hc["resident"]
             ch = characters[r_id]
             conds = _roll_conditions(resident_state[r_id])
-            applies = filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds)
+            applies = with_mood(filter_valid_applies(ch, "nerve", hc.get("applies") or [], conds), hc, conds)
             r = dice.hold(r_id, applies=applies, conditions=conds, what=hc.get("what", ""))
             roll_lines.append(format_roll_for_narrator(r) + f" [touched: {hc.get('touched', '')}]")
             own_rolls.setdefault(r_id, []).append(roll_lines[-1])

@@ -465,3 +465,41 @@ def test_what_was_taken_wrongly_is_told_to_the_mending_step():
     scenes = [{"tense": "present", "segments": [{"passage_id": "a", "by": "self", "text": "I leap."}]}]
     vs._polish(Calls(), None, scenes, 0.2, "", [{"id": "a", "facts": [fact]}])
     assert seen[0]["meant"] == [fact] and "A dry leaf." in vs._show_polish(vs._labels("cat"), seen[0])
+
+
+def test_a_retold_line_keeps_who_did_it_and_does_not_grow():
+    line = {"line": 1, "text": "The Octopus sets a cup down by the door.", "companions": ["The Octopus"]}
+    said = lambda told, retell="yes": {"lines": [{"line": 1, "what_happens": "", "retell": retell, "told": told}]}
+    assert vs._line_issue(said("A clink by the door: the Octopus, letting go of a cup."), 1, line) is None
+    assert vs._line_issue(said(None, "no"), 1, line) is None
+    assert "no longer says" in vs._line_issue(said("A clink by the door, and a cup."), 1, line)
+    assert "twice its length" in vs._line_issue(said("The Octopus " + "and then another cup " * 12), 1, line)
+
+
+def _moment(number, *items):
+    return {"moment": number, "episode": 1, "items": [{"kind": "own", **x} for x in items]}
+
+
+def test_strong_moments_are_pointed_out_once_and_first_meetings_named(monkeypatch):
+    monkeypatch.setattr(vs, "_company", lambda x: set(x.get("with", [])))
+    monkeypatch.setattr(vs, "_things_in", lambda items, nights: [(x["thing"], x["thing"]) for x in items if x.get("thing")])
+    monkeypatch.setattr(vs, "how_known", lambda met, key: "new" if key in ("The Dock", "moth") else "known")
+    told = [_moment(1, {"place": "The Dock", "with": ["moth"], "thing": "a tin key"}), _moment(2, {"place": "The Dock", "with": ["moth"], "kind": "startle"}),
+            _moment(3, {"place": "The Porch", "thing": "a tin key"})]
+    marks = vs.strong_moments(told, {1: {"names": {"moth": "The Moth"}, "resident": "cat"}}, {})
+    assert [x["label"] for x in marks[1]] == ["choose_mark_new_place", "choose_mark_new", "choose_mark_returns"]
+    assert [x["label"] for x in marks[2]] == ["choose_mark_jolt"] and marks[3] == [{"label": "choose_mark_returns", "text": "a tin key", "moments": "1"}]
+
+
+def test_dots_are_counted_and_may_go_without_touching_a_word():
+    page = lambda text: [{"segments": [{"passage_id": "p1", "text": text}]}]
+    assert vs.crowded_habits(page("It waits... and waits."), ["..."]) == []
+    assert vs.crowded_habits(page("It waits… it... it… oh..."), ["..."])[0]["times"] == 4
+    assert vs._same_words("It waits... and waits.", "It waits, and waits.") and not vs._same_words("It waits... and waits.", "It waits.")
+
+
+def test_an_unnamed_stretch_is_not_a_new_place_and_a_mark_only_points():
+    import venus_context as vctx
+    stretch = vctx.block_text_line("round.where_wandered", words="toward the reeds")
+    assert vs._has_a_name("The Dock") and not vs._has_a_name(stretch)
+    assert vs._few_words("A wide, slow swell in the air passes through the room.") == "A wide, slow swell in the air…" and vs._few_words("a tin key.") == "a tin key"

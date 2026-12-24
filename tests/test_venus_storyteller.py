@@ -990,10 +990,10 @@ def test_a_line_that_cannot_be_mended_leaves_the_page_for_its_slot():
     class Asked:
         def ask(self, name, kind, teller, material):
             self.material = material
-            return {"replies": [{"lines": [{"line": 1, "needs_mending": "no", "mended": None}, {"line": 2, "needs_mending": "yes", "mended": ""}]}], "issues": ["x"]}
+            return {"replies": [{"lines": [{"line": 1, "what_happens": "", "retell": "no", "told": None}, {"line": 2, "what_happens": "", "retell": "yes", "told": ""}]}], "issues": ["x"]}
 
     asked, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-notice-1", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-do"], "folded": []}]
-    lines = vs._fit_lines(asked, None, scenes, by_id, {"inkblob": "The Inkblob", "octopus": "The Octopus"}, "")
+    lines = vs._fit_lines(asked, vs.Teller("cat", "The Cat", "", Path("."), Path(".")), scenes, by_id, {"inkblob": "The Inkblob", "octopus": "The Octopus"}, "")
     assert [x["result"] for x in lines] == ["left as it was", "left the page: no usable mend"]
     assert scenes == [{"placed": ["ep1-r1-do", "ep1-r1-notice-1", "ep1-r1-ex1-b2-do"], "folded": ["ep1-r1-ex1-b2-seen"]}]
     assert asked.material["lines"][1]["companions"] == ["the Inkblob"] and asked.material["lines"][0]["previous"] == "I tap the plank."

@@ -111,13 +111,15 @@ def find_applies(character: dict, stat: str, phrases: list[str], conditions: lis
         for text in stat_block.get(kind, []):
             entries[text] = Applies(kind, text, f"stats.{stat}")
     for cond in conditions or []:
+        both = sum(bool(cond.get(kind)) for kind in EXCEPTION_KINDS) > 1   # its name alone would not say which way it bears
         for kind in EXCEPTION_KINDS:
             if cond.get(kind):
                 # The rolled mood rides here too, marked `_mood` (prompts/moods.toml).
                 source = f"{'mood' if cond.get('_mood') else 'condition'} {cond['name']}"
                 applies = Applies(kind, cond[kind], source)
                 entries[cond[kind]] = applies
-                entries[cond["name"]] = applies
+                if not both:
+                    entries[cond["name"]] = applies
     out = []
     for phrase in phrases:
         if phrase not in entries:

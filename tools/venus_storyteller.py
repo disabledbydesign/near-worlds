@@ -888,9 +888,13 @@ PASSAGE_LABEL = re.compile(r"\s*[*`(\[]*\bQ\d+\b[*`)\]]*:?(?=\s*$)|^\s*[*`(\[]*Q
 STARTS_ON = "lead_in_starts_on"   # what an opening's first sentence begins on: chosen before it is written, never printed
 
 
-def opening_angle(dice: vdice.Dice, who: str, used: dict, *, company: bool, goes_on: bool) -> str:
+def opening_angle(dice: vdice.Dice, who: str, used: dict, *, company: bool, goes_on: bool, own: Iterable[str] = ()) -> str:
     """Where this scene's opening starts, so that no two in a row begin the same way. Left to itself, Gemma opened every
-    joined scene on the room or its air."""
+    joined scene on the room or its air. `own`: the ways in that this creature's sheet gives it, for a scene that is not
+    simply going on."""
+    ways = [f"opening_{x}" for x in own if company or x != "companion"]
+    if ways and not goes_on:
+        return vvoice._rest(dice, "where a scene opens", who, ways, used)
     return vvoice._rest(dice, "where a scene opens", who, ["opening_body", "opening_surface", "opening_glint",
                         *(["opening_companion"] if company else []), *(["opening_shift"] if goes_on else [])], used)
 
@@ -1218,6 +1222,7 @@ def _show_choose(t: Callable, m: dict) -> str:
             lines.append(t("choose_sky_line", sky_line=mo["sky"]))
         if mo["met"]:
             lines.append(t(f"choose_readers_met_{mo['met']}"))
+        lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo.get("marks") or []]
         lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo["lines"]]
         out.append("\n".join(lines))
     if not m["opened"]:
@@ -1345,7 +1350,7 @@ def _check_outcomes(reply: dict, m: dict) -> list[str]:
 
 # ---- fit_lines ----
 def _show_fit_lines(t: Callable, m: dict) -> str:
-    out = [t("fit_lines_user_intro"), t("fit_lines_heading")]
+    out = [t("fit_lines_user_intro"), *([t("scene_feeling_moves", ways=" ".join(m["feeling_moves"]))] if m.get("feeling_moves") else []), t("fit_lines_heading")]
     for x in m["lines"]:
         line = t("fit_lines_item_marked" if x["marked"] is True else "fit_lines_item", line=x["line"], text=x["text"],
                  companions="not recorded" if x["companions"] is None else ", ".join(x["companions"]) or "nobody else")
@@ -1356,23 +1361,29 @@ def _show_fit_lines(t: Callable, m: dict) -> str:
 def _shape_fit_lines(m: dict) -> dict:
     numbers = [x["line"] for x in m["lines"]]
     return _object(lines={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
-        line={"type": "integer", "enum": numbers}, needs_mending=YES_NO, mended={"type": ["string", "null"]})})
+        line={"type": "integer", "enum": numbers}, what_happens=TEXT, retell=YES_NO, told={"type": ["string", "null"]})})
 
 
-def _line_issue(reply: dict, number: int) -> str | None:
+def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | None:
     """What keeps this line's answer from being used, if anything."""
     given = [x for x in reply["lines"] if x["line"] == number]
     if len(given) != 1:
         return f"Line {number} has {'more than one entry' if given else 'no entry'}."
-    if given[0]["needs_mending"] == "no":
+    if given[0]["retell"] == "no":
         return None
-    if not (given[0]["mended"] or "").strip():
-        return f"Line {number} is marked for mending, but `mended` is empty."
-    return next(iter(_dates(f"Line {number}", given[0]["mended"])), None)
+    if not (told := (given[0]["told"] or "").strip()):
+        return f"Line {number} is to be told afresh, but `told` is empty."
+    if line:   # whoever did it is still there, and it has not grown into a scene of its own
+        lost = [who for who in line["companions"] or [] if (short := re.sub(r"^the ", "", who, flags=re.I)).casefold() in line["text"].casefold() and short.casefold() not in told.casefold()]
+        if lost:
+            return f"Line {number} no longer says it was {' and '.join(lost)}."
+        if len(told.split()) > 2 * len(line["text"].split()) + 10:
+            return f"Line {number} has grown to more than twice its length."
+    return next(iter(_dates(f"Line {number}", told)), None)
 
 
 def _check_fit_lines(reply: dict, m: dict) -> list[str]:
-    return [issue for x in m["lines"] if (issue := _line_issue(reply, x["line"]))]
+    return [issue for x in m["lines"] if (issue := _line_issue(reply, x["line"], x))]
 
 
 # ---- weave and coda ----
@@ -1459,6 +1470,8 @@ def _show_polish(t: Callable, m: dict) -> str:
         out.append(t("scene_feeling_moves", ways=" ".join(m["feeling_moves"])))
     if m.get("meant"):
         out.append(t("polish_meant", text="\n".join(t("polish_" + x["label"].removeprefix("scene_slot_"), **{k: v for k, v in x.items() if k != "label"}) for x in m["meant"])))
+    for x in m.get("crowded") or []:
+        out.append(t("polish_crowded", habit=x["habit"], times=x["times"], here=", ".join(f"`{i}`" for i in x["here"])))
     if m.get("facts"):
         out.append(t("polish_facts", text="\n".join(t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in m["facts"])))
     for n, scene in enumerate(m["scenes"], 1):
@@ -1472,18 +1485,37 @@ def _show_polish(t: Callable, m: dict) -> str:
 
 
 def _shape_polish(m: dict) -> dict:
+    kinds = [*POLISH_SNAGS, *(["habit"] if m.get("crowded") else [])]
     segments = [x for s in m["scenes"] for x in s["segments"]]
     weaves, quotes = [x["id"] for x in segments if x["by"] == "weave"], [x["id"] for x in segments if x["by"] != "weave"]
     return _object(
-        snags=_object(**{k: YES_NO for k in POLISH_SNAGS}),
+        snags=_object(**{k: YES_NO for k in kinds}),
         needs_mending=YES_NO,
         weave_revisions={"type": "array", "maxItems": len(weaves), "items": _object(
-            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, issue=TEXT, revised_text=TEXT)},
-        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": list(POLISH_SNAGS)}, find=TEXT, replace=TEXT, why=TEXT)})
+            segment_id={"type": "string", **({"enum": weaves} if weaves else {})}, issue_kind={"type": "string", "enum": kinds}, issue=TEXT, revised_text=TEXT)},
+        quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": kinds}, find=TEXT, replace=TEXT, why=TEXT)})
 
 
 MEANT = ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_thing_unnoticed")   # what the teller took wrongly or never met
 MOST_REWOVEN = 0.6   # of a connecting passage, which is nobody's own words and may need a missing step added
+
+
+OFTEN = 3            # a habit of a sentence may come this many times in any story,
+WORDS_FOR_ANOTHER = 400   # and once more for each stretch of this many words
+
+
+def crowded_habits(scenes: list[dict], habits: Iterable[str]) -> list[dict]:
+    """The habits of a sentence that come round too often in this story, with how often and where. Code only counts: which
+    of them stay is for the reading. "..." and "…" are one habit."""
+    plain = lambda text: text.casefold().replace("…", "...")
+    segments = [x for s in scenes for x in s["segments"]]
+    may = OFTEN + sum(len(x["text"].split()) for x in segments) // WORDS_FOR_ANOTHER
+    return [{"habit": h, "times": times, "where": [x.get("segment_id") or x["passage_id"] for x in segments if plain(h) in plain(x["text"])]}
+            for h in habits if (times := sum(plain(x["text"]).count(plain(h)) for x in segments)) > may]
+
+
+def _same_words(a: str, b: str) -> bool:
+    return re.findall(r"\w+", a.casefold()) == re.findall(r"\w+", b.casefold())
 
 
 def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
@@ -1492,6 +1524,8 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
     # What happened, what was asked and how a scene ends are never touched; an act may be told better, but only a little of it.
     protected = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep") or x.get("has_outcome") or x.get("went_astray") or x.get("source_kind") in ("outcome", "startle", "wondering")}
     protected.update(scene["segments"][-1]["id"] for scene in m["scenes"] if scene["segments"])
+    exact = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("must_keep")}
+    narrators = {x["id"] for scene in m["scenes"] for x in scene["segments"] if x.get("by") == "narrator"}
     done: dict[str, dict] = {}
     issues: list[str] = []
     if reply["needs_mending"] == "no":
@@ -1518,9 +1552,11 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
         id_, find, new = e["passage_id"], e["find"], e["replace"]
         now = done.get(id_, {"text": texts[id_], "edits": []})
         changed = sum(max(len(x["find"]), len(x["replace"])) for x in [*now["edits"], e])
-        problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new else
+        only_dots = e.get("issue_kind") == "habit" and id_ not in exact and _same_words(find, new)   # not a word of it changes
+        most = MOST_REWOVEN if id_ in narrators else m["most_changed"]   # its own words are touched least
+        problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new and not only_dots else
                    f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
-                   f"The edits to `{id_}` change too much of it." if changed > m["most_changed"] * len(texts[id_]) else
+                   f"The edits to `{id_}` change too much of it." if changed > most * len(texts[id_]) else
                    f"`{id_}` cannot be left empty." if not now["text"].replace(find, new).strip() else
                    next(iter(_dates(f"`{id_}`", new)), None))
         if problem:
@@ -1985,7 +2021,48 @@ def _compare(calls: Calls, teller: Teller, told: list[dict], shared: list[dict],
     return met, review
 
 
-def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, dict], older: list[dict], opened: bool) -> dict:
+FIRST_TIME = ("choose_mark_new", "choose_mark_new_place")   # a reader needs these, so the moment stays
+
+
+def _has_a_name(place: str) -> bool:
+    """A stretch come upon by wandering is known only by the words that led there. Every one would count as new."""
+    text = vctx.load_block_text()
+    unnamed = [table["round"][k].split("{")[0] for table in (text, text["gathers"]) for k in ("where_wandered", "where_unfamiliar")]
+    return not any(place.startswith(x) for x in unnamed)
+
+
+def _few_words(text: str, most: int = 7) -> str:
+    """Enough of a passage to point at it. The whole sentence is in the moment already, worn words and all."""
+    words = text.strip().split()
+    return " ".join(words[:most]).rstrip(" .,;:—") + ("…" if len(words) > most else "")
+
+
+def strong_moments(told: list[dict], nights: dict[int, dict], met_before: dict[str, dict]) -> dict[int, list[dict]]:
+    """What code can see of why a moment may matter, by moment: somebody or somewhere readers have not met, a sudden jolt,
+    and a thing that comes back in another moment. Said to the chooser; what is new to readers also keeps its moment."""
+    marks: dict[int, list[dict]] = {mo["moment"]: [] for mo in told}
+    seen, at = set(), {}
+    for mo in told:
+        names = nights[mo["episode"]].get("names") or {}
+        here = [(p, p, "_place") for p in dict.fromkeys(x["place"] for x in mo["items"] if x.get("place")) if _has_a_name(p)]
+        here += [(r, vctx.display_name(names.get(r, r)), "") for r in dict.fromkeys(r for x in mo["items"] for r in sorted(_company(x))) if r != nights[mo["episode"]].get("resident")]
+        for key, name, kind in here:
+            if key not in seen and (known := how_known(met_before, key)) in ("new", "new_here"):
+                marks[mo["moment"]].append({"label": f"choose_mark_{known}{kind}", "who": name})
+            seen.add(key)
+        if any(x["kind"] == "startle" for x in mo["items"]):
+            marks[mo["moment"]].append({"label": "choose_mark_jolt"})
+        for key, text in _things_in(mo["items"], nights):
+            at.setdefault(key, []).append((mo["moment"], text))
+    for found in at.values():
+        for number, text in found if len(found) > 1 else []:
+            others = [str(n) for n, _ in found if n != number]
+            marks[number].append({"label": "choose_mark_returns", "text": _few_words(text), "moments": " and ".join(x for x in (", ".join(others[:-1]), others[-1]) if x)})
+    return marks
+
+
+def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, dict], older: list[dict], opened: bool,
+                     marks: dict[int, list[dict]] | None = None) -> dict:
     def line(x: dict) -> dict:
         if x["by"] == "self":
             label = ("choose_gathering_line" if x.get("gathering") else "choose_own_part_line" if x.get("own_box") and x.get("part") else "choose_own_box_line" if x.get("own_box") else {"wondering": "choose_wondered_line", "thought": "choose_thought_line"}.get(x["kind"])) or {"lingers": "choose_lingers_line", "impression": "choose_impression_line", "signal": "choose_signal_line"}.get(x.get("journal_part")) or ("choose_attempt_went_other_line" if x.get("went_another_way") else "choose_own_words_about_line" if x.get("about") else "choose_own_words_line")
@@ -2018,22 +2095,24 @@ def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, d
         return result
 
     return {"opened": opened, "older": [index(n) for n in older], "moments": [
-        {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
+        {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"), "marks": (marks or {}).get(mo["moment"], []),
          "sky": " — ".join(sky) if mo["opens_night"] and (sky := sky_lines(nights[mo["episode"]])) else None,
          "lines": lines(mo)} for mo in told]}
 
 
 def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, dict], older: list[dict], met: dict[int, dict],
-            most_lookups: int, tag: str) -> list[dict]:
+            most_lookups: int, tag: str, met_before: dict[str, dict] | None = None) -> list[dict]:
     """Every moment with `keep` and `why`, those of any older night that was asked for included, in order of nights.
     A moment without a usable decision is kept."""
     closed, batch, out, lookups = {n["episode"]: n for n in older}, told, [], 0
     while True:
         offered = list(closed.values()) if lookups < most_lookups else []
+        marks = strong_moments(batch, nights, met_before) if met_before is not None else {}
+        first = {n for n, found in marks.items() if any(x["label"] in FIRST_TIME for x in found)}
         entry = calls.ask(f"choose{tag}" + (f"-older-{lookups}" if lookups else ""), "choose", teller,
-                          _choose_material(batch, nights, met, offered, opened=lookups > 0))
+                          _choose_material(batch, nights, met, offered, opened=lookups > 0, marks=marks))
         decided = {x["moment"]: x for reply in entry["replies"] for x in reply["moments"]}
-        batch = [{**mo, "keep": "yes" if any(x.get("must_keep") for x in mo["items"]) else decided.get(mo["moment"], {}).get("keep", "yes"),
+        batch = [{**mo, "keep": "yes" if mo["moment"] in first or any(x.get("must_keep") for x in mo["items"]) else decided.get(mo["moment"], {}).get("keep", "yes"),
                   "why": decided.get(mo["moment"], {}).get("why", "No usable decision, so it is kept.")} for mo in batch]
         if not lookups and all(mo["keep"] == "no" for mo in batch):
             batch = [{**mo, "keep": "yes", "why": f"Kept, because everything was marked no. {mo['why']}"} for mo in batch]
@@ -2238,16 +2317,15 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
                               "previous": by_id[scene["placed"][i - 1]]["text"].strip() if i else None})
     if not lines:
         return []
-    entry = calls.ask(f"fit_lines{tag}", "fit_lines", teller, {"lines": lines})
+    entry = calls.ask(f"fit_lines{tag}", "fit_lines", teller, {"lines": lines, "feeling_moves": (teller.character.get("voice") or {}).get("feeling_moves")})
     results = []
     for (scene, id_), line in zip(asked, lines):
-        reply = next((r for r in reversed(entry["replies"]) if not _line_issue(r, line["line"])), None)
+        reply = next((r for r in reversed(entry["replies"]) if not _line_issue(r, line["line"], line)), None)
         given = next((x for x in reply["lines"] if x["line"] == line["line"]), None) if reply else None
-        broken = any(x["line"] == line["line"] and x["needs_mending"] == "yes" for r in entry["replies"] for x in r["lines"])
         result = {"id": id_, "original": by_id[id_]["text"], "mark": line["marked"], "mended": None, "result": "left as it was"}
-        if given and given["needs_mending"] == "yes":
-            result.update(result="mended", mended=given["mended"].strip())
-        elif not given and (broken or line["marked"] is True):
+        if given and given["retell"] == "yes":
+            result.update(result="told afresh", mended=given["told"].strip())
+        elif not given and line["marked"] is True:
             result["result"] = "left the page: no usable mend"
             scene["placed"].remove(id_)
             scene["folded"].append(id_)
@@ -2341,7 +2419,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         if slots and slots[0]["slot"] == "lead_in" and not coda:
             last = out[-1] if out else {}
             material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
-                                                 goes_on=previous_episode == episode and last.get("places") == places)
+                                                 goes_on=previous_episode == episode and last.get("places") == places, own=telling.get("opens_on") or ())
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         texts = {k: PASSAGE_LABEL.sub("", v).strip() for k, v in texts.items() if k != STARTS_ON}
         segments = splice(items, scene["placed"], slots, texts)
@@ -2444,7 +2522,9 @@ def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: floa
     telling = ((teller.character if teller else {}).get("storytelling") or {})
     exceptions = "\n".join(f"- {x}" for x in telling.get("own_ways") or [])
     character = teller.character if teller else {}
+    crowded = crowded_habits(scenes, telling.get("go_easy_on") or ["..."])
     for n, scene in enumerate(scenes, 1):
+        ids = {x.get("segment_id") or x["passage_id"] for x in scene["segments"]}
         facts, meant = [], []
         sources = [by_id[s["passage_id"]] for s in scene["segments"] if s.get("passage_id") in by_id]
         if plan and n <= len(plan):
@@ -2456,6 +2536,7 @@ def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: floa
                 if fact.get("label") in MEANT and fact not in meant:
                     meant.append(fact)
         material = {"most_changed": most_changed, "strict": True, "facts": facts, "meant": meant, "exceptions": exceptions,
+                    "crowded": [{**x, "here": here} for x in crowded if (here := [i for i in x["where"] if i in ids])],
                     "voice": (character.get("personality") or {}).get("voice"), "feeling_moves": (character.get("voice") or {}).get("feeling_moves"),
                     "previous": _page(scenes[n - 2]["segments"]).rsplit("\n\n", 1)[-1] if n > 1 else None,
                     "scenes": [{"tense": scene["tense"], "segments": [
@@ -2756,11 +2837,11 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     tag, told = "-coda" if coda else "", moments(nights)
     met, review = _compare(calls, teller, told, *told_before, tag)
     by_night = {n["episode"]: n for n in [*older, *nights]}
-    told = _choose(calls, teller, told, by_night, older, met, settings["max_lookup_rounds"], tag)
+    met_before = readers_have_met(installments, teller.resident, through)
+    told = _choose(calls, teller, told, by_night, older, met, settings["max_lookup_rounds"], tag, met_before)
     kept, items = [mo for mo in told if mo["keep"] == "yes"], [x for mo in told for x in mo["items"]]
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
-    met_before = readers_have_met(installments, teller.resident, through)
     recent_openings = _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"])
     scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night, recent_openings)
     let_go = _keep_wondering(items, scenes)
@@ -3269,8 +3350,8 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "gaps":   # keeps every second one
         reply = {"gaps": [{"gap": g["gap"], "needed": "no" if g["gap"] % 2 else "yes", "why": "(stand-in)"} for g in m["gaps"]]}
     elif kind == "fit_lines":
-        reply = {"lines": [{"line": x["line"], "needs_mending": "yes" if x["marked"] is True else "no",
-                            "mended": f"(stand-in mend) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
+        reply = {"lines": [{"line": x["line"], "what_happens": "", "retell": "yes" if x["marked"] is True else "no",
+                            "told": f"(stand-in telling) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}
     elif kind in ("paragraphs", "paragraphs_revisit"):   # joins every second one
         reply = {"joins": [{"passage": n, "opens_with": "attention_moves" if n % 2 else "runs_on"} for n in range(2, len(m["passages"]) + 1)]}
     elif kind == "echoes":
@@ -3287,7 +3368,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"checks": [{"number": x["number"], "what_disagrees": "", "contradiction": "cannot_tell", "creature_notices": "no",
                              "what_is_passed_over": "", "large": "no", "like_them": "cannot_tell"} for x in m["checks"]]}
     elif kind == "polish":
-        reply = {"snags": {k: "no" for k in POLISH_SNAGS}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
+        reply = {"snags": {k: "no" for k in schema["properties"]["snags"]["properties"]}, "needs_mending": "no", "weave_revisions": [], "quote_edits": []}
     elif kind == "title":
         reply = {"title_one": f"Stand-In Title {len(m['recent']) + 1}", "title_two": f"Another Stand-In Title {len(m['recent']) + 1}"}
     elif kind == "record":
