@@ -1701,13 +1701,18 @@ class Calls:
             blocks = [{**b, "text": vctx.fill_placeholders(b["text"], {f"{{{k}}}": str(v) for k, v in material["fills"].items()})} for b in blocks]
         if self.prompts:
             blocks = _reworded(blocks, teller.name, self.prompts)
+        return self.ask_prepared(name, kind, material, call, t, blocks, {"name": teller.name, "gathers": gathers})
+
+    def ask_prepared(self, name: str, kind: str, material: dict, call: Call, t: Callable,
+                     blocks: list[dict], details: dict | None = None) -> dict[str, Any]:
+        """Send a prepared call through the same saving, validation and retry path."""
         schema, first = call.shape(material), _messages(blocks, call.show(t, material))
         base = self.out / f"{len(self.log) + 1:02d}-{name}"
         entry = {"name": name, "kind": kind, "file": base.name, "replies": [], "issues": [], "first_issues": []}
         self.log.append(entry)
         vchron._write_json(base.with_name(base.name + "-schema.json"), schema)
         vchron._write_json(base.with_name(base.name + "-material.json"), {
-            "kind": kind, "name": teller.name, "gathers": gathers, "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
+            "kind": kind, **(details or {}), "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
         messages, raw = first, []
         saved = self.saved.get(self._key(first, schema))
         before = _read_json(saved) if saved and saved.exists() else []

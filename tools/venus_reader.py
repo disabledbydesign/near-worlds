@@ -1,0 +1,272 @@
+"""A blind reader's bearings, checked against saved scenes and available evening records."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import venus_context as vctx
+import venus_currents as currents
+import venus_storyteller as teller
+
+SURE = ["the_page_says", "i_am_guessing", "left_open_on_purpose", "i_am_lost"]
+TEXT = {"type": "string"}
+
+
+def answer(value=TEXT):
+    return teller._object(quote=TEXT, how_sure={"type": "string", "enum": SURE}, answer=value)
+
+
+def shape(_material):
+    item = teller._object(quote=TEXT, how_sure={"type": "string", "enum": SURE}, who=TEXT, answer=TEXT)
+    return teller._object(place=answer(), companions=answer({"type": "array", "items": TEXT}),
+                          bodies={"type": "array", "items": item}, happenings={"type": "array", "items": item},
+                          wanting=answer(), evening=answer(), movement=answer())
+
+
+def show(t, material):
+    return t("user_intro") + "\n\n" + material["pages"]
+
+
+def labels(key, **values):
+    return vctx.load_block_text()["reader"][key].format(**values)
+
+
+def stand_in(_call, _messages, _schema, _temperature):
+    def blank(value=""):
+        return {"quote": "", "how_sure": "i_am_lost", "answer": value}
+    reply = {"place": blank(), "companions": blank([]), "bodies": [], "happenings": [],
+             "wanting": blank(), "evening": blank(), "movement": blank()}
+    return {"message": {"content": json.dumps(reply)}}
+
+
+def normal(text):
+    return " ".join(text.casefold().split())
+
+
+def name(text):
+    return re.sub(r"^the\s+", "", normal(text).strip(" .,!?:;"))
+
+
+def scene_rounds(scene):
+    found = []
+    for segment in scene.get("segments", []):
+        match = re.match(r"ep(\d+)-r(\d+)(?:-|$)", segment.get("passage_id") or "")
+        if match:
+            pair = (int(match[1]), int(match[2]))
+            if pair not in found:
+                found.append(pair)
+    return found
+
+
+def episode_records(folder, episodes, scenes, resident):
+    """Accept a nearby record; otherwise find identical candidates under the shared trial root."""
+    records, notes = {}, {}
+    local = folder / "episode.json"
+    roots = [folder, *folder.parents]
+    trial_root = next((p.parent for p in roots if p.name == "trials"), None)
+    paths = [local] if local.is_file() else []
+    if not paths and trial_root:
+        paths = list((trial_root / "run").glob("**/episode/episode.json")) if (trial_root / "run").is_dir() else []
+    candidates = {}
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        ep = data.get("episode")
+        if ep in episodes:
+            transcript = ((data.get("residents") or {}).get(resident) or {}).get("resident_episode_transcript")
+            texts = []
+            def collect(value):
+                if isinstance(value, str):
+                    texts.append(value.strip())
+                elif isinstance(value, dict):
+                    for item in value.values():
+                        collect(item)
+                elif isinstance(value, list):
+                    for item in value:
+                        collect(item)
+            collect(transcript)
+            saved = {normal(t) for t in texts if len(t.strip()) >= 20}
+            passages = [s.get("text", "") for scene in scenes for s in scene.get("segments", [])
+                        if (s.get("passage_id") or "").startswith(f"ep{ep}-") and s.get("by") == "self"]
+            if path == local or any(normal(p) in saved for p in passages if p.strip()):
+                candidates.setdefault(ep, []).append((path, data))
+    for ep in episodes:
+        choices = candidates.get(ep, [])
+        unique = {json.dumps(data, sort_keys=True, ensure_ascii=False) for _, data in choices}
+        if len(unique) == 1:
+            records[ep] = choices[0][1]
+            notes[ep] = str(choices[0][0])
+        else:
+            notes[ep] = "No evening record found" if not choices else "Several different evening records found; source is uncertain"
+    return records, notes
+
+
+def reference(scene, records, resident):
+    rounds = []
+    shown_exchanges = set()
+    for segment in scene.get("segments", []):
+        match = re.match(r"ep(\d+)-r\d+-(ex\d+)(?:-|$)", segment.get("passage_id") or "")
+        if match:
+            shown_exchanges.add((int(match[1]), match[2]))
+    for ep, number in scene_rounds(scene):
+        record = records.get(ep, {})
+        r = next((x for x in record.get("rounds", []) if x.get("round") == number), None)
+        if not r:
+            continue
+        outcomes = (r.get("resolved") or {}).get("outcomes") or []
+        own = next((o for o in outcomes if o.get("resident") == resident), {})
+        place = (r.get("movements", {}).get(resident) or {}).get("ended_at") or own.get("new_place")
+        names = {rid: info.get("name", rid) for rid, info in record.get("residents", {}).items()}
+        people = []
+        for exchange in r.get("exchanges") or []:
+            if resident in exchange.get("participants", []) and (ep, exchange.get("id")) in shown_exchanges:
+                people.extend(names.get(x, x) for x in exchange["participants"] if x != resident)
+        lines = [o.get("outcome") for o in outcomes if o.get("resident") == resident and o.get("outcome")]
+        lines += [o.get("visible_activity") for o in outcomes if o.get("visible_activity") and
+                  (o.get("resident") == resident or names.get(o.get("resident")) in people)]
+        for exchange in r.get("exchanges") or []:
+            if resident in exchange.get("participants", []):
+                lines += [b["what_they_did"] for b in exchange.get("beats", []) if b.get("what_they_did")]
+        for event in (r.get("resolved") or {}).get("room_events") or []:
+            if event.get("place") == place and event.get("event"):
+                lines.append(event["event"])
+        rounds.append({"episode": ep, "round": number, "place": place,
+                       "companions": list(dict.fromkeys(people)), "narrator_lines": lines})
+    companions = scene.get("companions") or list(dict.fromkeys(person for r in rounds for person in r["companions"]))
+    return {"places": scene.get("places") or [], "companions": companions, "rounds": rounds}
+
+
+def check(reply, pages, scene, ref):
+    faults, quotes = [], []
+    page = teller._page(scene["segments"])
+    def nearby(quote=""):
+        at = page.find(quote) if quote else -1
+        if at < 0:
+            return page[-600:]
+        return page[max(0, at - 200):min(len(page), at + len(quote) + 200)]
+    for field, value in reply.items():
+        for entry in value if isinstance(value, list) else [value]:
+            quote = entry["quote"]
+            on_page = not quote or normal(quote) in normal(pages)
+            quotes.append({"field": field, "who": entry.get("who"), "quote": quote, "on_page": on_page})
+            if not on_page and entry["how_sure"] != "left_open_on_purpose":
+                faults.append({"field": field, "issue": "Quotation not found on the pages", "quote": quote, "nearest_lines": nearby()})
+            if entry["how_sure"] == "i_am_lost":
+                faults.append({"field": field, "issue": "Reader is lost", "nearest_lines": nearby(quote)})
+    place = reply["place"]
+    expected = ref["places"]
+    if place["how_sure"] not in ("left_open_on_purpose", "i_am_lost") and place["answer"].strip() and expected:
+        if name(place["answer"]) not in {name(p) for p in expected}:
+            faults.append({"field": "place", "issue": "Place differs from the scene record", "reader": place["answer"],
+                           "record": expected, "nearest_lines": nearby(place["quote"])})
+    companions = reply["companions"]
+    expected_people = ref["companions"]
+    if companions["how_sure"] not in ("left_open_on_purpose", "i_am_lost") and expected_people:
+        got, expected_names = {name(x) for x in companions["answer"]}, {name(x) for x in expected_people}
+        if got != expected_names:
+            faults.append({"field": "companions", "issue": "Companions differ from the scene record",
+                           "reader": companions["answer"], "record": expected_people, "nearest_lines": nearby(companions["quote"])})
+    return faults, quotes
+
+
+def report(data):
+    def describe(entry):
+        value = entry["answer"]
+        if isinstance(value, list):
+            value = ", ".join(value) or "None named"
+        who = (entry.get("who") + ": ") if entry.get("who") else ""
+        quote = f' — “{entry["quote"]}”' if entry["quote"] else ""
+        sure = entry["how_sure"].replace("_", " ")
+        return f"{who}{value or 'No answer'} ({sure}){quote}"
+    lines = ["# A reader's bearings", "", "## Places to look again", ""]
+    for scene in data["scenes"]:
+        for fault in scene["faults"]:
+            lines += [f"### Scene {scene['number']}: {fault['field']} — {fault['issue']}"]
+            if "reader" in fault:
+                lines.append(f"Reader: {fault['reader']}  |  Record: {fault['record']}")
+            if fault.get("quote"):
+                lines.append(f"Reader's quotation: {fault['quote']}")
+            lines += ["", "Nearby on the page:", "", fault["nearest_lines"], ""]
+    if not any(s["faults"] for s in data["scenes"]):
+        lines += ["No places flagged by this reading.", ""]
+    lines += ["## Scene by scene", ""]
+    for scene in data["scenes"]:
+        lines += [f"### Scene {scene['number']}", "", "**Reader's answers**", ""]
+        for key, value in scene["reader"].items():
+            entries = value if isinstance(value, list) else [value]
+            rendered = "; ".join(describe(entry) for entry in entries) or "None listed"
+            lines.append(f"- {key.replace('_', ' ').capitalize()}: {rendered}")
+        for quote in scene["quotations"]:
+            if not quote["on_page"]:
+                lines.append(f"- Quotation not found on the pages ({quote['field']}): “{quote['quote']}”")
+        lines += ["", "**Saved scene and Narrator's lines**", "", f"Places: {', '.join(scene['record']['places']) or 'not recorded'}",
+                  f"Companions in scene record: {', '.join(scene['record']['companions']) or 'not established'}", ""]
+        if not scene["record"]["rounds"]:
+            lines += ["No matching round available for this scene.", ""]
+        for rnd in scene["record"]["rounds"]:
+            lines += [f"Evening {rnd['episode']}, round {rnd['round']} (place: {rnd['place'] or 'not recorded'}):", ""]
+            lines += [f"- {line}" for line in rnd["narrator_lines"]] or ["- No Narrator lines saved."]
+            lines.append("")
+    lines += ["## Evening records", ""] + [f"- {ep}: {note}" for ep, note in data["episode_records"].items()]
+    return "\n".join(lines) + "\n"
+
+
+def run(folder, out, caller):
+    story = json.loads((folder / "story.json").read_text(encoding="utf-8"))
+    main_scenes, coda_scenes = story.get("scenes", []), story.get("coda_scenes", [])
+    scenes = main_scenes + coda_scenes
+    def find_records(part, resident):
+        episodes = {ep for s in part for ep, _ in scene_rounds(s)}
+        return episode_records(folder, episodes, part, resident)
+    records, main_notes = find_records(main_scenes, story.get("pov_resident"))
+    coda_resident = (story.get("coda") or {}).get("resident")
+    coda_records, coda_notes = find_records(coda_scenes, coda_resident)
+    notes = {**{f"Story, evening {k}": v for k, v in main_notes.items()},
+             **{f"Closing, evening {k}": v for k, v in coda_notes.items()}}
+    out.mkdir(parents=True, exist_ok=True)
+    calls = teller.Calls(caller, out)
+    role = (vctx.PROMPTS / "roles" / "reader.md").read_text(encoding="utf-8").strip()
+    call = teller.Call(show, shape, lambda _reply, _material: [])
+    data = {"story": str(folder), "episode_records": notes, "scenes": []}
+    for i, scene in enumerate(scenes):
+        pages = teller._pages(scenes[:i + 1])
+        entry = calls.ask_prepared(f"scene-{i + 1}", "reader", {"pages": pages}, call, labels,
+                                   [{"id": "reader", "file": "reader.md", "text": role, "from": "prompts/"}])
+        if entry["issues"]:
+            calls.stop(entry)
+        reply = entry["replies"][-1]
+        is_coda = i >= len(main_scenes)
+        ref = reference(scene, coda_records if is_coda else records,
+                        coda_resident if is_coda else story.get("pov_resident"))
+        faults, quotes = check(reply, pages, scene, ref)
+        data["scenes"].append({"number": i + 1, "pages": pages, "reader": reply, "record": ref, "faults": faults, "quotations": quotes})
+    (out / "reader.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / "reader.md").write_text(report(data), encoding="utf-8")
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("story_folder", type=Path)
+    parser.add_argument("--host", default="http://127.0.0.1:11434")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--out", type=Path, default=Path("reader-output"))
+    args = parser.parse_args()
+    out = args.out.resolve()
+    root = Path(__file__).resolve().parent.parent
+    if not out.is_relative_to(root):
+        parser.error("--out must be inside this worktree")
+    def caller(call, messages, schema, temperature):
+        return currents.call_ollama(teller.MODEL, messages, teller.NUM_CTX, temperature, False, host=args.host, schema=schema)
+    run(args.story_folder.resolve(), out, stand_in if args.dry_run else caller)
+    print(f"Reader's notes: {out / 'reader.md'}")
+
+
+if __name__ == "__main__":
+    main()
