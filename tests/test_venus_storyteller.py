@@ -1299,3 +1299,12 @@ def test_paragraphs_join_passages_and_change_no_words():
     assert vs._page(scene["segments"]).split("\n\n") == texts
     verse = [{"text": "a rim\na lift"}, {"text": "a settling", "opens_with": "runs_on"}]
     assert vs._page(verse) == "a rim\na lift\na settling"
+
+
+def test_a_passage_label_never_reaches_the_page():
+    clean = lambda text: vs.PASSAGE_LABEL.sub("", text).strip()
+    assert clean("I wait for the speck. Q3 ") == "I wait for the speck." and clean("**Q4** The rain starts.") == "The rain starts."
+    assert clean("I wait. **Q3**:") == "I wait."
+    parts = {"parts": [{"slot": "after_Q2"}]}
+    assert vs._check_scene({"after_Q2": "I wait. Q3"}, parts) == []
+    assert "label" in vs._check_scene({"after_Q2": "I wait, as in Q3, for rain."}, parts)[0] and "empty" in vs._check_scene({"after_Q2": "Q3"}, parts)[0]

@@ -834,6 +834,7 @@ def may_stay_empty(slot: dict, follows: dict | None = None) -> bool:
                 and all(x["by"] == "narrator" and x["kind"] in ("arrival", "outcome") for x in slot["items"]))
 
 
+PASSAGE_LABEL = re.compile(r"\s*[*`(\[]*\bQ\d+\b[*`)\]]*:?(?=\s*$)|^\s*[*`(\[]*Q\d+\b[*`)\]]*:?\s*")   # our own name for the passage beside a slot, copied along with it
 STARTS_ON = "lead_in_starts_on"   # what an opening's first sentence begins on: chosen before it is written, never printed
 
 
@@ -1372,7 +1373,9 @@ def _shape_scene(m: dict) -> dict:
 
 
 def _check_scene(reply: dict, m: dict) -> list[str]:
-    issues = [f"`{s['slot']}` is empty." for s in _slot_names(m) if not reply[s["slot"]].strip()]
+    issues = [f"`{s['slot']}` is empty." for s in _slot_names(m) if not PASSAGE_LABEL.sub("", reply[s["slot"]]).strip()]
+    issues += [f"`{s['slot']}` has a passage's label ({found[0]}) in its prose; leave only the words a reader would hear." for s in _slot_names(m)
+               if (found := re.search(r"\bQ\d+\b|\bafter_Q\d+\b|\blead_in\b", PASSAGE_LABEL.sub("", reply[s["slot"]])))]
     return issues + [e for s in _slot_names(m) for e in _dates(f"`{s['slot']}`", reply[s["slot"]])]
 
 
@@ -2116,7 +2119,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             material["opens_on"] = opening_angle(dice, teller.resident, used, company=bool(company_ids),
                                                  goes_on=previous_episode == episode and last.get("places") == places)
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
-        texts = {k: v for k, v in texts.items() if k != STARTS_ON}
+        texts = {k: PASSAGE_LABEL.sub("", v).strip() for k, v in texts.items() if k != STARTS_ON}
         segments = splice(items, scene["placed"], slots, texts)
         for s in segments:
             if s["kind"] == "weave":
