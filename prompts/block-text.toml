@@ -903,6 +903,8 @@ record_user_intro = "Read {name}'s finished story and write brief notes for our 
 compare_other_heading = "## What readers already saw ({other_name}'s side)"
 compare_self_heading = "## {name}'s account of the same moment"
 compare_passage_item = "- **{letter}:** {text}"
+compare_visible_heading = "## What anyone standing there could have seen"
+compare_visible_item = "- **{number}.** {text}"
 
 # --- 2. choose labels ---
 choose_moment_heading = "### Moment {moment} — Evening {episode}, {part} ({place})"
@@ -1003,6 +1005,7 @@ scene_readers_new = "- **{who}** has not been on these pages before; a reader is
 scene_readers_new_here = "- **{who}** has been on these pages, though never yet through {name}'s senses."
 scene_readers_a_while = "- **{who}** was last on these pages {ago} evenings ago; one small true detail brings it back."
 scene_slot_new_to_readers = "- A reader has never met {who}. This is {who}'s body as they know it from inside: \"{text}\" Let them come into view here from outside, through {name}'s senses, one or two true details at a time."
+scene_slot_known_again = "- Readers have stood in this moment before, behind another creature's eyes, and will know it again by this: {text} Let that one thing pass across the page here, briefly, the way {name} caught it."
 scene_slot_activity = "- {who}: {text}"
 scene_slot_missed = "- {who} met only part of what {other} did here, and took it their own way. What {other} was really doing: {text} Show {other}'s small outward motion clearly enough for a reader to glimpse the real gesture, while {who}'s own reading stays untouched."
 scene_slot_passing = "- {who} felt this: {felt} It was {was} Let a reader glimpse the difference without making {who} understand it."

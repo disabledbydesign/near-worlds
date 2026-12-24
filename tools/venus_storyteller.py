@@ -749,6 +749,33 @@ def how_known(met: dict[str, dict], who: str) -> str | None:
     return "new_here" if not met[who]["through_teller"] else "a_while" if met[who]["ago"] >= A_WHILE else None
 
 
+def _slot_before(slots: list[dict], order: list[dict], q: int) -> dict:
+    """The slot just before the scene's placed passage `q` (or after the last one), opened if the plan had none there."""
+    here = "lead_in" if q == 0 else f"after_Q{q}"
+    slot = next((s for s in slots if s["slot"] == here), None)
+    if slot is None:
+        slot = {"slot": here, "items": [], "around": [], "facts": [], "fact_episode": order[min(q, len(order) - 1)]["episode"], "night_changes": False, "place_changes": False}
+        slots.append(slot)
+        slots.sort(key=lambda s: 0 if s["slot"] == "lead_in" else int(s["slot"].removeprefix("after_Q")))
+    return slot
+
+
+def know_again(items: list[dict], scenes: list[dict], plan: list[list[dict]], lines: Iterable[str]) -> None:
+    """Where readers have met a moment through somebody else, open a slot, in place, for one thing anyone there could see,
+    so they can tell it is the same moment. `lines` are the Narrator's lines the comparison chose."""
+    at, by_id = {x["id"]: i for i, x in enumerate(items)}, {x["id"]: x for x in items}
+    for id_ in lines:
+        x = by_id[id_]
+        for scene, slots in zip(scenes, plan):
+            order = [by_id[i] for i in scene["placed"]]
+            if id_ in scene["placed"] or not any(_moment_key(y) == _moment_key(x) for y in order):
+                continue
+            slot = _slot_before(slots, order, sum(at[y["id"]] < at[id_] for y in order))
+            slot["facts"] = [*slot.get("facts", []), {"label": "scene_slot_known_again", "text": x["text"].strip()}]
+            slot["known_again"] = True
+            break
+
+
 def introduce(items: list[dict], scenes: list[dict], plan: list[list[dict]], looks: dict[str, tuple[str, str]], met: dict[str, dict]) -> None:
     """Open a slot, in place, just before the first passage beside each creature readers have never met, with what anyone
     can see of them. Only somebody who takes part in this story: a neighbour nobody turns to needs no introduction."""
@@ -763,12 +790,7 @@ def introduce(items: list[dict], scenes: list[dict], plan: list[list[dict]], loo
                 continue
             name, look = looks[rid]
             fact = {"label": "scene_slot_new_to_readers", "who": name, "text": look}
-            here = "lead_in" if q == 0 else f"after_Q{q}"
-            slot = next((s for s in slots if s["slot"] == here), None)
-            if slot is None:
-                slot = {"slot": here, "items": [], "around": [], "facts": [], "fact_episode": order[q]["episode"], "night_changes": False, "place_changes": False}
-                slots.append(slot)
-                slots.sort(key=lambda s: 0 if s["slot"] == "lead_in" else int(s["slot"].removeprefix("after_Q")))
+            slot = _slot_before(slots, order, q)
             slot["facts"] = [fact, *slot.get("facts", [])]
             slot["introduces"] = [*slot.get("introduces", []), rid]
             break
@@ -779,7 +801,7 @@ def may_stay_empty(slot: dict, follows: dict | None = None) -> bool:
     an arrival or an outcome that went as the resident meant. The passages around it may already tell it. So may a
     resident's own opening (`follows`) tell the parting that leads into it. Any other parting, a companion's move, a new
     night or place, and an attempt that went another way are always written."""
-    if slot.get("introduces"):
+    if slot.get("introduces") or slot.get("known_again"):
         return False
     if slot["slot"] == "lead_in":
         return bool(follows and _sets_out(follows) and slot["items"] and all(x["kind"] == "parting" for x in slot["items"]))
@@ -1083,12 +1105,14 @@ def _start_of(text: str) -> str:
 # ---- compare ----
 def _show_compare(t: Callable, m: dict) -> str:
     return "\n\n".join([t("compare_user_intro"), t("compare_other_heading", other_name=m["other_name"]), *m["theirs"],
-                        t("compare_self_heading"), "\n".join(t("compare_passage_item", **p) for p in m["passages"])])
+                        t("compare_self_heading"), "\n".join(t("compare_passage_item", **p) for p in m["passages"]),
+                        *([t("compare_visible_heading"), "\n".join(t("compare_visible_item", **v) for v in m["visible"])] if m["visible"] else [])])
 
 
 def _shape_compare(m: dict) -> dict:
     return _object(comparison={"type": "string", "enum": ["differ", "much_the_same"]},
-                   showing_passages=_list_of(p["letter"] for p in m["passages"]), what_differs={"type": ["string", "null"]})
+                   showing_passages=_list_of(p["letter"] for p in m["passages"]), what_differs={"type": ["string", "null"]},
+                   known_again_by={"type": ["integer", "null"], "enum": [*(v["number"] for v in m["visible"]), None]})
 
 
 def _check_compare(reply: dict, m: dict) -> list[str]:
@@ -1259,7 +1283,7 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
-FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
+FACT_LABELS = ("scene_slot_new_to_readers", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing")
 
 
 def _show_scene(intro: str) -> Callable:
@@ -1738,15 +1762,18 @@ def _compare(calls: Calls, teller: Teller, told: list[dict], shared: list[dict],
             if not mine or not theirs:
                 continue
             passages = [{"letter": chr(65 + i), "text": x["text"].strip()} for i, x in enumerate(mine)]
+            lines = [x for x in mo["items"] if x["by"] == "narrator" and x["kind"] in CHOOSE_LINES and not _nameless(x)]
             entry = calls.ask(f"compare{tag}-moment-{mo['moment']}-story-{share['installment']}", "compare", teller, {
-                "other_name": vctx.display_name(names[share["installment"]]), "theirs": [x["text"].strip() for x in theirs], "passages": passages})
-            usable = entry["replies"][-1] if not entry["issues"] else {"comparison": "differ", "showing_passages": [p["letter"] for p in passages], "what_differs": None}
+                "other_name": vctx.display_name(names[share["installment"]]), "theirs": [x["text"].strip() for x in theirs], "passages": passages,
+                "visible": [{"number": n, "text": x["text"].strip()} for n, x in enumerate(lines, 1)]})
+            usable = entry["replies"][-1] if not entry["issues"] else {"comparison": "differ", "showing_passages": [p["letter"] for p in passages], "what_differs": None, "known_again_by": None}
             ids = [x["id"] for x, p in zip(mine, passages) if p["letter"] in usable["showing_passages"]]
             before = met.get(mo["moment"], {"as": "differ", "ids": []})
             same = "same" in (before["as"], "same" if usable["comparison"] == "much_the_same" else "")
-            met[mo["moment"]] = {"as": "same" if same else "differ", "ids": [] if same else [*before["ids"], *(i for i in ids if i not in before["ids"])]}
+            known = lines[usable["known_again_by"] - 1]["id"] if usable["known_again_by"] else before.get("known_again_by")
+            met[mo["moment"]] = {"as": "same" if same else "differ", "ids": [] if same else [*before["ids"], *(i for i in ids if i not in before["ids"])], "known_again_by": known}
             review.append({"moment": mo["moment"], "installment": share["installment"], "comparison": usable["comparison"],
-                           "passages": ids, "what_differs": usable["what_differs"]})
+                           "passages": ids, "what_differs": usable["what_differs"], "known_again_by": known})
     return met, review
 
 
@@ -2220,6 +2247,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once))
     met_before = readers_have_met(installments, teller.resident, through)
     introduce(items, scenes, plan, _looks(teller, names), met_before)
+    know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before)
@@ -2493,7 +2521,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     """A plausible reply without a model, so a dry run shows every prompt with real material."""
     kind, m = call["kind"], call["material"]
     if kind == "compare":
-        reply = {"comparison": "differ", "showing_passages": [m["passages"][-1]["letter"]], "what_differs": "(stand-in)"}
+        reply = {"comparison": "differ", "showing_passages": [m["passages"][-1]["letter"]], "what_differs": "(stand-in)", "known_again_by": m["visible"][0]["number"] if m["visible"] else None}
     elif kind == "choose":   # leaves out each second round and every journal but the last
         last = max(mo["moment"] for mo in m["moments"])
         reply = {"moments": [{"moment": mo["moment"], "keep": "no" if mo["part"] == "round 2" or mo["part"] == "the journal" and mo["moment"] != last else "yes",

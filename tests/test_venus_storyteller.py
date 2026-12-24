@@ -756,7 +756,7 @@ def go(pond, caller, through=3, **more):
 def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
     before = {p: p.read_bytes() for folder in pond[:2] for p in folder.rglob("*") if p.is_file()}
     go(pond, Fake(record=lambda r, m: {"happenings": [{**h, "how_it_appeared": "SECRETHOW"} for h in r["happenings"]], "reader_summary": "SECRETSUMMARY"}))
-    fake = Fake(compare={"comparison": "differ", "showing_passages": ["A"], "what_differs": "SECRETDIFFERS"})
+    fake = Fake(compare={"comparison": "differ", "showing_passages": ["A"], "what_differs": "SECRETDIFFERS", "known_again_by": None})
     folder, done = go(pond, fake, 4)
     assert done["pov_resident"] == "octopus" and done["installment"] == 2
     compared = [text for name, text in fake.sent if name.startswith("compare")]
@@ -768,6 +768,23 @@ def test_nothing_of_another_residents_reaches_any_call_but_compare(pond):
     assert "SECRETDIFFERS" in (folder / "reading.md").read_text(encoding="utf-8")
     assert not [name for name, text in fake.sent if "SECRET-NAME" in text]   # Diviner names are not title seeds
     assert before == {p: p.read_bytes() for folder in pond[:2] for p in folder.rglob("*") if p.is_file()}
+
+
+def test_a_moment_readers_have_met_is_known_again_by_one_thing_anyone_could_see(pond):
+    go(pond, Fake())
+    fake = Fake(choose=lambda r, m: {**r, "moments": [{**x, "keep": "yes"} for x in r["moments"]]})
+    go(pond, fake, 4)
+    offered = [text for name, text in fake.sent if name.startswith("compare") and "What anyone standing there could have seen" in text]
+    assert offered
+    assert any("will know it again by this" in text for name, text in fake.sent if name.startswith("weave"))
+
+
+def test_what_readers_know_a_moment_by_sits_in_its_own_place():
+    items = [{"id": i, "episode": 1, "round": 1, "place": "The Study", "text": i, "by": "narrator" if i == "leap" else "self", "kind": "gesture"} for i in ("a", "leap", "b")]
+    scenes, plan = [{"placed": ["a", "b"], "folded": []}], [[]]
+    vs.know_again(items, scenes, plan, ["leap"])
+    slot, = plan[0]
+    assert slot["slot"] == "after_Q1" and slot["facts"][0]["text"] == "leap" and not vs.may_stay_empty(slot)
 
 
 def test_a_story_is_saved_with_every_call_and_can_be_redone(pond):
