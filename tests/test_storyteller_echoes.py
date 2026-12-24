@@ -188,3 +188,13 @@ def test_recent_openings_are_taken_from_the_saved_first_paragraph(tmp_path):
     assert vs._recent_openings(tmp_path, [{"folder": "one"}], 4) == ["The first line. It continues."]
     assert vs._recent_openings(tmp_path, [{"folder": "missing"}], 4) == []
     assert vs._recent_openings(tmp_path, [{"folder": "one"}], 0) == []
+
+
+def test_paragraph_lands_alone_needs_space_after_it():
+    reply = {"joins": [{"passage": 2, "opens_with": "lands_alone"}, {"passage": 3, "opens_with": "runs_on"}]}
+    assert vs._check_paragraphs(reply, {"passages": ["a", "b", "c"]})
+
+
+def test_marked_image_revision_shows_its_original():
+    scenes = [{"segments": [{"kind": "quote", "by": "self", "text": "After.", "before_images": "Before."}]}]
+    assert "Before." in vs._marked(scenes) and "After." in vs._marked(scenes)

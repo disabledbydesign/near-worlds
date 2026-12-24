@@ -1234,6 +1234,8 @@ def _check_choose(reply: dict, m: dict) -> list[str]:
 # ---- arrange ----
 def _show_arrange(t: Callable, m: dict) -> str:
     out = [t("arrange_user_intro")]
+    if m.get("recent_openings"):
+        out.append(t("scene_recent_openings", openings="\n\n".join(m["recent_openings"])))
     if m.get("for_arranging"):
         out.append(t("arrange_sheet", instruction=m["for_arranging"]))
     if m.get("journal_ending"):
@@ -1609,7 +1611,11 @@ def _shape_paragraphs(m: dict) -> dict:
 
 def _check_paragraphs(reply: dict, m: dict) -> list[str]:
     given = [x["passage"] for x in reply["joins"]]
-    return [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
+    issues = [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
+    turns = {x["passage"]: x["opens_with"] for x in reply["joins"]}
+    issues += [f"Passage {n} needs space after it." for n, turn in turns.items()
+               if turn == "lands_alone" and turns.get(n + 1) == "runs_on"]
+    return issues
 
 
 def _show_images(t: Callable, m: dict) -> str:
@@ -1890,7 +1896,11 @@ class Calls:
         entry["reused"] = bool(before)
         for attempt in ("", "-retry"):
             vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
-            raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            try:
+                raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+            except Exception as exc:
+                entry["issues"] = [f"The call did not finish: {exc}"]
+                break
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
             reply = _read_reply(raw[-1], schema)
             issues = [BROKEN] if reply is None else call.check(reply, material)
@@ -2030,7 +2040,7 @@ def _with_every_moment(reply: dict, m: dict) -> dict:
 
 
 def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], most_scenes: int, tag: str, journal_ending: str | None = None,
-             met_before: dict | None = None, nights: dict[int, dict] | None = None) -> list[dict]:
+             met_before: dict | None = None, nights: dict[int, dict] | None = None, recent_openings: list[str] | None = None) -> list[dict]:
     def label(x: dict) -> str:
         if x["by"] == "self":
             special = ("arrange_gathering_line" if x.get("gathering") else "arrange_own_part_line" if x.get("own_box") and x.get("part") else "arrange_own_box_line" if x.get("own_box") else {"wondering": "arrange_wondered_line", "thought": "arrange_thought_line"}.get(x["kind"]))
@@ -2050,7 +2060,7 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
         entries += [(key, _labels("")("scene_readers_thing", text=text)) for key, text in things]
         return _reader_notes(met_before, entries)
 
-    material = {"most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
+    material = {"recent_openings": recent_openings or [], "most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
          "readers": readers(mo),
@@ -2067,16 +2077,16 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
 
 
 def _arrange_each_night(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict], coda: bool, tag: str, journal_ending: str | None = None,
-                        met_before: dict | None = None, nights: dict[int, dict] | None = None) -> list[dict]:
+                        met_before: dict | None = None, nights: dict[int, dict] | None = None, recent_openings: list[str] | None = None) -> list[dict]:
     """The scenes of every night, one call for each: with all the nights in one call, the first ones used up the
     scenes and the rest were lost. A night is asked for up to two scenes in the moment and one looking back, with room for one for every kept
     moment, since each often gets its own; a coda has one."""
     if coda:
-        return _arrange(calls, teller, kept, met, 1, tag, journal_ending, met_before, nights)
+        return _arrange(calls, teller, kept, met, 1, tag, journal_ending, met_before, nights, recent_openings)
     groups: dict[int, list[dict]] = {}
     for mo in kept:
         groups.setdefault(mo["episode"], []).append(mo)
-    return [s for episode, some in groups.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending, met_before, nights)]
+    return [s for episode, some in groups.items() for s in _arrange(calls, teller, some, met, max(SCENES_A_NIGHT, len(some)), f"{tag}-night-{episode}", journal_ending, met_before, nights, recent_openings if episode == next(iter(groups)) else None)]
 
 
 def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
@@ -2479,6 +2489,8 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
         if calls.dry_run:
             vectors = [[1.0] for _ in texts]
         elif calls.embedder is None:
+            calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
+                              "issues": ["The image comparison was unavailable."], "first_issues": []})
             return []
         else:
             vectors = calls.embedder.embed(texts, use_cache=False)
@@ -2728,7 +2740,8 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
     met_before = readers_have_met(installments, teller.resident, through)
-    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night)
+    recent_openings = _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"])
+    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night, recent_openings)
     let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
     lines = _fit_lines(calls, teller, scenes, by_id, names, tag)
@@ -2739,7 +2752,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
-                   _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"]))
+                   recent_openings)
     placed = {i for s in scenes for i in s["placed"]}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
     return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes,
@@ -3104,9 +3117,11 @@ def _marked(scenes: list[dict]) -> str:
         if x["kind"] == "weave":
             was = f"\n\n**[before polish ({x['issue']}): {x['before_polish']}]**" if "before_polish" in x else ""
             was += f"\n\n**[before an image was eased: {x['before_echoes']}]**" if "before_echoes" in x else ""
+            was += f"\n\n**[before the image changed: {x['before_images']}]**" if "before_images" in x else ""
             return f"**[woven]** {text}{was}"
         notes = [f"**[mended: {x['original'].strip()}]**"] if "original" in x else []
         notes += [f"**[an image eased: {x['before_echoes'].strip()}]**"] if "before_echoes" in x else []
+        notes += [f"**[before the image changed: {x['before_images'].strip()}]**"] if "before_images" in x else []
         notes += [f"**[quote edit: {x['before_polish'].strip()}]**"] if "before_polish" in x else []
         return " ".join([*(["**[Narrator]**"] if x["by"] == "narrator" else []), text, *notes])
     return _join_scenes(scenes, lambda s: "\n\n".join(show(x) for x in s["segments"]))
