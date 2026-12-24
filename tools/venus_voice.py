@@ -116,6 +116,18 @@ def part_tags(card: dict) -> list[str]:
     return [part_tag(p) for p in body["awake"]] if "spread" in body else []
 
 
+def within_reach(dice: Any, who: str, card: dict, things: list[str], used: dict[str, list[str]]) -> None:
+    """One plain thing in the place for each part that is busy on its own, so that code and not habit says where an arm
+    has got to (June, 2026-12-24). Things rest between turns, and no two parts get the same one."""
+    body = card.get("body") or {}
+    if things and body and "spread" not in body:
+        body["near"], left = {}, list(things)
+        for part in body["awake"]:
+            if left:
+                left.remove(thing := _rest(dice, "within reach", who, left, used))
+                body["near"][part] = thing
+
+
 BRUSHED = "brushed"   # marks a part's memory of something that touched it and sprang away
 
 
@@ -176,7 +188,8 @@ def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, 
 def _body_lines(t: Callable, body: dict) -> list[str]:
     awake = _listed(t, body["awake"])
     if "spread" not in body:   # a centre with parts that act for themselves
-        lines = [t("parts_busy", parts=awake)]
+        near = body.get("near") or {}
+        lines = [t("parts_busy", parts=_listed(t, [t("part_near", part=p, thing=near[p]) if p in near else p for p in body["awake"]]))]
         if back := body.get("forgotten"):
             lines.append(t("part_returns", part=back["part"], was=back["was"]))
         return lines

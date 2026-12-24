@@ -378,6 +378,7 @@ plainly = "**Say it plainly this turn.** Name what is there and what happens in 
 comparison = "**If a comparison sharpens something, draw it from {name}'s own life:** {sources}. One is enough."
 comparison_gathers = "**What the light bends toward:** {sources}. Carry one image through, changed by the time it comes back."
 parts_busy = "**Busy on their own right now:** {parts}."
+part_near = "{part} (near {thing})"
 part_returns = "**Something you had lost track of:** {part} has been at this the whole while: {was}"
 each_part = "- `awake_parts`: one entry for each part that is awake: {parts}. Each has `part`, its name exactly as written here, and then:"
 awake_one = "**Awake:** {parts}. The rest of the body hangs slack. Each part notices, acts and learns on its own."

@@ -189,3 +189,16 @@ def test_a_round_explains_only_what_it_asks():
     assert shown({}) == "- `move_to`: somewhere."
     assert shown({"journey": {"to": "x"}}) == "- `journey_choice`: go on.\n- `move_to`: somewhere (or turn aside)."
     assert shown({"from_elsewhere": "a hum"}).endswith("somewhere (toward the sign).") and "[[" not in shown(None)
+
+
+def test_each_busy_arm_has_something_of_the_place_within_reach():
+    dice, used = vdice.Dice(3, characters={}), {}
+    turns = []
+    for _ in range(4):
+        card = {"body": {"awake": ["one arm", "another"]}}
+        vv.within_reach(dice, "x", card, ["a jar", "a rope", "a latch", "a leaf"], used)
+        turns.append(list(card["body"]["near"].values()))
+    assert all(len(set(t)) == 2 for t in turns) and len({x for t in turns for x in t}) == 4
+    pulsing = {"body": {"awake": ["the rim"], "spread": "here"}}
+    vv.within_reach(dice, "x", pulsing, ["a jar"], used)
+    assert "near" not in pulsing["body"]

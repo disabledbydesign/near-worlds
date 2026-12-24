@@ -1281,6 +1281,8 @@ def run_episode(
         if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
             card["body"]["learned"] = met
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
+            here = places_toml.get(state.get("place")) or {}
+            vvoice.within_reach(dice, res_id, card, here.get("within_reach") or [], cards_used[res_id])
             if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
                 card["body"]["forgotten"] = back
         return card
