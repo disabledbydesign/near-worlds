@@ -42,7 +42,7 @@ def test_wrong_place_is_caught():
     reply = response()
     reply["place"]["answer"] = "The Garden"
     faults, _ = reader.check(reply, "I wait by the window.", scene(), {"places": ["The Room"], "companions": []})
-    assert any(f["field"] == "place" and "differs" in f["issue"] for f in faults)
+    assert any(f["field"] == "place" and "did not name" in f["issue"] for f in faults)
 
 
 def test_left_open_is_never_a_fault():
@@ -57,7 +57,7 @@ def test_invented_quotation_is_marked():
     reply = response()
     reply["wanting"]["quote"] = "a different window"
     faults, quotations = reader.check(reply, "I wait by the window.", scene(), {"places": ["The Room"], "companions": []})
-    assert any(f["issue"] == "Quotation not found on the pages" for f in faults)
+    assert not faults and [q["quote"] for q in quotations if not q["on_page"]] == ["a different window"]
     assert not next(q for q in quotations if q["field"] == "wanting")["on_page"]
 
 

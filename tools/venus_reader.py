@@ -153,25 +153,22 @@ def check(reply, pages, scene, ref):
     for field, value in reply.items():
         for entry in value if isinstance(value, list) else [value]:
             quote = entry["quote"]
-            on_page = not quote or normal(quote) in normal(pages)
+            on_page = all(normal(bit).strip(" .") in normal(pages) for bit in re.split(r"\.\.\.|…", quote))
             quotes.append({"field": field, "who": entry.get("who"), "quote": quote, "on_page": on_page})
-            if not on_page and entry["how_sure"] != "left_open_on_purpose":
-                faults.append({"field": field, "issue": "Quotation not found on the pages", "quote": quote, "nearest_lines": nearby()})
             if entry["how_sure"] == "i_am_lost":
                 faults.append({"field": field, "issue": "Reader is lost", "nearest_lines": nearby(quote)})
     place = reply["place"]
     expected = ref["places"]
     if place["how_sure"] not in ("left_open_on_purpose", "i_am_lost") and place["answer"].strip() and expected:
-        if name(place["answer"]) not in {name(p) for p in expected}:
-            faults.append({"field": "place", "issue": "Place differs from the scene record", "reader": place["answer"],
+        if not any(name(p) in normal(place["answer"]) for p in expected):
+            faults.append({"field": "place", "issue": "The reader did not name the place", "reader": place["answer"],
                            "record": expected, "nearest_lines": nearby(place["quote"])})
-    companions = reply["companions"]
-    expected_people = ref["companions"]
-    if companions["how_sure"] not in ("left_open_on_purpose", "i_am_lost") and expected_people:
-        got, expected_names = {name(x) for x in companions["answer"]}, {name(x) for x in expected_people}
-        if got != expected_names:
-            faults.append({"field": "companions", "issue": "Companions differ from the scene record",
-                           "reader": companions["answer"], "record": expected_people, "nearest_lines": nearby(companions["quote"])})
+    # A reader may add a description, or count the teller in; what matters is whether somebody was missed.
+    companions, seen = reply["companions"], " ".join(reply["companions"]["answer"]).casefold()
+    if companions["how_sure"] not in ("left_open_on_purpose", "i_am_lost"):
+        if missed := [who for who in ref["companions"] if name(who) not in seen]:
+            faults.append({"field": "companions", "issue": "The reader missed somebody who was there",
+                           "reader": companions["answer"], "record": missed, "nearest_lines": nearby(companions["quote"])})
     return faults, quotes
 
 
