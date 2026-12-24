@@ -1445,3 +1445,35 @@ def test_the_jolt_comes_before_the_body_it_leaves_behind():
 def test_a_bare_place_name_is_not_put_back():
     x = {"id": "a", "kind": "arrival", "by": "narrator", "place": "The Study", "text": "You settled in at The Study."}
     assert vs._put_back({}, {"item": x, "before": (0, 0, {}), "after": (2, 0, {})}, {"in_voice": "I settled in."}) is False
+
+
+# ---- the fifth look, 2026-12-24 -----------------------------------------------------------
+
+def test_a_feeling_saved_in_parts_can_be_kept_in_part():
+    turns = transcript()
+    turn = next(t for t in turns if t["kind"] == "round")
+    turn["felt"] = {"how_it_feels_in_me": "Bright.", "how_my_body_shows_it": "My tail lifts.", "what_it_makes_me_want": "I want to go."}
+    turn["response"]["why"] = "Bright. My tail lifts. I want to go."
+    ids = ("ep1-r1-felt", "ep1-r1-felt-body", "ep1-r1-felt-want")
+    mine = [x for x in told(transcript=turns)["items"] if x["id"] in ids]
+    assert [x["text"] for x in mine] == ["Bright.", "My tail lifts.", "I want to go."] and [bool(x.get("wants")) for x in mine] == [False, False, True]
+    turn["response"]["why"] = "Something held back."   # changed after it was sent: what was saved wins
+    assert [x["text"] for x in told(transcript=turns)["items"] if x["id"] in ids] == ["Something held back."]
+
+
+def test_a_woven_journal_closes_the_evening_without_a_break():
+    m = lambda ending: {"journal_ending": ending, "moments": [{"items": [{"id": "a"}, {"id": "b"}, {"id": "j", "journal": True}]}]}
+    reply = {"scenes": [{"placed_ids": ["a", "b"], "fold_in_ids": []}, {"placed_ids": ["j"], "fold_in_ids": []}]}
+    assert [s["placed_ids"] for s in vs._in_order(reply, m("woven"))["scenes"]] == [["a", "b", "j"]]
+    assert [s["placed_ids"] for s in vs._in_order(reply, m("alone"))["scenes"]] == [["a", "b"], ["j"]]
+
+
+def test_a_thing_is_known_only_as_far_as_it_had_been_met():
+    nights = {1: {"met_as": {1: {"experience": "A hum.", "question": "Whose?"}, 3: {"experience": "Bright yarn.", "question": "Why here?"}}}}
+    at = lambda r: (vs._met_as(nights, {"episode": 1, "round": r}) or {}).get("experience")
+    assert [at(r) for r in (1, 2, 3, None)] == ["A hum.", "A hum.", "Bright yarn.", None]
+
+
+def test_a_step_that_never_ran_is_said_first():
+    log = [{"name": "images", "issues": ["no answer"], "replies": []}, {"name": "weave", "issues": ["short"], "replies": [{}]}, {"name": "ending", "issues": [], "replies": [{}]}]
+    assert vs.did_not_run(log) == [{"step": "images", "why": "no answer"}]

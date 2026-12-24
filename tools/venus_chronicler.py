@@ -1110,6 +1110,8 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
         return value
     resident_slice = without_source_text(resident_slice)
     transcript = resident_slice.get("resident_episode_transcript")
+    if isinstance(transcript, list):   # `felt` says `why` over again, in its parts, for the storyteller
+        transcript = [{k: v for k, v in t.items() if k != "felt"} if isinstance(t, dict) else t for t in transcript]
     heading = f"## Current episode {resident_slice['episode']}: resident-scoped transcript\n"
     if isinstance(transcript, list):
         return heading + json.dumps({"resident_episode_transcript": transcript, "resident_happening_views": resident_slice.get("resident_happening_views") or []}, ensure_ascii=False, indent=1)

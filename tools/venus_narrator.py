@@ -1269,7 +1269,7 @@ def run_episode(
 
     def record_resident_turn(res_id: str, turn_id: str, kind: str, prompt: str,
                              reply: dict, memory_result: vm.RetrievalResult | None = None,
-                             system_input: str | None = None, card: dict | None = None) -> None:
+                             system_input: str | None = None, card: dict | None = None, felt: dict[str, str] | None = None) -> None:
         memories: list[dict[str, Any]] = []
         for memory in memory_result.memories if memory_result is not None else []:
             record = memory.record
@@ -1284,6 +1284,8 @@ def run_episode(
         turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
         if card:
             turn["card"] = copy.deepcopy(card)
+        if felt:
+            turn["felt"] = dict(felt)
         resident_episode_transcripts.setdefault(res_id, []).append(turn)
 
     candidate_memories: list[dict] = []
@@ -2069,7 +2071,7 @@ def run_episode(
                                       *(reply.get("own_boxes") or [])]
             st["last_doing"] = reply["what_i_do"]
             st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
-            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card)
+            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card, felt=vvoice.felt_parts(as_sent) if reply.get("why") else None)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
             st["messages"].append(own_words_message(res_id, as_sent, reply))
             st["holding_reaction"] = None  # consumed this round
@@ -2434,7 +2436,7 @@ def run_episode(
                                             *(l_reply.get("own_boxes") or [])]
                 if vcast.knows_only_the_deep(listener):
                     l_reply = vreach.withhold_topside(l_reply, topside_cues)
-                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card)
+                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply))
                 lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
 

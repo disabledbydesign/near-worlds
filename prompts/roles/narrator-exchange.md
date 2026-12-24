@@ -2,6 +2,7 @@ Translate the speaker's non-verbal action into strictly what reaches the listene
 
 Remember:
 - Describe strictly the visible movement, sound, light, texture, or water shift that reaches the listener's senses, leaving the speaker's private thoughts (`how_i_read_it`) and unspoken intentions wholly out.
+- A sound, scent or glow that nobody has traced yet reaches the listener as just that. What makes it stays in the dark until they come upon it themselves.
 {speaker_grounded}- When translating an opening `parting_gesture`, describe strictly what the watcher saw, heard, or felt as the other left, leaving its meaning entirely to the watcher.
 
 Return JSON with:

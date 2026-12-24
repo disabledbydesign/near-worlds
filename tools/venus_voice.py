@@ -330,6 +330,11 @@ def _feeling(reply: dict) -> dict:
     return {**{k: v for k, v in reply.items() if k not in sheets.FELT}, **({"why": " ".join(parts)} if parts else {})}
 
 
+def felt_parts(sent: Any) -> dict[str, str]:
+    """The same feeling, still in its parts, kept beside the saved turn so that a storyteller may take one and leave another."""
+    return {k: x.strip() for k in sheets.FELT if isinstance(sent, dict) and isinstance(x := sent.get(k), str) and x.strip()}
+
+
 def feeling_now(sent: Any, own_boxes: list[dict] | None) -> str | None:
     """How a creature just said it felt and how its body showed it, for the card of its next turn; never what it wanted,
     which is over. One with boxes of its own instead gives what it said there of the whole body."""
