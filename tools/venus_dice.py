@@ -303,6 +303,27 @@ class Dice:
         r.inputs = {"difficulty": difficulty, "what": what}
         return self._record(r)
 
+    def signal(self, who: str, toward: str, *, known_well: bool = False, conditions: list[dict] | None = None, what: str = "") -> Roll:
+        """How clearly one resident's gesture comes across to another. Closeness adds to the roll, so closer friends
+        are clearer, but a low enough natural roll goes astray between anyone (rules/dice.toml [between_residents]).
+        `known_well`: housemates, or two who have learned each other's ways."""
+        known = toward in (self.characters.get(who) or {}).get("relationships", {})
+        closeness = int(self.characters[who]["relationships"][toward].get("closeness", 0)) if known else 0
+        step = "close" if known_well or closeness >= 2 else "closeness_1" if closeness == 1 else "strangers"
+        r = self._stat_roll("signalling", who, "rapport", conditions=conditions, toward=toward if known else None)
+        r.target = int(rule(self.rules, f"between_residents.{step}"))
+        r.margin = r.total - r.target
+        if r.natural_20:
+            r.outcome, r.note = "critical success", "natural 20 — a stroke of grace: works cleanly, and something extra or quietly wonderful comes of it"
+        elif r.natural_1:
+            r.outcome, r.note = "critical failure", "natural 1 — a harmless, comic mishap: goes distinctly sideways in a funny or awkward way, with zero real harm"
+        else:
+            r.outcome = self.band(r.margin)
+            if r.margin >= 0 and r.natural <= int(rule(self.rules, "between_residents.always_astray_at")):
+                r.outcome, r.note = self.band(-1), "even close friends miss each other now and then"
+        r.inputs = {"difficulty": step, "what": what}
+        return self._record(r)
+
     def band(self, margin: int) -> str:
         extra_at = int(rule(self.rules, "attempt.bands.extra_at"))
         partway_down_to = int(rule(self.rules, "attempt.bands.partway_down_to"))

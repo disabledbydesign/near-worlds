@@ -300,7 +300,16 @@ who = "**Who turned to you:** {who}."
 also_present = "**Also part of this moment here:** {others}."
 focus = "**What you are both (or all) looking at together:** {focus}."
 what = "**What you visibly saw and caught from them:** {what}"
-landed = "**How the gesture landed for you:** {landed}"
+who_unknown = "**Something reached you.**"
+
+[misreading]
+# How a gesture reaches another creature, told only to the Narrator (tools/venus_misreading.py). {speaker} makes it, {listener} meets it.
+going_on = "The moment between them goes on, and this comes across plainly."
+astray = "Some of it is lost on the way. The movement itself is as sure as ever."
+effect_without_a_cause = "Only the trace of it arrives: the stir, the sound, the warmth or the light, at the place on {listener}'s body where it is met. What sent it stays out of sight."
+details_without_the_whole = "Two or three small things about it arrive, very exactly. The one plain thing {speaker} was doing stays out of the telling."
+the_body_says_something_extra = "{speaker}'s body lets one more thing slip while this happens, a change that {listener} can see and {speaker} has not noticed."
+sure_it_landed = "Give only what {speaker} visibly does in answer, as it would look to someone who has just been perfectly plain."
 
 [holding]
 # A failed holding roll, in a round or an exchange (Option 1B + S1). With no tells, code drops "; {mood_tells}".

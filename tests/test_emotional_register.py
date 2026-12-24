@@ -89,17 +89,16 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
          rapport_natural=None, recall_log=None, conditions_add=None, place="The Study"):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
-        original_attempt = vnarr.vdice.Dice.attempt
+        original_signal = vnarr.vdice.Dice.signal
 
-        def attempt(self, who, stat, difficulty, **kwargs):
-            roll = original_attempt(self, who, stat, difficulty, **kwargs)
-            if stat == "rapport":
-                roll.natural, roll.natural_1, roll.natural_20 = rapport_natural, rapport_natural == 1, False
-                if rapport_natural == 1:
-                    roll.outcome = "critical failure"
+        def signal(self, *args, **kwargs):
+            roll = original_signal(self, *args, **kwargs)
+            roll.natural, roll.natural_1, roll.natural_20 = rapport_natural, rapport_natural == 1, False
+            if rapport_natural == 1:
+                roll.outcome = "critical failure"
             return roll
 
-        monkeypatch.setattr(vnarr.vdice.Dice, "attempt", attempt)
+        monkeypatch.setattr(vnarr.vdice.Dice, "signal", signal)
     if recall_log is not None:
         original_recall = vnarr.vm.recall
 
@@ -188,7 +187,7 @@ def test_exchange_holding_ignored_only_for_a_natural_1():
     roll = vnarr.vdice.Roll(kind="attempting", who="cat", stat="rapport", natural=1, natural_1=True)
     assert vnarr.exchange_holding_ignored({"triggers_holding": True}, roll)
     assert vnarr.exchange_holding_ignored({"triggers_holding": False}, roll) is None
-    assert vnarr.exchange_holding_ignored({"triggers_holding": True}, None) is None  # housemates: no roll
+    assert vnarr.exchange_holding_ignored({"triggers_holding": True}, None) is None  # a parting gesture: no roll
     roll.natural, roll.natural_1 = 2, False
     assert vnarr.exchange_holding_ignored({"triggers_holding": True}, roll) is None
 

@@ -1,0 +1,116 @@
+"""The optional settings on a character sheet that make one creature think, misread and tell unlike another.
+
+Nothing here names a creature: a new world gets all of this by writing its own sheets. Every table and key is
+optional, and a sheet without them plays as sheets always have. Layout and reasons: docs/character-sheets.md.
+
+This module says what a sheet may hold and catches mistakes when it loads. A misspelled key would otherwise look
+like a creature that simply has no voice, and nobody would know why.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+TABLES = ("voice", "questions", "misreading", "self", "storytelling", "recall")   # written back whole by the Chronicler
+MECHANICS = ("effect_without_a_cause", "details_without_the_whole", "the_wrong_moment", "body_first",
+             "the_body_says_something_extra", "busy_so_it_is_missed", "sure_it_landed", "what_is_normal_for_me")
+# These two are about the one who signals: what their body lets slip, or what they never learn. The rest are about the one who reads.
+SPEAKERS_MECHANICS = ("the_body_says_something_extra", "sure_it_landed")
+KINDS = ("reading", "wondering", "feeling", "thread")          # how the Storyteller treats an answer
+PLACES = ("before_notices", "before_action", "after_action")   # where its box stands in the reply
+ONE_CENTRE, WITH_PARTS, GATHERS = WHERE_THE_I_LIVES = ("one_centre", "centre_with_parts", "gathers_and_scatters")
+GATHERINGS = ("no_self", "hint", "i")
+
+
+def _lines(where: str, value: Any) -> None:
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
+        raise ValueError(f"{where} must be a list of written lines, none of them empty")
+
+
+def _line(where: str, value: Any) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where} must be a written line")
+
+
+def _count(where: str, value: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{where} must be a whole number of 1 or more")
+
+
+def _odds(*names: str, chance: bool = False):
+    def check(where: str, value: Any) -> None:
+        if not isinstance(value, dict) or not value:
+            raise ValueError(f"{where} must be a table of odds")
+        for key, n in value.items():
+            if names and key not in names:
+                raise ValueError(f"{where}: {key!r} is not one of {', '.join(names)}")
+            if not names and not (key.isdigit() and int(key) > 0):
+                raise ValueError(f"{where}: {key!r} should be a number of parts")
+            if isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0 or (chance and n > 1):
+                raise ValueError(f"{where}.{key} must be {'from 0 to 1' if chance else '0 or more'}, not {n!r}")
+        if not chance and not any(value.values()):
+            raise ValueError(f"{where} gives everything odds of 0")
+    return check
+
+
+def _one_of(*names: str):
+    def check(where: str, value: Any) -> None:
+        if value not in names:
+            raise ValueError(f"{where}: {value!r} is not one of {', '.join(names)}")
+    return check
+
+
+def _questions(where: str, value: Any) -> None:
+    if not isinstance(value, list):
+        raise ValueError(f"{where} must be a list of questions")
+    seen = set()
+    for n, q in enumerate(value, 1):
+        if not isinstance(q, dict):
+            raise ValueError(f"{where} {n} must be a table")
+        _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line})
+        for needed in ("key", "kind", "ask"):
+            if needed not in q:
+                raise ValueError(f"{where} {n} has no {needed!r}")
+        if not q["key"].isidentifier():
+            raise ValueError(f"{where} {n}: {q['key']!r} cannot name a reply box (letters, numbers and underscores only)")
+        if q["key"] in seen:
+            raise ValueError(f"{where}: {q['key']!r} is asked twice")
+        seen.add(q["key"])
+
+
+def _keys(where: str, table: Any, allowed: dict[str, Any]) -> None:
+    if not isinstance(table, dict):
+        raise ValueError(f"{where} must be a table")
+    for key, value in table.items():
+        if key not in allowed:
+            raise ValueError(f"{where}: {key!r} is not a setting here (there are: {', '.join(allowed)})")
+        allowed[key](f"{where} {key}", value)
+
+
+SETTINGS: dict[str, dict[str, Any]] = {
+    "voice": {"attitudes": _lines, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
+    "questions": {"round": _questions, "arrival": _questions},
+    "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
+    "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(),
+             "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
+    "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
+                     "for_joining": _line, "paragraphs": _line},
+    "recall": {"prefer": _lines, "slots": _count},
+}
+
+
+def check(resident_id: str, character: dict) -> None:
+    """Stop at the first setting a sheet gets wrong, naming the file and the key."""
+    for table in TABLES:
+        if table in character:
+            _keys(f"{resident_id}.toml [{table}]", character[table], SETTINGS[table])
+    if "look" in (character.get("body") or {}):
+        _line(f"{resident_id}.toml [body] look", character["body"]["look"])
+    me = character.get("self") or {}
+    if me.get("where_the_i_lives", ONE_CENTRE) != ONE_CENTRE and not me.get("parts"):
+        raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")
+    most = len(me.get("parts") or [])
+    for key in ("awake", "whole_chance"):
+        if any(int(n) > most for n in me.get(key) or {}):
+            raise ValueError(f"{resident_id}.toml [self] {key} counts more parts than the {most} in `parts`")
+    if missing := set(me.get("awake") or {}) - set(me.get("whole_chance") or me.get("awake") or {}):
+        raise ValueError(f"{resident_id}.toml [self] whole_chance says nothing for {', '.join(sorted(missing))} awake")

@@ -30,6 +30,7 @@ import venus_memory as vm  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
 import venus_continuity as vcontinuity  # noqa: E402
 import venus_reach  # noqa: E402
+import venus_sheets  # noqa: E402
 import venus_wandering  # noqa: E402
 
 REPO = config.REPO
@@ -206,6 +207,7 @@ def load_characters(worldbuilding: Path) -> tuple[dict, dict[str, dict]]:
     }
     for res_id, character in characters.items():
         _check_mood_tells(res_id, character, shared.get("board"))
+        venus_sheets.check(res_id, character)
     return shared, characters
 
 
@@ -815,6 +817,7 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
         here = {_t(ctx, "round.where_wandered", words=e["place"].strip().rstrip(".")) if resident_map.is_newly_wandered(e) else e["place"]: e for e in known}
         known = [e for label, e in here.items() if label in ctx["scene_places"] and (
             e.get("source") == resident_map.WANDERED_SOURCE
+            or e.get(resident_map.VERSION_KEY)   # their own version of the place is something to say
             or any(x.get("description") for x in [*(e.get("knowledge") or []), *(e.get("spatial_relationships") or [])]))]
         if not known:
             return "", f"{resident_id}.toml [world.known_places]: nothing for this scene", {"places": []}
@@ -1679,7 +1682,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx["exchange_data"]
     lines = [
         _t(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"])),
-        _t(ctx, "exchange.who", who=ex["with_who"]),
+        _t(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _t(ctx, "exchange.who_unknown"),
     ]
     if ex.get("also_present"):
         lines.append(_t(ctx, "exchange.also_present", others=", ".join(ex["also_present"])))
@@ -1701,8 +1704,8 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
         "",
         _t(ctx, "exchange.what", what=ex["what_they_did"]),
     ]
-    if ex.get("how_it_landed"):
-        lines.append(_t(ctx, "exchange.landed", landed=ex["how_it_landed"]))
+    if ex.get("normal_for_me"):
+        lines += ["", ex["normal_for_me"]]
     if ex.get("holding_reaction"):
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
@@ -2097,6 +2100,7 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     else:
         lines += [
             f"**Communication roll:** {nd.get('roll_summary', 'clear housemate cue (no roll)')}",
+            *([f"**How it reaches them:** {nd['how_it_reaches_them']}"] if nd.get("how_it_reaches_them") else []),
             "",
             f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
         ]

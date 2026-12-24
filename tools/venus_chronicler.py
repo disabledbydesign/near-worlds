@@ -79,6 +79,7 @@ import venus_meeting as vmeet  # noqa: E402
 import venus_places as vplaces  # noqa: E402
 import venus_reach as vreach  # noqa: E402
 import venus_relationships as vrel  # noqa: E402
+import venus_sheets  # noqa: E402
 import venus_reply_parts as vparts  # noqa: E402
 import venus_world_passes as vworld  # noqa: E402
 from venus_world_entries import (active_world_entries, apply_code_fades, apply_world_entries_ops, entry_age_nights,
@@ -469,6 +470,8 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
             lines.extend(comments["body"])
         body = data["body"]
         lines.append("[body]")
+        if "look" in body:
+            lines.append(f"look = {_toml_str(body['look'])}")
         for v_key in ("physical_vocabulary", "form_vocabulary"):
             if v_key in body:
                 lines.append(f"{v_key} = {_toml_str_array(body[v_key], multiline=bool(body[v_key]))}")
@@ -485,6 +488,16 @@ def dump_character_toml(data: dict[str, Any], shared: dict[str, Any], original_t
         if "knowledge" in w_tbl:
             lines.append(f"knowledge = {_toml_str_array(w_tbl['knowledge'], multiline=bool(w_tbl['knowledge']))}")
         lines.append("")
+
+    # 8. The optional settings (venus_sheets.py), carried whole: the Chronicler does not edit them.
+    for table in venus_sheets.TABLES:
+        if table in data:
+            lines.extend(comments.get(table) or [])
+            lines.append(f"[{table}]")
+            for key, value in data[table].items():
+                rows = isinstance(value, list) and value
+                lines.append(f"{_bare_or_quoted_key(key)} = " + ("[\n" + "\n".join(f"  {_toml_value(x)}," for x in value) + "\n]" if rows else _toml_value(value)))
+            lines.append("")
 
     rendered = "\n".join(lines).rstrip() + "\n"
     parsed_back = tomllib.loads(rendered)
@@ -967,10 +980,12 @@ def build_resident_chronicler_slice(
                 sp, ls = b.get("speaker"), b.get("listener")
                 sp_nm = cast[sp]["name"] if sp in cast else str(sp)
                 ls_nm = cast[ls]["name"] if ls in cast else str(ls)
+                if ls == res_id and (b.get("misread") or {}).get("mechanic") == "busy_so_it_is_missed":
+                    continue   # it never knew, so its own notes cannot
                 if ls == res_id:
                     lr = b.get("listener_reply") or {}
                     beat_bits.append(
-                        f"{sp_nm} -> you: {b.get('what_they_did', '')} (landed: {b.get('how_it_landed', '')}); "
+                        f"{sp_nm} -> you: {b.get('what_they_did', '')}; "
                         f"you took it as '{lr.get('how_i_read_it', '')}' and did '{lr.get('what_i_do', '')}'"
                     )
                 elif sp == res_id:

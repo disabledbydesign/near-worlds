@@ -41,6 +41,7 @@ import venus_currents as vc  # noqa: E402
 import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
+import venus_misreading as vmis
 import venus_memory as vm  # noqa: E402
 import venus_night as vn  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
@@ -408,36 +409,22 @@ def exchange_holding_ignored(mediation: dict, comm_roll: "vdice.Roll | None") ->
     return None
 
 
-def _exchange_relationship(characters: dict, speaker: str, listener: str) -> tuple[str, list[str], str | None, str | None]:
-    """The relationship line, learned ways and communication difficulty for one exchange beat.
-
-    Housemates read everyday cues with no roll; strangers start at Fairly Hard, easing to
-    Ordinary / Easy / no roll as closeness and learned `ways` grow across episodes.
-    Returns (relationship summary, learned ways, no-roll summary or None, rapport difficulty or None).
-    """
+def _exchange_relationship(characters: dict, speaker: str, listener: str) -> tuple[str, list[str], bool]:
+    """How two residents stand, for one exchange beat: the relationship line, the ways learned between them, and whether
+    they know each other well (housemates, or ways learned together). Everyone rolls to be understood, close friends too:
+    `Dice.signal` gives them an easier target, and closeness adds to the roll."""
     rel_sp = characters[speaker].get("relationships", {}).get(listener)
     rel_ls = characters[listener].get("relationships", {}).get(speaker)
     learned_ways = list((rel_sp or {}).get("ways") or [])
-    is_housemates = bool((rel_sp and rel_sp.get("group") == "housemate") or (rel_ls and rel_ls.get("group") == "housemate"))
-    if is_housemates:
-        rel_summary = f"housemates (closeness {(rel_sp or {}).get('closeness', 0):+d}; everyday cues clear without a roll)"
-        return rel_summary, learned_ways, "clear housemate cue (no roll needed)", None
-    sp_close = int((rel_sp or {}).get("closeness", 0))
-    has_ways = bool(learned_ways)
-    if sp_close >= 3 and has_ways:
-        rel_summary = f"close companions (closeness {sp_close:+d} with shared signals; clear without a roll)"
-        return rel_summary, learned_ways, "shared learned signals at closeness +3 (no roll needed)", None
-    if has_ways or sp_close >= 2:
-        comm_diff = "easy"
-    elif sp_close == 1:
-        comm_diff = "ordinary"
+    housemates = any(r and r.get("group") == "housemate" for r in (rel_sp, rel_ls))
+    closeness = int((rel_sp or {}).get("closeness", 0))
+    if housemates:
+        summary = f"housemates (closeness {closeness:+d})"
+    elif rel_sp:
+        summary = f"{'close companions' if closeness >= 2 else 'acquaintances'} (closeness {closeness:+d})"
     else:
-        comm_diff = "fairly hard"
-    rel_summary = (
-        f"acquaintances (closeness {sp_close:+d}; {comm_diff.title()} Rapport)"
-        if rel_sp else "strangers (unfamiliar species; Fairly Hard Rapport)"
-    )
-    return rel_summary, learned_ways, None, comm_diff
+        summary = "strangers (unfamiliar species)"
+    return summary, learned_ways, housemates or bool(learned_ways)
 
 
 def translate_parting_gesture(
@@ -463,7 +450,7 @@ def translate_parting_gesture(
     leaver's own words. Returns the record kept in episode.json.
     """
     label = f"narrator.parting.{leaver}.{watcher}"
-    rel_summary, learned_ways, _, _ = _exchange_relationship(characters, leaver, watcher)
+    rel_summary, learned_ways, _ = _exchange_relationship(characters, leaver, watcher)
     data = {
         "speaker": leaver,
         "speaker_name": names[leaver],
@@ -1841,6 +1828,7 @@ def run_episode(
             place = st["place"]
             neighbours = []
             others_here_ids = [o for o in active_ids if o != res_id and _together(resident_state[o], st)]
+            st["seen_doing"] = {o: resident_state[o]["visible_activity"] for o in others_here_ids if resident_state[o]["visible_activity"]}
             st.setdefault("last_seen", {}).update(dict.fromkeys(others_here_ids, place))
             others_here = [
                 {"who": resident_state[o]["name"], "doing": resident_state[o]["visible_activity"]}
@@ -2091,6 +2079,7 @@ def run_episode(
             # Record initiator's opening action once (no duplicate "I responded:" lines!)
             beats_by_resident[speaker].append({"i_began": speaker_action})
 
+            misread = None
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
                     break
@@ -2099,17 +2088,17 @@ def run_episode(
                 also_present_ids = [p for p in active_participants if p not in (speaker, listener)]
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
-                rel_summary, learned_ways, comm_summary, comm_diff = _exchange_relationship(characters, speaker, listener)
-                comm_roll = None
-                if comm_diff:
-                    toward_arg = listener if listener in characters[speaker].get("relationships", {}) else None
-                    comm_roll = dice.attempt(
-                        speaker, "rapport", comm_diff,
-                        conditions=resident_state[speaker]["conditions"],
-                        toward=toward_arg,
-                        what=f"non-verbal signal to {listener}",
-                    )
+                rel_summary, learned_ways, known_well = _exchange_relationship(characters, speaker, listener)
+                # One roll for the exchange, on the gesture that opens it (tools/venus_misreading.py).
+                comm_roll, comm_summary = None, vctx.block_text_line("misreading.going_on")
+                if beat_idx == 1:
+                    comm_roll = dice.signal(speaker, listener, known_well=known_well, conditions=resident_state[speaker]["conditions"],
+                                            what=f"non-verbal signal to {listener}")
                     comm_summary = format_roll_for_narrator(comm_roll)
+                    misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker))
+                    if misread:   # the Narrator is told how it goes astray, never that a gesture was clumsy
+                        comm_summary = vctx.block_text_line("misreading.astray")
+                how = vmis.narrators_line(misread, speaker, opening=beat_idx == 1)
 
                 ex_med_data = {
                     "place": ex_place,
@@ -2122,6 +2111,8 @@ def run_episode(
                     "relationship_summary": rel_summary,
                     "learned_ways": learned_ways,
                     "roll_summary": comm_summary,
+                    "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}", speaker=vctx.display_name(resident_state[speaker]["name"]),
+                                                                listener=vctx.display_name(resident_state[listener]["name"])) if how else None,
                     "speaker_action": speaker_action,
                     "speaker_rolls": own_rolls.get(speaker, []),
                     "place_view": {"call": "exchange", "here": {speaker: ex_place, listener: ex_place},
@@ -2136,6 +2127,21 @@ def run_episode(
                 med = med_res["parsed"]
                 if listener == "anglerfish":
                     med = vreach.withhold_topside(med, topside_cues)
+
+                mechanic = misread["mechanic"] if misread and beat_idx == 1 else None
+                what_happened = med["what_they_did"]
+                if mechanic == "the_wrong_moment":
+                    med = {**med, "what_they_did": misread["given_instead"], "triggers_holding": False}
+                if mechanic == "busy_so_it_is_missed":
+                    # It really happened, and nobody who was busy is told. The record and the Storyteller keep it.
+                    ex_transcript_beats.append({
+                        "beat": beat_idx, "speaker": speaker, "listener": listener, "also_present": also_present_ids, "comm": comm_summary,
+                        "what_they_did": what_happened, "how_it_landed": med["how_it_landed"], "triggers_holding": False, "misread": misread,
+                        "listener_reply": {"how_i_read_it": "", "what_i_do": "", "pulling_away": False}})
+                    for obs in also_present_ids:
+                        seen = {"other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {what_happened}"}
+                        beats_by_resident[obs].append(vreach.withhold_topside(seen, topside_cues) if obs == "anglerfish" else seen)
+                    break
 
                 # Optional Holding check on listener if gesture was startling. A speaker's natural 1
                 # is a harmless comic mishap (S-1): it never becomes the listener's holding roll.
@@ -2153,16 +2159,16 @@ def run_episode(
                 lst = resident_state[listener]
                 ex_turn_data = {
                     "place": ex_place,
-                    "with_who": resident_state[speaker]["name"],
+                    "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
+                    "normal_for_me": misread.get("normal_for_me") if mechanic else None,
                     "also_present": also_present_names,
                     "focus": focus,
                     "active_happenings": active_happenings,
                     "continuing_views": _active_continuing_views_at_contact(listener, continuing_views),
                     "what_they_did": med["what_they_did"],
-                    "how_it_landed": med["how_it_landed"],
                     "holding_reaction": ex_holding,
                 }
-                mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"], med["how_it_landed"]])
+                mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"]])
                 common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"],
                                 divination=div, topside_cues=topside_cues)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, exchange_data=ex_turn_data, memory_result=mem_ex)
@@ -2184,14 +2190,13 @@ def run_episode(
                 lst["messages"].append({"role": "assistant", "content": json.dumps(l_reply, ensure_ascii=False, indent=1)})
 
                 beats_by_resident[listener].append({
-                    "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 else med["what_they_did"],
+                    "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
                     "i_read": l_reply.get("how_i_read_it", ""),
                     "i_did": l_reply["what_i_do"],
                 })
                 for obs in also_present_ids:
                     observed = {
-                        "other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {med['what_they_did']}",
-                        "landed": med["how_it_landed"],
+                        "other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {what_happened}",
                     }
                     beats_by_resident[obs].append(vreach.withhold_topside(observed, topside_cues)
                                                   if obs == "anglerfish" else observed)
@@ -2203,6 +2208,7 @@ def run_episode(
                     "comm": comm_summary,
                     "what_they_did": med["what_they_did"],
                     "how_it_landed": med["how_it_landed"],
+                    **({"misread": misread, "what_happened": what_happened} if mechanic else {}),
                     "triggers_holding": bool(med.get("triggers_holding")),
                     **({"holding_ignored": holding_ignored} if holding_ignored else {}),
                     "listener_reply": l_reply,
@@ -2240,7 +2246,7 @@ def run_episode(
                 lr = b["listener_reply"]
                 end_tag = " [pulled away / left the exchange — describe their visible retreat in room_events for anyone still here]" if lr.get("pulling_away") else ""
                 beat_notes.append(
-                    f"beat {b['beat']}: {b['speaker']}->{b['listener']} ({b['what_they_did']} | landed: {b['how_it_landed']}) "
+                    f"beat {b['beat']}: {b['speaker']}->{b['listener']} ({b.get('what_happened', b['what_they_did'])}) "
                     f"=> {b['listener']} responded: {lr.get('what_i_do', '')}{end_tag}"
                 )
             focus_tag = f" [focus: {focus}]" if focus and focus.lower() != "each other" else ""

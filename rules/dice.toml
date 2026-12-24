@@ -22,6 +22,17 @@
 extra_at = 5          # margin >= this: it works, with something extra
 partway_down_to = -5  # margin from -1 down to this: partway, or at a price; below it: it goes differently
 
+# ---- Being understood by another resident (agreed 2026-12-24) ----
+# Residents who know each other well used to skip this roll, so misunderstandings almost never happened (70 of 82
+# exchanges in the Pilot 6 nights were clear without a roll). They should happen sometimes, and less between closer friends.
+# Closeness is added to the roll, so each step of it makes a signal clearer. At closeness +2 and a target of 9, one is
+# unclear 30% of the time at Rapport 0, 25% at +1 and 15% at +3.
+[between_residents]
+close = 9                 # housemates, closeness of +2 or more, or ways already learned together
+closeness_1 = 12
+strangers = 14
+always_astray_at = 2      # a natural roll this low goes astray whatever is added: nobody is perfectly understood
+
 # ---- Catching (perception; agreed 2026-12-08) ----
 # What a total catches of something reaching the resident's place: all of it, only its edge, or nothing.
 [catching]
