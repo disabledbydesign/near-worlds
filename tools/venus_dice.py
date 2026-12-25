@@ -221,7 +221,7 @@ class Dice:
 
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
-                   toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None) -> Roll:
+                   toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None, lowest_of: int = 1) -> Roll:
         char = character or self.characters.get(who)
         if char is None:
             raise KeyError(f"No character file loaded for {who!r}")
@@ -238,7 +238,7 @@ class Dice:
             if rel is None:
                 raise KeyError(f"{who} has no relationship record for {toward!r}")
             modifiers[f"closeness toward {toward}"] = int(rel["closeness"])
-        natural = self.d20()
+        natural = min(self.d20() for _ in range(lowest_of))
         total = natural + stat_used + sum(modifiers.values())
         return Roll(kind=kind, who=who, stat=stat, natural=natural, base=base, stat_used=stat_used,
                     applies=[a.__dict__ for a in found], modifiers=modifiers, total=total,
@@ -274,6 +274,15 @@ class Dice:
             r.inputs["departure_of"] = departure_of
         return self._record(r)
 
+    def notice_own_part(self, who: str, *, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "") -> Roll:
+        """Whether a creature notices what one of its own parts has been at: "noticed" or "not yet"."""
+        r = self._stat_roll("noticing its own part", who, "perception", applies=applies, conditions=conditions)
+        r.target = int(rule(self.rules, "own_parts.noticed_at"))
+        r.margin = r.total - r.target
+        r.outcome = "noticed" if r.margin >= 0 else "not yet"
+        r.inputs = {"what": what}
+        return self._record(r)
+
     # ---- holding (nerve) ----
     def hold(self, who: str, *, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "") -> Roll:
         """Whether a resident's nerve holds when something happens to it: "held" or "reaction"."""
@@ -305,15 +314,18 @@ class Dice:
         r.inputs = {"difficulty": difficulty, "what": what}
         return self._record(r)
 
-    def signal(self, who: str, toward: str, *, known_well: bool = False, conditions: list[dict] | None = None, what: str = "") -> Roll:
+    def signal(self, who: str, toward: str, *, known_well: bool = False, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "",
+               mystery: str | None = None) -> Roll:
         """How clearly one resident's gesture comes across to another. Closeness adds to the roll, so closer friends
         are clearer, but a low enough natural roll goes astray between anyone (rules/dice.toml [between_residents]).
-        `known_well`: housemates, or two who have learned each other's ways."""
+        `known_well`: housemates, or two who have learned each other's ways. `applies`: what on its sheet always bears on this.
+        `mystery`: a true thing it means to share. That takes two dice, keeping the lower, against a target of its own."""
         known = toward in (self.characters.get(who) or {}).get("relationships", {})
         closeness = int(self.characters[who]["relationships"][toward].get("closeness", 0)) if known else 0
         step = "close" if known_well or closeness >= 2 else "closeness_1" if closeness == 1 else "strangers"
-        r = self._stat_roll("signalling", who, "rapport", conditions=conditions, toward=toward if known else None)
-        r.target = int(rule(self.rules, f"between_residents.{step}"))
+        r = self._stat_roll("sharing a mystery" if mystery else "signalling", who, "rapport", applies=applies, conditions=conditions,
+                            toward=toward if known else None, lowest_of=2 if mystery else 1)
+        r.target = int(rule(self.rules, "between_residents.mystery" if mystery else f"between_residents.{step}"))
         r.margin = r.total - r.target
         if r.natural_20:
             r.outcome, r.note = "critical success", "natural 20 — a stroke of grace: works cleanly, and something extra or quietly wonderful comes of it"
@@ -323,7 +335,7 @@ class Dice:
             r.outcome = self.band(r.margin)
             if r.margin >= 0 and r.natural <= int(rule(self.rules, "between_residents.always_astray_at")):
                 r.outcome, r.note = self.band(-1), "even close friends miss each other now and then"
-        r.inputs = {"difficulty": step, "what": what}
+        r.inputs = {"difficulty": step, "what": what, **({"mystery": mystery} if mystery else {})}
         return self._record(r)
 
     def band(self, margin: int) -> str:

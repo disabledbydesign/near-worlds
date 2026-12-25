@@ -60,12 +60,12 @@ def test_every_real_sheet_still_loads_and_saves():
 @pytest.mark.parametrize("table, key, value, said", [
     ("voice", "attitude", ["x"], "attitude"), ("misreading", "leans", {"body_frist": 1}, "body_frist"),
     ("self", "where_the_i_lives", "somewhere", "somewhere"), ("self", "awake", {"4": 1}, "more parts"),
-    ("self", "awake", {"1": 0}, "odds of 0"), ("storytelling", "nights_needed", 0, "nights_needed"),
+    ("self", "awake", {"1": 0}, "odds of 0"), ("self", "awake", {"0": 1}, "number of parts"), ("rolls", "startled", ["no such phrase"], "no such phrase"), ("storytelling", "nights_needed", 0, "nights_needed"),
     ("questions", "round", [{"key": "a b", "kind": "reading", "ask": "?"}], "reply box"), ("voice", "habits", [" "], "habits"),
 ])
 def test_a_mistake_is_named(table, key, value, said):
     wrong = copy.deepcopy(KITE)
-    wrong[table][key] = value
+    wrong.setdefault(table, {})[key] = value
     with pytest.raises(ValueError, match="kite.toml") as stop:
         sheets.check("kite", wrong)
     assert said in str(stop.value)
@@ -122,3 +122,12 @@ def test_a_body_that_gathers_and_scatters_is_never_addressed():
             quoted_out = re.sub(r"`[^`]*`|\"[^\"]*\"", "", text)
             lines = [x for x in quoted_out.splitlines() if re.search(r"\b([Yy]ou|[Yy]ours?|[Yy]ourself|I|[Mm]y|[Mm]e|[Mm]ine|[Mm]yself)\b", x)]
             assert not lines, (turn, lines)
+
+
+@pytest.mark.parametrize("change, says", [({"share": None}, "has no share"), ({"ask": "No room."}, "choices"), ({"plain": ["one"]}, "two or more"),
+                                          ({"plain": ["one", "it"]}, "none of them")])
+def test_a_mystery_needs_all_its_parts_and_everyday_answers(change, says):
+    whole = {"ask": "One of {choices}.", "plain": ["one", "two"], "share": "it", "tell": "What is it?"}
+    sheets.check("ada", {"mysteries": whole})
+    with pytest.raises(ValueError, match=says):
+        sheets.check("ada", {"mysteries": {k: v for k, v in {**whole, **change}.items() if v is not None}})

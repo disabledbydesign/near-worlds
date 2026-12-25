@@ -256,6 +256,8 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
             if "deep_signal" in schema["properties"]:
                 reply["deep_signal"] = "Three slow cyan-teal pulses asking what hangs above."
             return {"parsed": reply, "raw": {}, "seconds": 0.1}
+        if ".lost_part." in label:   # an arm can come back in any round
+            return {"parsed": {"what_i_do": "I curl tighter."}, "raw": {}, "seconds": 0.1}
         raise AssertionError(f"Unexpected caller label: {label}")
 
     out_dir = tmp_path / "ep001"
@@ -557,6 +559,7 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     quiet = vn.sample_divination()
     for happening in quiet["happenings"]:
         happening["how_it_can_be_sensed"] = []
+    monkeypatch.setattr(vnarr.vvoice, "comes_back", lambda *a, **k: None)   # an arm with hold of something needs the Narrator's senses on any night
     no_catches = vnarr.run_episode(divination=quiet, source_label="sample", episode_num=2, seed=7,
         min_rounds=2, max_rounds=2, no_embed=True, caller=mock_caller, story_dir=story, verbose=False)
     assert not any(label.startswith("narrator.first_contact") for label in calls)
@@ -992,6 +995,8 @@ def _run_parting_episode(tmp_path, monkeypatch, *, gestures, parting_reply, miss
                 "settled_reason": "Quiet."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".journal"):
             return {"parsed": {"entry": "Quiet.", "thoughts_on_others": [], "what_lingers": "Quiet."}, "raw": {}, "seconds": 0.1}
+        if ".lost_part." in label:   # an arm can come back in any round
+            return {"parsed": {"what_i_do": "I curl tighter."}, "raw": {}, "seconds": 0.1}
         raise AssertionError(f"Unexpected caller label: {label}")
 
     out_dir = tmp_path / "ep"

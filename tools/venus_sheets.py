@@ -13,7 +13,7 @@ from typing import Any
 from venus_cast import NATURE
 import venus_moments as vmoments
 
-TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "storytelling", "recall")   # written back whole by the Chronicler
+TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "rolls", "mysteries", "storytelling", "recall")   # written back whole by the Chronicler
 # In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
 # its own way of acting (for the Narrator, who has to let it lead somewhere).
 BODY_LINES = ("look", "others_find", "in_play")
@@ -27,6 +27,20 @@ FELT = ("how_it_feels_in_me", "how_my_body_shows_it", "what_it_makes_me_want")  
 SHARED_BOXES = ("what_i_do", "meanwhile", "what_crosses_my_mind", "notices", "how_i_read_it", "what_i_wonder", *FELT, "my_opening")   # one of its own can stand in for these, or for several
 ONE_CENTRE, WITH_PARTS, GATHERS = WHERE_THE_I_LIVES = ("one_centre", "centre_with_parts", "gathers_and_scatters")
 GATHERINGS = ("no_self", "hint", "i")
+# How many parts are free to be busy, by what the body is doing. One the sheet leaves out falls back to the next: see awake_odds().
+AWAKE = {"still": ("awake",), "moving": ("awake_moving", "awake"), "floating": ("awake_in_water", "awake"),
+         "on_the_bed": ("awake_on_the_bed", "awake_in_water", "awake"), "swimming": ("awake_swimming", "awake_in_water", "awake")}
+AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "awake_swimming")
+# The rolls code makes without asking the Narrator, and the stat each one uses. A sheet names its own phrases that always bear on one.
+ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception"}
+# What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting, with its
+# everyday answers (`plain`) and the one that shares a mystery (`share`), and what it is asked only once it has chosen that (`tell`).
+MYSTERIES = ("ask", "plain", "share", "tell")
+COMES_BACK = LOST_TRACK, FORGOTTEN, NEVER_KNEW = ("lost_track", "forgotten", "never_knew")   # how a part's doings can come back
+
+
+def awake_odds(me: dict, doing: str = "still") -> dict | None:
+    return next((me[key] for key in AWAKE[doing] if me.get(key)), None)
 
 
 def _lines(where: str, value: Any) -> None:
@@ -63,14 +77,14 @@ def _passing_senses(where: str, value: Any) -> None:
         _line(f"{where} {n}: was", x["was"])
 
 
-def _odds(*names: str, chance: bool = False):
+def _odds(*names: str, chance: bool = False, none: bool = False):
     def check(where: str, value: Any) -> None:
         if not isinstance(value, dict) or not value:
             raise ValueError(f"{where} must be a table of odds")
         for key, n in value.items():
             if names and key not in names:
                 raise ValueError(f"{where}: {key!r} is not one of {', '.join(names)}")
-            if not names and not (key.isdigit() and int(key) > 0):
+            if not names and not (key.isdigit() and (int(key) > 0 or none)):
                 raise ValueError(f"{where}: {key!r} should be a number of parts")
             if isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0 or (chance and n > 1):
                 raise ValueError(f"{where}.{key} must be {'from 0 to 1' if chance else '0 or more'}, not {n!r}")
@@ -132,8 +146,11 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "voice": {"attitudes": _lines, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions, "opening": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
-    "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, "awake": _odds(), "awake_in_water": _odds(), "brushed": _lines,
+    "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, **{key: _odds(none=key != "awake") for key in AWAKE_KEYS}, "separate_things": _odds(), "brushed": _lines,
+             "lost_part_feels": _line, "lost_part_asked": _line, "comes_back": _odds(*COMES_BACK),
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
+    "rolls": {**dict.fromkeys(ALWAYS_BEARS, _lines), "every_gesture": _yes_no},
+    "mysteries": {"ask": _line, "plain": _lines, "share": _line, "tell": _line},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line, "own_ways": _lines, "opens_on": _some_of(*OPENINGS), "go_easy_on": _lines},
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
@@ -161,10 +178,26 @@ def check(resident_id: str, character: dict) -> None:
         raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")
     if unknown := set(me.get("brushed") or []) - set(me.get("parts") or []):
         raise ValueError(f"{resident_id}.toml [self] brushed names {', '.join(sorted(unknown))}, which `parts` does not")
+    if ("lost_part_feels" in me) != ("lost_part_asked" in me):
+        raise ValueError(f"{resident_id}.toml [self]: lost_part_feels and lost_part_asked go together, or neither")
+    if "comes_back" in me and "lost_part_asked" not in me:
+        raise ValueError(f"{resident_id}.toml [self]: comes_back needs lost_part_feels and lost_part_asked")
+    if (mysteries := character.get("mysteries")) is not None:
+        if missing := [k for k in MYSTERIES if k not in mysteries]:
+            raise ValueError(f"{resident_id}.toml [mysteries] has no {', '.join(missing)}")
+        if "{choices}" not in mysteries["ask"]:
+            raise ValueError(f"{resident_id}.toml [mysteries] ask must say where its {{choices}} go")
+        if len(mysteries["plain"]) < 2 or mysteries["share"] in mysteries["plain"]:
+            raise ValueError(f"{resident_id}.toml [mysteries] plain needs two or more everyday answers, none of them the one in `share`")
     most = len(me.get("parts") or [])
-    for key in ("awake", "awake_in_water", "whole_chance"):
+    for key in (*AWAKE_KEYS, "separate_things", "whole_chance"):
         if any(int(n) > most for n in me.get(key) or {}):
             raise ValueError(f"{resident_id}.toml [self] {key} counts more parts than the {most} in `parts`")
-    counts = {*(me.get("awake") or {}), *(me.get("awake_in_water") or {})}
+    counts = {n for key in AWAKE_KEYS for n in me.get(key) or {}}
     if missing := counts - set(me.get("whole_chance") or counts):
         raise ValueError(f"{resident_id}.toml [self] whole_chance says nothing for {', '.join(sorted(missing))} awake")
+    for roll, stat in ALWAYS_BEARS.items():
+        block = character.get("stats", {}).get(stat) or {}
+        on_sheet = {x for kind in ("very_good_at", "good_at", "poor_at", "very_poor_at") for x in block.get(kind) or []}
+        if unknown := set((character.get("rolls") or {}).get(roll) or []) - on_sheet:
+            raise ValueError(f"{resident_id}.toml [rolls] {roll} names {', '.join(map(repr, sorted(unknown)))}, which [stats.{stat}] does not")

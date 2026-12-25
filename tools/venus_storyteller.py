@@ -81,7 +81,7 @@ THOUGHT_FIELDS = {"who": IGNORED, "impression": STORY}
 BEAT_FIELDS = {"what_they_did": STORY, "beat": IGNORED, "speaker": IGNORED, "listener": IGNORED,
                "also_present": IGNORED, "comm": IGNORED, "how_it_landed": IGNORED, "triggers_holding": IGNORED,
                "holding_ignored": IGNORED, "listener_reply": IGNORED,
-               "misread": STORY, "what_happened": IGNORED}   # what somebody was not given: a fact for whoever writes the joins
+               "misread": STORY, "mystery": STORY, "what_happened": IGNORED}   # what somebody was not given: a fact for whoever writes the joins
 
 # Background a slot may show beside its own items, but which opens none and is never placed.
 NEVER_OPENS_A_SLOT = frozenset(("witnessed", "room"))
@@ -613,6 +613,12 @@ class _Night:
                         if (miss := beat.get("misread")) and self.resident == miss["listener"]:
                             facts.append({"label": "scene_slot_missed", "who": self.out["names"].get(miss["listener"], miss["listener"]),
                                           "other": self.out["names"].get(miss["speaker"], miss["speaker"]), "text": miss["what_was_meant"]})
+                        if (gave := beat.get("mystery")) and self.resident in (beat["speaker"], beat["listener"]):
+                            # Whoever shares one never learns whether it came across. Whoever missed it is not told what it was.
+                            label = "scene_slot_mystery_given" if self.resident == beat["speaker"] else "scene_slot_mystery_met" if gave["came_across"] else "scene_slot_mystery_passed_by"
+                            facts.append({"label": label, "who": self.out["names"].get(self.resident, self.resident),
+                                          "other": self.out["names"].get(rid := beat["listener"] if self.resident == beat["speaker"] else beat["speaker"], rid),
+                                          "text": "" if label.endswith("passed_by") else gave["text"]})
                 for x in self.out["items"]:
                     if x["round"] == number:
                         x["facts"], x["stands"] = facts, {who: at[1] for who, at in stands.items() if at[0] == here}
@@ -1419,7 +1425,8 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
-FACT_LABELS = ("scene_slot_already_told", "scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed")
+MYSTERY = ("scene_slot_mystery_given", "scene_slot_mystery_met", "scene_slot_mystery_passed_by")   # one creature meant to share something it knows
+FACT_LABELS = ("scene_slot_already_told", "scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY)
 
 
 def _show_scene(intro: str) -> Callable:
@@ -1447,6 +1454,8 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_voice_comparisons", sources=", ".join(card["comparisons"])) if card["comparisons"] else t("scene_voice_plainly"))
         if m.get("misreadings"):
             out.append("\n".join([t("scene_misreadings_heading"), *[t("scene_slot_missed", **fact) for fact in m["misreadings"]]]))
+        if m.get("mysteries"):   # said once over the whole scene, so that it is there even when no slot stands beside the meeting
+            out.append("\n".join([t("scene_mysteries_heading"), *[t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in m["mysteries"]]]))
         if m.get("met_as"):
             out.append(t("scene_met_as", **m["met_as"]))
         if m["sky"]:
@@ -1462,7 +1471,7 @@ def _show_scene(intro: str) -> Callable:
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
                 facts = [x for x in stretch["material"] if x["label"] in FACT_LABELS
-                         and not (x["label"] == "scene_slot_missed" and {k: v for k, v in x.items() if k != "label"} in m.get("misreadings", []))]
+                         and x not in (m.get("mysteries") or []) and not (x["label"] == "scene_slot_missed" and {k: v for k, v in x.items() if k != "label"} in m.get("misreadings", []))]
                 prose = [x for x in stretch["material"] if x["label"] not in FACT_LABELS]
                 render = lambda rows: [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in rows]
                 told = (["\n".join([t("scene_slot_material_heading"), *render(prose)])] if prose else []) + (["\n".join([t("scene_slot_facts_heading"), *render(facts)])] if facts else [])
@@ -1529,7 +1538,7 @@ def _shape_polish(m: dict) -> dict:
         quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": kinds}, find=TEXT, replace=TEXT, why=TEXT)})
 
 
-MEANT = ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_thing_unnoticed")   # what the teller took wrongly or never met
+MEANT = ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY)   # what the teller took wrongly, never met, or could not say how it knew
 MOST_REWOVEN = 0.6   # of a connecting passage, which is nobody's own words and may need a missing step added
 
 
@@ -2522,12 +2531,14 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         # Only the cues for joining prose: no attitude or body roll belongs to this call.
         card = vvoice.roll_card(dice, teller.resident, {"voice": {k: voice_settings[k] for k in ("habits", "comparison_sources", "comparison_odds") if k in voice_settings}}, used)
         telling = character.get("storytelling") or {}
-        misreadings = []
+        misreadings, mysteries = [], []
         for item in [*shown, *(x for s in slots for x in [*s["items"], *s["around"]])]:
             for fact in item.get("facts", []):
                 plain = {k: v for k, v in fact.items() if k != "label"}
                 if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
                     misreadings.append(plain)
+                if fact.get("label") in MYSTERY and fact not in mysteries:
+                    mysteries.append(fact)
         relevant = [*shown, *(x for s in slots for x in s["items"])]
         things = _things_in(relevant, nights)
         entries = [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
@@ -2537,7 +2548,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                     "met_as": next((m for x in reversed(shown) if (m := _met_as(nights, x))), None),
                     "readers": _reader_notes(met_before, entries) if met_before is not None else [],
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
-                    "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings,
+                    "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings, "mysteries": mysteries,
                     "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
         known_already = {p: how_known(met_before or {}, p) not in ("new", "new_here") for p in places}

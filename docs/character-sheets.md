@@ -51,10 +51,39 @@ senses = [{ felt = "...", was = "..." }]     # it is given only what it felt. Th
 [self]
 where_the_i_lives = "one_centre" # one_centre | centre_with_parts | gathers_and_scatters
 parts = ["..."]                  # named parts that may act for themselves
-awake = { 1 = 3, 2 = 2, 3 = 1 }  # odds for how many are awake
+awake = { 1 = 3, 2 = 2, 3 = 1 }  # odds for how many are awake, when it is still on dry ground
+awake_moving = { 1 = 1 }         # optional: partway along a journey on dry ground (left out: `awake`)
+awake_in_water = { 3 = 1 }       # optional: floating or still in open water (left out: `awake`)
+awake_on_the_bed = { 2 = 1 }     # optional: underwater, resting on the bottom (left out: `awake_in_water`)
+awake_swimming = { 0 = 1 }       # optional: partway along a journey through water; 0 is none (left out: `awake_in_water`)
+separate_things = { 1 = 1, 2 = 3 }   # centre_with_parts only. How many things the awake parts are at between them, so that
+                                 # several can work at one together. Left out: each part is at a thing of its own
+lost_part_feels = "..."          # optional, with lost_part_asked. When a busy part slips the creature's mind, it gets a small call of
+lost_part_asked = "..."          # its own. The first line tells the Narrator how {part} feels a thing; the second is what the part
+                                 # is asked, with {part}, {near}, {felt}, {held}, {did} and {remembered}. A line left empty is dropped.
+                                 # It answers `what_i_feel`, `what_i_do` and `in_the_beak`
+comes_back = { lost_track = 1, forgotten = 1, never_knew = 1 }   # what a part has been at: something the creature lost track of,
+                                 # something clean forgotten, or something it was never told of. The last two need `small_things` or
+                                 # `holds_fast` in places.toml, and go on unnoticed: the part has a turn each round until a roll
+                                 # ([own_parts] in rules/dice.toml) says its creature notices. The beak, or a tug when the creature
+                                 # leaves and the part has hold of something that stays put, is noticed at once. Then the creature
+                                 # inquires, says what it makes of the thing, and only then what it does (tools/venus_own_parts.py).
+                                 # The Storyteller only ever has what the creature says of it
 brushed = ["the edge"]             # parts others touch by accident. One that is touched and left keeps it as its own memory, and learns over the nights
 whole_chance = { 1 = 0.25, 2 = 0.375, 3 = 0.5 }    # chance that a pulse takes in the whole body, by parts awake
 gatherings = { no_self = 1, hint = 1, i = 1 }      # what a whole body holds when it gathers
+
+[rolls]                          # for the rolls code makes by itself, where no Narrator says what bears
+startled = ["..."]               # phrases from its own [stats.nerve] that always bear when another resident startles it
+being_understood = ["..."]       # phrases from its own [stats.rapport] that always bear when it signals to anyone
+noticing_its_own_parts = ["..."]   # phrases from its own [stats.perception] that always bear on noticing what one of its parts is at
+every_gesture = false            # true: every signal it makes in a meeting is rolled for, not only the first of one side
+
+[mysteries]                      # for one that knows what the others do not. All four, or leave the table out
+ask = "... {choices} ..."        # asked with every answer it gives in a meeting: what it means by its gesture
+plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
+share = "..."                    # the answer that shares one. It is then rolled for on two dice, keeping the lower
+tell = "..."                     # asked only once it has chosen that: what the mystery is, returned as `what_i_know`
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story
