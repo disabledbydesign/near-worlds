@@ -130,7 +130,7 @@ def meet(*, caller: vrel.Caller, label: str, system: str, resident: str, name: s
     written, checked = _write(worlding, caller=caller, label=label, system=system, residents=residents, places_toml=places_toml, out_dir=out_dir)
     version = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"place-version:{resident}:{place}:{episode}:{round_num}")),
                "episode": episode, "round": round_num, "card": "", "checked_for_residents": checked,
-               "relationships_fingerprint": relationships["records"][vlinks.key("place", place)]["fingerprint"], **written}
+               "relationships_fingerprint": relationships["records"][vlinks.key("place", place)]["fingerprint"], "how_it_was": list(worlding.lines), **written}
     resident_map.entry_at(character, place)[resident_map.VERSION_KEY] = version
     return version
 
@@ -196,7 +196,50 @@ def prepare(*, resident: str, name: str, character: dict, place: str, relationsh
         kind="place", entity=entity, lines=lines, name=name,
         map_lines=map_lines(place, character, places_toml), connected=already_known(character, connected, residents), already=already,
         body_and_temperament=[*(body.get("physical_vocabulary") or body.get("form_vocabulary") or []), *((character.get("personality") or {}).get("temperament") or [])],
-        mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.", become=near)
+        mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.", become=near,
+        within_reach=reachable(places_toml.get(place) or {}) if (character.get("self") or {}).get("parts") else [])
+
+
+def reachable(held: dict) -> list[str]:
+    """Every small thing in a place that a part of a body might be touching. A thing written twice, once shorter, is asked about once."""
+    things = list(held.get("within_reach") or [])
+    return things + [x for key in ("small_things", "holds_fast") for x in held.get(key) or [] if not any(t.startswith(x) for t in things)]
+
+
+def in_reach(character: dict, place: str | None, places_toml: dict) -> dict[str, list[str]]:
+    """What is within reach in a place for this resident: the things as they now are for them, once the place has become something."""
+    held = places_toml.get(place) or {}
+    version = resident_map.version_at(character, place) if place and config.perspective_mode() == "multinatural" else None
+    if not version:
+        return {key: list(held.get(key) or []) for key in ("within_reach", "small_things", "holds_fast")}
+    now = version.get("within_reach") or {}
+    became = lambda x: next((new for was, new in now.items() if was.startswith(x)), None)  # noqa: E731
+    return {key: list(dict.fromkeys(new for x in held.get(key) or [] if (new := became(x)))) for key in ("within_reach", "small_things", "holds_fast")}
+
+
+# ---- What is past ----
+
+def _night(item: dict) -> int:
+    """The last night an item on a map was added to. 0 for what they began with."""
+    return max((int(n) for held in item.get("experiences") or [] for n in re.findall(r"\d+", str(held.get("episode_id") or ""))), default=0)
+
+
+def remembered(entry: dict) -> tuple[list[str], list[str]]:
+    """(notes made since the place became what it is, notes from before) for one place on a map. Without a version, nothing is past."""
+    version, since, before = entry.get(resident_map.VERSION_KEY), [], []
+    for item in [*(entry.get("knowledge") or []), *(entry.get("spatial_relationships") or [])]:
+        if item.get("description"):
+            (before if version and _night(item) < version["episode"] else since).append(item["description"])
+    return since, before
+
+
+def changed_since(record: dict, character: dict) -> tuple[str, dict] | None:
+    """(the resident's name for the place, its version) when a memory is from before that place became what it now is for them."""
+    for place in record.get("places") or []:
+        version = resident_map.version_at(character, place)
+        if version and record["episode"] < version["episode"]:
+            return resident_map.label_for(character, place), version
+    return None
 
 
 # ---- A happening or a thing ----
@@ -333,7 +376,7 @@ def narrator_lines(call: str, character: dict, name: str, place: str, places_tom
         return [words["narrator_answer"].format(name=name, answer=said)] if said else []
 
     if version:
-        lines += ["", words["narrator_here_heading"].format(name=name, place=resident_map.label_for(character, place)), ""]
+        lines += ["", words["narrator_here_heading"].format(name=name, place=resident_map.label_for(character, place)), "", words["narrator_changed"].format(name=name), ""]
         if amount != "what_it_has_become":
             told = [version.get("the_turn"), *(version.get(f"known_connections_{group}") for group in GROUPS)]
             line = words["narrator_relationship" if amount == "whole" else "narrator_manifests"]

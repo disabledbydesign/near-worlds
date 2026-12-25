@@ -226,9 +226,13 @@ def _resident_block(ctx: dict, resident: str, place: str, call: str, words: str 
     character = ctx["characters"][resident]
     full = ctx["cast"][resident]["name"]
     name = vctx.display_name(full)
-    parts = resident_view(character, place)
-    items = [f"- {line}" for part in parts for line in part]
     label = resident_map.label_for(character, place)
+    version = ctx.get("perspective_mode") == "multinatural" and resident_map.version_at(character, place)
+    if version:   # what they knew before it changed is told apart, after what it is now
+        import venus_meeting
+        items = [f"- {line}" for line in venus_meeting.remembered(resident_map.entry_at(character, place))[0]]
+    else:
+        items = [f"- {line}" for part in resident_view(character, place) for line in part]
     if label is not None:
         words = resident_map.newly_wandered_words(character, place)
     elif not words:
@@ -236,6 +240,8 @@ def _resident_block(ctx: dict, resident: str, place: str, call: str, words: str 
     if words is not None:
         return ["", _n(ctx, "resident_map_wandered_heading", name=name, words=words.strip().rstrip(".")), "",
                 _n(ctx, "resident_map_wandered_intro", name=full), *([""] if items else []), *items]
+    if version and not items:
+        return ["", _n(ctx, "resident_map_heading", place=label, name=name)]
     body = ([_n(ctx, f"{call}_resident_map_intro", place=label, name=name), "", *items] if items
             else [_n(ctx, "resident_map_empty", place=label, name=full)])
     return ["", _n(ctx, "resident_map_heading", place=label, name=name), "", *body]
@@ -264,7 +270,10 @@ def narrator_text(ctx: dict) -> tuple[str, str, dict]:
             return ["", f"{place}:", *gathered] if gathered else []
         if gathered:
             gathered.insert(0, _n(ctx, "place_gathered_label"))
-        return ["", *seed_lines(place, descriptions[place]), *gathered]
+        changed = [vctx.display_name(names[r]) for r in dict.fromkeys([*here, *toward]) if place in (here.get(r), toward.get(r))
+                   and ctx.get("perspective_mode") == "multinatural" and resident_map.version_at(ctx["characters"][r], place)]
+        told = [_n(ctx, "place_changed_for", place=place, names=" and ".join(changed))] if changed else []
+        return ["", *told, *seed_lines(place, descriptions[place]), *gathered]
 
     standing = list(dict.fromkeys(here.values()))
     lines = [line for place in standing for line in layout(place)]
@@ -290,6 +299,11 @@ def narrator_text(ctx: dict) -> tuple[str, str, dict]:
                                                         ctx["places_toml"], ctx["block_text"])
                     own += venus_meeting.found_narrator_lines((view.get("found") or {}).get(resident) or [],
                                                                   vctx.display_name(names[resident]), ctx["block_text"])
+                if ctx.get("perspective_mode") == "multinatural" and resident_map.version_at(ctx["characters"][resident], place):
+                    import venus_meeting
+                    label, before = resident_map.label_for(ctx["characters"][resident], place), venus_meeting.remembered(resident_map.entry_at(ctx["characters"][resident], place))[1]
+                    if before:
+                        own += ["", _n(ctx, "resident_map_before", name=vctx.display_name(names[resident]), place=label), "", *(f"- {line}" for line in before)]
         if own:
             lines += ["", _n(ctx, "resident_maps_heading"), *own]
     return "\n".join(lines), f"seed.md places + story/{STATE_PATH} + residents' own maps", meta

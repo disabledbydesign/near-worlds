@@ -1381,13 +1381,13 @@ def run_episode(
         if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
             card["body"]["learned"] = met
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
-            here = places_toml.get(state.get("place")) or {}
+            here = vmeet.in_reach(characters[res_id], state.get("place"), places_toml)
             vvoice.within_reach(dice, res_id, card, here.get("within_reach") or [], cards_used[res_id])
             met = parts_met.setdefault(res_id, {"awake": set(), "near": set(), "places": {}})
             # Only a round asks what a returning part brought back, so in a meeting it waits for the next one.
             # One thing at a time: while a part is at something unnoticed, nothing else comes back.
             if not meeting and res_id not in unnoticed and (body := card.get("body")):
-                doing_now, small = parts_doing.setdefault(res_id, {}), lambda p: (places_toml.get(p) or {}).get("small_things") or []
+                doing_now, small = parts_doing.setdefault(res_id, {}), lambda p: vmeet.in_reach(characters[res_id], p, places_toml)["small_things"]
                 # What it could clean forget, each with the conversation as it would then stand.
                 say = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", ctx_paths.get("prompts_dir"), **v)
                 clean = {n: c for n, d in doing_now.items() if d.get("small") and
@@ -1515,7 +1515,7 @@ def run_episode(
         if not back or not (characters[res_id].get("self") or {}).get("lost_part_asked"):
             return None
         if back.get("place") != place or not back.get("near"):   # the creature has moved on, and the part with it
-            things = (places_toml.get(place) or {}).get("within_reach") or []
+            things = vmeet.in_reach(characters[res_id], place, places_toml)["within_reach"]
             taken = set((card["body"].get("near") or {}).values())
             if left := [x for x in things if x not in taken] or things:
                 back["near"] = dice.rng.choice(left)
@@ -2400,7 +2400,7 @@ def run_episode(
             for x in (reply.get("own_boxes") or []) if isinstance(reply, dict) else []:
                 if x["kind"] == "thread" and x.get("part"):
                     parts_doing.setdefault(res_id, {})[x["part"]] = {"text": x["text"], "round": round_num, "parts": vvoice.members(card, x["part"]), "place": place, "near": (near := (card["body"].get("near") or {}).get(x["part"])),
-                                                                         "small": vvoice.small_thing(near, (places_toml.get(place) or {}).get("small_things") or [])}
+                                                                         "small": vvoice.small_thing(near, vmeet.in_reach(characters[res_id], place, places_toml)["small_things"])}
             said = reply.get(vmeet.ANSWER) if isinstance(reply, dict) and just_met[res_id] else None
             if not _usable_text(reply, "what_i_do"):
                 # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).

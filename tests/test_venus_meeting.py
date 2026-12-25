@@ -465,7 +465,7 @@ def test_the_residents_own_map_shows_what_it_became_then_their_answer(world):
     common = dict(worldbuilding=WB, story_dir=story, characters_override=characters, perspective_mode="multinatural", resident_id="cat")
     held[vrmap.VERSION_KEY] = version("Here.", what_this_place_is_to_me="It is mine.")
     text = vctx.assemble_context("resident.system", **common).verbatim
-    assert "### The Dock\n- Here. become\n- It is mine.\n- cat note on The Dock." in text and PRIVATE not in text
+    assert "### The Dock\n- Here. become\n- It is mine.\n\n**A memory of The Dock, before it changed.** You remember this as the world existed for you then, although that existence has changed since:\n- cat note on The Dock." in text and PRIVATE not in text
 
 
 # ---- 8. On the map ----
@@ -622,7 +622,7 @@ def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationsh
 
 def test_first_time_in_a_place_it_is_written_shown_answered_and_read_by_the_narrator(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch)
-    assert [c for c in calls if c.startswith("narrator.meet")] == [f"narrator.meet.{who}.r1.{step}" for who in ("cat", "octopus") for step in STEPS]
+    assert [c for c in calls if c.startswith("narrator.meet")] == [f"narrator.meet.{who}.r1.{step}" for who in ("cat", "octopus") for step in STEPS] + ["narrator.meet.octopus.r1.reach"]   # its arms reach by themselves
     [made] = episode["residents"]["cat"]["place_versions"]
     assert made["why"] == "first" and made["version"]["what_this_place_is_to_me"] == "cat's own answer."
     # A home place on the first night is not told as new.

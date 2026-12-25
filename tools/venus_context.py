@@ -838,12 +838,11 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
         if version:  # what it has become for them, then their own answer
             import venus_meeting
             lines += [f"- {text}" for text in venus_meeting.own_words(version)]
-        for item in entry.get("knowledge") or []:
-            if item.get("description"):
-                lines.append(f"- {item['description']}")
-        for item in entry.get("spatial_relationships") or []:
-            if item.get("description"):
-                lines.append(f"- {item['description']}")
+        since, before = venus_meeting.remembered(entry) if version else (
+            [item["description"] for key in ("knowledge", "spatial_relationships") for item in entry.get(key) or [] if item.get("description")], [])
+        lines += [f"- {text}" for text in since]
+        if before:
+            lines += ["", _t(ctx, "places_for_resident.before_it_changed", place=entry["place"]), *(f"- {text}" for text in before)]
     if not known:
         lines.append("\nNo places are recorded here yet.")
     char_dir = ctx["worldbuilding"] / "characters"
@@ -1455,11 +1454,25 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
             "recalled": [],
             "blocked_by_visibility": retrieval.blocked_by_visibility,
         }
-    lines = [_t(ctx, "memories.intro")]
+    lines, told_places = [_t(ctx, "memories.intro")], set()
     for m in retrieval.memories:
         rec = m.record
         label = _t(ctx, "memories.label", episode=rec["episode"], kind=_t(ctx, f"memories.kind_{rec['kind']}"))
-        lines.append(_t(ctx, "memories.item", label=label, text=rec["text"].strip()))
+        changed = None
+        if ctx.get("perspective_mode") == "multinatural" and ctx.get("resident_id"):
+            import venus_meeting
+            changed = venus_meeting.changed_since(rec, ctx["characters"][ctx["resident_id"]])
+        if not changed:
+            lines.append(_t(ctx, "memories.item", label=label, text=rec["text"].strip()))
+            continue
+        place, version = changed   # the place is told whole once; a second memory of it points back
+        whole, lived = place not in told_places, (version.get("how_it_was_lived") or "").strip()
+        told_places.add(place)
+        was = " ".join(version.get("how_it_was") or []) if whole else ""
+        lines += [_t(ctx, "memories.changed", label=label), _t(ctx, "memories.changed_was", text=rec["text"].strip()),
+                  *([_t(ctx, "memories.changed_place_was", place=place, text=was)] if was else []),
+                  *([_t(ctx, "memories.changed_lived", text=lived)] if lived and whole else []),
+                  _t(ctx, "memories.changed_now", text=version["what_it_has_become"].strip()) if whole else _t(ctx, "memories.changed_now_again", place=place)]
     trace = [
         {
             "id": m.record["id"],

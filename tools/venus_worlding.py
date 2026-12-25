@@ -83,6 +83,7 @@ class Worlding:
     mood: str
     company: str
     become: dict[str, str] = field(default_factory=dict)  # what the places next to it already are for this resident
+    within_reach: list[str] = field(default_factory=list)  # small things a part of this body could be touching there
 
     def __post_init__(self) -> None:
         creature = self.name.removeprefix("the ").lower()
@@ -184,6 +185,14 @@ class Worlding:
         told = "\n\n".join(f"## {thing['number']}\n\n" + "\n".join(f"- `{name}`: {thing[name]}" for name in CHOOSE + TURN) for thing in things)
         return self.prompt("6-gather", what_it_is=whole, things=told), vrel.obj({"what_it_has_become": T}), _fine
 
+    # 7, only for a body whose parts reach for things by themselves
+    def reach(self, become: str, things: list[dict]) -> Made:
+        told = "\n".join(f"{thing['number']}. {thing['thing_transformation']}" for thing in things)
+        text = self.prompt("7-within-reach", what_it_has_become=become, things=told, within_reach="\n".join(f"{n}. {x}" for n, x in enumerate(self.within_reach, 1)))
+        count = len(self.within_reach)
+        return (text, vrel.obj({"within_reach": vrel.rows({"number": _numbered(count), "what_it_is_now": T}, minItems=count, maxItems=count)}),
+                _once(count, "within_reach"))
+
     def write(self, ask: Callable[[str, bool, Made], dict], wrong: Callable[[dict], list[str]] = lambda answer: [],
               drop_repeats: bool = True) -> dict[str, Any]:
         """`ask(step, with_opening, made)` gives the model's reply. `wrong(answer)` says what is amiss with a transformed line."""
@@ -201,7 +210,15 @@ class Worlding:
                 if not amiss:
                     break
             things.append({**picked, **made, "lines": item["lines"], **({"asked_again": time} if time else {}), **({"still_amiss": amiss} if amiss else {})})
-        return {"where_it_sits": land["where_it_sits"], **({"known_connections_places": land["known_connections_places"]} if self.become else {}),
+        become = ask("gather", True, self.gather(chosen["what_it_is"], things))["what_it_has_become"]
+        written = {"where_it_sits": land["where_it_sits"], **({"known_connections_places": land["known_connections_places"]} if self.become else {}),
                 "relationships": [{name: row[name] for name in ("number", "how_you_know", "how_they_entangle", "how_it_manifests")} for row in met["relationships"]],
                 "what_it_is": chosen["what_it_is"], "each_thing": things,
-                "what_it_has_become": ask("gather", True, self.gather(chosen["what_it_is"], things))["what_it_has_become"]}
+                "what_it_has_become": become}
+        if self.within_reach:
+            try:
+                now = ask("reach", False, self.reach(become, things))["within_reach"]
+                written["within_reach"] = {was: row["what_it_is_now"].strip().rstrip(".") for was, row in zip(self.within_reach, now)}
+            except vrel.CallFailed:   # its parts then go without a thing to touch, rather than back to what was there before
+                written["within_reach"] = {}
+        return written
