@@ -819,6 +819,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         # take an unreadable reply have their own retry, in their own words.)
         asks = 1 if tolerant and (keep_invalid or label.startswith(("narrator.", "continuity_check."))) else 2
         for ask in range(asks):
+            vc.about_to_ask(label)
             resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
             content = resp.get("message", {}).get("content", "")
             sec = round(sec + (resp.get("total_duration") or 0) / 1e9, 1)

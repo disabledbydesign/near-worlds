@@ -15,6 +15,7 @@ from pathlib import Path
 import config
 import venus_activity as activity
 import venus_carry as carry
+import venus_call_times as call_times
 import venus_currents as currents
 import venus_diviner as diviner
 import venus_shows_through as shows_through
@@ -305,6 +306,11 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
 
 
 def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool = False, diagnostics_root: Path | None = None) -> None:
+    with currents.keeping_calls():
+        _night(name, day, dry_run, confirm_mode_change=confirm_mode_change, diagnostics_root=diagnostics_root)
+
+
+def _night(name: str, day: str, dry_run: bool, *, confirm_mode_change: bool, diagnostics_root: Path | None) -> None:
     if not dry_run:
         vctx.require_ready_prompts()
     date = dt.date.fromisoformat(day)
@@ -353,6 +359,8 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
         data[RUNNING] = {"day": day, "episode": episode, "folder": str(out.relative_to(root))}
         _write(root / "pilot.json", data)
     narrated = False
+    if not dry_run:
+        currents.keep_calls_in(out / "calls")
     try:
         kept_day = root / RUNNING / "activity"
         if continuing and (kept_day / "record.json").is_file():
@@ -431,6 +439,9 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
         report(name, diagnostics_root=diagnostics_root)
         print(f"Taken up by the Narrator: {tu.summary(night_taken)}")
         print(f"Completed episode {episode} for {day}: {out}")
+        if times := call_times.report(out / "calls"):
+            (out / call_times.REPORT).write_text(times, encoding="utf-8")
+            print(times.split("\n\n")[1])
         _print_look_for(episode, out)
 
 
