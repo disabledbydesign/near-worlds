@@ -2804,8 +2804,9 @@ def _echoes(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> list[
 
 
 def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dict], plan: list[list[dict]],
-            installments: Iterable[dict], recent: int, tag: str) -> list[dict]:
-    """Embeddings point to pairs; only the later passage can change."""
+            installments: Iterable[dict], recent: int, tag: str, *, cut: bool = False) -> list[dict]:
+    """Embeddings point to pairs, and a small call says which are only said again. Only the later passage of a pair can change,
+    and only when `cut` is on: until then the page stays as it is and the changes are suggestions for the review page."""
     page = [x for scene in scenes for x in scene["segments"]]
     old = []
     for story in list(installments)[-recent:] if recent else []:
@@ -2892,10 +2893,11 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
                 continue
             if new == old_text:
                 continue
-            segment["before_images"] = old_text
-            segment["text"] = new
+            if cut:
+                segment["before_images"] = old_text
+                segment["text"] = new
             changes.append({"id": segment.get("segment_id") or segment.get("passage_id"), "before": old_text,
-                            "after": new, "earlier": pair["earlier"], "action": action})
+                            "after": new, "earlier": pair["earlier"], "action": action, "made": cut})
             break
     for scene in scenes:
         scene["segments"][:] = [x for x in scene["segments"] if x["text"].strip()]
@@ -3098,7 +3100,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
 def _finish_part(calls: Calls, part: dict, settings: dict, polish: bool, installments: list[dict]) -> None:
     teller, pages, tag = part["teller"], part["scenes"], part["tag"]
     part["echoes"] = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
-    part["images"] = _images(calls, teller, pages, part["moments"], part["plan"], installments, settings["recent_ledger_installments"], tag) if settings["echo_pass"] else []
+    part["images"] = _images(calls, teller, pages, part["moments"], part["plan"], installments, settings["recent_ledger_installments"], tag, cut=settings["image_cuts"]) if settings["echo_pass"] else []
     for x in (x for x in part["items"] if x.get("must_keep")):
         if not any(seg.get("passage_id") == x["id"] and seg["text"] == x["text"] for scene in pages for seg in scene["segments"]):
             raise Stopped(f"Required passage `{x['id']}` is missing or changed on the finished page.")
@@ -3541,7 +3543,8 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         out += [f"## Left out: {who}", "\n\n".join(_left_out(part))]
         if part.get("images"):
             out += [f"## Images revisited: {who}", "\n\n".join(
-                f"`{x['id']}` ({x['action']})\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
+                f"`{x['id']}` ({x['action']}, {'made' if x['made'] else 'only suggested: the page is as it was'})\n\n"
+                f"Already said: {x['earlier']}\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
                 for x in part["images"])]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:

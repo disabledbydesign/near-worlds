@@ -201,6 +201,7 @@ coda_uses_up_night = true
 polish_pass = true            # small scene-by-scene mends, keeping outcomes and endings
 paragraph_pass = true        # a small call decides where paragraphs break, following each creature's sheet; it changes no words
 echo_pass = true             # a small call asks whether an image that keeps returning has changed, or is only said again
+image_cuts = false            # false: cuts for repeated images are only suggested, on the review page. true: they are made
 recent_ledger_installments = 4
 max_lookup_rounds = 2
 max_quote_edit_ratio = 0.20   # most of a passage's characters one small edit may change

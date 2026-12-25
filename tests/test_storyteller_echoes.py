@@ -116,7 +116,10 @@ def test_images_compare_a_recent_story_and_keep_the_original(tmp_path):
     scenes = page("I see blue glow.", "I turn away.")
     scenes[0]["segments"][0]["source_kind"] = "reading"
     moments = [{"items": [{"id": "p1", "text": "I see blue glow."}, {"id": "p2", "text": "I see wet stones."}]}]
-    changes = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "")
+    suggested = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "")
+    assert scenes[0]["segments"][0]["text"] == "I see blue glow." and "before_images" not in scenes[0]["segments"][0]
+    assert [(x["after"], x["made"]) for x in suggested] == [("I see wet stones.", False)]
+    changes = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "", cut=True)
     assert scenes[0]["segments"][0]["text"] == "I see wet stones."
     assert changes[0]["before"] == "I see blue glow."
     assert scenes[0]["segments"][0]["before_images"] == changes[0]["before"]
