@@ -1104,7 +1104,7 @@ Find where in the story {name} could have thought this, there and then. Everythi
 Return JSON with:
 
 - `speaks_of`: the things from the story this thought speaks of, in a few plain words.
-- `number`: the passage the thought would come straight after, where the last of those things has just been noticed. Use 0 when it is about the whole story and no one moment."""
+- `number`: the passage the thought would come straight after, where the last of those things has just been noticed. Wondering what a thing is comes before wondering what to do about it. So if {name} is already wondering in that passage whether to go after the thing, or is already setting off for it, give the passage before, as long as the thing is there by then. Use 0 when it is about the whole story and no one moment."""
 journal_now_ask = """
 {Name} wrote this down once it was all over:
 
