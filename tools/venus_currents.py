@@ -29,6 +29,7 @@ import argparse
 import copy
 import contextlib
 import datetime as dt
+import http.client
 import json
 import os
 import random
@@ -309,8 +310,9 @@ def resumable():
             _RUN = None
 
 
-# The model could not be reached: the run was cut off, and nothing is wrong with what it made.
-CUT_OFF = (urllib.error.URLError, ConnectionError, TimeoutError)
+# The model could not be reached, never answered, or broke off partway: the run was cut off, and nothing is wrong with
+# what it made. No step may take one of these for a bad reply, ask again or go on without it.
+CUT_OFF = (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException)
 
 
 def was_cut_off(exc: BaseException | None) -> bool:

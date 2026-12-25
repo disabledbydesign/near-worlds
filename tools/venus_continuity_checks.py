@@ -91,6 +91,8 @@ def run_check(kind, *, worldbuilding, story_dir, episode, mode, out_dir, caller,
                 summary["candidates"].append(c)
             summary["count"] = len(summary["candidates"])
         except Exception as exc:
+            if currents.was_cut_off(exc):
+                raise  # going on would only send the next call after this one
             summary["status"] = "error"
             summary["reason"] = "Check failed or returned invalid data (" + type(exc).__name__ + ")"
         seconds = round(time.monotonic() - started, 3)

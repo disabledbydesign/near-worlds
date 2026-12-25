@@ -51,7 +51,6 @@ import re
 import shutil
 import sys
 import tomllib
-import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -2448,10 +2447,8 @@ def _call_with_one_retry(
             res = caller(label if attempt == 1 else f"{label}.retry", messages, schema)
             total_sec += float(res.get("seconds") or 0.0)
             parsed = res["parsed"]
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"Ollama connection failed during {label}: {exc}") from exc
         except Exception as exc:
-            if isinstance(exc.__cause__, urllib.error.URLError) or "WinError 10060" in str(exc) or "Connection refused" in str(exc):
+            if vc.was_cut_off(exc) or "WinError 10060" in str(exc) or "Connection refused" in str(exc):
                 raise RuntimeError(f"Ollama connection failed during {label}: {exc}") from exc
             last_errors = [f"{label} attempt {attempt} failed: {exc}"]
             log(attempt, messages, None, str(exc), last_errors)

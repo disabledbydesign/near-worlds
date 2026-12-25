@@ -2010,6 +2010,10 @@ class Stopped(RuntimeError):
     """A call the story cannot do without had no usable answer, even after its retry."""
 
 
+class CutOff(Stopped):
+    """The model could not be reached. No step may be skipped for it: the next call would only wait as long again."""
+
+
 class Calls:
     """Sends each call, at most twice, and saves its exact input, schema and every raw reply as it arrives."""
 
@@ -2063,6 +2067,8 @@ class Calls:
                 raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
             except Exception as exc:
                 entry["issues"] = [f"The call did not finish: {exc}"]
+                if vcurrents.was_cut_off(exc):
+                    raise CutOff(f"The model could not be reached during `{base.name}`: {type(exc).__name__}: {exc}") from exc
                 break
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
             reply = _read_reply(raw[-1], schema)
@@ -2772,6 +2778,8 @@ def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: floa
                          "has_outcome": x.get("has_outcome", False), "went_astray": bool(by_id.get(x.get("passage_id"), {}).get("went_another_way"))} for x in scene["segments"]]}]}
         try:
             entry = calls.ask(f"polish-scene-{n}{tag}", "polish", teller, material)
+        except CutOff:
+            raise
         except Exception as exc:
             calls.log.append({"name": f"polish-scene-{n}{tag}", "kind": "polish", "file": "polish", "replies": [], "issues": [str(exc)], "first_issues": []})
             continue
@@ -2853,6 +2861,8 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
     material = {"page": _pages(scenes), "hours": _hours_of(scenes), "pairs": pairs}
     try:
         entry = calls.ask(f"images{tag}", "images", teller, material)
+    except CutOff:
+        raise
     except Exception as exc:
         calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
                           "issues": [f"The image call did not finish: {exc}"], "first_issues": []})
@@ -3148,6 +3158,8 @@ def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
     material = {"scene": _page(segments), "settings": _how_they_tell(part["teller"].character), "options": options}
     try:
         entry = calls.ask("ending", "ending", part["teller"], material)
+    except CutOff:
+        raise
     except Exception as exc:
         calls.log.append({"name": "ending", "kind": "ending", "file": "ending", "replies": [], "issues": [str(exc)], "first_issues": []})
         return {"status": "failed", "choice": "leave"}
@@ -3253,6 +3265,8 @@ def _continuity(calls: Calls, parts: list[dict], installments: Iterable[dict], p
     material = {"evenings": [{"number": n, **{k: x[k] for k in ("name", "episode", "page", "facts", "telling")}} for n, x in enumerate(shown, 1)], "checks": checks}
     try:
         entry = calls.ask("continuity", "continuity", parts[0]["teller"], material)
+    except CutOff:
+        raise
     except Exception as exc:
         calls.log.append({"name": "continuity", "kind": "continuity", "file": "continuity", "replies": [], "issues": [str(exc)], "first_issues": []})
         return {"status": "failed", "findings": [], "unknown": missing}
@@ -3395,15 +3409,22 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         older = [] if as_coda else [n for n in everything if n["episode"] not in episodes]
         return _tell_one(calls, Teller(who, name, mode, _world_of(story), story), nights, older, (shared, accounts, names, shown), settings, polish, as_coda, dice, journal_ending if not as_coda else None, installments, through)
 
+    def not_told(stop: Stopped) -> tuple[Path, None]:
+        again = (f"\n\nThe answers it had are saved here. To go on from them, tell it again with `--reuse` and this folder, and `--seed {dice.seed}`."
+                 if isinstance(stop, CutOff) else "")
+        vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.{again}\n")
+        return folder, None
+
     try:
         told = pages(rid, turn["untold"], False)
     except Stopped as stop:
-        vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
-        return folder, None
+        return not_told(stop)
     closing, coda_failure = None, None
     if coda:
         try:
             closing = pages(coda["resident"], [coda["episode"]], True)
+        except CutOff as stop:
+            return not_told(stop)
         except Stopped as stop:   # the story stands without its closing scene, and that night stays untold
             coda_failure = str(stop)
 
@@ -3423,8 +3444,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
-        vchron._atomic_write_text(folder / "failure.md", f"# No installment after night {through} ({rid})\n\n{stop}\n\nThe state is as it was.\n")
-        return folder, None
+        return not_told(stop)
 
     installment = {
         "episode": through, "pov_resident": rid, "pov_name": told["teller"].name, "episodes_covered": turn["untold"],

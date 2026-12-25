@@ -1,4 +1,5 @@
-﻿import json
+﻿import http.client
+import json
 import sys
 from pathlib import Path
 
@@ -253,7 +254,8 @@ def _cut_off_night(monkeypatch, root, error):
         pilot.run('test', '2026-01-01')
 
 
-@pytest.mark.parametrize('error', [KeyboardInterrupt(), pilot.currents.urllib.error.URLError('refused')])
+@pytest.mark.parametrize('error', [KeyboardInterrupt(), pilot.currents.urllib.error.URLError('refused'), TimeoutError('timed out'),
+                                   http.client.IncompleteRead(b'{')])
 def test_a_cut_off_night_is_continued_by_the_same_command(setup_pilot, monkeypatch, error):
     _, root = setup_pilot
     _cut_off_night(monkeypatch, root, error)

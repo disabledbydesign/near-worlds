@@ -8,6 +8,7 @@ results are supplied only after the combined proposal passes validation.
 from __future__ import annotations
 
 import copy
+import http.client
 import json
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -126,7 +127,7 @@ def containable(exc: BaseException) -> bool:
         return False
     cause = exc.__cause__ or exc.__context__
     while cause is not None:
-        if isinstance(cause, OSError):
+        if isinstance(cause, (OSError, http.client.HTTPException)):
             return False
         cause = cause.__cause__ or cause.__context__
     return True

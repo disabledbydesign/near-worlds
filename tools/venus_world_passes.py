@@ -990,6 +990,8 @@ class WorldPasses:
                 seconds += float(response.get("seconds") or 0)
                 valid, errors = validate_presence_reply(response.get("parsed"), set(self.phenomena))
             except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                if vc.was_cut_off(exc):
+                    raise
                 valid, errors = {}, [str(exc)]
             attempts.append(errors)
             if not errors:
