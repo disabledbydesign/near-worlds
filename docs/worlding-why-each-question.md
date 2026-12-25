@@ -96,7 +96,7 @@ The order is the Human's: relationships first, then the thing, so that each answ
 
 | Question | What it is for | Why it is here, and what was seen | How sure |
 |---|---|---|---|
-| `what_it_has_become` | One place, thing or happening again | The version everyone reads, and the one the Human judges: whether the pieces fit together "is essential". A closing summary once gave "a fragile sanctuary", and "gather the strongest parts" fixed it. That line was later taken out, with no record of the Human agreeing. | Seen |
+| `what_it_has_become` | One place, thing or happening again | The version everyone reads, and the one the Human judges: whether the pieces fit together "is essential". A closing summary once gave "a fragile sanctuary", and "gather the strongest parts" fixed it. That line was later taken out, and the Human has since agreed it was weaker (2026-12-25): what is here now works, so leave it. | Seen |
 
 ## Suggested, and why not
 
