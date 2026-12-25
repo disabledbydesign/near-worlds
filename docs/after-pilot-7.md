@@ -28,6 +28,17 @@ Seven lines it falls back on when a vision has nothing else to show. They are dr
 ### A freeze that follows a pause
 If the model freezes on a call that was paused earlier, the call waits for good. A freeze without a pause is handled. See `tools/venus_currents.py` and `tests/test_freeze_recovery.py`.
 
+### Cutting a repeated image in a creature's own words
+Joining text is cut; a creature's own words are only suggested for a cut, on the review page. The owner has two real examples still to decide.
+- **Known so far:** taking an image out of a creature's own sentence can leave the rest with no cause ("making my edges feel easy", with nothing making them).
+- **Where:** `_images` in `tools/venus_storyteller.py`.
+
+### An arm that corrects what the eyes said, and a Jellyfish image that comes back bent
+Two small extras. The Octopus is already asked now and then to let an arm's taste or touch disagree with its eyes, so read what that gives before building more. The bent image needs a second Jellyfish night to bend one from.
+
+### Turning points in a creature's own version of a place
+Let the Storyteller treat them as strong moments when it chooses. This waits for the world-building branch, which saves each one with its creature, night and round, enough to point at the moment it belongs to.
+
 ### World building: how a place, a thing or a happening becomes part of a creature's own world
 From the `worlding` branch, where the six steps are built. Read `docs/worlding-why-each-question.md` there before changing any of its questions, and `docs/why-each-question.md` before changing any other.
 

@@ -14,6 +14,9 @@ Only the passages sitting directly beside each open slot—mostly {name}'s own w
 ## What sits inside each open slot
 Named gaps, each marked "open — write this slot" (such as `lead_in` or `after_Q3`), sitting between the neighbouring passages shown around them. Each holds the few things that happened there and are not yet on the page; any background note on the hour and air is only there to orient you. Every open slot is a real gap to be filled in your JSON output.
 
+## What was stirring under the passages
+Above some passages and slots, what lay under {name}'s words just then: what had just reached {name}, what they felt, a small habit close by, how it was meant to be told. Let it shape how your lines move, how long they run and where they break, so that a join is made of the same feeling as the passages it joins. It is for your ears alone: the passages carry it already, so your lines never say it aloud.
+
 # What good connecting text does
 
 - **Inhabit {name}'s body and voice.** Recast each open slot's notes into how {name} physically meets the moment in the scene's named tense, reaching for vivid images, bodily movement, and whatever {name} truly senses with, as {name}'s own body notes describe it, alongside metaphors that carry something of {name}'s world.

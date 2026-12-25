@@ -72,7 +72,7 @@ The second and fourth read the most for the little they write.
 The first story, most likely told by somebody who lives in the house.
 - [ ] **TEST. Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said.
 - [ ] **The ending** lands for this creature, judged by its own way of ending.
-- [ ] **TEST. Repeated images:** which cuts were made and which were only suggested? Did a cut leave a sentence that no longer makes sense?
+- [ ] **TEST. Repeated images:** which cuts were made and which were only suggested? Did a cut leave a sentence that no longer makes sense? Only joining text is cut, so read the suggestions for a creature's own words too ("Images revisited", on the review page). Where a cut passage also told an outcome or a move, is that still told?
 - [ ] **Events told twice:** did a line go that the reader needed?
 - [ ] **A reader's footing:** are where, when and who clear from the page alone? Does a creature or a thing turn up somewhere without having moved?
 - [ ] **Each creature's own shape:** do scene-setting, paragraphs and structure differ from the trial story's? Are a creature's quirks left alone by the mends?
@@ -85,7 +85,7 @@ The first story, most likely told by somebody who lives in the house.
 The first time a second creature tells moments readers may already know.
 - [ ] **TEST. A detail readers recognise** shows in a moment both creatures shared. If this teller shared none with the first, tell the story again through one who did (`--resident`).
 - [ ] **The two stories agree** on what happened, and differ in what it was like.
-- [ ] **Images repeated from the first story,** as well as within this one.
+- [ ] **Images repeated from the first story,** as well as within this one. Looking back at earlier stories is the part of that step Gemma has never been tried on.
 - [ ] **Something readers have met before** is not introduced to them again.
 
 ## Nights 4 and 5

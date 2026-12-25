@@ -2,6 +2,8 @@ This paragraph from **{name}**'s story has run on for a good while. That can be 
 
 Read it straight through once more. For every passage after the first, say whether the same breath carries on or something really turns there. Change no words. If it holds together, let it stay whole.
 
+Above some passages you may find what was stirring under them. It shows where one feeling holds, and where it gives way to another.
+
 Return JSON with one entry in `joins` for every passage after the first, in order:
 
 - `passage`: the passage's number.

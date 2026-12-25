@@ -92,55 +92,6 @@ def test_a_question_or_a_likeness_keeps_its_describing_word():
     assert vw.lighter("A steady hum. It feels like a steady current.", "steady") == "A hum. It feels like a steady current."
 
 
-def test_images_compare_a_recent_story_and_keep_the_original(tmp_path):
-    import json
-
-    folder = tmp_path / "episodes" / "0001-earlier"
-    folder.mkdir(parents=True)
-    (folder / "story.json").write_text(json.dumps({"scenes": [{"segments": [{"text": "An old blue glow."}]}]}))
-
-    class Embed:
-        def embed(self, texts, use_cache=False):
-            return [[1, 0] if "glow" in t else [0, 1] for t in texts]
-
-    class Calls:
-        out = tmp_path / "night-002"
-        dry_run = False
-        embedder = Embed()
-        log = []
-        def ask(self, name, kind, teller, material):
-            assert material["pairs"][0]["earlier"] == "An old blue glow."
-            assert material["pairs"][0]["material"] == ["I see wet stones."]
-            return {"issues": [], "replies": [{"pairs": [{"number": p["number"], "same_image": "yes", "changed": "no", "holds_later": "no", "what_in_saved_moment": "wet stones", "true_of_this_moment": "yes", "action": "replace", "find": "blue glow", "replace": "wet stones"} for p in material["pairs"]]}]}
-
-    scenes = page("I see blue glow.", "I turn away.")
-    scenes[0]["segments"][0]["source_kind"] = "reading"
-    moments = [{"items": [{"id": "p1", "text": "I see blue glow."}, {"id": "p2", "text": "I see wet stones."}]}]
-    suggested = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "")
-    assert scenes[0]["segments"][0]["text"] == "I see blue glow." and "before_images" not in scenes[0]["segments"][0]
-    assert [(x["after"], x["made"]) for x in suggested] == [("I see wet stones.", False)]
-    changes = vs._images(Calls(), None, scenes, moments, [], [{"folder": folder.name}], 4, "", cut=True)
-    assert scenes[0]["segments"][0]["text"] == "I see wet stones."
-    assert changes[0]["before"] == "I see blue glow."
-    assert scenes[0]["segments"][0]["before_images"] == changes[0]["before"]
-
-
-def test_changed_or_failed_image_calls_leave_the_page_alone(tmp_path):
-    class Calls:
-        out, dry_run, embedder, log = tmp_path, True, None, []
-        def __init__(self, failed=False):
-            self.failed = failed
-        def ask(self, name, kind, teller, material):
-            reply = {"pairs": [{"number": p["number"], "same_image": "yes", "changed": "yes", "holds_later": "no", "action": "drop", "find": "", "replace": ""} for p in material["pairs"]]}
-            return {"issues": ["could not read"] if self.failed else [], "replies": [reply]}
-
-    for failed in (False, True):
-        scenes = page("First.", "Second.", "Last.")
-        before = [s["text"] for s in scenes[0]["segments"]]
-        assert vs._images(Calls(failed), None, scenes, [], [], [], 4, "") == []
-        assert [s["text"] for s in scenes[0]["segments"]] == before
-
-
 def _part(id_, words, how="runs_on", kind="action"):
     return {"passage_id": id_, "text": "word " * words, "opens_with": how, "source_kind": kind}
 

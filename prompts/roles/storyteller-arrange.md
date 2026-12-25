@@ -16,6 +16,9 @@ Passages marked as an attempt that went another way; leave these IDs out of `pla
 ## "Narrator line"
 Visible companion gestures, sensory arrivals, and outcomes: place lines marked "can be placed or folded in" into `placed_ids` when a companion's beat belongs directly on the page and no placed passage already covers it, or into `fold_in_ids` when it belongs inside the connecting text; put lines marked "fold in only" in `fold_in_ids` only when the connecting text needs them.
 
+## What was stirring under a moment
+Below certain moments, what {name}'s own words there do not tell you: a small habit close by, something {name} took their own way and never found out about, or how the moment was meant to be told. Place the passages that let a reader feel it. These lines have no ID, and none of them goes onto the page.
+
 # How to arrange
 
 - **Walk through the kept moments passage by passage.** Most rounds hold scaffolding around one real beat; letting the extras go turns a night's record into a scene.

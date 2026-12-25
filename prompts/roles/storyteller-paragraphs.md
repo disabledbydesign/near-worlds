@@ -8,6 +8,9 @@ How **{name}**'s story naturally paces its paragraphs—whether it runs long, br
 ## Numbered passages
 The scene's passages in page order (`### Passage 1`, `### Passage 2`, and so on), each passage shown whole. `Passage 1` opens the scene, so you decide only on every passage **after the first** (`Passage 2` onward).
 
+## What was stirring under the passages
+Above some passages, what lay under them: what had just reached {name}, what they felt, how it was meant to be told. Use it to hear where one feeling holds across several passages, and where it gives way to another.
+
 # How to decide
 
 Read the scene straight through in order, listening to **{name}**'s lean on paragraphs above. For each passage after the first, decide whether it belongs inside the paragraph already underway or starts a fresh paragraph, choosing exactly one of these keys for `opens_with`:
