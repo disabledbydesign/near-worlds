@@ -41,12 +41,14 @@ A step with nothing to ask is skipped. Every call goes through the caller it is 
 
 Both are in `tools/venus_steps.py`.
 
-- **`HOMES`** sends each box to a step: a shared box by its name, a creature's own by its `place`, `kind` and `on_page` on the sheet, and anything with fixed choices to 3b. A box that meets no row, or two, stops the turn and the test run.
+- **`HOMES`** sends each box to a step: a shared box by its name, a creature's own by its `place`, `kind` and `on_page` on the sheet, and anything with fixed choices to 3b. A box that meets no row, or two, stops the test run, and a sheet with such a question stops an evening before it begins.
 - **`BLOCKS`** says which steps see each block of the standing prompt. A block it does not know stops the turn too.
 
 **To split a step in two:** add a row to `STEPS` where it should be asked, and change the step on the rows of `HOMES` that move. The rest follows, tests included. For example, to ask for the feeling apart from the small habit, add `("4b", PROSE)` after step 4 and send the row with `sheets.FELT[:2]` to `"4b"`.
 
 **To add a box:** nothing, if it is a creature's own with a `place` and `kind` already in use. A new shared box needs a row.
+
+**To use the novelist or one step alone:** `turn = begin(...)`, `ask = turn.asking(caller, label)`, then `turn.direct(ask)` or `turn.write_step(ask, "4")`.
 
 ## The wording
 

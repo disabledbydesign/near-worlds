@@ -306,37 +306,45 @@ class Turn:
             self.say("form", place=self.where.parts["where"]), *(self.say("form_box", box=k, text=v) for k, v in shown.items()), self.say("form_ask"), _boxes(asked)))
 
     # ---- asking ----
-    def write(self, caller: Callable, label: str) -> dict[str, Any]:
-        """The whole turn: the same reply the one form would have brought, in the same shape."""
+    def asking(self, caller: Callable, label: str) -> Callable:
+        """How a step is asked, by its number, and kept. The novelist and each step of prose can also be used alone: direct(ask), write_step(ask, step)."""
         def ask(step: str, messages: list[dict], schema: dict | None = None, again: str = "") -> Any:
             name = f"{label}.step{step}{again}"
             got = caller(name, messages, schema)
             self.calls.append({"label": name, "seconds": got.get("seconds") or 0, "messages": messages, "reply": got["parsed"]})
             return got["parsed"]
+        return ask
 
-        self.notes = self.let_through(self._novelist_says(ask))
+    def write(self, caller: Callable, label: str) -> dict[str, Any]:
+        """The whole turn: the same reply the one form would have brought, in the same shape."""
+        ask = self.asking(caller, label)
+        self.direct(ask)
         for step, kind in STEPS:
             if not (asked := [q for q in self.asked if q.step == step]):
                 continue
             if kind == PROSE:
-                self._write_step(ask, step, asked)
+                self.write_step(ask, step)
             elif kind == CHOICE:
                 self._small_form(ask, step, asked, self.choice(asked), kind)
             elif any(q.box == ACT and q.answer for q in self.asked):   # with no act there is nothing to go by, and the Narrator takes the turn up
                 self._small_form(ask, step, asked, self.form(asked), kind)
         return {"parsed": self.reply(), "raw": {}, "seconds": round(sum(c["seconds"] for c in self.calls), 1)}
 
-    def _novelist_says(self, ask: Callable) -> list[str]:
+    def direct(self, ask: Callable) -> list[str]:
+        """The novelist's notes, for every step after this one."""
         shape = {"type": "object", "properties": {"what_changes": {"type": "array", "minItems": 6, "maxItems": 8, "items": {"type": "string"}}}, "required": ["what_changes"]}
         for again in ("", ".again"):
             got = ask(NOVELIST, self.novelist(), shape, again)
             notes = got.get("what_changes") if isinstance(got, dict) else None
             if isinstance(notes, list) and (notes := [x.strip() for x in notes if isinstance(x, str) and x.strip()]):
-                return notes
+                self.notes = self.let_through(notes)
+                break
             self.trouble["written without the novelist" if again else "novelist asked again"] += 1
-        return []   # its own voice is still in front of it
+        return self.notes   # with none, its own voice is still in front of it
 
-    def _write_step(self, ask: Callable, step: str, asked: list[Question]) -> None:
+    def write_step(self, ask: Callable, step: str) -> None:
+        """One step of prose, asked and read until each of its questions has an answer or is left empty."""
+        asked = [q for q in self.asked if q.step == step]
         def alone(q: Question, n: int, again: str = "") -> str:
             return (answers_in(ask(step, self.writing([q]), again=f".q{n}{again}"), 1) or [""])[0]
 

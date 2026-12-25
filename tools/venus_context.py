@@ -2766,7 +2766,7 @@ def assemble_context(
     cast = extract_cast_entries(seed_text)
     all_places = seed_places_list(seed_text)
 
-    block_text = load_block_text(pdir, steps)
+    block_text = load_block_text(pdir, steps=True) if steps else load_block_text(pdir)
     home_places: list[str] = []
     fills: dict[str, str] = {
         "{resident_happening_views_clause}": ((pdir / "shared/narrator-resolve-views-multinatural.md").read_text(encoding="utf-8").strip() + "\n" if perspective_mode == "multinatural" else ""),

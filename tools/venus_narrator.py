@@ -817,7 +817,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
     def call(label: str, messages: list[dict], schema: dict | None) -> dict:
         if schema is None:   # prose, for a turn written in steps, which has its own way on from a reply that broke off
             vc.about_to_ask(label)
-            resp = vc.call_ollama(model, messages, num_ctx, temperature, think, prose=True)
+            resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=vc.PROSE)
             text = None if resp.get("done_reason") == "length" else resp.get("message", {}).get("content", "").strip()
             return {"parsed": text, "raw": resp, "seconds": round((resp.get("total_duration") or 0) / 1e9, 1)}
         sec, tolerant = 0.0, keep_invalid or _takes_unreadable(label)

@@ -519,3 +519,24 @@ def test_a_step_of_prose_is_asked_for_without_a_form_and_kept_by_its_name(tmp_pa
     # A small form that cannot be read is asked for once here, because the steps count and ask again themselves.
     sent.clear(), reply.update(message={"content": "{not json"}, done_reason="stop")
     assert ask("cat.round1.step6", [{"role": "user", "content": "SAID"}], {"type": "object", "properties": {}})["parsed"] is None and len(sent) == 1
+
+
+def test_a_stand_in_for_the_call_never_needs_to_know_of_the_steps(monkeypatch):
+    """Scripts and tests put their own function in place of the call, in the shape it has always had. An ordinary call reaches it
+    as ever, and so does a step of prose."""
+    came = []
+    def stand_in(model, messages, num_ctx, temperature, think, host=None, schema=None):
+        came.append(schema)
+        return {"message": {"content": "Words." if schema == currents.PROSE else "{}"}, "done_reason": "stop"}
+    monkeypatch.setattr(currents, "call_ollama", stand_in)
+    ask, shape = vnarr._default_ollama_caller("m", 1000, 0.8, False), {"type": "object", "properties": {}}
+    assert ask("cat.round1", [], shape)["parsed"] == {} and ask("cat.round1.step2", [], None)["parsed"] == "Words."
+    assert came == [shape, currents.PROSE]
+
+
+def test_the_novelist_and_one_step_can_be_used_alone():
+    gemma, turn = Gemma(), turn_of("cat", moment_of("cat", STAYING))
+    ask = turn.asking(gemma, "cat.later")
+    assert turn.direct(ask) == turn.notes == [f"note {n}" for n in range(6)]
+    turn.write_step(ask, "4")
+    assert gemma.steps() == ["1", "4"] and all(q.answer for q in turn.asked if q.step == "4") and not any(q.answer for q in turn.asked if q.step != "4")

@@ -328,13 +328,16 @@ def keep(label: str, make):
     return make() if _RUN is None else _RUN.call({"keep": label}, make)
 
 
+PROSE = "prose"   # in place of a schema: whatever it writes, in no form at all
+
+
 def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, think: bool,
-                host: str = "http://127.0.0.1:11434", schema: dict | None = None, prose: bool = False) -> dict:
-    """One reply: JSON, in the shape of `schema` if there is one, or with `prose` whatever it writes."""
+                host: str = "http://127.0.0.1:11434", schema: dict | str | None = None) -> dict:
+    """One reply: JSON, in the shape of `schema` if there is one. With PROSE for a schema, whatever it writes."""
     body = {"model": model, "messages": messages, "format": schema or "json", "stream": False, "think": think,
             "truncate": False, "shift": False,
             "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS}}
-    if prose:
+    if schema == PROSE:
         del body["format"]
     request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
@@ -371,7 +374,7 @@ def about_to_ask(label: str) -> None:
     _LABEL = label
 
 
-def _keep_call(messages: list, schema: dict | None, temperature: float, reply: dict, seconds: float) -> None:
+def _keep_call(messages: list, schema: dict | str | None, temperature: float, reply: dict, seconds: float) -> None:
     global _LABEL
     label, _LABEL = _LABEL, ""
     if _CALLS is None:
@@ -379,7 +382,7 @@ def _keep_call(messages: list, schema: dict | None, temperature: float, reply: d
     _CALLS.mkdir(parents=True, exist_ok=True)
     number = len(list(_CALLS.glob("*.json"))) + 1
     (_CALLS / f"{number:03d}.json").write_text(json.dumps(
-        {"label": label or "+".join(list((schema or {}).get("properties") or {})[:3]) or "unnamed", "seconds": seconds, "temperature": temperature,
+        {"label": label or (schema if schema == PROSE else "+".join(list((schema or {}).get("properties") or {})[:3])) or "unnamed", "seconds": seconds, "temperature": temperature,
          "messages": messages, "schema": schema, "reply": reply}, ensure_ascii=False), encoding="utf-8")
 
 
