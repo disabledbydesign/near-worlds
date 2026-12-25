@@ -482,6 +482,7 @@ several = "**Answer these in turn.** Begin each answer with its number, on a new
 one = "**Answer this.** Write nothing but the answer."
 of_a_catch = "\"{caught}\" {ask}"
 of_a_part = "{Part}: {ask}"
+of_parts_together = "{Part}, at one thing together as if they were one: {ask}"   # so that the question can go on to say "this arm" of two or three
 meaning = "**What you mean by it:** {meaning}"
 # ---- The novelist, who only says how the moment might be written. The part about sentences is left out for a sheet that has no such lines. ----
 just_before_heading = "# What has happened just before"

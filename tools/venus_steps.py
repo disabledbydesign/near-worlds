@@ -265,6 +265,7 @@ class Turn:
     say: Callable
     off_page: frozenset[str] = frozenset()
     says_whose: frozenset[str] = frozenset()
+    together: frozenset[str] = frozenset()   # the names that stand for several parts at one thing
     let_through: Callable = lambda value: value
     asked: list[Question] = field(default_factory=list)
     formed: dict[str, Any] = field(default_factory=dict)   # what was chosen, and what the last form came to, by box
@@ -311,7 +312,7 @@ class Turn:
     def _word(self, q: Question) -> str:
         """The question as this moment asks it: with the way out when it may be left empty, and with what has been chosen."""
         text = vvoice.only_where(q.ask, **{vvoice.NOTHING: q.may_be_empty}, **{c: c in self.formed.values() for c in vvoice.CHOSEN})
-        return self.say("of_a_part", Part=_capital(q.part), ask=text) if q.part else _capital(text)
+        return self.say("of_parts_together" if q.part in self.together else "of_a_part", Part=_capital(q.part), ask=text) if q.part else _capital(text)
 
     def writing(self, asked: list[Question]) -> list[dict]:
         ask = [self.say("several"), "\n".join(f"{n}. {self._word(q)}" for n, q in enumerate(asked, 1))] if len(asked) > 1 else [self.say("one"), self._word(asked[0])]
@@ -435,7 +436,8 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
     return Turn(
         standing=standing, given=vctx.assemble_context(**turn, steps=True).blocks, messages=state["messages"], situations=state["situations"], schema=schema,
         own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"]) if q["key"] == vvoice.HABIT else vvoice.in_this_way(q["ask"], steps=True)} for q in own],
-        feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say)
+        feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say,
+        together=frozenset(p for p in (turn["card"].get("body") or {}).get("awake") or [] if len(vvoice.members(turn["card"], p)) > 1))
 
 
 def _map(block: Any, say: Callable) -> str:

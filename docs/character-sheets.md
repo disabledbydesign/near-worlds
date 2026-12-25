@@ -26,12 +26,12 @@ writes_in_steps = true           # rounds and meetings in small steps of prose, 
 key = "what_holds_my_watch"
 kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it. A thread, written in steps, is told without its part's name in front, so ask for whole sentences
 place = "before_action"          # before_notices | before_action | after_action
-ask = "..."                      # to let it come to nothing: "...[[form:, or nothing at all]].[[nothing: If nothing does, write only: nothing.]]" (docs/writing-loop.md, The wording)
+ask = "..."                      # may hold a few words for the form only, or for the steps only (docs/writing-loop.md, The wording)
 instead_of = "notices"           # optional: a shared box, or a list of them, that this one stands in for
 per = "part"                     # optional: asked once for each part that is awake
 when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
 on_page = false                  # optional: kept for the record, and never placed in a story
-may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`
+may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`, and, for a creature that writes in steps, in words a step can use: "...[[form:; or `null`, when nothing reaches you]].[[nothing: If nothing reaches you, write only: nothing.]]"
 
 [misreading]
 root = "..."                     # why it gets others wrong. For people; never sent to a model

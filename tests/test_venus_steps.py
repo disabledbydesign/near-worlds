@@ -295,7 +295,7 @@ def test_the_places_are_named_in_one_line_and_only_those_with_something_written_
 
 @pytest.mark.parametrize("who, moment", every_moment(CHARACTERS))
 def test_a_question_that_may_be_left_empty_says_so_in_the_one_word_that_is_taken_for_it(who, moment):
-    """And no other question of a step offers an empty answer it could not then read. The marks of a sheet never show."""
+    """And no other question offers that word. The marks of a sheet never show."""
     c = CHARACTERS[who]
     own = vvoice.boxes(c, moment["turn"], moment["card"])
     assert "[[" not in "".join(vvoice.ask_lines(lambda key, **v: "", own, place, moment["card"]) for place in (*sheets.PLACES, vvoice.FIRST))
@@ -305,22 +305,73 @@ def test_a_question_that_may_be_left_empty_says_so_in_the_one_word_that_is_taken
     for q in turn.asked:
         if q.step not in SMALL:
             words = turn._word(q)
-            assert ("write only: nothing." in words) == q.may_be_empty and "nothing at all" not in words and "null" not in words, q.box
+            assert ("write only: nothing." in words) == q.may_be_empty, q.box
 
 
-def test_a_part_may_have_nothing_to_tell_when_its_question_says_so():
-    moment = copy.deepcopy(moment_of("octopus", STAYING))
+@pytest.mark.parametrize("who, moment", every_moment())
+def test_no_finished_question_of_a_step_offers_an_empty_answer_as_the_form_does(who, moment):
+    """Read as it will be asked, so that new words on any sheet are caught, whoever writes them."""
+    gemma = Gemma()
+    turn_of(who, moment).write(gemma, "x")
+    for label, messages, schema, _ in gemma.asked:
+        if schema is None:
+            words = messages[-1]["content"].rpartition(line("writing_steps.several") if line("writing_steps.several") in messages[-1]["content"] else line("writing_steps.one"))[2]
+            assert words.strip() and not re.search(r"`null`|\bnull\b|nothing at all", words), (label, words)
+
+
+def with_arms(*groups):
+    """The Octopus in a later round, with these arms awake, each near a thing of its own."""
+    moment, names = copy.deepcopy(moment_of("octopus", STAYING)), {" and ".join(g): list(g) for g in groups}
+    moment["card"]["body"].update(awake=list(names), teams=names, near={name: f"a wet pebble {n}" for n, name in enumerate(names)})
+    moment["card"]["body"].pop("forgotten", None)
+    moment["schema"] = vvoice.with_boxes(vn.round_schema(2, []), vvoice.boxes(CHARACTERS["octopus"], "round", moment["card"]), moment["card"])
+    return moment, list(names)
+
+
+def silent(some, turn):
+    """A stand-in whose parts `some` answer that nothing of it reaches them."""
+    numbers = [n for n, q in enumerate((q for q in turn.asked if q.step == "3"), 1) if q.part in some]
+    return Gemma(lambda label, reply: re.sub(rf"^({'|'.join(map(str, numbers))})\. .*", r"\1. Nothing.", reply, flags=re.M) if label.endswith("step3") else reply)
+
+
+def test_two_of_four_arms_with_nothing_to_tell_leave_no_trace_on_the_page_and_go_on_near_their_things():
+    arms = CHARACTERS["octopus"]["self"]["parts"]
+    moment, names = with_arms(*([a] for a in arms[:4]))
     turn = turn_of("octopus", moment)
-    whose = next(q for q in turn.own if q.get("per") == "part")
-    own = [{**q, "ask": q["ask"] + "[[nothing: If it holds still, write only: nothing.]]"} if q is whose else q for q in turn.own]
-    turn.asked = steps.questions(turn.schema, own, next(b.parts["asks"] for b in turn.given if "asks" in b.parts), turn.where.parts.get("catches") or [], turn.say)
-    asked = [n for n, q in enumerate((q for q in turn.asked if q.step == "3"), 1) if q.part]
-    assert asked
-    gemma = Gemma(lambda label, reply: re.sub(rf"^({'|'.join(map(str, asked))})\. .*", r"\1. Nothing.", reply, flags=re.M) if label.endswith("step3") else reply)
+    gemma = silent(names[1:3], turn)
     got = turn.write(gemma, "x")["parsed"]
-    assert "write only: nothing." in gemma.prompts()["3"][1]["content"] and not turn.trouble
-    assert [x[whose["key"]] for x in got[steps.AWAKE]] == [""] * len(got[steps.AWAKE]) and not vgrowth.validate_schema(got, moment["schema"])
-    assert not any(b.get("part") for b in vvoice.settle(got, own, moment["card"]).get("own_boxes") or [])
+    assert [x["what_this_arm_is_at"] is None for x in got[steps.AWAKE]] == [False, True, True, False]
+    assert not vgrowth.validate_schema(got, moment["schema"]) and not turn.trouble
+    # Nothing of them in the steps after, in the night, or among what is kept for the page.
+    assert not any("Nothing." in m[1]["content"] for step, m in gemma.prompts().items() if step not in "123")
+    told = steps.night([HEARD[1], {"role": "assistant", "content": json.dumps(got)}], [steps.Given("IT WAS DIM.")], turn.say, turn.off_page, turn.says_whose)
+    assert "Nothing" not in told and "None" not in told and not any(arm in told.lower() for arm in names)
+    kept = vvoice.settle(got, turn.own, moment["card"])["own_boxes"]
+    assert [b["part"] for b in kept if b.get("part")] == [names[0], names[3]]
+    # Lost track of, each goes on with what it was said to be at, or near the thing it was near.
+    card = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", **v)
+    at = vvoice.what_parts_are_at(card, CHARACTERS["octopus"], moment["card"], kept)
+    assert list(at) == names and at[names[0]].startswith("Said at 3") and at[names[1]] == card("part_only_near", thing="a wet pebble 1")
+    later, _ = with_arms([arms[5]])
+    later["card"]["body"]["forgotten"] = {"part": names[1], "was": at[names[1]]}
+    gemma = Gemma()
+    turn_of("octopus", later).write(gemma, "x")
+    assert "has gone on without you all this while. It has been feeling its way about near a wet pebble 1." in gemma.prompts()["2"][1]["content"]
+
+
+def test_arms_at_one_thing_together_are_asked_as_one():
+    arms = CHARACTERS["octopus"]["self"]["parts"]
+    moment, names = with_arms(arms[:1], arms[1:3], arms[3:6])
+    gemma, turn = Gemma(), turn_of("octopus", moment)
+    turn.write(gemma, "x")
+    asked = [turn._word(q) for q in turn.asked if q.part]
+    assert ["as if they were one: while" in words for words in asked] == [False, True, True] and all(words in gemma.prompts()["3"][1]["content"] for words in asked)
+
+
+def test_arriving_never_asks_after_each_arm_as_well():
+    turn = turn_of("octopus", moment_of("octopus", "round-arriving"))
+    assert turn.schema["properties"].get("what_my_arms_meet") and steps.AWAKE not in turn.schema["properties"] and not any(q.part for q in turn.asked)
+    assert turn.card.get("busy")
 
 
 # ---- when a step can't be read ----
@@ -399,6 +450,7 @@ def test_the_night_is_told_from_the_conversation_and_leaves_out_what_was_for_cod
                     "**What you did and thought:** Damp, and a little sweet. Left arm: Turning a cap. Only rain.")
     whole = steps.night([*HEARD, small, held], [None, turn("THE SITUATION"), None, turn("WHAT IT MET", steps.SMALL)], say, says_whose=frozenset({"what_it_is_at"}))
     assert "a little sweet. Turning a cap. Only rain." in whole and "Left arm" not in whole
+    assert steps.says_whose(CHARACTERS["octopus"]) and not steps.says_whose(CHARACTERS["jellyfish"]), "the Jellyfish's edges keep their names"
 
 
 def test_the_last_turns_begin_where_a_turn_does_and_an_instant_belongs_to_the_turn_it_leads_into():
@@ -535,6 +587,21 @@ def test_the_night_never_asks_again_what_a_small_call_asked(tmp_path, monkeypatc
     assert seen == set(told_without)
 
 
+def test_an_arm_left_empty_goes_on_near_its_thing_until_it_is_asked_itself(tmp_path, monkeypatch):
+    nothing = lambda label, reply: re.sub(r"^(\d+)\. .*", r"\1. Nothing.", reply, flags=re.M) if label.startswith("octopus") and label.endswith("step3") else reply
+    pick = vnarr.vdice.Dice._pick
+    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, who, odds, *a, **k: sheets.LOST_TRACK if kind == "what comes back" and sheets.LOST_TRACK in odds else pick(self, kind, who, odds, *a, **k))
+    went_on = []
+    for seed in range(7, 13):
+        _, result, _ = an_evening(tmp_path / str(seed), monkeypatch, spoil=nothing, seed=seed)
+        turns = result["residents"]["octopus"]["resident_episode_transcript"]
+        assert "Nothing." not in json.dumps([t.get("response") for t in turns])
+        went_on += [back["was_before"] for t in turns if (back := ((t.get("card") or {}).get("body") or {}).get("forgotten"))]
+        if went_on:
+            break
+    assert went_on and all(x.startswith("It has been feeling its way about near ") for x in went_on)
+
+
 def test_with_the_switch_off_the_sheets_change_nothing(tmp_path, monkeypatch):
     shipped = tomllib.loads((Path(config.__file__).resolve().parents[1] / "config.toml").read_text(encoding="utf-8"))
     assert shipped["writing_loop"] == {"on": False}
@@ -576,17 +643,14 @@ def test_a_thing_clean_forgotten_is_in_no_later_prompt_of_the_loop():
 
 
 def test_two_parts_at_two_things_each_keep_their_own_answer():
-    moment = copy.deepcopy(moment_of("octopus", "round-staying"))
-    arms = CHARACTERS["octopus"]["self"]["parts"][:2]
-    moment["card"]["body"].update(awake=arms, teams={}, near={arm: f"a wet pebble {n}" for n, arm in enumerate(arms)})
-    moment["schema"] = vvoice.with_boxes(vn.round_schema(2, []), vvoice.boxes(CHARACTERS["octopus"], "round", moment["card"]), moment["card"])
+    moment, arms = with_arms(*([a] for a in CHARACTERS["octopus"]["self"]["parts"][:2]))
     gemma, turn = Gemma(), turn_of("octopus", moment)
     got = turn.write(gemma, "x")["parsed"][steps.AWAKE]
     said = [q.answer for q in turn.asked if q.part]
     assert [x["part"] for x in got] == arms and len(set(said)) == 2 and [x["what_this_arm_is_at"] for x in got] == said
-    prompts = gemma.prompts()
-    assert all(f"{arm[0].upper()}{arm[1:]}: " in prompts["3"][1]["content"] and f"\n\n{words}\n" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
-    assert not any(f"{arm[0].upper()}{arm[1:]}: Said" in prompts["4"][1]["content"] for arm in arms), "a whole sentence says itself whose it is"
+    prompts, capital = gemma.prompts(), lambda arm: arm[0].upper() + arm[1:]
+    assert all(f"{capital(arm)}: " in prompts["3"][1]["content"] and f"\n\n{words}\n" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
+    assert not any(f"{capital(arm)}: Said" in prompts["4"][1]["content"] for arm in arms), "a whole sentence says itself whose it is"
 
 
 def test_a_step_is_split_by_changing_the_table_alone(monkeypatch):

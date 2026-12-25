@@ -41,7 +41,7 @@ A step with nothing to ask is skipped. Every call goes through the caller it is 
 
 **The map comes only where a turn can end somewhere else:** in step 5 of a round, between the moment and what has been written so far, and in step 6. The places are named in one line, as the opening names them, and only those with something written under them are drawn out below it. When all of them have something, the line is left out. A meeting has no map.
 
-**A part's name stands before its answer** in what is written so far and in the night, unless the question's `kind` is in `SAYS_WHOSE`: a `thread` is told in whole sentences that say themselves whose they are.
+**A part's name stands before its answer** in what is written so far and in the night, unless the question's `kind` is in `SAYS_WHOSE`: a `thread` is told in whole sentences that say themselves whose they are. Two or three parts at one thing are asked as if they were one.
 
 ## Where things go: two tables
 
@@ -64,7 +64,7 @@ Each question comes from the same line the form uses (`prompts/roles/resident-ro
 |---|---|
 | `[[form:…]]` | in the one form |
 | `[[steps:…]]` | in the steps |
-| `[[nothing:…]]` | in a step, when this box may be left empty. On a box that has no `null` in the form, the mark itself says that it may |
+| `[[nothing:…]]` | in a step, when this box may be left empty. `may_be_empty = true` on the sheet says that it may. A question with this mark and no such setting may be empty in the steps alone |
 | `[[follow:…]]`, `[[stay:…]]`, `[[continue:…]]`, `[[linger:…]]`, `[[turn_aside:…]]` | in a step, once that has been chosen |
 | `[[journey:…]]`, `[[elsewhere:…]]` | in either, only on a turn that has one |
 
