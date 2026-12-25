@@ -40,7 +40,7 @@ paragraphs = "Leave room."
 
     material, pages = run()
     prompt = vs._show_scene("weave_user_intro")(vs._labels("The Cat"), material)
-    assert "**Evening:** 1 " in prompt and "first scene" in prompt
+    assert "**The hour:** " in prompt and "first scene" in prompt
     assert "the long planks" in prompt and "The Inkblob" in prompt
     assert "a greeting" in prompt and "glimpse the real gesture" in prompt
     assert all(text in prompt for text in ("Join slowly.", "Leave room.", "A quick voice.", "Pause on a ledge.", "moss"))

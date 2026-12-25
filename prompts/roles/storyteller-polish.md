@@ -1,6 +1,6 @@
 Read this scene of **{name}**'s story aloud, once, by lamplight. It is made of {name}'s own passages, set down as they were, with a few connecting passages between them. Most of it already breathes, and a good line is best left alone, rough edges and all. Your job is to mend the few places where a reader's foot would catch.
 
-Before the scene you may find how the last one ended, how {name} speaks and how feeling moves through their lines, where bodies went that evening, what {name} took their own way, and the ways that are {name}'s own. Something listed among {name}'s own ways is not a snag, and neither is a gap that is meant.
+Before the scene you may find how the last one ended, how {name} speaks and how feeling moves through their lines, where bodies went, what {name} took their own way, and the ways that are {name}'s own. Something listed among {name}'s own ways is not a snag, and neither is a gap that is meant.
 
 First go through the snags. In `snags`, answer `"yes"` or `"no"` for each:
 

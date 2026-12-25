@@ -39,3 +39,15 @@ def isolate_continuity_diagnostics(tmp_path, monkeypatch):
     def isolated(story_dir, episode, kind, diagnostics_root=None):
         return original(story_dir, episode, kind, diagnostics_root or tmp_path / "diagnostics")
     monkeypatch.setattr(checks, "diagnostic_path", isolated)
+
+
+@pytest.fixture(autouse=True)
+def nobody_asks_about_doorways(request, monkeypatch):
+    """The small calls after Resolve (tools/venus_doorway.py) are stubbed out, except in its own tests: the stand-in
+    Narrators in the others were written for the calls they are about."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import venus_doorway
+    if Path(str(request.node.fspath)).name != "test_venus_doorway.py":
+        monkeypatch.setattr(venus_doorway, "told_once", lambda *args, **kwargs: None)
