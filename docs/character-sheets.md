@@ -79,11 +79,13 @@ being_understood = ["..."]       # phrases from its own [stats.rapport] that alw
 noticing_its_own_parts = ["..."]   # phrases from its own [stats.perception] that always bear on noticing what one of its parts is at
 every_gesture = false            # true: every signal it makes in a meeting is rolled for, not only the first of one side
 
-[mysteries]                      # for one that knows what the others do not. All four, or leave the table out
+[mysteries]                      # for one that knows what the others do not. All five, or leave the table out
 ask = "... {choices} ..."        # asked with every answer it gives in a meeting: what it means by its gesture
 plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
-share = "..."                    # the answer that shares one. It is then rolled for on two dice, keeping the lower
-tell = "..."                     # asked only once it has chosen that: what the mystery is, returned as `what_i_know`
+share = "`true` if ..."          # a yes or no asked by itself, until it has shared one in that meeting. A yes is rolled for on two dice, keeping the lower
+knows = ["...", "..."]           # the mysteries it has always known. The first is always offered, with one of the others
+tell = "... {known} ..."         # asked only after a yes: which of those went out, returned as `what_i_know`. `{known}` also holds a question
+                                 # the Chronicler left open at a place that touches the water, when there is one (tools/venus_mysteries.py)
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story

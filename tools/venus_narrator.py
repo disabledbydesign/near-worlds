@@ -42,6 +42,7 @@ import venus_currents as vc  # noqa: E402
 import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
+import venus_mysteries as vmys
 import venus_misreading as vmis
 import venus_moments as vmom  # noqa: E402
 import venus_own_parts as vown
@@ -790,7 +791,7 @@ def _takes_unreadable(label: str) -> bool:
     """Calls whose caller has its own way on from a reply that cannot be read: a resident's Opening, round or
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
-    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "continuity_check."))
+    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "narrator.from_below.", "continuity_check."))
             or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange.", "lost_part."))))
 
 
@@ -1333,6 +1334,7 @@ def run_episode(
     parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
     parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
+    from_below: dict[str, str | None] = {}            # an open question from above, as the deep water had it
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
@@ -1423,7 +1425,7 @@ def run_episode(
             return out
         if senses := [w for w in ways if w != vown.LOOK]:
             shown = {"catches": [own_part_catch(res_id, arm)], "views": {}}
-            closer = say("closer", name=name, felt=arm["felt"], boxes=" and ".join(f"`{x}`" for x in senses))
+            closer = say("closer", name=name, part=arm["part"], felt=arm["felt"], feels=arm.get("feels") or arm["felt"], did=arm.get("did") or "", boxes=" and ".join(f"`{x}`" for x in senses))
             got = caller(f"narrator.first_contact.r{round_num}.closer", [
                 {"role": "system", "content": vctx.assemble_context("narrator.first_contact_system", **ctx_paths).verbatim.strip()},
                 {"role": "user", "content": vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data=shown).verbatim.strip() + "\n\n" + closer}],
@@ -1518,10 +1520,24 @@ def run_episode(
         out = vmis.choose_thing(dice, res_id, characters[res_id], earlier, busy)
         return out and {**out, "happening_id": faint["happening_id"], "what_was_there": faint["text"]}
 
+    def as_it_reached(res_id: str, question: dict[str, str], stage: str) -> str | None:
+        """An open question as this creature could have met it. For one that knows only the deep, the Narrator says what came
+        down through the water; when that cannot be read, the question is left out, so that nothing from above slips in."""
+        if not vcast.knows_only_the_deep(res_id):
+            return question["question"]
+        if question["question"] not in from_below:
+            got = caller(f"narrator.from_below.{stage}", [{"role": "user", "content": vctx.block_text_line("from_below.ask", ctx_paths.get("prompts_dir"), **question)}],
+                         vown.texts("from_below"))["parsed"]
+            from_below[question["question"]] = got["from_below"].strip() if _usable_text(got, "from_below") else None
+        told = from_below[question["question"]]
+        return told and vreach.withhold_topside(told, topside_cues)
+
     def what_it_knows(res_id: str, stage: str) -> str | None:
         """The mystery a creature has just chosen to share, in its own words. Both stay in its conversation."""
-        messages = resident_state[res_id]["messages"]
-        messages.append({"role": "user", "content": characters[res_id]["mysteries"]["tell"]})
+        messages, has = resident_state[res_id]["messages"], characters[res_id]["mysteries"]
+        first, more, question = vmys.to_choose_from(dice, res_id, has["knows"], vmys.left_open_in_the_water(vchron.load_ledger(story_dir), places_toml), cards_used.setdefault(res_id, {}))
+        known = [x for x in (first, more, question and as_it_reached(res_id, question, stage)) if x]
+        messages.append({"role": "user", "content": has["tell"].format(known="\n".join(f"- {x}" for x in known))})
         got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
         if not _usable_text(got, "what_i_know"):
             messages.pop()
@@ -2533,6 +2549,7 @@ def run_episode(
             # One whose sheet says `every_gesture` is rolled for each time it signals, besides.
             rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
             sharing: dict[str, str] = {}   # who has just made a gesture meant to share a mystery, and what it was
+            has_shared: set[str] = set()   # who has shared one in this meeting: it is not asked again
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
                     break
@@ -2665,7 +2682,7 @@ def run_episode(
                 card = new_card(listener, round_num, meeting=True)
                 how_sure(listener, card, mechanic)
                 if characters[listener].get("mysteries"):
-                    vvoice.meaning_box(card, characters[listener])
+                    vvoice.meaning_box(card, characters[listener], may_share=listener not in has_shared)
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
@@ -2694,6 +2711,7 @@ def run_episode(
                 if means_to_share and beat_idx < max_exchange_beats and not l_reply.get("pulling_away"):
                     if told := what_it_knows(listener, f"exchange.{ex_id}.b{beat_idx}.mystery"):
                         sharing[listener] = told
+                        has_shared.add(listener)
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],

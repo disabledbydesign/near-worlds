@@ -1,0 +1,41 @@
+"""What a creature that knows this world's mysteries can choose from when it means to share one (June, 2026-12-25).
+
+Its sheet keeps the ones it has always known (`[mysteries] knows`). Besides those there are the questions the Chronicler has
+left open at a place that touches the water. A question left open on dry land stays unknown to it. No model is called from
+here, and no creature is named: tools/venus_narrator.py asks the Narrator how a question from above would reach the deep.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from venus_carry import _mystery_place
+from venus_voice import _rest
+
+AT_THE_SURFACE = ("direct", "from_below")
+
+
+def touches_the_water(info: dict) -> bool:
+    return any(r["id"] == "deep_water" or r["id"] == "lake_surface" and r["quality"] in AT_THE_SURFACE for r in info.get("reaches") or [])
+
+
+def left_open_in_the_water(ledger: dict, places: dict) -> list[dict[str, str]]:
+    """The open questions whose one named place touches the water, each with what was met there."""
+    names, out = [p for p in places if not p.startswith("_")], []
+    for item in (ledger.get("world_state") or {}).get("open_mysteries") or []:
+        item = item if isinstance(item, dict) else {"text": item}
+        question = item.get("question") or item.get("text")
+        if not question or item.get("active") is False:
+            continue
+        met = "\n".join(e.get("experience") or "" for e in item.get("experiences") or []).strip()
+        place, _ = _mystery_place(question, met, names)
+        if place and touches_the_water(places[place]):
+            out.append({"question": question, "met": met})
+    return out
+
+
+def to_choose_from(dice: Any, who: str, known: list[str], open_ones: list[dict[str, str]], used: dict[str, list[str]]) -> tuple[str, str, dict | None]:
+    """The first it has always known, one more of those, and one from the water when there is one. The last two rest once shown."""
+    first, others = known[0], known[1:]
+    more = _rest(dice, "mystery_known", who, others, used) if others else ""
+    question = _rest(dice, "mystery_open", who, [x["question"] for x in open_ones], used) if open_ones else None
+    return first, more, next((x for x in open_ones if x["question"] == question), None)

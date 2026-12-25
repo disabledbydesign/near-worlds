@@ -33,9 +33,10 @@ AWAKE = {"still": ("awake",), "moving": ("awake_moving", "awake"), "floating": (
 AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "awake_swimming")
 # The rolls code makes without asking the Narrator, and the stat each one uses. A sheet names its own phrases that always bear on one.
 ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception"}
-# What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting, with its
-# everyday answers (`plain`) and the one that shares a mystery (`share`), and what it is asked only once it has chosen that (`tell`).
-MYSTERIES = ("ask", "plain", "share", "tell")
+# What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting (`ask`), with its
+# everyday answers (`plain`); a yes or no, asked by itself, about sharing a mystery (`share`); the ones it has always known (`knows`,
+# the first of them always offered); and what it is asked only once it has said yes (`tell`).
+MYSTERIES = ("ask", "plain", "share", "knows", "tell")
 COMES_BACK = LOST_TRACK, FORGOTTEN, NEVER_KNEW = ("lost_track", "forgotten", "never_knew")   # how a part's doings can come back
 
 
@@ -150,7 +151,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
              "lost_part_feels": _line, "lost_part_asked": _line, "comes_back": _odds(*COMES_BACK),
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "rolls": {**dict.fromkeys(ALWAYS_BEARS, _lines), "every_gesture": _yes_no},
-    "mysteries": {"ask": _line, "plain": _lines, "share": _line, "tell": _line},
+    "mysteries": {"ask": _line, "plain": _lines, "share": _line, "knows": _lines, "tell": _line},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line, "own_ways": _lines, "opens_on": _some_of(*OPENINGS), "go_easy_on": _lines},
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
@@ -187,8 +188,10 @@ def check(resident_id: str, character: dict) -> None:
             raise ValueError(f"{resident_id}.toml [mysteries] has no {', '.join(missing)}")
         if "{choices}" not in mysteries["ask"]:
             raise ValueError(f"{resident_id}.toml [mysteries] ask must say where its {{choices}} go")
-        if len(mysteries["plain"]) < 2 or mysteries["share"] in mysteries["plain"]:
-            raise ValueError(f"{resident_id}.toml [mysteries] plain needs two or more everyday answers, none of them the one in `share`")
+        if "{known}" not in mysteries["tell"]:
+            raise ValueError(f"{resident_id}.toml [mysteries] tell must say where the {{known}} mysteries go")
+        if len(mysteries["plain"]) < 2:
+            raise ValueError(f"{resident_id}.toml [mysteries] plain needs two or more everyday answers")
     most = len(me.get("parts") or [])
     for key in (*AWAKE_KEYS, "separate_things", "whole_chance"):
         if any(int(n) > most for n in me.get(key) or {}):

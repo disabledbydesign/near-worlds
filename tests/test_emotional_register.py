@@ -3,6 +3,7 @@ S6 mood in opening recall, S1 mood plumbing for the failed-holding line, unreque
 import copy
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -90,7 +91,7 @@ FIRST = {"first_instant": "BARE_TOUCH", "what_slips_out": "A_SLIP", "the_plain_m
 
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
-         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False):
+         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False, below=None):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
         original_signal = vnarr.vdice.Dice.signal
@@ -142,6 +143,8 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return {"parsed": parsed, "raw": {}, "seconds": 0.1}
         if ".lost_part." in label:
             return {"parsed": {"what_i_do": "THE_ARM_DID_THIS."}, "raw": {}, "seconds": 0.1}
+        if label.startswith("narrator.from_below."):
+            return {"parsed": below, "raw": {}, "seconds": 0.1}
         if label.endswith(".mystery"):
             return {"parsed": {"what_i_know": "A_TRUE_THING."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".first"):
@@ -151,6 +154,7 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
             means = {k: v["enum"][-1] for k, v in schema["properties"].items() if k == "what_i_mean_by_it"}   # always the last answer
+            means.update({k: True for k in ("i_let_them_have_it",) if k in schema["properties"]})
             return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays, **means}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
@@ -320,7 +324,7 @@ def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll
 
     def loaded(*a, **k):
         shared, characters = load(*a, **k)
-        characters["cat"]["mysteries"] = {"ask": "One of {choices}.", "plain": ["a greeting", "nothing at all"], "share": "SHARES_IT", "tell": "TELL_IT"}
+        characters["cat"]["mysteries"] = {"ask": "One of {choices}.", "plain": ["a greeting", "nothing at all"], "share": "SHARES_IT", "knows": ["ALWAYS_KNOWN"], "tell": "TELL_IT {known}"}
         return shared, characters
     monkeypatch.setattr(vnarr.vctx, "load_characters", loaded)
     monkeypatch.setattr(vnarr.vdice.Dice, "d20", lambda self: natural)
@@ -328,8 +332,10 @@ def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll
         monkeypatch.setattr(vnarr.vvoice, "shares_a_mystery", lambda card, sent: False)
     ep, prompts, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
                                 judge_extra={"exchanges": [{"participants": ["octopus", "cat"], "place": "The Dock", "focus": "each other", "why": "x"}]})
-    assert "`a greeting`, `nothing at all`, `SHARES_IT`" in prompts["cat.exchange.ex1.b1"]
-    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT") is chooses
+    assert "`a greeting`, `nothing at all`." in prompts["cat.exchange.ex1.b1"] and "- `i_let_them_have_it`: SHARES_IT" in prompts["cat.exchange.ex1.b1"]
+    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT - ALWAYS_KNOWN") is chooses
+    if later := prompts.get("cat.exchange.ex1.b3"):   # shared once in a meeting, it is not asked again
+        assert ("SHARES_IT" in later) is not chooses
     kinds = [r["kind"] for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]]
     assert bool(kinds.count("sharing a mystery")) is chooses
     assert ("A_TRUE_THING" in prompts.get("octopus.exchange.ex1.b2", "")) is lands
@@ -337,11 +343,37 @@ def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll
 
     def facts(who):
         turns = ep["residents"][who]["resident_episode_transcript"]
-        assert not any("what_i_mean_by_it" in json.dumps(t.get("response")) for t in turns)   # a choice is for code
+        assert not any(k in json.dumps(t.get("response")) for t in turns for k in ("what_i_mean_by_it", "i_let_them_have_it"))   # a choice is for code
         told = vst.timeline({"episode": ep["episode"], "resident": who, "name": who, "transcript": turns, "record": ep, "views": [], "rolls": None}, strict=True)
         return {f["label"]: f["text"] for x in told["items"] for f in x.get("facts", []) if f["label"] in vst.MYSTERY}
     assert facts("cat") == ({"scene_slot_mystery_given": "A_TRUE_THING."} if chooses else {})
     assert facts("octopus") == ({"scene_slot_mystery_met": "A_TRUE_THING."} if lands else {"scene_slot_mystery_passed_by": ""} if chooses else {})
+
+
+def test_only_what_was_left_open_in_the_water_can_reach_one_who_knows_the_deep():
+    import venus_mysteries as vmys
+    places = tomllib.loads((config.story_paths()["worldbuilding"] / "places.toml").read_text(encoding="utf-8"))
+    asks = lambda text, **more: {"text": text, "experiences": [{"experience": "It was met."}], **more}
+    ledger = {"world_state": {"open_mysteries": [asks("What rests beneath the Dock?"), asks("What hums in The Study?"), asks("What was it?"),
+                                                 asks("Why do the drips in the Grotto wait?", active=False), asks("What passed between the Dock and the Porch?")]}}
+    assert vmys.left_open_in_the_water(ledger, places) == [{"question": "What rests beneath the Dock?", "met": "It was met."}]
+
+
+@pytest.mark.parametrize("below, offered", [({"from_below": "A_WEIGHT_CAME_DOWN."}, True), (None, False)])
+def test_a_question_from_above_comes_to_the_deep_only_as_the_deep_had_it(tmp_path, monkeypatch, below, offered):
+    plain = vnarr.vchron.default_ledger
+
+    def ledger(*a, **k):
+        out = plain(*a, **k)
+        out["world_state"] = {**(out.get("world_state") or {}), "open_mysteries": [{"text": "What rests beneath the Dock?", "experiences": [{"experience": "It settled."}]}]}
+        return out
+    monkeypatch.setattr(vnarr.vchron, "default_ledger", ledger)
+    _, prompts, _ = _run(tmp_path, monkeypatch, residents=["octopus", "anglerfish"], place="The Deep", stays=True, below=below,
+                         judge_extra={"exchanges": [{"participants": ["octopus", "anglerfish"], "place": "The Deep", "focus": "each other", "why": "x"}]})
+    asked = [t for label, t in prompts.items() if label.startswith("anglerfish.exchange.") and label.endswith(".mystery")]
+    assert len(asked) == 1 and ("A_WEIGHT_CAME_DOWN" in asked[0]) is offered and asked[0].count("\n- ") == 2 + offered
+    assert not any("beneath the Dock" in t for label, t in prompts.items() if label.startswith("anglerfish."))
+    assert "What rests beneath the Dock?" in next(t for label, t in prompts.items() if label.startswith("narrator.from_below."))
 
 
 FEATHER = {"part": "the left back arm", "was": "", "held": "a washed-up feather", "way": "never_knew"}
@@ -405,6 +437,8 @@ def test_it_notices_then_inquires_then_thinks_and_only_then_acts(tmp_path, monke
     ep, sent, turn, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("touch", "taste"))
     first, then = sent["octopus.lost_part.r1.inquire"], sent["octopus.lost_part.r1.then"]
     assert first.startswith("You didn't realize there was anything in the left back arm until now.") and "THE_ARM_DID_THIS." in first and "feather" not in first
+    closer = sent["narrator.first_contact.r1.closer"]
+    assert "THE_ARM_FEELS." in closer and "THE_ARM_DID_THIS." in closer   # what the arm made up is there for the Narrator to build on
     assert "CLOSER_TOUCH" in then and "CLOSER_TASTE" in then and "feather" not in then   # only looking tells it what the thing is
     assert then.index("what_i_make_of_it") < then.index("what_i_do_with_it") < then.index("before_my_eyes") and "octopus.lost_part.r1.seen" not in sent
     assert "THE_ARM" not in sent["octopus.round1"]
