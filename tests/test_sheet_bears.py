@@ -60,3 +60,18 @@ def test_a_sheet_says_what_bears_on_noticing_somebody_leave():
     vnarr.seen_departures(dice=dice, watcher="ada", watcher_origin="Here", earlier=earlier, places=places, mood="hyperfixated",
                           conditions=[{"name": "absorbed"}])
     assert "movement" in json.dumps(dice.log[-1]) and dice.log[-1]["kind"] == "catching"
+
+
+def test_the_mood_the_evening_began_in_can_bear_on_the_first_round(tmp_path, monkeypatch):
+    seen = []
+    catch = vdice.Dice.catch
+
+    def watched(self, who, **k):
+        seen.append((who, [c for c in k.get("conditions") or [] if c.get("_mood")]))
+        return catch(self, who, **k)
+    monkeypatch.setattr(vdice.Dice, "catch", watched)
+    monkeypatch.setattr(vnarr.vctx, "mood_as_condition", lambda moods, mood: {"name": mood, "frame": "x", "good_at": "noticing", "_mood": True} if mood else None)
+    _, _, rolls = _evening(tmp_path, monkeypatch, lambda schema: {"what_bears": [
+        {"resident": "cat", "happening": h, "applies": [], "mood_bears": "helps"} for h in schema["properties"]["what_bears"]["items"]["properties"]["happening"]["enum"]]})
+    assert any(who == "cat" and moods for who, moods in seen)
+    assert any("noticing" in json.dumps(r) for r in rolls if r["kind"] == "catching" and r["who"] == "cat")

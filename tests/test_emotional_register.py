@@ -359,7 +359,8 @@ def test_only_what_was_left_open_in_the_water_can_reach_one_who_knows_the_deep()
     assert vmys.left_open_in_the_water(ledger, places) == [{"question": "What rests beneath the Dock?", "met": "It was met."}]
 
 
-@pytest.mark.parametrize("below, offered", [({"from_below": "A_WEIGHT_CAME_DOWN."}, True), (None, False)])
+@pytest.mark.parametrize("below, offered", [({"from_below": "A_WEIGHT_CAME_DOWN from the water's surface."}, True), (None, False),
+                                             ({"from_below": "A_WEIGHT_CAME_DOWN beneath the Dock."}, False), ({"from_below": "A_WEIGHT_CAME_DOWN past the Octopus."}, False)])
 def test_a_question_from_above_comes_to_the_deep_only_as_the_deep_had_it(tmp_path, monkeypatch, below, offered):
     plain = vnarr.vchron.default_ledger
 
@@ -481,6 +482,16 @@ def test_an_arm_that_has_not_let_go_holds_its_creature_back(tmp_path, monkeypatc
     assert moved["ended_at"] == ("The Porch" if goes else "The Dock")
     assert "**Held back" in sent["narrator.judge.r1"] and "a mossy piling" in sent["narrator.judge.r1"] and "**Held back" in sent["narrator.resolve.r1"]
     assert "DOES_THEN." in json.dumps(turn["response"]["own_boxes"]) and turn["held_back"]["hold"] == hold
+    import venus_storyteller as vst
+    told = vst.timeline({"episode": ep["episode"], "resident": "octopus", "name": "The Octopus", "transcript": ep["residents"]["octopus"]["resident_episode_transcript"], "record": ep, "views": [], "rolls": None})
+    assert not [x for x in told["unhandled"] if "held_back" in x["field"]]
+
+
+def test_a_thing_is_not_named_to_the_arm_when_the_narrators_words_for_it_are_lost(tmp_path, monkeypatch):
+    monkeypatch.setattr(vnarr, "translate_first_contact", lambda *a, **k: ({}, []))
+    _, sent, _, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True)
+    assert "Something is there under the suckers" in sent["octopus.lost_part.r1"]
+    assert not any("feather" in text for label, text in sent.items() if label.startswith("octopus.lost_part"))
 
 
 def test_a_small_thing_comes_along_without_a_tug(tmp_path, monkeypatch):

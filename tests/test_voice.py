@@ -322,6 +322,12 @@ def test_what_it_did_with_a_thing_cannot_be_forgotten():
     assert vv.forget(messages, turns, "left arm", "a feather", t) is None
 
 
+def test_what_the_evening_has_spoken_of_cannot_be_forgotten():
+    t, messages, turns, _ = _an_evening()
+    messages.append({"role": "user", "content": "A feather turns on the step."})
+    assert vv.forget(messages, turns, "left arm", "a feather", t) is None
+
+
 def test_a_part_brings_back_only_what_can_be_brought_back():
     sheet = {"self": {"parts": ["left arm", "right arm", "back arm"], "comes_back": {"lost_track": 0, "forgotten": 1, "never_knew": 1}}}
     card, dice = {"body": {"awake": ["right arm"]}}, vdice.Dice(3, characters={})

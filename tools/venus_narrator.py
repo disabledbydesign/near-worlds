@@ -1259,7 +1259,8 @@ def run_episode(
     def _roll_conditions(st: dict[str, Any]) -> list[dict[str, Any]]:
         """Active conditions, plus what the mood it is in now is good or poor at. The rolled mood only opened the evening
         (June, 2026-12-24), so it is the Narrator who says, each round, which mood that has become."""
-        mood_cond = vctx.mood_as_condition(mood_defs, st.get("mood_now"))
+        # Before the Narrator has said it once, the evening is still where that roll began it.
+        mood_cond = vctx.mood_as_condition(mood_defs, st["mood_now"] if "mood_now" in st else st.get("mood"))
         return [*st["conditions"], *([mood_cond] if mood_cond else [])]
 
     def _starting_conditions(res_id: str) -> list[dict[str, Any]]:
@@ -1411,7 +1412,7 @@ def run_episode(
         """A part's next turn at whatever it has hold of, and the roll for whether its creature notices. Kept with the card,
         for the record: the creature hears of it only once it notices, and the Storyteller only from the creature."""
         arm = unnoticed[res_id]
-        arm.setdefault("felt", arm["held"])
+        arm.setdefault("felt", vctx.block_text_line("own_part.only_felt", ctx_paths.get("prompts_dir")))
         asked = vvoice.lost_part_prompt(characters[res_id], arm["part"], None, "", remembered_at_place(res_id), arm["felt"], arm.get("did", ""))
         quick = caller(f"{res_id}.lost_part.r{round_num}", [{"role": "user", "content": asked}], vown.ARM_REPLY)["parsed"]
         if _usable_text(quick, "what_i_do"):
@@ -1550,7 +1551,9 @@ def run_episode(
         if question["question"] not in from_below:
             got = caller(f"narrator.from_below.{stage}", [{"role": "user", "content": vctx.block_text_line("from_below.ask", ctx_paths.get("prompts_dir"), **question)}],
                          vown.texts("from_below"))["parsed"]
-            from_below[question["question"]] = got["from_below"].strip() if _usable_text(got, "from_below") else None
+            told = got["from_below"].strip() if _usable_text(got, "from_below") else None
+            known_as = [cast[r]["name"] for r in cast if isinstance(cast[r], dict) and cast[r].get("name")]
+            from_below[question["question"]] = None if told and vmys.names_something_above(told, places_toml, known_as) else told
         told = from_below[question["question"]]
         return told and vreach.withhold_topside(told, topside_cues)
 
@@ -2223,7 +2226,8 @@ def run_episode(
                                                               views={r: _active_continuing_views_at_contact(r, continuing_views) for r in active_ids})
             first_contact_fallbacks.extend(fallbacks)
             for rid, c in lost.items():
-                felt = resting.line(translations.get((rid, c["happening"]), c["text"]))
+                # When the Narrator's words for it could not be read, a thing nobody has noticed is still not named.
+                felt = resting.line(translations.get((rid, c["happening"]), vctx.block_text_line("own_part.only_felt", ctx_paths.get("prompts_dir")) if rid in unnoticed else c["text"]))
                 if rid in unnoticed:
                     unnoticed[rid]["felt"] = felt
                 else:

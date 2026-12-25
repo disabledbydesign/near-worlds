@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from venus_carry import _mystery_place
+from venus_carry import _mystery_place, _named_places
 from venus_voice import _rest
 
 AT_THE_SURFACE = ("direct", "from_below")
@@ -31,6 +31,14 @@ def left_open_in_the_water(ledger: dict, places: dict) -> list[dict[str, str]]:
         if place and touches_the_water(places[place]):
             out.append({"question": question, "met": met})
     return out
+
+
+def names_something_above(text: str, places: dict, creatures: list[str]) -> bool:
+    """Whether a retelling for the deep still names a place it cannot know, or a creature. The deep and the surface over it are known."""
+    def known(info: dict) -> bool:
+        reaches = {r["id"]: r["quality"] for r in info.get("reaches") or []}
+        return "deep_water" in reaches and reaches.get("lake_surface") in AT_THE_SURFACE
+    return bool(_named_places(text, [*(p for p, info in places.items() if not p.startswith("_") and not known(info)), *creatures]))
 
 
 def to_choose_from(dice: Any, who: str, known: list[str], open_ones: list[dict[str, str]], used: dict[str, list[str]]) -> tuple[str, str, dict | None]:

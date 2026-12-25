@@ -357,6 +357,7 @@ then_gathers = "**One part had already answered:** {did}\n\nNow the whole of it 
 
 [own_part]
 # A part that has been at something its creature had not noticed (tools/venus_own_parts.py). First how it comes to notice:
+only_felt = "Something is there under the suckers, and it does not give way."   # when the Narrator's own words for it cannot be read
 in_its_grip = "You didn't realize there was anything in {part} until now."
 has_hold = "You didn't realize {part} had hold of anything until now."
 in_the_beak = "Something has come up against your beak. You didn't realize there was anything in {part} until now."
@@ -371,7 +372,7 @@ then = "Return JSON with:\n\n- `what_i_make_of_it`: what you think of it, or wha
 then_eyes = "- `before_my_eyes`: `true` if what you have just decided brings it up to where your eyes can see it, `false` if it stays out of their sight."
 then_hold = "- `the_hold`: `let_go` if that arm lets go and you go on your way, `stay` if you stay here after all, `pull` if you haul against its grip."
 # To the Narrator, for a closer touch or taste than the part had by itself:
-closer = "{name} had not noticed this until now, and turns its whole attention to it. Its suckers have already met this much: {felt}\nWhat {part} makes of it by itself: {feels} And what it has been doing: {did}\nWhatever {part} has found there is truly there, even where it is new to you. Begin from it, and go further in. Return JSON with {boxes}, each two or three sentences holding only what that one sense meets: finer and fuller than before, with nothing said twice, and still without naming it."
+closer = "{name} had not noticed this until now, and turns its whole attention to it. Its suckers have already met this much: {felt}\nWhat {part} makes of it by itself: {feels} And what it has been doing: {did}\nWhatever {part} has found there is truly there, even where it is new to you. Begin from it, and go further in. This once, leave `translations` aside and return JSON with only {boxes}, each two or three sentences holding only what that one sense meets: finer and fuller than before, with nothing said twice, and still without naming it."
 # To the Narrator, when a creature sets off and its own part holds it back:
 narrator_let_go = "**Held back a moment:** as {name} sets off, {part} still has fast hold of {thing}, and the sudden pull runs through the whole body. Then it lets go, and {name} is on its way."
 narrator_stay = "**Held back:** as {name} sets off, {part} still has fast hold of {thing}, and the sudden pull runs through the whole body. {name} stays where it is after all."

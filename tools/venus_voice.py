@@ -241,7 +241,7 @@ DEEDS = ("what_i_do", "my_opening", "move_to", "what_i_do_with_it")   # what it 
 
 def forget(messages: list[dict], turns: list[dict], name: str, thing: str, t: Callable) -> list[dict] | None:
     """The conversation as it stands for a creature that has clean forgotten one thing a part of it had hold of, or None
-    when that thing runs through something it did. Only what is sent to it changes: every saved turn stays whole."""
+    when that thing runs through something it did, or the evening itself has spoken of it to them. Only what is sent to it changes: every saved turn stays whole."""
     cards = {turn["input"]: turn.get("card") or {} for turn in turns if isinstance(turn.get("input"), str)}
     out = []
     for m in messages:
@@ -254,7 +254,9 @@ def forget(messages: list[dict], turns: list[dict], name: str, thing: str, t: Ca
             less = {**body, "awake": left}
             for was, now in ((_body_lines(t, body)[0], _body_lines(t, less)[0]), (_listed(t, body["awake"]), _listed(t, left))):
                 text = text.replace(was, now)
-        elif m["role"] == "assistant" and _speaks_of(thing, text):
+        if m["role"] == "user" and _speaks_of(thing, text):   # it would still be read there, so it cannot be new again
+            return None
+        if m["role"] == "assistant" and _speaks_of(thing, text):
             try:
                 said = json.loads(text)
             except ValueError:
