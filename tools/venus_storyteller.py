@@ -1373,7 +1373,6 @@ def _check_outcomes(reply: dict, m: dict) -> list[str]:
 
 
 # ---- fit_lines ----
-ALREADY = "already_there"   # the words after it show the same thing being done, so the line leaves the page
 
 
 def _show_fit_lines(t: Callable, m: dict) -> str:
@@ -1391,7 +1390,7 @@ def _show_fit_lines(t: Callable, m: dict) -> str:
 def _shape_fit_lines(m: dict) -> dict:
     numbers = [x["line"] for x in m["lines"]]
     return _object(lines={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
-        line={"type": "integer", "enum": numbers}, what_happens=TEXT, retell={"type": "string", "enum": ["yes", "no", ALREADY]}, told={"type": ["string", "null"]})})
+        line={"type": "integer", "enum": numbers}, what_happens=TEXT, retell={"type": "string", "enum": ["yes", "no"]}, told={"type": ["string", "null"]})})
 
 
 def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | None:
@@ -1399,7 +1398,7 @@ def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | Non
     given = [x for x in reply["lines"] if x["line"] == number]
     if len(given) != 1:
         return f"Line {number} has {'more than one entry' if given else 'no entry'}."
-    if given[0]["retell"] in ("no", ALREADY):
+    if given[0]["retell"] == "no":
         return None
     if not (told := (given[0]["told"] or "").strip()):
         return f"Line {number} is to be told afresh, but `told` is empty."
@@ -1415,6 +1414,27 @@ def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | Non
 
 def _check_fit_lines(reply: dict, m: dict) -> list[str]:
     return [issue for x in m["lines"] if (issue := _line_issue(reply, x["line"], x))]
+
+
+# ---- told_twice ----
+def _show_told_twice(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("told_twice_line", who=m["doer"], text=m["text"]), t("told_twice_own", follows=m["follows"])])
+
+
+def _shape_told_twice(m: dict) -> dict:
+    return _object(things_done={"type": "array", "minItems": 1, "maxItems": 4, "items": _object(what=TEXT, told_again={"type": ["string", "null"]})})
+
+
+def tells_it_again(reply: dict, doer: str, follows: str) -> bool:
+    """Whether a creature's own words can stand without the Narrator's line before them. They say who did it, so nobody is
+    lost; they tell most of what was done; and at most one thing goes untold. Only words that are really there count."""
+    plain = lambda s: f" {' '.join(re.findall(r'\w+', s.casefold()))} "
+    own = plain(follows)
+    if plain(re.sub(r"^the ", "", doer, flags=re.I)) not in own:
+        return False
+    told = [any(q.strip() for q in quote) and all(plain(q) in own for q in quote if q.strip())
+            for quote in (re.split(r"\.\.\.|…", x["told_again"] or "") for x in reply["things_done"])]
+    return told.count(False) <= 1 and told.count(True) > told.count(False)
 
 
 # ---- weave and coda ----
@@ -1865,6 +1885,7 @@ CALLS = {
     "arrange": Call(_show_arrange, _shape_arrange, _check_arrange),
     "outcomes": Call(_show_outcomes, _shape_outcomes, _check_outcomes),
     "gaps": Call(_show_gaps, _shape_gaps, _check_gaps),
+    "told_twice": Call(_show_told_twice, _shape_told_twice, lambda reply, m: [], 0.3),
     "fit_lines": Call(_show_fit_lines, _shape_fit_lines, _check_fit_lines),
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
     "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
@@ -2397,6 +2418,31 @@ def _once_each(items: list[dict], scenes: list[dict]) -> dict[str, str]:
     return gone
 
 
+SHOWN_AFTER = "left the page: the next words show it"
+
+
+def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str, dict], names: dict[str, str], tag: str) -> list[dict]:
+    """Take out each Narrator line whose doing the teller's own next words already tell [June]. Asked alone, one line at a
+    time: as one answer among three in the retelling, it was never once given. A gesture that was misread always stays,
+    since that line is all a reader has of what was really done."""
+    results = []
+    for scene in scenes:
+        for id_, next_id in list(zip(scene["placed"], scene["placed"][1:])):
+            x, own = by_id[id_], by_id[next_id]
+            if x["by"] != "narrator" or not x.get("exchange_id") or x.get("must_keep") or own["by"] != "self" or own.get("answers") != id_:
+                continue
+            did = own.get("met") or x["nearby"] or []
+            if len(did) != 1 or any(f["label"] == "scene_slot_missed" for f in x.get("facts") or []):
+                continue
+            doer, follows = vctx.display_name(names.get(did[0], did[0])), own["text"].strip()
+            entry = calls.ask(f"told_twice-{id_}{tag}", "told_twice", teller, {"text": x["text"].strip(), "follows": follows, "doer": doer})
+            if entry["issues"] or not tells_it_again(entry["replies"][-1], doer, follows):
+                continue
+            scene["placed"].remove(id_)
+            results.append({"id": id_, "original": x["text"], "mark": x["mentions_storyteller"], "mended": None, "result": SHOWN_AFTER})
+    return results
+
+
 def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str, dict], names: dict[str, str], tag: str,
                nights: dict[int, dict] | None = None) -> list[dict]:
     """What became of each placed Narrator line. One that cannot be mended leaves the page, and its scene in
@@ -2426,9 +2472,6 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
         result = {"id": id_, "original": by_id[id_]["text"], "mark": line["marked"], "mended": None, "result": "left as it was"}
         if given and given["retell"] == "yes":
             result.update(result="told afresh", mended=given["told"].strip())
-        elif given and given["retell"] == ALREADY:
-            result["result"] = "left the page: the next words show it"
-            scene["placed"].remove(id_)
         elif not given and line["marked"] is True:
             result["result"] = "left the page: no usable mend"
             scene["placed"].remove(id_)
@@ -2979,14 +3022,15 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night, recent_openings)
     let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
-    lines = _fit_lines(calls, teller, scenes, by_id, names, tag, by_night)
+    lines = _told_twice(calls, teller, scenes, by_id, names, tag)
+    lines += _fit_lines(calls, teller, scenes, by_id, names, tag, by_night)
     outcomes = _place_outcomes(calls, teller, scenes, items, once, tag)
-    shown_after = {x["id"] for x in lines if x["result"].endswith("the next words show it")}
+    shown_after = {x["id"] for x in lines if x["result"] == SHOWN_AFTER}
     plan = plan_slots(items, scenes, {x["id"] for mo in told if mo["keep"] == "no" for x in mo["items"]} | set(once) | shown_after)
     introduce(items, scenes, plan, _looks(teller, names), met_before)
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
-    once |= {x["id"]: "the words after it" for x in lines if x["result"].endswith("the next words show it")}
+    once |= {i: "the words after it" for i in shown_after}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     _facts_once(plan)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
@@ -3494,6 +3538,8 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"outcomes": [{"outcome": x["outcome"], "belongs_after": "attempt" if x["outcome"] % 2 else "ending", "why": "(stand-in)"} for x in m["outcomes"]]}
     elif kind == "gaps":   # keeps every second one
         reply = {"gaps": [{"gap": g["gap"], "needed": "no" if g["gap"] % 2 else "yes", "why": "(stand-in)"} for g in m["gaps"]]}
+    elif kind == "told_twice":
+        reply = {"things_done": [{"what": "(stand-in)", "told_again": None}]}
     elif kind == "fit_lines":
         reply = {"lines": [{"line": x["line"], "what_happens": "", "retell": "yes" if x["marked"] is True else "no",
                             "told": f"(stand-in telling) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}

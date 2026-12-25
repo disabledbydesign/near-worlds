@@ -1036,6 +1036,10 @@ fit_lines_item_partial = "{line}. {text}\n   *(This is all that reached {name}. 
 fit_lines_item_partial_marked = "{line}. **[Names {name}]** {text}\n   *(This is all that reached {name}. Whatever is missing from it, who it was included, stays missing.)*"
 fit_lines_context_line = "   *(Just before this on the page: {prev_line})*"
 
+# --- 4a. told_twice labels ---
+told_twice_line = "**The Narrator's line.** This is {who}'s doing: {text}"
+told_twice_own = "**{name}'s own words, straight after:** {follows}"
+
 # --- 4b. gaps labels ---
 outcomes_user_intro = "Read each numbered line from {name}'s story and decide whether it belongs after what {name} first tried or after the last thing they did:"
 outcomes_heading = "### Line {number}"
@@ -1139,6 +1143,7 @@ retry_compare = "Something in your comparison did not line up with the lines abo
 retry_choose = "A couple of entries in your choices did not match the numbered moments above:\n{issues}\nInclude one entry for every moment numbered under `### Moment ...` (`\"yes\"` or `\"no\"`, plus one plain sentence why), and list only episode numbers from `## Earlier evenings {name} lived` in `open_older_nights` (or `[]` if none). Return the full JSON again."
 retry_arrange = "A few pieces in your last scene arrangement did not quite line up with the evening's notes:\n{issues}\nAdjust those scenes—using only supplied IDs, matching each scene's tense, keeping original order, and giving every kept moment at least one passage or folded-in line in a scene—and return clean JSON matching the schema."
 retry_outcomes = "A few entries in your last placement check did not line up cleanly:\n{issues}\nReturn one entry for every numbered line in order—using each exact line number from `### Line ...`, \"attempt\" or \"ending\" in `belongs_after`, and one short sentence in `why`—as clean JSON matching the schema."
+retry_told_twice = "One thing still needs you:\n{issues}\nGo through the Narrator's line again, one thing done at a time, and return the full JSON."
 retry_gaps = "A few entries in your last gap check did not line up cleanly:\n{issues}\nReturn one entry for every numbered gap in order—using each exact gap number, \"yes\" or \"no\" in `needed`, and one short sentence in `why`—as clean JSON matching the schema."
 retry_fit_lines = "A few lines still need you:\n{issues}\nGive one entry for every numbered line, in order. What happened, and who did it, stays as it was; where a line will not come right, answer `retell` with `\"no\"` and leave it. Return the full JSON again."
 retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with non-empty prose in {name}'s first person, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."

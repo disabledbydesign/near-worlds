@@ -970,6 +970,12 @@ source = "roles/storyteller-fit-lines.md"
 visibility = ["storyteller"]
 description = "Storyteller: placed Narrator lines mended into the resident's first person"
 
+[blocks.storyteller_told_twice]
+kind = "file"
+source = "roles/storyteller-told-twice.md"
+visibility = ["storyteller"]
+description = "Storyteller: what a Narrator line shows that the creature's own next words tell again"
+
 [blocks.storyteller_outcomes]
 kind = "file"
 source = "roles/storyteller-outcomes.md"
@@ -1072,6 +1078,13 @@ blocks = [
   { id = "character_self" },
   { id = "character_personality" },
   { id = "character_body_vocab" },
+]
+
+[contexts."storyteller.told_twice"]
+role = "storyteller"
+description = "Storyteller call: what a Narrator line shows that the creature's own next words tell again"
+blocks = [
+  { id = "storyteller_told_twice" },
 ]
 
 [contexts."storyteller.outcomes"]

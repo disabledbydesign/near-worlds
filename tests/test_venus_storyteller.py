@@ -1378,19 +1378,44 @@ def test_a_reaction_brings_what_it_answers_onto_the_page():
     assert scenes[0]["placed"].index("ep1-r1-ex1-b2-seen") + 1 == scenes[0]["placed"].index("ep1-r1-ex1-b2-read") and not scenes[0]["folded"]
 
 
-def test_a_line_the_next_words_already_show_leaves_the_page():
+def told_twice_answer(own, told_again, facts=()):
     items = told()["items"]
     by_id = {x["id"]: x for x in items}
+    by_id["ep1-r1-ex1-b2-read"]["text"] = own
+    by_id["ep1-r1-ex1-b2-seen"]["facts"] = [{"label": f} for f in facts]
 
     class Asked:
-        def ask(self, name, kind, teller, material):
-            self.lines = material["lines"]
-            return {"replies": [{"lines": [{"line": 1, "what_happens": "", "retell": vs.ALREADY, "told": None}]}], "issues": []}
+        asked = []
 
-    asked, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-read"], "folded": []}]
-    lines = vs._fit_lines(asked, vs.Teller("cat", "The Cat", "", Path("."), Path(".")), scenes, by_id, {"inkblob": "The Inkblob"}, "")
-    assert scenes[0]["placed"] == ["ep1-r1-do", "ep1-r1-ex1-b2-read"] and scenes[0]["folded"] == [] and lines[0]["mended"] is None
-    assert asked.lines[0]["doer"] == "the Inkblob" and asked.lines[0]["follows"] == by_id["ep1-r1-ex1-b2-read"]["text"].strip()
+        def ask(self, name, kind, teller, material):
+            self.asked = [*self.asked, material]
+            return {"replies": [{"things_done": [{"what": "x", "told_again": q} for q in told_again]}], "issues": []}
+
+    calls, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-read"], "folded": []}]
+    gone = vs._told_twice(calls, vs.Teller("cat", "The Cat", "", Path("."), Path(".")), scenes, by_id, {"inkblob": "The Inkblob"}, "")
+    return [x["id"] for x in gone], scenes[0]["placed"], calls.asked
+
+
+def test_a_line_leaves_the_page_when_the_next_words_tell_it_and_say_who():
+    own = "The Inkblob has slid up beside me and leaned in. They want company."
+    gone, placed, asked = told_twice_answer(own, ["has slid up beside me", "leaned in"])
+    assert gone == ["ep1-r1-ex1-b2-seen"] and placed == ["ep1-r1-do", "ep1-r1-ex1-b2-read"]
+    assert asked[0]["doer"] == "the Inkblob" and asked[0]["follows"] == own
+    assert told_twice_answer(own, ["has slid up ... leaned in", "leaned in", None])[0]   # one small thing may go untold
+
+
+def test_a_line_stays_while_a_reader_still_needs_it():
+    own = "The Inkblob has slid up beside me and leaned in. They want company."
+    assert not told_twice_answer(own, ["has slid up beside me", None])[0]   # half of it would be lost
+    assert not told_twice_answer(own, ["has slid up beside me", "leaned in", None, None])[0]
+    assert not told_twice_answer(own, ["it purred at me", "leaned in"])[0]   # words that aren't there don't count
+    assert not told_twice_answer("They have slid up beside me and leaned in.", ["slid up beside me", "leaned in"])[0]   # nobody says who
+
+
+def test_a_misread_gesture_keeps_the_line_that_shows_what_was_done():
+    own = "The Inkblob has slid up beside me and leaned in."
+    gone, placed, asked = told_twice_answer(own, ["has slid up beside me", "leaned in"], ["scene_slot_missed"])
+    assert not gone and len(placed) == 3 and not asked
 
 
 def test_the_outcome_follows_what_it_did_and_not_a_small_habit():

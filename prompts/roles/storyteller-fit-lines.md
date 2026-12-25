@@ -4,7 +4,7 @@ You have who {name} is and how {name} speaks, and each of the Narrator's lines w
 
 Take the lines one at a time. First set down `what_happens`: in a few plain words, who did what, and where. That much stays true whatever else changes.
 
-Then decide `retell`. Say `"already_there"` when the words just after it already let a reader see the same thing being done, by the same creature; it then leaves the page. A feeling about it, or an answer to it, does not count: a reader has to be able to picture what was done. Say `"no"` for a line that already sounds like {name}; a few will. Say `"yes"` for the rest, and tell it afresh in `told`, as {name} met it:
+Then decide `retell`. Say `"no"` for a line that already sounds like {name}; a few will. Say `"yes"` for the rest, and tell it afresh in `told`, as {name} met it:
 
 - Begin where {name} would. {name}'s own senses choose which part comes first and which hardly matters.
 - Let the sentence move the way {name}'s sentences move, and the way this moment feels to {name}.
@@ -18,7 +18,7 @@ Return JSON with this field:
 1. `lines`: one entry for every numbered line, in order, each holding:
    - `line`: its number.
    - `what_happens`: a few plain words.
-   - `retell`: `"yes"`, `"no"` or `"already_there"`.
+   - `retell`: `"yes"` or `"no"`.
    - `told`: if `"yes"`, the line in {name}'s telling; otherwise `null`.
 
 Write in English. Return only valid JSON.
