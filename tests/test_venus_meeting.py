@@ -468,6 +468,8 @@ def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationsh
         calls.append(label)
         sent[label], schemas[label] = "\n".join(m["content"] for m in messages), schema
         who = label.split(".")[0]
+        if ".lost_part." in label:   # an arm can come back in any round
+            return {"parsed": {"what_i_do": "I curl tighter."}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.meet."):
             if broken:
                 raise RuntimeError("no valid JSON")

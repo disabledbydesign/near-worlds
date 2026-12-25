@@ -45,3 +45,57 @@ def test_strangers_are_harder_to_read_than_friends():
 def test_no_relationship_skips_the_roll(more, known_well):
     summary, _, known = vnarr._exchange_relationship(pair(0, 3, **more), "ada", "bo")
     assert known is known_well and "roll" not in summary
+
+
+def test_what_a_sheet_says_always_bears_changes_the_odds_of_being_understood():
+    who = pair(0, None)
+    who["ada"]["stats"]["rapport"]["poor_at"] = ["being understood"]
+    who["ada"]["rolls"] = {"being_understood": ["being understood"]}
+    dice = vdice.Dice(1, characters=who)
+    clear = 0
+    for face in range(1, 21):
+        dice.d20 = lambda face=face: face
+        clear += dice.signal("ada", "bo", applies=vnarr.always_bears(who["ada"], "being_understood")).outcome in CLEAR
+    assert clear / 20 == 0.40 and 1 - unclear(0, None) == pytest.approx(0.50)   # June: strangers even odds
+    assert vnarr.always_bears(who["bo"], "startled") == []
+
+
+@pytest.mark.parametrize("zone, moving, doing", [("dry", False, "still"), ("dry", True, "moving"), (None, False, "still"), ("open_water", False, "floating"),
+                                                 ("underwater", False, "on_the_bed"), ("open_water", True, "swimming"), ("underwater", True, "swimming")])
+def test_what_a_body_is_at(zone, moving, doing):
+    assert vnarr.body_doing(zone, moving) == doing
+
+
+def test_the_judge_says_what_bears_and_only_what_is_really_on_the_sheet_counts():
+    ada = pair(1, None)["ada"]
+    ada["stats"]["rapport"]["good_at"], ada["stats"]["nerve"]["poor_at"] = ["gentleness"], ["sudden things"]
+    ada["rolls"] = {"startled": ["sudden things"]}
+    mood = {"name": "joyful", "good_at": "winning others over", "poor_at": "staying guarded", "_mood": True}
+    judged = {"on_being_understood": ["good at: gentleness", "made up"], "mood_on_being_understood": "helps", "on_staying_steady": [], "mood_on_staying_steady": "gets_in_the_way"}
+    assert vnarr.bearing_in_meeting(ada, "being_understood", judged, [mood]) == ["gentleness", "winning others over"]
+    assert vnarr.bearing_in_meeting(ada, "startled", judged, [mood]) == ["sudden things", "staying guarded"]
+    assert vnarr.bearing_in_meeting(ada, "startled", None, []) == ["sudden things"] and vnarr.bearing(ada, "perception", None, []) == []
+
+
+def test_the_judge_is_asked_about_every_roll_code_makes():
+    props = vnarr.judge_schema(["ada", "bo"], ["A Hum"], ["The Dock"], ["calm"])["properties"]
+    meeting = props["exchanges"]["items"]["properties"]["what_bears"]["items"]["properties"]
+    assert {"on_being_understood", "mood_on_being_understood", "on_staying_steady", "mood_on_staying_steady"} < set(meeting)
+    assert {"a_applies", "a_mood_bears", "b_applies", "b_mood_bears"} < set(props["contests"]["items"]["properties"])
+    assert {"applies", "mood_bears"} < set(props["keen_on"]["items"]["properties"])
+
+
+def test_a_mystery_takes_two_dice_and_a_target_of_its_own():
+    odds = []
+    for closeness in (None, 1, 2, 3):
+        who = pair(0, closeness)
+        who["ada"]["stats"]["rapport"]["poor_at"] = ["being understood"]
+        dice, clear = vdice.Dice(1, characters=who), 0
+        for first in range(1, 21):
+            for second in range(1, 21):
+                faces = iter((first, second))
+                dice.d20 = lambda: next(faces)
+                clear += dice.signal("ada", "bo", applies=["being understood"], mystery="A true thing.").outcome in CLEAR
+        odds.append(round(clear / 400, 4))
+    assert odds == [0.0625, 0.09, 0.1225, 0.16]   # June: almost never, and closeness helps, but not that much
+    assert dice.log[-1]["kind"] == "sharing a mystery"

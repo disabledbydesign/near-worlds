@@ -25,12 +25,13 @@ partway_down_to = -5  # margin from -1 down to this: partway, or at a price; bel
 # ---- Being understood by another resident (agreed 2026-12-24) ----
 # Residents who know each other well used to skip this roll, so misunderstandings almost never happened (70 of 82
 # exchanges in the Pilot 6 nights were clear without a roll). They should happen sometimes, and less between closer friends.
-# Closeness is added to the roll, so each step of it makes a signal clearer. At closeness +2 and a target of 9, one is
-# unclear 30% of the time at Rapport 0, 25% at +1 and 15% at +3.
+# Closeness is added to the roll, so each step of it makes a signal clearer. At Rapport 0 a stranger is understood half the
+# time (June, 2026-12-24), someone at closeness +1 60% and at +2 70%. Each point of Rapport adds 5%.
 [between_residents]
 close = 9                 # housemates, closeness of +2 or more, or ways already learned together
-closeness_1 = 12
-strangers = 14
+closeness_1 = 10
+strangers = 11
+mystery = 14              # sharing a mystery, with anyone: two dice, keeping the lower. For the Anglerfish 6% with a stranger, then 9%, 12% and 16% as closeness grows to +3
 always_astray_at = 2      # a natural roll this low goes astray whatever is added: nobody is perfectly understood
 
 # ---- Catching (perception; agreed 2026-12-08) ----
@@ -45,6 +46,12 @@ neighbour_modifier = -4   # agreed: a keyed-in resident rolling from a neighbour
 yes = 2
 somewhat = 1
 no = 0
+
+# ---- Noticing one of its own parts (2026-12-24) ----
+# A part can be at something its creature has not noticed. Rolled each round, after the part's own turn. For the Octopus, half
+# the time on the first, three in four by the second. Raise it for a creature further from its own parts.
+[own_parts]
+noticed_at = 14
 
 [departures]
 # A resident absorbed in something notices a housemate leaving only on a successful edge-strength Catching roll.

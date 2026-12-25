@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import config  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import pytest  # noqa: E402
 import venus_night as vn  # noqa: E402
@@ -132,8 +133,8 @@ def test_a_passing_sense_keeps_to_where_it_can_happen():
 def test_more_parts_are_free_in_the_water():
     walker = {"self": {"where_the_i_lives": "centre_with_parts", "parts": ["a", "b", "c"], "awake": {"1": 1}, "awake_in_water": {"3": 1}}}
     dice = vdice.Dice(3)
-    busy = lambda afloat: len(vv.roll_card(dice, "w", walker, {}, in_water=afloat)["body"]["awake"])
-    assert busy(False) == 1 and busy(True) == 3
+    busy = lambda doing: len(vv.roll_card(dice, "w", walker, {}, doing=doing)["body"]["awake"])
+    assert busy("still") == busy("moving") == 1 and busy("floating") == busy("on_the_bed") == busy("swimming") == 3   # what a sheet leaves out
 
 
 def test_wondering_is_asked_once_and_an_edge_that_leans_is_not_a_question():
@@ -240,3 +241,121 @@ def test_the_habit_has_a_box_that_may_stay_empty():
     assert vv.settle({vv.HABIT: "I count.", "what_i_do": "I sit."}, own, card)["own_boxes"][0]["text"] == "I count."
     theirs = {"questions": {"round": [{"key": "pulse", "kind": "feeling", "instead_of": ["meanwhile"], "place": "before_action", "ask": "?"}]}}
     assert [q["key"] for q in vv.boxes(theirs, "round", card)] == ["pulse"]
+
+
+ARMS = ["front arm", "side arm", "back arm", "tail arm"]
+
+
+def _armed(**more) -> dict:
+    return {"self": {"where_the_i_lives": "centre_with_parts", "parts": ARMS, "awake": {"4": 1}, **more},
+            "questions": {"round": [{"key": "at", "kind": "thread", "place": "before_action", "per": "part", "ask": "At what?"}]}}
+
+
+def test_several_arms_can_be_at_one_thing_and_answer_once():
+    sheet, dice, used = _armed(separate_things={"1": 1, "2": 1, "9": 5}), vdice.Dice(3), {}
+    seen = Counter()
+    for _ in range(60):
+        card = vv.roll_card(dice, "o", sheet, {})
+        vv.within_reach(dice, "o", card, ["a jar", "a rope", "a latch", "a leaf"], used)
+        body = card["body"]
+        seen[len(body["awake"])] += 1
+        assert sorted(p for t in body["teams"].values() for p in t) == sorted(ARMS)   # every awake arm, once
+        assert body["awake"] == list(body["teams"]) == list(body["near"])
+        entry = vv.with_boxes({"properties": {"what_i_do": {}}}, vv.boxes(sheet, "round", card), card)["properties"]["awake_parts"]
+        assert entry["maxItems"] == len(body["awake"]) and entry["items"]["properties"]["part"]["enum"] == body["awake"]
+    assert set(seen) == {1, 2}
+    assert vv.team_name(ARMS[:1]) == "front arm" and vv.team_name(ARMS[:2]) == "front arm with side arm"
+    assert vv.team_name(ARMS) == "front arm with side arm, back arm and tail arm"
+
+
+def test_a_body_that_is_swimming_has_no_arm_to_ask():
+    sheet, dice = _armed(awake_swimming={"0": 1}), vdice.Dice(3)
+    card = vv.roll_card(dice, "o", sheet, {}, doing="swimming")
+    vv.within_reach(dice, "o", card, ["a jar"], {})
+    assert card["body"]["awake"] == [] and vv.boxes(sheet, "round", card) == []
+    assert vv.forgotten_part(dice, card, {"front arm": {"text": "x", "round": 1}}, 2) is None
+    assert not any("busy" in line for line in vv.card_lines(lambda key, **v: key, "O", "", "", card, "round"))
+
+
+def test_a_team_comes_back_only_when_none_of_it_is_busy_again():
+    dice = vdice.Dice(3)
+    doing = {"front arm with side arm": {"text": "at the jar", "round": 1, "parts": ["front arm", "side arm"]}}
+    busy = lambda team: {"body": {"awake": [vv.team_name(team)], "teams": {vv.team_name(team): team}}}
+    assert vv.forgotten_part(dice, busy(["side arm", "back arm"]), doing, 2) is None
+    back = vv.forgotten_part(dice, busy(["back arm"]), doing, 2)
+    assert back["part"] in ("front arm", "side arm") and back["was"] == "at the jar"   # one arm of the two is the one it lost
+
+
+def test_a_lost_part_is_told_only_what_there_is_to_tell():
+    sheet = {"self": {"lost_part_asked": "You are {part}.\n**Near:** {near}\n**Felt:** {felt}\n**Remembered:** {remembered}\nWhat do you do?"}}
+    assert vv.lost_part_prompt(sheet, "front arm", "a jar", " cold glass ", "") == "You are front arm.\n**Near:** a jar\n**Felt:** cold glass\nWhat do you do?"
+    saw = lambda *said: {"account": [{"noticed": x} for x in said]}
+    assert vv.remembered_here([saw("One."), saw("Two."), saw("Two."), saw("Three.")]) == "Three. Two." and vv.remembered_here([{"account": None}]) == ""
+
+
+# ---- something clean forgotten, or never known ----
+def _an_evening():
+    import json
+    t = lambda key, **v: {"and": " and ", "part_near": "{part} (near {thing})", "parts_busy": "**Busy:** {parts}."}[key].format(**v)
+    card = {"body": {"awake": ["left arm", "right arm"], "near": {"left arm": "a feather", "right arm": "a rope"}}}
+    asked = vv._body_lines(t, card["body"])[0] + "\n- one entry for each: " + vv._listed(t, card["body"]["awake"]) + "."
+    said = {"meanwhile": "The feather is soft. The water is cold.", "awake_parts": [{"part": "left arm", "at": "curled round a feather"}, {"part": "right arm", "at": "on a rope"}],
+            "what_i_wonder": None, "what_i_do": "I drift."}
+    return t, [{"role": "system", "content": "You."}, {"role": "user", "content": asked}, {"role": "assistant", "content": json.dumps(said)}], [{"input": asked, "card": card, "response": said}], said
+
+
+def test_a_thing_clean_forgotten_is_gone_from_what_is_sent_and_nothing_else_is():
+    import json
+    t, messages, turns, _ = _an_evening()
+    before = json.dumps([messages, turns])
+    after = vv.forget(messages, turns, "left arm", "a feather", t)
+    assert "feather" not in json.dumps(after) and "left arm" not in json.dumps(after) and json.dumps([messages, turns]) == before
+    assert after[1]["content"] == "**Busy:** right arm (near a rope).\n- one entry for each: right arm."
+    left = json.loads(after[2]["content"])
+    assert left == {"meanwhile": "The water is cold.", "awake_parts": [{"part": "right arm", "at": "on a rope"}], "what_i_wonder": None, "what_i_do": "I drift."}
+
+
+def test_what_it_did_with_a_thing_cannot_be_forgotten():
+    import json
+    t, messages, turns, said = _an_evening()
+    messages[2]["content"] = json.dumps({**said, "what_i_do": "I hold up the feather."})
+    assert vv.forget(messages, turns, "left arm", "a feather", t) is None
+
+
+def test_a_part_brings_back_only_what_can_be_brought_back():
+    sheet = {"self": {"parts": ["left arm", "right arm", "back arm"], "comes_back": {"lost_track": 0, "forgotten": 1, "never_knew": 1}}}
+    card, dice = {"body": {"awake": ["right arm"]}}, vdice.Dice(3, characters={})
+    at = {"text": "curled round a feather", "round": 1, "parts": ["left arm"], "near": "a feather", "small": "a feather"}
+    back = lambda doing, **k: vv.comes_back(dice, "o", sheet, card, doing, 3, **k)
+    assert back({"left arm": dict(at)}) is None                      # nothing can be clean forgotten, and lost track of is off
+    assert back({"left arm": dict(at)}, clean={"left arm": []})["held"] == "a feather"
+    assert back({}, unseen=["back arm", "right arm"], finds=["a leaf"]) == {"part": "back arm", "was": "", "held": "a leaf", "way": "never_knew"}
+    assert back({}, unseen=["right arm"], finds=["a leaf"])["part"] in ("left arm", "back arm")   # the only one unseen is busy, so any free one will do
+    assert back({}, unseen=["back arm"], finds=[]) is None
+    assert vv.small_thing("a smooth pebble among the reeds", ["a smooth pebble"]) == "a smooth pebble" and vv.small_thing("a boulder", ["a leaf"]) is None
+
+
+def test_every_small_thing_is_within_reach_in_its_place():
+    import tomllib
+    places = tomllib.loads((config.story_paths()["worldbuilding"] / "places.toml").read_text(encoding="utf-8"))
+    kept = {p: x for p, v in places.items() if isinstance(v, dict) for x in v.get("small_things") or [] if not any(y.startswith(x) for y in v["within_reach"])}
+    assert not kept and any(v.get("small_things") for v in places.values() if isinstance(v, dict))
+
+
+def test_what_holds_fast_is_within_reach_in_its_place_and_too_big_to_carry():
+    import tomllib
+    places = [v for v in tomllib.loads((config.story_paths()["worldbuilding"] / "places.toml").read_text(encoding="utf-8")).values() if isinstance(v, dict) and v.get("holds_fast")]
+    assert places and all(set(v["holds_fast"]) <= set(v["within_reach"]) for v in places)
+    assert not any(x.startswith(y) for v in places for x in v["holds_fast"] for y in v.get("small_things") or [])
+
+
+def test_a_part_at_something_unnoticed_is_never_said_to_be_elsewhere():
+    sheet = {"self": {"where_the_i_lives": "centre_with_parts", "parts": ["left arm", "right arm", "back arm"], "awake": {"3": 1}}}
+    dice = vdice.Dice(5, characters={})
+    assert all(vv.roll_parts(dice, "o", sheet, taken=frozenset({"left arm"}))["awake"] in (["right arm"], ["back arm"], ["right arm", "back arm"], ["back arm", "right arm"]) for _ in range(20))
+
+
+def test_a_part_may_take_hold_of_something_that_stays_put():
+    sheet = {"self": {"parts": ["left arm", "right arm"], "comes_back": {"never_knew": 1}}}
+    back = vv.comes_back(vdice.Dice(3, characters={}), "o", sheet, {"body": {"awake": ["right arm"]}}, {}, 1, fast=["a piling"])
+    assert back == {"part": "left arm", "was": "", "held": "a piling", "way": "never_knew", "fast": True}

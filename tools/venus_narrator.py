@@ -42,9 +42,12 @@ import venus_currents as vc  # noqa: E402
 import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
+import venus_doorway as doorway  # noqa: E402
 import venus_misreading as vmis
 import venus_moments as vmom  # noqa: E402
+import venus_own_parts as vown
 import venus_voice as vvoice
+import venus_sheets as vsheets  # noqa: E402
 import venus_wandering as vwand  # noqa: E402
 import venus_words as vwords  # noqa: E402
 import venus_memory as vm  # noqa: E402
@@ -179,6 +182,35 @@ def filter_valid_applies(
     return valid
 
 
+# In a meeting: the rolls code makes, and the judge's box that says what bears on each.
+MEETING_BEARS = {"being_understood": "on_being_understood", "startled": "on_staying_steady"}
+
+
+def bearing(character: dict, stat: str, judged: dict | None, conditions: list[dict], *, key: str = "applies", mood: str = "mood_bears",
+            always: list[str] = ()) -> list[str]:
+    """What bears on one roll: what always does by the sheet, and what the judge named, kept only where it is really there."""
+    judged = judged or {}
+    named = with_mood(filter_valid_applies(character, stat, judged.get(key) or [], conditions), {"mood_bears": judged.get(mood)}, conditions)
+    return list(dict.fromkeys([*always, *named]))
+
+
+def bearing_in_meeting(character: dict, roll: str, judged: dict | None, conditions: list[dict]) -> list[str]:
+    box = MEETING_BEARS[roll]
+    return bearing(character, vsheets.ALWAYS_BEARS[roll], judged, conditions, key=box, mood=f"mood_{box}", always=always_bears(character, roll))
+
+
+def always_bears(character: dict, roll: str) -> list[str]:
+    """What on a sheet bears on a roll that code makes by itself, with no Narrator to name it ([rolls] on the sheet)."""
+    return list((character.get("rolls") or {}).get(roll) or [])
+
+
+def body_doing(zone: str | None, moving: bool) -> str:
+    """What a body is at, for how many of its parts are free (venus_sheets.AWAKE). `moving`: partway along a journey."""
+    if zone in (vwand.OPEN_WATER, vwand.UNDERWATER):
+        return "swimming" if moving else "on_the_bed" if zone == vwand.UNDERWATER else "floating"
+    return "moving" if moving else "still"
+
+
 def standing_condition_key(name: str) -> str:
     """A condition name as the narrator's standing list is matched: case, spaces and hyphens set
     aside, so "At ease", "at-ease" and "at_ease" (or "drawn to") all meet the file's underscored name."""
@@ -236,7 +268,12 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
     """`moods`: the board. The Narrator first names the one each creature is nearest to now, so that a mood's edge follows it."""
     res_enum = list(active_residents)
     hap_enum = list(active_happenings) if active_happenings else [""]
-    bears = {"mood_bears": {"type": "string", "enum": list(MOOD_BEARS)}} if moods else {}
+    phrases = {"type": "array", "items": {"type": "string"}}
+    mood_side = {"type": "string", "enum": list(MOOD_BEARS)}
+    bears = {"mood_bears": mood_side} if moods else {}
+    in_meeting = {"resident": {"type": "string", "enum": res_enum}, **{key: value for what in MEETING_BEARS.values()
+                  for key, value in ((what, phrases), *(((f"mood_{what}", mood_side),) if moods else ()))}}
+    sides = {f"{side}_{key}": value for side in ("a", "b") for key, value in (("applies", phrases), *((("mood_bears", mood_side),) if moods else ()))}
     return {
         "type": "object",
         "properties": {
@@ -286,8 +323,9 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                         "place": {"type": "string", "enum": valid_places},
                         "focus": {"type": "string"},
                         "why": {"type": "string"},
+                        "what_bears": {"type": "array", "items": {"type": "object", "properties": in_meeting, "required": list(in_meeting)}},
                     },
-                    "required": ["participants", "place", "focus", "why"],
+                    "required": ["participants", "place", "focus", "why", "what_bears"],
                 },
             },
             "contests": {
@@ -300,8 +338,9 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                         "b": {"type": "string", "enum": res_enum},
                         "b_stat": {"type": "string", "enum": STATS},
                         "what": {"type": "string"},
+                        **sides,
                     },
-                    "required": ["a", "a_stat", "b", "b_stat", "what"],
+                    "required": ["a", "a_stat", "b", "b_stat", "what", *sides],
                 },
             },
             "keen_on": {
@@ -312,8 +351,10 @@ def judge_schema(active_residents: list[str], active_happenings: list[str], vali
                         "resident": {"type": "string", "enum": res_enum},
                         "happening": {"type": "string", "enum": hap_enum},
                         "level": {"type": "string", "enum": ["yes", "somewhat", "no"]},
+                        "applies": phrases,
+                        **bears,
                     },
-                    "required": ["resident", "happening", "level"],
+                    "required": ["resident", "happening", "level", "applies", *bears],
                 },
             },
         },
@@ -750,8 +791,8 @@ def _takes_unreadable(label: str) -> bool:
     """Calls whose caller has its own way on from a reply that cannot be read: a resident's Opening, round or
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
-    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "continuity_check."))
-            or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange."))))
+    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", doorway.LABEL, doorway.AFTER, "continuity_check."))
+            or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange.", "lost_part."))))
 
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
@@ -1291,11 +1332,18 @@ def run_episode(
     candidate_memories: list[dict] = []
     cards_used: dict[str, dict[str, list[str]]] = {}   # what each resident's cards have shown tonight, so that it rests
     parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
+    parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
-    def new_card(res_id: str, round_num: int | None = None) -> dict[str, Any]:
+    unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
+
+    def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
         state = resident_state.get(res_id) or {}
-        afloat = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None) in (vwand.OPEN_WATER, vwand.UNDERWATER)
-        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), afloat)
+        zone = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None)
+        doing = body_doing(zone, moving=bool(state.get("journey")))
+        if (arm := unnoticed.get(res_id)) and arm.get("fast") and arm["place"] != state.get("place"):   # carried off some other way
+            unnoticed.pop(res_id)
+        taken = frozenset({unnoticed[res_id]["part"]} if res_id in unnoticed else ())
+        card = vvoice.roll_card(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), None if state.get("feels_now") else state.get("mood"), doing, taken)
         if card.get("habit"):
             card["habit_box"] = vctx.block_text_line("voice_card.habit_asked", habit=card["habit"])
         if "spread" in (card.get("body") or {}) and (met := vvoice.learned(card, res_id, [*stored_memories, *candidate_memories])):
@@ -1303,9 +1351,156 @@ def run_episode(
         if round_num and "spread" not in (card.get("body") or {"spread": None}):
             here = places_toml.get(state.get("place")) or {}
             vvoice.within_reach(dice, res_id, card, here.get("within_reach") or [], cards_used[res_id])
-            if back := vvoice.forgotten_part(dice, card, parts_doing.setdefault(res_id, {}), round_num):
-                card["body"]["forgotten"] = back
+            met = parts_met.setdefault(res_id, {"awake": set(), "near": set(), "places": {}})
+            # Only a round asks what a returning part brought back, so in a meeting it waits for the next one.
+            # One thing at a time: while a part is at something unnoticed, nothing else comes back.
+            if not meeting and res_id not in unnoticed and (body := card.get("body")):
+                doing_now, small = parts_doing.setdefault(res_id, {}), lambda p: (places_toml.get(p) or {}).get("small_things") or []
+                # What it could clean forget, each with the conversation as it would then stand.
+                say = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", ctx_paths.get("prompts_dir"), **v)
+                clean = {n: c for n, d in doing_now.items() if d.get("small") and
+                         (c := vvoice.forget(state["messages"], resident_episode_transcripts.get(res_id) or [], n, d["small"], say))} if (characters[res_id]["self"].get("comes_back")) else {}
+                finds = [x for p, since in met["places"].items() if since < round_num for x in small(p) if not any(n.startswith(x) for n in met["near"])]
+                fast = [] if state.get("journey") else [x for x in here.get("holds_fast") or [] if x not in met["near"] and x not in (body.get("near") or {}).values()]
+                back = vvoice.comes_back(dice, res_id, characters[res_id], card, doing_now, round_num, finds=finds, fast=fast, clean=clean,
+                                         unseen=[p for p in characters[res_id]["self"]["parts"] if p not in met["awake"]])
+                if back:
+                    if back.get("name") in clean:
+                        state["messages"] = clean[back["name"]]
+                    if back.get("held"):
+                        unnoticed[res_id] = {**back, "place": state.get("place"), "since": round_num, "turns": []}
+                    else:
+                        body["forgotten"] = back
+                    met["awake"].add(back["part"])
+                    met["near"].update(x for x in (back.get("held"),) if x)
+                met["places"].setdefault(state.get("place"), round_num)
+            if body := card.get("body"):
+                met["awake"].update(p for name in body["awake"] for p in vvoice.members(card, name))
+                met["near"].update((body.get("near") or {}).values())
         return card
+
+    def own_part_catch(res_id: str, arm: dict) -> dict:
+        return {"resident": res_id, "place": resident_state[res_id]["place"], "happening": arm["held"], "strength": "full", "text": arm["held"], "astray": None, "lost_part": arm["part"]}
+
+    def part_goes_on(res_id: str, card: dict, round_num: int) -> None:
+        """A part's next turn at whatever it has hold of, and the roll for whether its creature notices. Kept with the card,
+        for the record: the creature hears of it only once it notices, and the Storyteller only from the creature."""
+        arm = unnoticed[res_id]
+        arm.setdefault("felt", arm["held"])
+        asked = vvoice.lost_part_prompt(characters[res_id], arm["part"], None, "", "", arm["felt"], arm.get("did", ""))
+        quick = caller(f"{res_id}.lost_part.r{round_num}", [{"role": "user", "content": asked}], vown.ARM_REPLY)["parsed"]
+        if _usable_text(quick, "what_i_do"):
+            arm.update(did=quick["what_i_do"].strip(), feels=quick["what_i_feel"].strip() if _usable_text(quick, "what_i_feel") else arm["felt"],
+                       in_the_beak=quick.get("in_the_beak") is True)
+        turn = {"round": round_num, "asked": asked, **{k: arm.get(k) for k in ("feels", "did", "in_the_beak")}}
+        if arm.get("did") and not arm["in_the_beak"]:   # its own mouth it notices without a roll
+            conds = _roll_conditions(resident_state[res_id])
+            rolled = dice.notice_own_part(res_id, applies=always_bears(characters[res_id], "noticing_its_own_parts"), conditions=conds, what=arm["part"])
+            turn["roll"] = rolled.total
+        arm["noticed"] = bool(arm.get("did")) and (arm["in_the_beak"] or rolled.outcome == "noticed")
+        arm["turns"].append({**turn, "noticed": arm["noticed"]})
+        card["body"]["unnoticed"] = copy.deepcopy({k: v for k, v in arm.items() if k not in ("feels", "did", "in_the_beak", "was")})
+
+    def turns_to_it(res_id: str, arm: dict, round_num: int, *, tug: bool = False) -> dict[str, Any] | None:
+        """The creature notices, inquires, and only then says what it makes of the thing and what it does. It all stays in its
+        conversation. None, with nothing kept, when it cannot be read: the part then simply goes on."""
+        messages, label = resident_state[res_id]["messages"], f"{res_id}.lost_part.r{round_num}" + (".tug" if tug else "")
+        before, name = len(messages), cast[res_id]["name"]
+        say = lambda key, **v: vctx.block_text_line(f"own_part.{key}", ctx_paths.get("prompts_dir"), **v)
+
+        def ask(text: str, schema: dict, stage: str) -> Any:
+            messages.append({"role": "user", "content": text})
+            got = caller(f"{label}.{stage}", messages, schema)["parsed"]
+            got = vreach.withhold_topside(got, topside_cues) if vcast.knows_only_the_deep(res_id) else got
+            messages.append({"role": "assistant", "content": json.dumps(got, ensure_ascii=False, indent=1)})
+            return got
+
+        ways = vown.chosen(ask(vown.noticed_text(say, arm, tug), vown.INQUIRE_REPLY, "inquire"))
+        if ways is None:
+            del messages[before:]
+            return None
+        out: dict[str, Any] = {"inquired": ways, "met": {}, "answers": []}
+        if not ways and not tug:
+            return out
+        if senses := [w for w in ways if w != vown.LOOK]:
+            shown = {"catches": [own_part_catch(res_id, arm)], "views": {}}
+            closer = say("closer", name=name, felt=arm["felt"], boxes=" and ".join(f"`{x}`" for x in senses))
+            got = caller(f"narrator.first_contact.r{round_num}.closer", [
+                {"role": "system", "content": vctx.assemble_context("narrator.first_contact_system", **ctx_paths).verbatim.strip()},
+                {"role": "user", "content": vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data=shown).verbatim.strip() + "\n\n" + closer}],
+                vown.texts(*senses))["parsed"]
+            out["met"] = {w: resting.line(got[w].strip()) for w in senses if _usable_text(got, w)} or {senses[0]: arm["felt"]}
+        looked = vown.LOOK in ways
+        asked, schema = vown.then_asked(say, looked=looked, tug=tug)
+        found = vown.found_text(say, arm["held"], ways, out["met"])
+        answer = ask("\n\n".join(x for x in (found, asked) if x), schema, "then")
+        if not _usable_text(answer, vown.DOES):
+            del messages[before:]
+            return None
+        out["answers"].append(answer)
+        if not looked and answer.get(vown.SEES) is True:   # it lifted the thing to its eyes after all, so it sees it
+            asked, schema = vown.then_asked(say, looked=True, tug=tug)
+            seen = ask(vown.found_text(say, arm["held"], [vown.LOOK], {}) + "\n\n" + asked, schema, "seen")
+            if _usable_text(seen, vown.DOES):
+                out["answers"].append(seen)
+            else:
+                del messages[-2:]
+        if tug:
+            out["hold"] = next((a[vown.HOLD] for a in reversed(out["answers"]) if a.get(vown.HOLD) in (vown.LET_GO, vown.STAY, vown.PULL)), vown.LET_GO)
+        return out
+
+    def held_back(res_id: str, mv: dict[str, Any], round_num: int) -> dict[str, Any]:
+        """A creature sets off while one of its parts has hold of something that stays where it is. It always feels the pull."""
+        arm = unnoticed.get(res_id)
+        if not arm or not arm.get("fast") or not arm.get("did") or not mv.get("step_target") or mv["step_target"] == arm["place"]:
+            return mv
+        unnoticed.pop(res_id)
+        if (met := turns_to_it(res_id, arm, round_num, tug=True)) is None:
+            return mv
+        said = vown.own_words(met["answers"], "after_action")
+        for reply in (resident_episode_transcripts[res_id][-1]["response"], round_replies[res_id]):
+            reply["own_boxes"] = [*(reply.get("own_boxes") or []), *copy.deepcopy(said)]
+        resident_episode_transcripts[res_id][-1]["held_back"] = {"part": arm["part"], "held": arm["held"], **copy.deepcopy(met)}
+        note = vctx.block_text_line(f"own_part.narrator_{met['hold']}", ctx_paths.get("prompts_dir"), name=cast[res_id]["name"], part=arm["part"], thing=arm["held"])
+        out = {**mv, "notes": [*mv.get("notes", []), note], "held_back": met["hold"]}
+        if met["hold"] == vown.STAY:
+            resident_state[res_id]["journey"] = None
+            out.update(kind="linger", step_target=None, destination=None, narrator_line=None)
+        return out
+
+    def lost_part_catch(res_id: str, card: dict, details: list[dict], senses: dict) -> dict | None:
+        """What a part its creature has lost track of is touching: something here the creature itself failed to catch, or else
+        the plain thing it was left at. The Narrator turns it into touch and taste, with the rest of this round's catches."""
+        back, place = (card.get("body") or {}).get("forgotten"), resident_state[res_id]["place"]
+        if (arm := unnoticed.get(res_id)) and not arm.get("felt"):   # told once what is in its grip; after that it goes by itself
+            return own_part_catch(res_id, arm)
+        if not back or not (characters[res_id].get("self") or {}).get("lost_part_asked"):
+            return None
+        if back.get("place") != place or not back.get("near"):   # the creature has moved on, and the part with it
+            things = (places_toml.get(place) or {}).get("within_reach") or []
+            taken = set((card["body"].get("near") or {}).values())
+            if left := [x for x in things if x not in taken] or things:
+                back["near"] = dice.rng.choice(left)
+            else:
+                back.pop("near", None)
+        missed = [d["happening"] for d in details if d["outcome"] == "nothing" and not d["from_neighbour"]]
+        name = dice.rng.choice(missed) if missed else back.get("near")
+        text = (senses[name][0][place].get("what") or senses[name][0][place].get("edge")) if missed else back.get("near")
+        return name and {"resident": res_id, "place": place, "happening": name, "strength": "full", "text": text, "astray": None, "lost_part": back["part"]}
+
+    def lost_part_answers(res_id: str, card: dict, felt: str, round_num: int) -> None:
+        """The lost part's own small call: it is told only what is near it, what it touches, and what its creature remembers of
+        this place. What it does goes on its creature's card and nowhere else, so the Storyteller has only what the creature
+        makes of it."""
+        back, st = card["body"]["forgotten"], resident_state[res_id]
+        here = [m for m in [*stored_memories, *candidate_memories] if res_id in (m.get("visible_to") or []) and m.get("kind") == "perceived"
+                and tu.on_map(st["place"]) in (m.get("places") or [])]
+        asked = vvoice.lost_part_prompt(characters[res_id], back["part"], back.get("near"), felt, vvoice.remembered_here(here))
+        back["felt"] = felt
+        quick = caller(f"{res_id}.lost_part.r{round_num}", [{"role": "user", "content": asked}], vown.ARM_REPLY)["parsed"]
+        back["asked"] = asked
+        if _usable_text(quick, "what_i_do"):
+            back["was_before"], back["was"] = back["was"], quick["what_i_do"].strip()
 
     def how_sure(res_id: str, card: dict, mechanic: str | None) -> None:
         """Only when a reading goes astray does a mood have a say in how sure of it a creature is."""
@@ -1323,6 +1518,17 @@ def run_episode(
         busy = len(notices) > 1 or any(c["name"] == "absorbed" for c in st["conditions"])
         out = vmis.choose_thing(dice, res_id, characters[res_id], earlier, busy)
         return out and {**out, "happening_id": faint["happening_id"], "what_was_there": faint["text"]}
+
+    def what_it_knows(res_id: str, stage: str) -> str | None:
+        """The mystery a creature has just chosen to share, in its own words. Both stay in its conversation."""
+        messages = resident_state[res_id]["messages"]
+        messages.append({"role": "user", "content": characters[res_id]["mysteries"]["tell"]})
+        got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
+        if not _usable_text(got, "what_i_know"):
+            messages.pop()
+            return None
+        messages.append({"role": "assistant", "content": json.dumps(got, ensure_ascii=False, indent=1)})
+        return got["what_i_know"].strip()
 
     def body_answers(res_id: str, instant: str, stage: str) -> str | None:
         """A body answers one bare instant, before it is told what it met. Both stay in its conversation."""
@@ -1887,6 +2093,11 @@ def run_episode(
     continuing_views: dict[tuple[str, str], dict] = {}
     encountered: set[tuple[str, str]] = set()
     keen_map: dict[tuple[str, str], str] = {}
+    sensing_bears: dict[tuple[str, str], dict] = {}   # what the judge last said bears on sensing each happening
+
+    def sensing_roll(res_id: str, h_name: str) -> dict[str, Any]:
+        conds = _roll_conditions(resident_state[res_id])
+        return {"conditions": conds, "applies": bearing(characters[res_id], "perception", sensing_bears.get((res_id, h_name)), conds)}
     room_events_by_place: dict[str, list[str]] = {}
     rounds_log: list[dict[str, Any]] = []
     first_contact_fallbacks: list[dict] = []
@@ -1924,7 +2135,7 @@ def run_episode(
                 keen = keen_map.get((res_id, h_name), "no")
                 sensed_by_place, edge_places = round_sensing[h_name]
                 if place in sensed_by_place:
-                    r = dice.catch(res_id, keen_on=keen, from_neighbour=False, conditions=st["conditions"], what=h_name)
+                    r = dice.catch(res_id, keen_on=keen, from_neighbour=False, **sensing_roll(res_id, h_name), what=h_name)
                     entry = sensed_by_place[place]
                     outcome = "edge" if (h.get("edge_only") or place in edge_places) and r.outcome == "full" else r.outcome
                     if outcome != r.outcome:
@@ -1938,7 +2149,7 @@ def run_episode(
                 else:
                     adj = next((nb for nb in sorted(neighbours) if nb in sensed_by_place), None)
                     if adj:
-                        r = dice.catch(res_id, keen_on=keen, from_neighbour=True, conditions=st["conditions"], what=f"{h_name} (from {adj})")
+                        r = dice.catch(res_id, keen_on=keen, from_neighbour=True, **sensing_roll(res_id, h_name), what=f"{h_name} (from {adj})")
                         entry = sensed_by_place[adj]
                         details.append({"happening": h_name, "happening_id": h["id"], "from": adj, "from_neighbour": True, "outcome": r.outcome, "total": r.total, "natural": r.natural})
                         if r.outcome != "nothing":
@@ -1958,11 +2169,21 @@ def run_episode(
                     "astray": astray["mechanic"] if (astray := things_astray[rid]) and astray["happening_id"] == n["happening_id"]
                     and astray["mechanic"] in vmis.THINGS_NARRATED else None}
                    for rid, notices in round_notices.items() for n in notices]
+        # A creature that can lose track of a part gets its card now, so that the Narrator can say what the part is touching.
+        cards = {r: new_card(r, round_num) for r in active_ids if (characters[r].get("self") or {}).get("lost_part_asked")}
+        lost = {r: c for r, card in cards.items() if (c := lost_part_catch(r, card, round_catch_details[r], round_sensing))}
+        catches += lost.values()
         if catches:
             translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
                                                               system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir,
                                                               views={r: _active_continuing_views_at_contact(r, continuing_views) for r in active_ids})
             first_contact_fallbacks.extend(fallbacks)
+            for rid, c in lost.items():
+                felt = resting.line(translations.get((rid, c["happening"]), c["text"]))
+                if rid in unnoticed:
+                    unnoticed[rid]["felt"] = felt
+                else:
+                    lost_part_answers(rid, cards[rid], felt, round_num)
             for rid, notices in round_notices.items():
                 for notice in notices:
                     notice["source_text"] = notice["text"]
@@ -1977,6 +2198,10 @@ def run_episode(
                         if astray["mechanic"] == "the_wrong_moment":
                             notice["text"] = astray["given_instead"]
                         astray["was_given"] = notice["text"]
+
+        for rid, card in cards.items():
+            if rid in unnoticed:
+                part_goes_on(rid, card, round_num)
 
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
@@ -2012,7 +2237,7 @@ def run_episode(
                 "somewhere": st.get("somewhere"),
                 "place_version": just_met[res_id],
             }
-            card = new_card(res_id, round_num)
+            card = cards.get(res_id) or new_card(res_id, round_num)
             if st.get("asked_on_arriving") != place:
                 card["just_arrived"], st["asked_on_arriving"] = True, place
             if astray := things_astray.get(res_id):
@@ -2040,6 +2265,10 @@ def run_episode(
                           divination=div, topside_cues=topside_cues)
             if passed := vvoice.passing(dice, res_id, characters[res_id], cards_used.setdefault(res_id, {}), st["place"]):
                 card["passing"] = rd_data["passing"] = passed
+            found = None
+            if (arm := unnoticed.get(res_id)) and arm.get("noticed") and (found := turns_to_it(res_id, arm, round_num)):
+                unnoticed.pop(res_id)   # known now, like anything else it has hold of
+                card["body"]["unnoticed"]["found"] = found
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
@@ -2050,7 +2279,8 @@ def run_episode(
             as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
             for x in (reply.get("own_boxes") or []) if isinstance(reply, dict) else []:
                 if x["kind"] == "thread" and x.get("part"):
-                    parts_doing.setdefault(res_id, {})[x["part"]] = {"text": x["text"], "round": round_num}
+                    parts_doing.setdefault(res_id, {})[x["part"]] = {"text": x["text"], "round": round_num, "parts": vvoice.members(card, x["part"]), "place": place, "near": (near := (card["body"].get("near") or {}).get(x["part"])),
+                                                                         "small": vvoice.small_thing(near, (places_toml.get(place) or {}).get("small_things") or [])}
             said = reply.get(vmeet.ANSWER) if isinstance(reply, dict) and just_met[res_id] else None
             if not _usable_text(reply, "what_i_do"):
                 # Whatever came is what it does. What is left of the reply still counts (its notices, its mood).
@@ -2069,6 +2299,8 @@ def run_episode(
             if rd_data.get("body_did"):   # its own words, for its story
                 reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": rd_data["body_did"], "place": "before_notices", "on_page": True},
                                       *(reply.get("own_boxes") or [])]
+            if found and found["answers"]:
+                reply["own_boxes"] = [*vown.own_words(found["answers"], "before_notices"), *(reply.get("own_boxes") or [])]
             st["last_doing"] = reply["what_i_do"]
             st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
             record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card, felt=vvoice.felt_parts(as_sent) if reply.get("why") else None)
@@ -2137,6 +2369,7 @@ def run_episode(
 
         # 2b'. Brief 24 §3: this round's step for each resident (journeys kept between rounds).
         movements = {r: taken_this_round.get(r) or plan_round_movement(r, round_replies[r], round_num) for r in active_ids}
+        movements = {r: held_back(r, mv, round_num) for r, mv in movements.items()}
         # What was already taken up, told once to the Narrator: this round's Judge and Resolve.
         taken_notes = {r: resident_state[r].pop("taken_up_notes", []) + movements[r].get("notes", []) for r in active_ids}
         if verbose:
@@ -2186,6 +2419,7 @@ def run_episode(
         # Update keen_on map for next round
         for k in judgments.get("keen_on") or []:
             keen_map[(k["resident"], k["happening"])] = k["level"]
+            sensing_bears[(k["resident"], k["happening"])] = k
 
         # 2d. Code rolls ALL requested dice
         roll_lines: list[str] = []
@@ -2225,9 +2459,13 @@ def run_episode(
             a_id, b_id = ct["a"], ct["b"]
             if not _together(resident_state[a_id], resident_state[b_id]):
                 continue
+            sides = []
+            for side, who in (("a", a_id), ("b", b_id)):
+                conds, stat = _roll_conditions(resident_state[who]), ct[f"{side}_stat"]
+                sides.append({"who": who, "stat": stat, "conditions": conds,
+                              "applies": bearing(characters[who], stat, ct, conds, key=f"{side}_applies", mood=f"{side}_mood_bears")})
             cres = dice.contest(
-                {"who": a_id, "stat": ct["a_stat"], "conditions": resident_state[a_id]["conditions"]},
-                {"who": b_id, "stat": ct["b_stat"], "conditions": resident_state[b_id]["conditions"]},
+                *sides,
                 what=ct.get("what", ""),
             )
             roll_lines.append(f"contest ({a_id} vs {b_id}): {ct.get('what', '')} -> **{cres['outcome']}** (gap {cres['gap']})")
@@ -2287,8 +2525,15 @@ def run_episode(
             beats_by_resident[speaker].append({"i_began": speaker_action})
 
             misread = None
+            judged_bears = {b.get("resident"): b for b in ex_req.get("what_bears") or [] if isinstance(b, dict)}
+
+            def meeting_roll(who: str, roll: str) -> dict[str, Any]:
+                conds = _roll_conditions(resident_state[who])
+                return {"conditions": conds, "applies": bearing_in_meeting(characters[who], roll, judged_bears.get(who), conds)}
             # One roll for the exchange, on the first gesture one of them makes; a coin says whose (tools/venus_misreading.py).
+            # One whose sheet says `every_gesture` is rolled for each time it signals, besides.
             rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
+            sharing: dict[str, str] = {}   # who has just made a gesture meant to share a mystery, and what it was
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
                     break
@@ -2298,21 +2543,23 @@ def run_episode(
                 also_present_names = [resident_state[p]["name"] for p in also_present_ids]
 
                 rel_summary, learned_ways, known_well = _exchange_relationship(characters, speaker, listener)
-                comm_roll = None
-                if beat_idx == rolled_beat:
-                    comm_roll = dice.signal(speaker, listener, known_well=known_well, conditions=resident_state[speaker]["conditions"],
-                                            what=f"non-verbal signal to {listener}")
+                comm_roll, mystery = None, sharing.pop(speaker, None)
+                rolled_now = beat_idx == rolled_beat or bool(mystery) or bool((characters[speaker].get("rolls") or {}).get("every_gesture"))
+                if rolled_now:
+                    comm_roll = dice.signal(speaker, listener, known_well=known_well, **meeting_roll(speaker, "being_understood"),
+                                            what=f"non-verbal signal to {listener}", mystery=mystery)
                     misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker),
                                           answered=beat_idx > 1)
                     if misread:
                         misread["what_was_meant"] = speaker_action
                 sits = None   # how a gesture that came across sits with whoever took it in
-                if comm_roll and not misread and not comm_roll.natural_1:
+                came_across = bool(mystery and not misread and not comm_roll.natural_1)
+                if comm_roll and not misread and not comm_roll.natural_1 and not came_across:
                     sits = vmom.roll(dice, listener, "read", characters[listener], cards_used.setdefault(listener, {}),
                                      vmom.kinds("read", gathers=vctx._gathers(characters[listener])))
                 # The record keeps the roll. The Narrator is told how the gesture reaches them, never that it was unclear.
                 comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
-                how = vmis.narrators_line(misread, speaker, opening=beat_idx == rolled_beat, outcome=comm_roll.outcome if comm_roll else None)
+                how = vmis.narrators_line(misread, speaker, opening=rolled_now, outcome=comm_roll.outcome if comm_roll else None)
 
                 brushed = (characters[speaker].get("self") or {}).get("brushed")
                 ex_med_data = {
@@ -2345,7 +2592,7 @@ def run_episode(
                 if vcast.knows_only_the_deep(listener):
                     med = vreach.withhold_topside(med, topside_cues)
 
-                mechanic = misread["mechanic"] if misread and beat_idx == rolled_beat else None
+                mechanic = misread["mechanic"] if misread and rolled_now else None
                 if mechanic == "the_body_says_something_extra" and _usable_text(med, "what_slips_out"):
                     # The listener sees it with the rest. Whoever let it slip is never told; the record keeps it.
                     misread["what_slipped_out"] = med["what_slips_out"].strip()
@@ -2363,6 +2610,7 @@ def run_episode(
                     ex_transcript_beats.append({
                         "beat": beat_idx, "speaker": speaker, "listener": listener, "also_present": also_present_ids, "comm": comm_summary,
                         "what_they_did": what_happened, "how_it_landed": med["how_it_landed"], "triggers_holding": False, "misread": misread,
+                        **({"mystery": {"text": mystery, "came_across": False}} if mystery else {}),
                         "listener_reply": {"how_i_read_it": "", "what_i_do": "", "pulling_away": False}})
                     for obs in also_present_ids:
                         seen = {"other_did": f"{resident_state[speaker]['name']} toward {resident_state[listener]['name']}: {what_happened}"}
@@ -2374,7 +2622,7 @@ def run_episode(
                 ex_holding = None
                 holding_ignored = exchange_holding_ignored(med, comm_roll)
                 if med.get("triggers_holding") and not holding_ignored:
-                    hr = dice.hold(listener, conditions=resident_state[listener]["conditions"], what=f"startled by {speaker}")
+                    hr = dice.hold(listener, **meeting_roll(listener, "startled"), what=f"startled by {speaker}")
                     if hr.outcome == "reaction":
                         ex_holding = {
                             "reaction": vctx.block_text_line("holding.exchange_reaction", speaker=resident_state[speaker]["name"]),
@@ -2402,6 +2650,7 @@ def run_episode(
                     "with_who": None if misread and misread["mechanic"] == "effect_without_a_cause" and listener == misread["listener"] else resident_state[speaker]["name"],
                     "normal_for_me": misread.get("normal_for_me") if mechanic else None,
                     "sits": sits["line"] if sits else None,
+                    "mystery": mystery if came_across else None,
                     "wondered_already": any(b["listener"] == listener for b in ex_transcript_beats),
                     "also_present": also_present_names,
                     "focus": focus,
@@ -2414,14 +2663,17 @@ def run_episode(
                 mem_ex = recall_for(listener, ex_place, [speaker, *also_present_ids], [med["what_they_did"]])
                 common_l = dict(**ctx_paths, resident_id=listener, mood=lst["mood"], conditions=lst["conditions"],
                                 divination=div, topside_cues=topside_cues)
-                card = new_card(listener, round_num)
+                card = new_card(listener, round_num, meeting=True)
                 how_sure(listener, card, mechanic)
+                if characters[listener].get("mysteries"):
+                    vvoice.meaning_box(card, characters[listener])
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
                 l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"],
                                vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
+                means_to_share = vvoice.shares_a_mystery(card, l_sent)
                 taken = None
                 if not (_usable_text(l_reply, "what_i_do") and isinstance(l_reply.get("pulling_away"), bool)):
                     # The moment closes here; Resolve tells the others what they could see of it.
@@ -2439,6 +2691,10 @@ def run_episode(
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply))
                 lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
+                # Asked only once it has chosen to share one, and only when somebody is still there to meet the gesture.
+                if means_to_share and beat_idx < max_exchange_beats and not l_reply.get("pulling_away"):
+                    if told := what_it_knows(listener, f"exchange.{ex_id}.b{beat_idx}.mystery"):
+                        sharing[listener] = told
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
@@ -2461,6 +2717,7 @@ def run_episode(
                     "how_it_landed": med["how_it_landed"],
                     **({"misread": misread, "what_happened": what_happened} if mechanic else {}),
                     **({"kind_of_moment": sits["kind"]} if sits else {}),
+                    **({"mystery": {"text": mystery, "came_across": came_across}} if mystery else {}),
                     "triggers_holding": bool(med.get("triggers_holding")),
                     **({"holding_ignored": holding_ignored} if holding_ignored else {}),
                     "listener_reply": l_reply,
@@ -2665,6 +2922,7 @@ def run_episode(
         # (rejected_outcome_items) and not applied; it never ends the episode.
         rejected_outcome_items: list[dict] = []
         movement_corrections: list[dict] = []
+        told_once: dict[str, dict] = {}
         held_residents = {h["resident"] for h in holding_results if h["outcome"] == "held"} - failed_residents
         for out in resolved.get("outcomes") or []:
             r_id = out.get("resident")
@@ -2679,6 +2937,7 @@ def run_episode(
                 rejected_outcome_items.append({"item": out, "reason": "unknown resident or missing outcome"})
                 continue
             st = resident_state[r_id]
+            set_out_from = st["place"]
             destination = out.get("new_place")
             mv = movements[r_id]
             target = mv.get("step_target")
@@ -2715,6 +2974,13 @@ def run_episode(
             if found:
                 keep_wandered_place(r_id, led_by)
                 st["wander_arrival_round"] = round_num + 1
+            # A doorway its own words have already been through is not told again. One the Narrator took up is left alone:
+            # its words were answered there.
+            if mv["kind"] != "taken_up" and (once := doorway.told_once(
+                    caller, resident=r_id, name=vctx.display_name(cast[r_id]["name"]), before=set_out_from, now=st["place"], outcome=out["outcome"], round_num=round_num,
+                    did=doorway.words_that_stand(r_id, round_replies[r_id], round_exchanges_log, any(o in journeys.BLOCKING_ROLL_OUTCOMES for o in action_outcomes.get(r_id, []))))):
+                told_once[r_id] = once
+                out["outcome"] = once["outcome"]
             out.update(resting.fields(out, "outcome", "visible_activity", "holding_reaction"))
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out.get("visible_activity") or ""
@@ -2819,6 +3085,7 @@ def run_episode(
             **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
             "resolve_reply": res_call["parsed"],
+            "doorways_told_once": told_once,
         })
 
         if round_num >= min_rounds and resolved.get("episode_settled"):

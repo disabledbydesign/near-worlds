@@ -1,6 +1,6 @@
-We are laying some lakeside evenings side by side to see whether they belong to the same water. Creatures miss things, mistake things and care about different things, and that is as it should be. What we are looking for is a place where two pages cannot both be true: a creature in two spots at once, a thing broken and then whole with nothing between, somebody met for the first time twice.
+We are laying some lakeside nights side by side to see whether they belong to the same water. Creatures miss things, mistake things and care about different things, and that is as it should be. What we are looking for is a place where two pages cannot both be true: a creature in two spots at once, a thing broken and then whole with nothing between, somebody met for the first time twice.
 
-Each evening below has its page and what was kept from it at the time. After them come the numbered looks, each naming two evenings to set side by side. Change nothing. Just say what you see.
+Each night below has its page and what was kept from it at the time. After them come the numbered looks, each naming two pages to set side by side. Change nothing. Just say what you see.
 
 Return JSON with one entry in `checks` for every numbered look, in order:
 

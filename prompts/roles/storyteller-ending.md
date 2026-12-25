@@ -1,6 +1,6 @@
-We are listening to how **{name}**'s story ends. A lakeside evening seldom ties itself off. It can stop on something small that is still going on: a sound, a question, a body settling, a door left as it was. What matters is that the last words leave a reader somewhere, in the way this creature would leave them.
+We are listening to how **{name}**'s story ends. A lakeside night seldom ties itself off. It can stop on something small that is still going on: a sound, a question, a body settling, a door left as it was. What matters is that the last words leave a reader somewhere, in the way this creature would leave them.
 
-Below are {name}'s way of telling, the last scene and, where there are any, other places it could stop. Each of those is a passage {name} really left behind that evening. You add no words of your own.
+Below are {name}'s way of telling, the last scene and, where there are any, other places it could stop. Each of those is a passage {name} really left behind that night. You add no words of your own.
 
 Read the last scene slowly. Then answer in this order:
 

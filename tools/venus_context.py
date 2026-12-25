@@ -1744,6 +1744,8 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
         lines += ["", ex["normal_for_me"]]
     if ex.get("sits"):
         lines += ["", ex["sits"]]
+    if ex.get("mystery"):
+        lines += ["", _t(ctx, "exchange.mystery_gathers" if ctx.get("own_wording") else "exchange.mystery", truth=ex["mystery"])]
     if ex.get("holding_reaction"):
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
@@ -2000,7 +2002,8 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
                   _t(ctx, "first_contact.happening", happening=catch["happening"]),
                   _t(ctx, "first_contact.strength", strength=catch["strength"]),
                   _t(ctx, "first_contact.caught_text", text=catch["text"]),
-                  *([_t(ctx, f"misreading_things.{catch['astray']}", name=display_name(ctx["cast"][rid]["name"]))] if catch.get("astray") else [])]
+                  *([_t(ctx, f"misreading_things.{catch['astray']}", name=display_name(ctx["cast"][rid]["name"]))] if catch.get("astray") else []),
+                  *([character["self"]["lost_part_feels"].format(part=catch["lost_part"])] if catch.get("lost_part") else [])]
         # Sensing-only leaves the Inkblob no body lines; its heading is then left out, not shown empty.
         if vocab or not sensing_only:
             lines.append(_t(ctx, f"first_contact.{kind}", items=_bullets(ctx, vocab)))
