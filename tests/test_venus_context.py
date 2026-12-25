@@ -354,7 +354,7 @@ def test_anglerfish_receives_deep_conversation_and_deep_sight_but_not_study_seed
     in_world_text = "\n".join(b.text for b in sys_prompt.blocks if b.block_id != "seed_tone_guardrails")
     for topside in ("The Study", "The Porch", "The Forest", "The Dock", "seedling", "telescope", "monitor"):
         assert topside.lower() not in in_world_text.lower(), f"Topside term {topside!r} leaked to Anglerfish"
-    assert "shimmering ceiling" in sys_prompt.verbatim.lower()
+    assert "the water's surface, shimmering" in sys_prompt.verbatim.lower()
 
     eve_prompt = vctx.assemble_context(
         "resident.opening",
