@@ -1868,24 +1868,81 @@ def _check_paragraphs(reply: dict, m: dict) -> list[str]:
     return [f"Passage {n} needs exactly one answer." for n in range(2, len(m["passages"]) + 1) if given.count(n) != 1]
 
 
-def _show_images(t: Callable, m: dict) -> str:
-    out = [t("images_user_intro"), *_show_hours(t, m), t("images_page", page=m["page"])]
-    for pair in m["pairs"]:
-        out.append(t("images_pair", number=pair["number"], earlier=pair["earlier"], later=pair["later"],
-                     material="\n".join(pair["material"])))
-    return "\n\n".join(out)
+def _show_picture_find(t: Callable, m: dict) -> str:
+    return t("pictures_page", page="\n\n".join("* * *" if x is None else f"**{x['number']}.** {x['text']}" for x in m["passages"]))
 
 
-def _shape_images(m: dict) -> dict:
-    numbers = [p["number"] for p in m["pairs"]]
-    return _object(pairs={"type": "array", "minItems": len(numbers), "maxItems": len(numbers), "items": _object(
-        number={"type": "integer", "enum": numbers}, first_time=TEXT, this_time=TEXT, same_image=YES_NO, changed=YES_NO,
-        holds_later=YES_NO, action={"type": "string", "enum": ["leave", "trim", "replace", "drop"]}, find=TEXT, replace=TEXT)})
+def _shape_picture_find(m: dict) -> dict:
+    numbers = [x["number"] for x in m["passages"] if x]
+    return _object(pictures={"type": "array", "maxItems": 8, "items": _object(the_thing=TEXT, shown_as=TEXT, places={
+        "type": "array", "minItems": 2, "maxItems": 6, "items": _object(passage={"type": "integer", "enum": numbers}, words=TEXT)})})
 
 
-def _check_images(reply: dict, m: dict) -> list[str]:
-    given = [p["number"] for p in reply["pairs"]]
-    return [f"Pair {p['number']} needs one answer." for p in m["pairs"] if given.count(p["number"]) != 1]
+def _show_picture_choose(t: Callable, m: dict) -> str:
+    return "\n\n".join([t("picture_named", thing=m["thing"], shown_as=m["shown_as"]) if m["shown_as"] else t("picture_alike"), *(
+        t("picture_showing" + ("_before" if x["old"] else ""), number=n, words=x["words"], text=x["text"]) for n, x in enumerate(m["showings"], 1))])
+
+
+BESIDE = ("it_has_changed", "it_is_understood_anew", "said_over")
+
+
+def _shape_picture_choose(m: dict) -> dict:
+    count = len(m["showings"])
+    showing = {"type": "integer", "enum": list(range(1, count + 1))}
+    return _object(strongest=showing, others={"type": "array", "minItems": count - 1, "maxItems": count - 1, "items": _object(
+        showing=showing, beside_the_strongest={"type": "string", "enum": list(BESIDE)})})
+
+
+def _check_picture_choose(reply: dict, m: dict) -> list[str]:
+    given = [reply["strongest"], *(x["showing"] for x in reply["others"])]
+    return [f"Showing {n} needs exactly one place: the strongest, or among the others." for n in range(1, len(m["showings"]) + 1) if given.count(n) != 1]
+
+
+def _show_picture_lift(t: Callable, m: dict) -> str:
+    return t("picture_lift_before_ask", before=m["before"], text=m["text"]) if m.get("before") else t("picture_lift_ask", words=m["words"], text=m["text"])
+
+
+def _shape_picture_lift(m: dict) -> dict:
+    return _object(only_the_picture=YES_NO, passage=TEXT)
+
+
+def _words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("’", "'")).split()
+
+
+def only_less(before: str, after: str) -> bool:
+    """Whether the words left are ones that were there, in the order they stood, with fewer of them."""
+    rest = iter(_words(before))
+    return len(_words(after)) < len(_words(before)) and all(w in rest for w in _words(after))
+
+
+def _reads_whole(before: str, after: str) -> bool:
+    """Whether what is left begins and ends as sentences do. A cut once left "is feeling the pull of a cold, thin draft."."""
+    starts = lambda text: [x[0] for x in re.split(r"(?<=[.!?…])[\"”’']*\s+", text.strip()) if x]
+    small = lambda text: sum(c.islower() for c in starts(text))
+    return bool(after.strip()) and small(after) <= small(before) and (after.strip()[-1] in ".!?…\"”’'—" or before.strip()[-1] not in ".!?…\"”’'—")
+
+
+PLAIN = frozenset("""a an the and or but of to in on at my your their its it i me they them is are was be as with into that this from for so if like
+have has had not do am just out then than what how which here there i'm""".split())
+
+
+def same_words(page: list[dict]) -> list[dict]:
+    """Runs of words that stand in two passages: five or more, or four with three that carry something. Gemma misses these
+    now and then. This only points: whether a picture is there, and which showing stays, is for the reading."""
+    said, runs = [_words(x["text"]) for x in page], {}
+    for i, words in enumerate(said):
+        for size in range(4, 13):
+            for at in range(len(words) - size + 1):
+                run = tuple(words[at:at + size])
+                carries = sum(w not in PLAIN for w in run)
+                if carries >= 3 or size >= 5 and carries >= 2:
+                    runs.setdefault(run, set()).add(i)
+    out: list[tuple[tuple, set]] = []
+    for run in sorted((r for r, where in runs.items() if len(where) > 1), key=lambda r: (-len(r), r)):
+        if not any(runs[run] <= where and " ".join(run) in " ".join(longer) or runs[run] == where for longer, where in out):
+            out.append((run, runs[run]))
+    return [{"the_thing": "the words", "shown_as": f"“{' '.join(run)}”", "places": [{"passage": i + 1, "words": " ".join(run)} for i in sorted(where)]} for run, where in out]
 
 
 JOLT = "my_body_did"
@@ -2028,7 +2085,9 @@ CALLS = {
     "paragraphs": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "paragraphs_revisit": Call(_show_paragraphs, _shape_paragraphs, _check_paragraphs, 0.3),
     "echoes": Call(_show_echoes, _shape_echoes, _check_echoes),
-    "images": Call(_show_images, _shape_images, _check_images),
+    "picture_find": Call(_show_picture_find, _shape_picture_find, lambda reply, m: [], 0.3),
+    "picture_choose": Call(_show_picture_choose, _shape_picture_choose, _check_picture_choose, 0.3),
+    "picture_lift": Call(_show_picture_lift, _shape_picture_lift, lambda reply, m: [], 0.3),
     "omissions": Call(_show_omissions, _shape_omissions, _check_omissions),
     "ending": Call(_show_ending, _shape_ending, _check_ending),
     "continuity": Call(_show_continuity, _shape_continuity, _check_continuity),
@@ -2765,6 +2824,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 s["segment_id"] = f"s{n}-{s['slot']}"
                 s["has_outcome"] = any(x["kind"] in ("outcome", "startle") for x in slot[s["slot"]]["items"])
                 around = [*slot[s["slot"]]["items"], *slot[s["slot"]]["around"]]
+                s["introduces"] = bool(slot[s["slot"]].get("introduces") or slot[s["slot"]].get("known_again"))
                 s["has_move"] = any(x.get("kind") in ("action", "wondering") or any(f.get("label") in ("scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside") for f in x.get("facts", [])) for x in around)
             elif s["passage_id"] in mended:
                 s.update(original=s["text"], text=mended[s["passage_id"]])
@@ -2918,104 +2978,121 @@ def _echoes(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> list[
     return done
 
 
-def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dict], plan: list[list[dict]],
-            installments: Iterable[dict], recent: int, tag: str, *, cut: bool = False) -> list[dict]:
-    """Embeddings point to pairs, and a small call says which are only said again. Only the later passage of a pair can change,
-    and only when `cut` is on: until then the page stays as it is and the changes are suggestions for the review page."""
-    page = [x for scene in scenes for x in scene["segments"]]
+MOST_POINTED = 8   # pictures code points to on one page, beside those Gemma finds: each costs a call or more
+NEAR = 0.75         # how alike two passages are before one from an earlier story is laid beside one on this page
+
+
+def _from_earlier_stories(calls: Calls, page: list[dict], installments: Iterable[dict], recent: int, tag: str) -> list[dict]:
+    """The passages of the last few stories that sit nearest to one on this page, as pictures to look at. What is in an
+    earlier story stays as it was told."""
     old = []
     for story in list(installments)[-recent:] if recent else []:
         try:
             saved = _read_json(calls.out.parent / "episodes" / story["folder"] / "story.json")
-            old.extend(x["text"] for scene in saved.get("scenes", []) for x in scene.get("segments", []) if x.get("text"))
+            old += [x["text"] for scene in saved.get("scenes", []) for x in scene.get("segments", []) if x.get("text")]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    if not page or not (old or len(page) > 1):
+    if not old or calls.dry_run:
         return []
-    texts = old + [x["text"] for x in page]
     try:
-        if calls.dry_run:
-            vectors = [[1.0] for _ in texts]
-        elif calls.embedder is None:
-            calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
-                              "issues": ["The image comparison was unavailable."], "first_issues": []})
-            return []
-        else:
-            vectors = calls.embedder.embed(texts, use_cache=False)
-        if len(vectors) != len(texts):
-            raise ValueError("Embedding count did not match the passages")
-        pairs = []
-        for j, segment in enumerate(page, len(old)):
-            ranked = sorted(((vmemory.cosine_similarity(vectors[i], vectors[j]), i) for i in range(j)), reverse=True)
-            for score, i in ranked[:2]:
-                if score >= 0.75:
-                    pairs.append({"earlier_index": i, "later_index": j - len(old), "score": score})
-        pairs = sorted(pairs, key=lambda p: (-p["score"], p["later_index"], p["earlier_index"]))[:16]
+        if calls.embedder is None:
+            raise ValueError("the image comparison was unavailable")
+        vectors = calls.embedder.embed([*old, *(x["text"] for x in page)], use_cache=False)
+        if len(vectors) != len(old) + len(page):
+            raise ValueError("embedding count did not match the passages")
+        near = [(max((vmemory.cosine_similarity(vectors[i], v), i) for i in range(len(old))), n) for n, v in enumerate(vectors[len(old):], 1)]
     except Exception as exc:
-        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
-                          "issues": [f"Could not find image pairs: {exc}"], "first_issues": []})
+        calls.log.append({"name": f"pictures{tag}", "kind": "picture_find", "file": "pictures", "replies": [],
+                          "issues": [f"Could not look back at earlier stories: {exc}"], "first_issues": []})
         return []
-    if not pairs:
+    return [{"the_thing": "", "shown_as": "", "places": [{"old": old[i], "words": ""}, {"passage": n, "words": ""}]}
+            for (score, i), n in sorted(near, reverse=True)[:MOST_POINTED // 2] if score >= NEAR]
+
+
+def _images(calls: Calls, teller: Teller, scenes: list[dict], installments: Iterable[dict], recent: int, tag: str, *, cut: bool = False) -> list[dict]:
+    """A picture that has come round again is kept where it lands hardest, and lifted from where it is only said over.
+
+    Gemma finds the pictures on the whole page, says of each showing how it stands beside the strongest, and gives back a
+    passage without its picture. Code points at near word-for-word repeats as well, and refuses any cut that brings a
+    word in or leaves half a sentence. An act, a wondering, an outcome and the story's last line are never cut.
+
+    Joining text is cut when `cut` is on. In a creature's own words, or a Narrator line, a cut is only suggested, for June
+    to decide [June, 2026-12-25]."""
+    page = [x for scene in scenes for x in scene["segments"]]
+    if len(page) < 2:
         return []
-    contexts = {x["id"]: [y["text"] for y in mo["items"] if y["id"] != x["id"]] for mo in moments_ for x in mo["items"]}
-    for n, slots in enumerate(plan, 1):
-        for slot in slots:
-            contexts[f"s{n}-{slot['slot']}"] = [x["text"] for x in slot["items"]]
-    for number, pair in enumerate(pairs, 1):
-        segment = page[pair["later_index"]]
-        id_ = segment.get("segment_id") or segment.get("passage_id")
-        pair.update(number=number, earlier=texts[pair["earlier_index"]], later=segment["text"], material=contexts.get(id_, []))
-    material = {"page": _pages(scenes), "hours": _hours_of(scenes), "pairs": pairs}
-    try:
-        entry = calls.ask(f"images{tag}", "images", teller, material)
-    except CutOff:
-        raise
-    except Exception as exc:
-        calls.log.append({"name": f"images{tag}", "kind": "images", "file": "images", "replies": [],
-                          "issues": [f"The image call did not finish: {exc}"], "first_issues": []})
-        return []
-    if entry["issues"]:
-        return []
-    answers = {p["number"]: p for p in entry["replies"][-1]["pairs"]}
-    for pair in pairs:
-        answer = answers[pair["number"]]
-        if answer["same_image"] == "yes" and pair["earlier_index"] >= len(old):
-            page[pair["earlier_index"] - len(old)]["image_first"] = True
-        if answer["same_image"] == "yes" and answer["changed"] == "yes":
-            page[pair["later_index"]]["image_changed"] = True
-    protected = {id(s["segments"][-1]) for s in scenes if s["segments"]}
-    protected.update(id(page[p["earlier_index"] - len(old)]) for p in pairs if p["earlier_index"] >= len(old))
-    # A later answer, outcome, or movement can depend on what came before it.
-    protected.update(id(x) for x in page if x.get("must_keep") or x.get("only_bearer") or x.get("has_outcome") or
-                     x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting"))
+    passages: list[dict | None] = []
+    for scene in scenes:
+        passages += ([None] if passages else []) + [{"number": len([x for x in passages if x]) + n, "text": s["text"].strip()} for n, s in enumerate(scene["segments"], 1)]
+
+    def ask(name: str, kind: str, material: dict) -> dict | None:
+        try:
+            entry = calls.ask(f"{name}{tag}", kind, teller, material)
+        except CutOff:
+            raise
+        except Exception as exc:
+            calls.log.append({"name": f"{name}{tag}", "kind": kind, "file": name, "replies": [], "issues": [f"The call did not finish: {exc}"], "first_issues": []})
+            return None
+        return None if entry["issues"] else entry["replies"][-1]
+
+    found = (ask("pictures", "picture_find", {"passages": passages}) or {"pictures": []})["pictures"]
+    seen = [{x["passage"] for x in p["places"]} for p in found]
+    pointed = [p for p in same_words(page) if not any({x["passage"] for x in p["places"]} <= places for places in seen)]
+    found = [*found, *pointed[:MOST_POINTED], *_from_earlier_stories(calls, page, installments, recent, tag)]
+
+    ends = {id(s["segments"][-1]) for s in scenes if s["segments"]}
+    joins = lambda x: x.get("kind") == "weave"
+    safe = lambda x: (x is page[-1] or x.get("must_keep") or x.get("only_bearer") or not joins(x) and (
+        id(x) in ends or x.get("has_outcome") or x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")))
+    # Joining text that carries more than its picture may lose the picture, and is never let go whole.
+    carries = lambda x: id(x) in ends or any(x.get(k) for k in ("has_move", "has_outcome", "introduces"))
+    own = lambda x: x is not None and x.get("by") == "self"
     changes = []
-    for j, segment in enumerate(page):
-        related = [(p, answers[p["number"]]) for p in pairs if p["later_index"] == j]
-        if not related or id(segment) in protected or any(a["same_image"] == "yes" and a["changed"] == "yes" or
-                                                          a["holds_later"] == "yes" for _, a in related):
+    for k, picture in enumerate(found, 1):
+        showings, there = [], set()
+        for place in picture["places"]:
+            segment = None if "old" in place else page[place["passage"] - 1]
+            text = place["old"].strip() if segment is None else segment["text"].strip()
+            if segment is not None and (place["passage"] in there or " ".join(_words(place["words"])) not in " ".join(_words(text))):
+                continue   # words that are not in that passage, or that an earlier cut has already let go
+            there.add(place.get("passage"))
+            showings.append({"segment": segment, "words": place["words"].strip() or text, "text": text})
+        if len(showings) < 2:
             continue
-        for pair, answer in related:
-            if answer["same_image"] != "yes" or answer["changed"] != "no":
+        before_now = next((x["text"] for x in showings if x["segment"] is None), None)
+        answer = ask(f"picture-{k}", "picture_choose", {"thing": picture["the_thing"].strip(), "shown_as": picture["shown_as"].strip(), "showings": [{"words": x["words"], "text": x["text"], "old": x["segment"] is None} for x in showings]})
+        if answer is None:
+            continue
+        beside = {x["showing"] - 1: x["beside_the_strongest"] for x in answer["others"]}
+        strongest = answer["strongest"] - 1
+        given_way = next((i for i in sorted(beside) if own(showings[i]["segment"]) and beside[i] == "said_over"), None)
+        if showings[strongest]["segment"] is not None and not own(showings[strongest]["segment"]) and given_way is not None:
+            beside[strongest], strongest = beside.pop(given_way), given_way   # joining words give way to the creature's own
+        if any(how != "said_over" for how in beside.values()):
+            for i in (strongest, *(i for i, how in beside.items() if how != "said_over")):
+                if showings[i]["segment"] is not None:
+                    showings[i]["segment"]["image_changed" if i in beside else "image_first"] = True
+        for i in sorted(i for i, how in beside.items() if how == "said_over"):
+            segment = showings[i]["segment"]
+            if segment is None or safe(segment):
                 continue
-            old_text, action, find, replace = segment["text"], answer["action"], answer["find"], answer["replace"]
-            if action == "drop" and segment.get("source_kind") in ("reading", "thought", "feeling"):
-                new = ""
-            elif action in ("trim", "replace") and find and old_text.count(find) == 1:
-                if action == "trim" and replace or action == "replace" and (not replace or not any(replace in t for t in pair["material"])):
+            before = segment["text"].strip()
+            reply = ask(f"picture-{k}-lift-{i + 1}", "picture_lift", {"words": showings[i]["words"], "text": before, "before": before_now})
+            if reply is None:
+                continue
+            after = reply["passage"].strip()
+            if reply["only_the_picture"] == "yes":
+                if carries(segment):
                     continue
-                new = old_text.replace(find, replace)
-                if not new.strip():
-                    continue
-            else:
+                after = ""
+            elif not only_less(before, after) or not _reads_whole(before, after):
                 continue
-            if new == old_text:
-                continue
-            if cut:
-                segment["before_images"] = old_text
-                segment["text"] = new
-            changes.append({"id": segment.get("segment_id") or segment.get("passage_id"), "before": old_text,
-                            "after": new, "earlier": pair["earlier"], "action": action, "made": cut})
-            break
+            made = bool(cut and joins(segment))
+            changes.append({"id": segment.get("segment_id") or segment.get("passage_id"), "before": before, "after": after,
+                            "earlier": showings[strongest]["text"], "picture": showings[i]["words"] if before_now is None else "as in an earlier story", "action": "drop" if not after else "trim", "made": made})
+            if made:
+                segment.setdefault("before_images", before)
+                segment["text"] = after
     for scene in scenes:
         scene["segments"][:] = [x for x in scene["segments"] if x["text"].strip()]
     return changes
@@ -3217,7 +3294,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
 def _finish_part(calls: Calls, part: dict, settings: dict, polish: bool, installments: list[dict]) -> None:
     teller, pages, tag = part["teller"], part["scenes"], part["tag"]
     part["echoes"] = _echoes(calls, teller, pages, tag) if settings["echo_pass"] and vwords.lifting() else []
-    part["images"] = _images(calls, teller, pages, part["moments"], part["plan"], installments, settings["recent_ledger_installments"], tag, cut=settings["image_cuts"]) if settings["echo_pass"] else []
+    part["images"] = _images(calls, teller, pages, installments, settings["recent_ledger_installments"], tag, cut=settings["image_cuts"]) if settings["echo_pass"] else []
     for x in (x for x in part["items"] if x.get("must_keep")):
         if not any(seg.get("passage_id") == x["id"] and seg["text"] == x["text"] for scene in pages for seg in scene["segments"]):
             raise Stopped(f"Required passage `{x['id']}` is missing or changed on the finished page.")
@@ -3671,7 +3748,7 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
         if part.get("images"):
             out += [f"## Images revisited: {who}", "\n\n".join(
                 f"`{x['id']}` ({x['action']}, {'made' if x['made'] else 'only suggested: the page is as it was'})\n\n"
-                f"Already said: {x['earlier']}\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
+                f"The picture: {x['picture']}\n\nWhere it stays: {x['earlier']}\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
                 for x in part["images"])]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
@@ -3732,9 +3809,12 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"joins": [{"passage": n, "opens_with": "attention_moves" if n % 2 else "runs_on"} for n in range(2, len(m["passages"]) + 1)]}
     elif kind == "echoes":
         reply = {"groups": [{"group": g["group"], "what_it_is": "names_a_thing", "strongest": [], "loses_its_sense": []} for g in m["groups"]]}
-    elif kind == "images":
-        reply = {"pairs": [{"number": p["number"], "first_time": "", "this_time": "", "same_image": "no", "changed": "no", "holds_later": "no",
-                            "action": "leave", "find": "", "replace": ""} for p in m["pairs"]]}
+    elif kind == "picture_find":
+        reply = {"pictures": []}
+    elif kind == "picture_choose":
+        reply = {"strongest": 1, "others": [{"showing": n, "beside_the_strongest": "it_has_changed"} for n in range(2, len(m["showings"]) + 1)]}
+    elif kind == "picture_lift":
+        reply = {"only_the_picture": "no", "passage": m["text"]}
     elif kind == "omissions":   # puts the first of its own back
         reply = {"passages": [{"number": p["number"], "what_it_holds": "", "kind": "a_wondering" if p["number"] == 1 and p["by"] == "self" else "nothing_more",
                                "page_already_has_it": "no", "in_voice": None} for p in m["passages"]]}
