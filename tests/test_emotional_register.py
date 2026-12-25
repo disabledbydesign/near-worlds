@@ -140,13 +140,18 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
                       "holding_checks": [], "exchanges": [], "contests": [], "keen_on": []}
             parsed.update(judge_extra or {})
             return {"parsed": parsed, "raw": {}, "seconds": 0.1}
+        if ".lost_part." in label:
+            return {"parsed": {"what_i_do": "THE_ARM_DID_THIS."}, "raw": {}, "seconds": 0.1}
+        if label.endswith(".mystery"):
+            return {"parsed": {"what_i_know": "A_TRUE_THING."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".first"):
             return {"parsed": {"my_body_did": "DID_IT_FIRST"}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.exchange"):
             return {"parsed": {**{k: v for k, v in FIRST.items() if k in schema["properties"]}, "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
-            return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays}, "raw": {}, "seconds": 0.1}
+            means = {k: v["enum"][-1] for k, v in schema["properties"].items() if k == "what_i_mean_by_it"}   # always the last answer
+            return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays, **means}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]
             return {"parsed": {"resident_happening_views": [], "outcomes": [
@@ -267,3 +272,189 @@ def test_episode_opening_recall_includes_the_rolled_mood(tmp_path, monkeypatch):
         mood = ep["residents"][rid]["starting_mood"]
         assert first == " ".join([mood, div["venus_message"].strip(), div["sky_and_weather"].strip(),
                                    *((vctx.load_characters(config.story_paths()["worldbuilding"])[1][rid].get("recall") or {}).get("prefer") or [])])
+
+
+def test_one_whose_every_gesture_is_rolled_is_rolled_for_each_time_and_a_startle_uses_the_sheet(tmp_path, monkeypatch):
+    load = vnarr.vctx.load_characters
+
+    def loaded(*a, **k):
+        shared, characters = load(*a, **k)
+        characters["cat"]["rolls"] = {"startled": ["being startled (you startle easily)"], "every_gesture": True}
+        return shared, characters
+    monkeypatch.setattr(vnarr.vctx, "load_characters", loaded)
+    pick = vnarr.vdice.Dice._pick
+    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: "2" if kind == "whose gesture is rolled" else pick(self, kind, *a, **k))
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda *a, **k: None)
+    ep, _, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True, triggers_holding=True,
+                          judge_extra={"exchanges": [{"participants": ["cat", "octopus"], "place": "The Dock", "focus": "each other", "why": "x"}]})
+    rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    beats = ep["rounds"][0]["exchanges"][0]["beats"]
+    signals = [r["who"] for r in rolls if r["kind"] == "signalling"]
+    assert signals.count("cat") == sum(b["speaker"] == "cat" for b in beats) == 2 and signals.count("octopus") == 1
+    startled = [r for r in rolls if r["kind"] == "holding" and r["who"] == "cat"]
+    assert startled and all(r["stat_used"] == -2 and r["applies"][0]["kind"] == "poor_at" for r in startled)
+
+
+def test_a_lost_arm_has_its_own_call_and_only_its_creature_ever_hears_of_it(tmp_path, monkeypatch):
+    import venus_storyteller as vst
+    monkeypatch.setattr(vnarr.vvoice, "comes_back", lambda *a, **k: {"part": "the left back arm", "was": "OLD_LINE", "near": "a mossy piling", "place": "The Dock"})
+    ep, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock")
+    asked = prompts["octopus.lost_part.r1"]
+    assert asked.startswith("You are the left back arm of the Octopus.") and "**What is near you:** a mossy piling" in asked
+    assert "What you remember" not in asked   # a first evening has nothing to remember yet
+    assert "only through the suckers of the left back arm" in prompts["narrator.first_contact.r1"]
+    assert "THE_ARM_DID_THIS." in prompts["octopus.round1"] and "OLD_LINE" not in prompts["octopus.round1"]
+    assert not any("THE_ARM_DID_THIS" in text for label, text in prompts.items() if label != "octopus.round1" and not label.startswith("octopus."))
+    turns = ep["residents"]["octopus"]["resident_episode_transcript"]
+    assert "THE_ARM_DID_THIS" in json.dumps(turns)   # kept with the card, for the record
+    told = vst.timeline({"episode": ep["episode"], "resident": "octopus", "name": "The Octopus", "transcript": turns, "record": ep, "views": [], "rolls": None})
+    assert told["items"] and "THE_ARM_DID_THIS" not in json.dumps(told)
+
+
+# ---- one who knows a mystery ----------------------
+
+@pytest.mark.parametrize("chooses, natural, lands", [(True, 20, True), (True, 5, False), (False, 20, False)])
+def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll_lets_it(tmp_path, monkeypatch, chooses, natural, lands):
+    import venus_storyteller as vst
+    load = vnarr.vctx.load_characters
+
+    def loaded(*a, **k):
+        shared, characters = load(*a, **k)
+        characters["cat"]["mysteries"] = {"ask": "One of {choices}.", "plain": ["a greeting", "nothing at all"], "share": "SHARES_IT", "tell": "TELL_IT"}
+        return shared, characters
+    monkeypatch.setattr(vnarr.vctx, "load_characters", loaded)
+    monkeypatch.setattr(vnarr.vdice.Dice, "d20", lambda self: natural)
+    if not chooses:
+        monkeypatch.setattr(vnarr.vvoice, "shares_a_mystery", lambda card, sent: False)
+    ep, prompts, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
+                                judge_extra={"exchanges": [{"participants": ["octopus", "cat"], "place": "The Dock", "focus": "each other", "why": "x"}]})
+    assert "`a greeting`, `nothing at all`, `SHARES_IT`" in prompts["cat.exchange.ex1.b1"]
+    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT") is chooses
+    kinds = [r["kind"] for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]]
+    assert bool(kinds.count("sharing a mystery")) is chooses
+    assert ("A_TRUE_THING" in prompts.get("octopus.exchange.ex1.b2", "")) is lands
+    assert not any("A_TRUE_THING" in text for label, text in prompts.items() if label.startswith("narrator."))
+
+    def facts(who):
+        turns = ep["residents"][who]["resident_episode_transcript"]
+        assert not any("what_i_mean_by_it" in json.dumps(t.get("response")) for t in turns)   # a choice is for code
+        told = vst.timeline({"episode": ep["episode"], "resident": who, "name": who, "transcript": turns, "record": ep, "views": [], "rolls": None}, strict=True)
+        return {f["label"]: f["text"] for x in told["items"] for f in x.get("facts", []) if f["label"] in vst.MYSTERY}
+    assert facts("cat") == ({"scene_slot_mystery_given": "A_TRUE_THING."} if chooses else {})
+    assert facts("octopus") == ({"scene_slot_mystery_met": "A_TRUE_THING."} if lands else {"scene_slot_mystery_passed_by": ""} if chooses else {})
+
+
+FEATHER = {"part": "the left back arm", "was": "", "held": "a washed-up feather", "way": "never_knew"}
+PILING = {**FEATHER, "held": "a mossy piling", "fast": True}
+
+
+def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("touch",), lifts=False, hold=None):
+    """One round at the Dock with an arm at something the Octopus has not noticed. `hold`: it also sets off for the Porch."""
+    monkeypatch.setattr(vnarr.vvoice, "comes_back", lambda *a, **k: dict(arm))
+    roll = vnarr.vdice.Dice.notice_own_part
+
+    def notice(self, *a, **k):
+        r = roll(self, *a, **k)
+        r.outcome = "noticed" if notices else "not yet"
+        return r
+    monkeypatch.setattr(vnarr.vdice.Dice, "notice_own_part", notice)
+    run = vnarr.run_episode
+    sent = {}
+
+    def wrapped(*a, caller, **k):
+        def answers(label, messages, schema):
+            sent[label] = messages[-1]["content"]
+            said = lambda parsed: {"parsed": parsed, "raw": {}, "seconds": 0.1}
+            if label.endswith(".closer"):
+                return said({w: f"CLOSER_{w.upper()}" for w in schema["properties"]})
+            if label.endswith(".inquire"):
+                return said({"inquire": list(inquires)})
+            if label.endswith((".then", ".seen")):
+                which = label.rsplit(".", 1)[1].upper()
+                return said({"what_i_make_of_it": f"MAKES_{which}.", "what_i_do_with_it": f"DOES_{which}.",
+                             **({"before_my_eyes": lifts} if "before_my_eyes" in schema["properties"] else {}), **({"the_hold": hold} if "the_hold" in schema["properties"] else {})})
+            if ".lost_part." in label:
+                return said({"what_i_feel": "THE_ARM_FEELS.", "what_i_do": "THE_ARM_DID_THIS.", "in_the_beak": beak})
+            if hold and label.startswith("narrator.navigation.round"):
+                return said({"pull": "There.", "on_the_lakeside": True, "left_behind": None, "fitting_places": ["The Porch"], "reason": "There."})
+            got = caller(label, messages, schema)
+            if hold and label == "octopus.round1":
+                got["parsed"]["move_to"] = "The Porch"
+            if hold and label.startswith("narrator.resolve") and not (hold == "stay" and arm.get("fast")):
+                next(o for o in got["parsed"]["outcomes"] if o["resident"] == "octopus")["new_place"] = "The Porch"
+            return got
+        return run(*a, caller=answers, **k)
+    monkeypatch.setattr(vnarr, "run_episode", wrapped)
+    ep, _, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock")
+    turns = ep["residents"]["octopus"]["resident_episode_transcript"]
+    rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    return ep, sent, next(t for t in turns if t["turn_id"] == "round-1"), [r["kind"] for r in rolls]
+
+
+def test_an_arm_goes_on_with_a_thing_and_nobody_hears_of_it_until_its_creature_notices(tmp_path, monkeypatch):
+    ep, sent, turn, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=False)
+    asked = sent["octopus.lost_part.r1"]
+    assert "**What your suckers touch and taste right now:**" in asked and "doing with it" not in asked and "**What your suckers touch and taste:**" not in asked
+    assert "only through the suckers of the left back arm" in sent["narrator.first_contact.r1"] and rolls.count("noticing its own part") == 1
+    assert not any("THE_ARM" in text for label, text in sent.items()) and "octopus.lost_part.r1.inquire" not in sent
+    assert turn["card"]["body"]["unnoticed"]["turns"][0]["did"] == "THE_ARM_DID_THIS." and "the left back arm" not in json.dumps(turn["card"]["body"]["teams"])
+
+
+def test_it_notices_then_inquires_then_thinks_and_only_then_acts(tmp_path, monkeypatch):
+    import venus_storyteller as vst
+    ep, sent, turn, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("touch", "taste"))
+    first, then = sent["octopus.lost_part.r1.inquire"], sent["octopus.lost_part.r1.then"]
+    assert first.startswith("You didn't realize there was anything in the left back arm until now.") and "THE_ARM_DID_THIS." in first and "feather" not in first
+    assert "CLOSER_TOUCH" in then and "CLOSER_TASTE" in then and "feather" not in then   # only looking tells it what the thing is
+    assert then.index("what_i_make_of_it") < then.index("what_i_do_with_it") < then.index("before_my_eyes") and "octopus.lost_part.r1.seen" not in sent
+    assert "THE_ARM" not in sent["octopus.round1"]
+    assert [b["text"] for b in turn["response"]["own_boxes"][:2]] == ["MAKES_THEN.", "DOES_THEN."]
+    told = vst.timeline({"episode": ep["episode"], "resident": "octopus", "name": "The Octopus", "transcript": ep["residents"]["octopus"]["resident_episode_transcript"], "record": ep, "views": [], "rolls": None})
+    assert "MAKES_THEN." in json.dumps(told["items"]) and "THE_ARM" not in json.dumps(told) and "CLOSER" not in json.dumps(told)
+
+
+def test_lifting_it_to_its_eyes_is_looking(tmp_path, monkeypatch):
+    _, sent, turn, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, lifts=True)
+    assert sent["octopus.lost_part.r1.seen"].startswith("**What your eyes find:** a washed-up feather.")
+    assert [b["text"] for b in turn["response"]["own_boxes"][:4]] == ["MAKES_THEN.", "DOES_THEN.", "MAKES_SEEN.", "DOES_SEEN."]
+
+
+def test_choosing_to_look_needs_no_narrator_and_is_not_asked_twice(tmp_path, monkeypatch):
+    _, sent, _, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("look",))
+    assert "a washed-up feather" in sent["octopus.lost_part.r1.then"] and "before_my_eyes" not in sent["octopus.lost_part.r1.then"]
+    assert not any(label.endswith((".closer", ".seen")) for label in sent)
+
+
+def test_letting_it_be_ends_there(tmp_path, monkeypatch):
+    _, sent, _, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("let_it_be",))
+    assert "octopus.lost_part.r1.inquire" in sent and "octopus.lost_part.r1.then" not in sent
+
+
+def test_what_reaches_the_beak_is_noticed_without_a_roll(tmp_path, monkeypatch):
+    _, sent, _, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=False, beak=True)
+    assert sent["octopus.lost_part.r1.inquire"].startswith("Something has come up against your beak.") and "noticing its own part" not in rolls
+
+
+@pytest.mark.parametrize("hold, goes", [("let_go", True), ("pull", True), ("stay", False)])
+def test_an_arm_that_has_not_let_go_holds_its_creature_back(tmp_path, monkeypatch, hold, goes):
+    ep, sent, turn, _ = _with_an_arm(tmp_path, monkeypatch, PILING, notices=False, hold=hold)
+    pull = sent["octopus.lost_part.r1.tug.inquire"]
+    assert pull.startswith("You go to leave, and something holds you back. The left back arm has fast hold of something") and "piling" not in pull
+    moved = ep["rounds"][0]["movements"]["octopus"]
+    assert moved["held_back"] == hold and bool(moved["step_target"]) is goes
+    assert moved["ended_at"] == ("The Porch" if goes else "The Dock")
+    assert "**Held back" in sent["narrator.judge.r1"] and "a mossy piling" in sent["narrator.judge.r1"] and "**Held back" in sent["narrator.resolve.r1"]
+    assert "DOES_THEN." in json.dumps(turn["response"]["own_boxes"]) and turn["held_back"]["hold"] == hold
+
+
+def test_a_small_thing_comes_along_without_a_tug(tmp_path, monkeypatch):
+    ep, sent, _, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=False, hold="stay")
+    assert not any(".tug" in label for label in sent) and "held_back" not in ep["rounds"][0]["movements"]["octopus"] and ep["rounds"][0]["movements"]["octopus"]["step_target"]
+
+
+def test_an_arm_comes_back_in_a_round_and_never_in_a_meeting(tmp_path, monkeypatch):
+    monkeypatch.setattr(vnarr.vvoice, "comes_back", lambda *a, **k: {"part": "the left back arm", "was": "OLD_LINE", "near": "a mossy piling", "place": "The Dock"})
+    _, prompts, _ = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
+                         judge_extra={"exchanges": [{"participants": ["cat", "octopus"], "place": "The Dock", "focus": "each other", "why": "x"}]})
+    met = [text for label, text in prompts.items() if label.startswith("octopus.exchange")]
+    assert "THE_ARM_DID_THIS." in prompts["octopus.round1"] and met and not any("lost track of" in text for text in met)

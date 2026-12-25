@@ -23,9 +23,19 @@ Return JSON with:
   - `place`: exact place name.
   - `focus`: `"each other"` for a direct social exchange, or the exact happening/object name when multiple residents are jointly inquiring into something in the room.
   - `why`: short phrase explaining the gesture or shared event that opens the exchange.
+  - `what_bears`: one object per participant:
+    - `resident`: resident slug.
+    - `on_being_understood`: exact `rapport` or condition phrases from their sheet that plainly bear on how clearly their gestures come across here (`[]` if none).
+    - `mood_on_being_understood`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for coming across clearly.
+    - `on_staying_steady`: exact `nerve` or condition phrases from their sheet that would plainly bear if the other's movement caught them off guard (`[]` if none).
+    - `mood_on_staying_steady`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for keeping steady.
 - `contests`: array (empty `[]` if none) where two residents in the same place directly oppose one another (e.g. one hides, one seeks):
   - `a`: resident slug, `a_stat`: stat name, `b`: resident slug, `b_stat`: stat name, `what`: short phrase.
+  - `a_applies`, `b_applies`: exact phrases from that resident's sheet, under the stat you named, or from a condition, that plainly bear (`[]` if none).
+  - `a_mood_bears`, `b_mood_bears`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for that side.
 - `keen_on`: array of objects for active happenings reaching a resident's current or neighbouring place (empty `[]` if none):
   - `resident`: resident slug.
   - `happening`: exact happening name.
   - `level`: `"yes"` (matches their perception `good_at` or deep focus), `"somewhat"`, or `"no"`.
+  - `applies`: exact `perception` or condition phrases from their sheet that plainly bear on sensing this happening (`[]` if none).
+  - `mood_bears`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for sensing it.

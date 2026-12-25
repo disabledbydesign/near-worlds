@@ -13,6 +13,7 @@ import config  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_journeys as journeys  # noqa: E402
 import venus_narrator as vnarr  # noqa: E402
+from test_venus_narrator import first_contact_stub  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_night as vn  # noqa: E402
 
@@ -225,6 +226,10 @@ def _run_night(tmp_path, monkeypatch, *, rounds, resolve_place=None, retry_place
         text = "\n".join(m["content"] for m in messages)
         prompts[label] = text
         schemas[label] = schema
+        if ".lost_part." in label:   # an arm can come back in any round
+            return {"parsed": {"what_i_do": "I curl tighter."}, "raw": {}, "seconds": 0.1}
+        if label.startswith("narrator.first_contact"):
+            return first_contact_stub(messages)
         if label.startswith("continuity_check."):
             reply = {"candidates": []}
         elif label.startswith("narrator.navigation.opening"):
