@@ -23,6 +23,39 @@ Seven lines it falls back on when a vision has nothing else to show. They are dr
 ### A freeze that follows a pause
 If the model freezes on a call that was paused earlier, the call waits for good. A freeze without a pause is handled. See `tools/venus_currents.py` and `tests/test_freeze_recovery.py`.
 
+### World building: how a place, a thing or a happening becomes part of a creature's own world
+From the `worlding` branch, where the six steps are built. Read `docs/worlding-why-each-question.md` there before changing any of its questions, and `docs/why-each-question.md` before changing any other.
+
+#### Telling the moment something known becomes something else
+The owner's idea: when a creature meets something it knew differently, a call of its own writes how it lives through the change. It would come back as prose, and code would save it beside the finished version. It would do what the director and the writer do in the writing loop, from the same blocks, or by running that part of the loop, so there is only one source for both.
+- **Why it waits:** the writing loop has to land first.
+- **Known so far:** a resident reads the finished version and acts before the Narrator writes, so the Narrator cannot frame that first moment. Fourteen calls with the Octopus and a Garden Terrace that had become a tide pool tried no frame, one sentence of framing, a line to the Narrator, and the old and new joined by the sentence. None of them showed the change being felt. Wherever the old description was still in view, Gemma wrote flagstones and moss. So the new call should be the only place the old one is told.
+- **Framing sentence, the owner's words:** "This is how it was to you then. It has become something else and you experience it differently since:"
+
+#### Memories from before a change
+A memory of a place as it used to be should come back framed as that. Memories already keep their night and place, and finished versions their night and round, so code can tell which came first. Use the sentence above.
+
+#### Making the six steps shorter
+One creature and one place took 14 to 16 minutes, and a small happening about 9. Only 2 to 4.5 of that is the transforming, which is the one step that has been pared down.
+- **To try:** give the other steps less to read and fewer lines at once. Ask step 1 once and share it, since only `what_they_sense` names the creature. Shorten the known-connections answers. Give the transforming step three or four lines at a time.
+- **Keep:** `how_you_know`. The owner: "essential. it improved the quality."
+
+#### Do two creatures come out sensing the same things?
+An early version made the Cat and the Octopus too alike. The first step's list of what can be sensed is read by later steps, which could do it again. The owner wants to see how it comes out for each creature first.
+
+#### Things left behind by play
+Only the potted seedling is met as a thing of its own. Things made or left in play have no record of their own yet (see "one record for things" in `docs/world-building-build-plan.md`).
+
+#### Smaller pieces
+- **The leaning lanterns as a real place.** Decided. Ask the owner first what they pictured.
+- **The creature's own words.** A last pass where the creature says what the place is to it.
+- **Pictures from a finished version.** Choose two or three things, show what is felt, and save how a new thing looks the first time it is drawn.
+- **What a smell becomes.** What is a burning wick in an octopus's world?
+- **Clusters read as one.** The drowned bell is seen and never heard. Give such pairs a pass together as well as their own lines.
+- **Where `affordances` belongs:** in what gives a thing its form, or only in what it does.
+- **The Cat's and the Inkblob's empty `ways` lists,** which the owner will fill.
+- **Descriptions the owner may want to touch:** the Lichen Stones, the Water's Surface, and whether a pebble drifts in the Deep.
+
 ## Would be nice in pilot 7, but it can go ahead without them
 Move each one down to "Waiting" if pilot 7 starts first.
 
