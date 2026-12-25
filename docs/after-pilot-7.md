@@ -12,6 +12,11 @@ Today it can share only the vision it had that same night. The owner's idea: let
 - **Known so far:** right after a vision, it chose to share eight times out of eight. The nightly and pilot reports now count each answer, how many visions came, and how many shared pieces came across. Set the new odds from those counts.
 - **Where:** `tools/venus_mysteries.py`, `[mysteries]` on its sheet, `mystery` in `rules/dice.toml`.
 
+### Opening a meeting with a vision
+The Anglerfish is asked whether it is sharing a vision only when it answers somebody. A gesture that starts a meeting cannot carry one.
+- **Why it waits:** it is awake about one night in four, so this may never come up in the pilot. Agreed with the owner, 2026-12-25.
+- **When it is taken up:** about five minutes of Gemma, eight round replies. It belongs with the item above, since both change when a vision can be passed on.
+
 ### How a mystery is noticed
 A mystery is a moment that goes against ordinary cause and effect, or a hidden working of the world itself. The owner asked for more careful design here.
 - **Known so far:** a box for it in the Narrator's round came back empty eight times out of eight, under two wordings, so it was taken out. The world Chronicler finds them for now. In one try on each of two nights it found three, all from things that happened: two clear and one smaller, which the owner also counts. No night where nothing strange happened has been tried, so filling the box for its own sake is still possible.
@@ -55,13 +60,6 @@ Only the potted seedling is met as a thing of its own. Things made or left in pl
 - **Where `affordances` belongs:** in what gives a thing its form, or only in what it does.
 - **The Cat's and the Inkblob's empty `ways` lists,** which the owner will fill.
 - **Descriptions the owner may want to touch:** the Lichen Stones, the Water's Surface, and whether a pebble drifts in the Deep.
-
-## Would be nice in pilot 7, but it can go ahead without them
-Move each one down to "Waiting" if pilot 7 starts first.
-
-- **More varied arms.** Left to themselves, the Octopus's arms mostly pull a thing closer. They should do more kinds of things (`lost_part_asked` on its sheet).
-- **Knowing a thing by touch or taste.** Only looking tells the Octopus what a thing is. A good roll could let its suckers tell it too (`found_text` in `tools/venus_own_parts.py`).
-- **Opening a meeting with a vision.** The Anglerfish is asked whether it is sharing only when it answers somebody. A gesture that starts a meeting cannot carry a vision.
 
 ## Built, and switched off
 Turn one on only if the pilot shows it is needed. More of these are in section 7 of [pilot7-build-plan.md](pilot7-build-plan.md).

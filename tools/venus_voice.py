@@ -321,9 +321,16 @@ def remembered_here(memories: list[dict], most: int = 2) -> str:
     return " ".join(seen[:most])
 
 
-def lost_part_prompt(character: dict, part: str, near: str | None, felt: str, remembered: str, held: str = "", did: str = "") -> str:
+def part_way(dice: Any, who: str, character: dict, used: dict[str, list[str]], fast: bool) -> str:
+    """What a part might get up to with the thing it has, so that code and not habit picks: left to themselves the arms only
+    ever pulled a thing closer (June, 2026-12-25). Ways rest between turns. "" for a sheet that lists none."""
+    ways = (character.get("self") or {}).get("lost_part_ways_fast" if fast else "lost_part_ways")
+    return _rest(dice, "what a part does with a fixed thing" if fast else "what a part does with a thing", who, ways, used) if ways else ""
+
+
+def lost_part_prompt(character: dict, part: str, near: str | None, felt: str, remembered: str, held: str = "", did: str = "", way: str = "") -> str:
     """The sheet's own words to a part its creature has lost track of. A line with nothing to go in it is left out."""
-    values = {"part": part, "near": near or "", "felt": felt.strip(), "remembered": remembered, "held": held.strip(), "did": did.strip()}
+    values = {"part": part, "near": near or "", "felt": felt.strip(), "remembered": remembered, "held": held.strip(), "did": did.strip(), "way": way}
     kept = [line for line in character["self"]["lost_part_asked"].strip().splitlines()
             if not any(f"{{{k}}}" in line and not v for k, v in values.items())]
     return "\n".join(kept).format(**values)

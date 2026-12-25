@@ -114,6 +114,7 @@ def _print_migration_reminder() -> None:
 
 
 WATCH_LIST = config.REPO / "docs" / "pilot7-watch-list.md"
+LOOK_FOR = "LOOK-FOR.md"
 
 
 def look_for(episode: int, path: Path | None = None) -> list[str]:
@@ -130,8 +131,14 @@ def look_for(episode: int, path: Path | None = None) -> list[str]:
     return out
 
 
-def _print_look_for(episode: int) -> None:
+def _print_look_for(episode: int, out: Path | None = None) -> None:
+    """Say it, and with `out` leave it beside the night's own files too, where whoever reviews them will come across it."""
     if lines := look_for(episode):
+        if out is not None:
+            (out / LOOK_FOR).write_text(
+                f"# What to look for in night {episode}\n\nRead this before the night's files, and tell the owner what you found for each line, also when it did not come up. "
+                f"A line marked TEST has had no other test on Gemma: this night is it. The whole plan is in docs/{WATCH_LIST.name}.\n\n"
+                + "".join(f"- [ ] {line}\n" for line in lines), encoding="utf-8")
         print(f"Look for in night {episode}, and tell the owner what you found (docs/{WATCH_LIST.name}):")
         for line in lines:
             print(f"  - {line}")
@@ -424,7 +431,7 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
         report(name, diagnostics_root=diagnostics_root)
         print(f"Taken up by the Narrator: {tu.summary(night_taken)}")
         print(f"Completed episode {episode} for {day}: {out}")
-        _print_look_for(episode)
+        _print_look_for(episode, out)
 
 
 def report(name: str, *, diagnostics_root: Path | None = None) -> None:
