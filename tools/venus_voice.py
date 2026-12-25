@@ -557,6 +557,8 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
         text = out.pop(key, None)
         if isinstance(text, str) and text.strip() and not (q.get("choices") or q.get("yes_no")):   # a choice is for code, not for the story
             kept.append(_kept(q, text))
+    if shown := card.get("vision"):   # its own words for it, kept with the vision in case they are ever given whole
+        shown["told"] = next((x["text"] for x in kept if x["key"] == VISION), None)
     if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes
     for q, name in ((q, name) for q in own for name in stands_for(q)):

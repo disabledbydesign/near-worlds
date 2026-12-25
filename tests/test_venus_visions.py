@@ -31,8 +31,8 @@ def met(who, happening, reading, episode=2):
     return {"kind": "perceived", "episode": episode, "perspective": who, "happening_id": happening, "reading": reading}
 
 
-def shows(tonight=(), night_before=(), went_against=(), left_open=(), seed=1):
-    return vmys.vision(Picks(seed), "ada", HAS, tonight=list(tonight), night_before=list(night_before), went_against=list(went_against), left_open=list(left_open), used={})
+def shows(tonight=(), night_before=(), left_open=(), seed=1):
+    return vmys.vision(Picks(seed), "ada", HAS, tonight=list(tonight), night_before=list(night_before), left_open=list(left_open), used={})
 
 
 GAP = {"ordinarily": "A drip falls.", "instead": "It hung there."}
@@ -41,10 +41,10 @@ TWO = [met("bo", "h1", "BO_READ"), met("cy", "h1", "CY_READ")]
 
 def test_the_first_source_there_is_gives_the_vision():
     older = [met("bo", "h0", "BO_BEFORE", 1), met("cy", "h0", "CY_BEFORE", 1)]
-    assert shows(TWO, older, [GAP], [GAP])["from"] == vmys.OTHERS
-    assert "BO_BEFORE" in shows([], older, [GAP], [GAP])["text"]
+    assert shows(TWO, older, [GAP])["from"] == vmys.OTHERS
+    assert "BO_BEFORE" in shows([], older, [GAP])["text"]
     assert "BO_BEFORE" in shows(TWO[:1], older, [GAP])["text"]   # one body tonight is not yet a happening lived by others
-    assert shows(TWO[:1], [], [GAP], [{"ordinarily": "OLD", "instead": "OLD"}]) == {"from": vmys.MOMENT, "text": "MOMENT: A drip falls. / It hung there."}
+    assert shows(TWO[:1], [], [GAP]) == {"from": vmys.MOMENT, "text": "MOMENT: A drip falls. / It hung there."}
     assert shows(left_open=[{"text": "Why?", **GAP}])["from"] == vmys.MOMENT
     for unfit in ({"text": "Why?"}, {"text": "Why?", **GAP, "active": False}, {**GAP, "instead": " "}, "a bare question?"):
         assert shows(left_open=[unfit]) == {"from": vmys.KNOWN, "text": "KNOWN: ALWAYS_KNOWN"}
@@ -107,8 +107,8 @@ def test_a_creature_without_the_table_is_never_rolled_for(tmp_path, monkeypatch)
     assert asked == [] and not any(vvoice.VISION in text or "\0" in text for text in prompts.values())
 
 
-@pytest.mark.parametrize("lands, natural, met_it", [(1, 20, True), (1, 3, False), (2, 20, True)])   # it comes in the round, or in the meeting itself
-def test_a_vision_comes_once_and_only_then_may_some_of_it_be_shared(tmp_path, monkeypatch, lands, natural, met_it):
+@pytest.mark.parametrize("lands, natural, met_it, all_of_it", [(1, 20, True, True), (1, 9, True, False), (1, 3, False, False), (2, 20, True, True)])   # it comes in the round, or in the meeting itself
+def test_a_vision_comes_once_and_only_then_may_some_of_it_be_shared(tmp_path, monkeypatch, lands, natural, met_it, all_of_it):
     asked = _with_visions(monkeypatch, lands=lands)
     d20 = vnarr.vdice.Dice.signal
 
@@ -119,6 +119,8 @@ def test_a_vision_comes_once_and_only_then_may_some_of_it_be_shared(tmp_path, mo
         finally:
             del self.d20
     monkeypatch.setattr(vnarr.vdice.Dice, "signal", signal)
+    settle = vvoice.settle
+    monkeypatch.setattr(vnarr.vvoice, "settle", lambda sent, own, card: settle({**sent, vvoice.VISION: "ALL_OF\nIT."} if card.get("vision") else sent, own, card))
     ep, prompts, out_dir = harness._run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True, judge_extra=MEETING)
     assert len(asked) == lands   # never rolled again once it has landed
     came = [label for label, text in prompts.items() if label.startswith("cat.") and "WHAT_IT_WAS" in text]
@@ -135,8 +137,8 @@ def test_a_vision_comes_once_and_only_then_may_some_of_it_be_shared(tmp_path, mo
     rolls = json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
     gave, = [r for r in rolls if (r.get("inputs") or {}).get("mystery")]
     assert gave["kind"] == "signalling" and gave["target"] in (9, 10, 11)   # the ordinary roll
-    heard = [label for label, t in prompts.items() if label.startswith("octopus.") and "A_TRUE_THING" in t]
-    assert bool(heard) is met_it
+    heard = " ".join(t for label, t in prompts.items() if label.startswith("octopus."))
+    assert ("A_TRUE_THING" in heard, "ALL_OF IT." in heard) == (met_it and not all_of_it, all_of_it)   # the piece, or the whole of it
     assert not any(x in t for label, t in prompts.items() if not label.startswith("cat.") for x in ("KNOWN:", "MOMENT:", "OTHERS:", "WHAT_IT_WAS"))
 
 
@@ -200,3 +202,10 @@ def test_a_mystery_keeps_both_sides_until_a_new_question_takes_its_place():
     assert {k: revised[k] for k in newer} == newer and "ordinarily" not in revised["history"][0]
     faded = vworld.apply_growth_ops(kept, {"append": [], "revise": [], "fade": [{"index": 1, "experiences": source}]})
     assert shows(left_open=faded)["from"] == vmys.KNOWN
+
+
+def test_all_it_said_is_given_only_when_nobody_is_named():
+    assert vmys.whole({"told": " A heartbeat,\n slow. "}, ["The Cat"]) == "A heartbeat, slow."
+    assert vmys.whole({"told": "It scatters, catches."}, ["The Cat"]) == "It scatters, catches."
+    for unfit in (None, {}, {"told": None}, {"told": " "}, {"told": "I was the cat."}):
+        assert vmys.whole(unfit, ["The Cat", "The Octopus"]) is None

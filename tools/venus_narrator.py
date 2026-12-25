@@ -469,23 +469,11 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
                     "required": ["who_or_what", "place", "from_where", "to_where", "how", "now_beside"],
                 },
             },
-            "went_against": {   # for the Chronicler: where one thing did not lead to the next, tagged by the one who saw it
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "place": {"type": "string", "enum": list(valid_places)},
-                        "ordinarily": {"type": "string"},
-                        "instead": {"type": "string"},
-                    },
-                    "required": ["place", "ordinarily", "instead"],
-                },
-            },
             "scene_summary": {"type": "string"},
             "episode_settled": {"type": "boolean"},
             "settled_reason": {"type": "string"},
         },
-        "required": ["outcomes", "happening_updates", "room_events", "movements", "went_against", "scene_summary", "episode_settled", "settled_reason"],
+        "required": ["outcomes", "happening_updates", "room_events", "movements", "scene_summary", "episode_settled", "settled_reason"],
     }
     if perspective_mode == "multinatural":
         eligible = eligible_residents if eligible_residents is not None else res_enum
@@ -1564,7 +1552,6 @@ def run_episode(
             return
         shown = vmys.vision(dice, res_id, has, tonight=[m for m in candidate_memories if m.get("kind") == "perceived"],
                             night_before=[m for m in stored_memories if m.get("kind") == "perceived" and m.get("episode") == episode_num - 1],
-                            went_against=[row for rd in rounds_log for row in rd["resolved"].get("went_against") or []],
                             left_open=(vchron.load_ledger(story_dir).get("world_state") or {}).get("open_mysteries") or [],
                             used=cards_used.setdefault(res_id, {}))
         card["vision"] = st["vision"] = {**shown, "ask": has["showed"].strip()}
@@ -2629,6 +2616,8 @@ def run_episode(
                         misread["what_was_meant"] = speaker_action
                 sits = None   # how a gesture that came across sits with whoever took it in
                 came_across = bool(mystery and not misread and not comm_roll.natural_1)
+                if came_across and comm_roll.outcome in vmys.WHOLE_ON:
+                    mystery = vmys.whole(resident_state[speaker].get("vision"), [c["name"] for c in cast.values()]) or mystery
                 if comm_roll and not misread and not comm_roll.natural_1 and not came_across:
                     sits = vmom.roll(dice, listener, "read", characters[listener], cards_used.setdefault(listener, {}),
                                      vmom.kinds("read", gathers=vctx._gathers(characters[listener])))

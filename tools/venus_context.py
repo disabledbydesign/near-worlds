@@ -2481,8 +2481,8 @@ def _gen_chronicler_world_episode(ctx: dict) -> tuple[str, str, dict]:
         lines.extend(_world_round_events(r_sum))
     if turns := _world_unattended_turns(ctx, cd):
         lines.extend(["", *turns])
-    against = [_t(ctx, f"taken_up.{key}", round=r_sum["round"], **row) for r_sum in cd.get("round_summaries") or []
-               for kind, key in (("went_against", "against_note"), ("answered_across", "across_note")) for row in r_sum.get(kind) or []]
+    against = [_t(ctx, "taken_up.across_note", round=r_sum["round"], **row) for r_sum in cd.get("round_summaries") or []
+               for row in r_sum.get("answered_across") or []]
     if against:
         lines.extend(["", _t(ctx, "taken_up.against_heading"), *against])
     if cd.get("left_open"):

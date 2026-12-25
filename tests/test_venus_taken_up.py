@@ -305,12 +305,9 @@ def test_the_chronicler_is_shown_where_one_thing_did_not_lead_to_the_next(tmp_pa
     first = ep["rounds"][0]
     first["happening_turn_effects"] = {"A hum": {"turn": "answers", "origin": "The Dock", "target_places": ["The Porch"], "crosses_lake": False}}
     assert LABEL["against_heading"] not in shown()   # an ordinary evening shows no such heading, so nothing asks to be filled
-    seen = {"place": "The Grotto", "ordinarily": "A drip falls.", "instead": "It hung there."}
-    first["resolved"]["went_against"] = [seen, {**seen, "instead": " "}, "not a row"]
     first["happening_turn_effects"]["A hum"].update(target_places=["The Deep"], crosses_lake=True)
     text = shown()
-    assert text.count("On any other evening") == 2 and LABEL["against_heading"] in text
-    assert fill("against_note", round=first["round"], **seen) in text
+    assert text.count("On any other evening") == 1 and LABEL["against_heading"] in text
     assert fill("across_note", round=first["round"], place="The Deep", origin="The Dock", name="A hum") in text
 
 
