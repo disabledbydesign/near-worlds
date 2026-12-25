@@ -18,14 +18,28 @@ A story can be told again from the saved nights, so a fault in the telling never
 - [ ] **The judge:** do the strengths and weaknesses it brings to a roll fit the moment?
 - [ ] **Mysteries:** does the world Chronicler keep to moments that go against ordinary cause and effect, and write none when there were none?
 - [ ] **The Anglerfish, if it is awake:** its sheet keeps it away about three nights in four. Read "Visions from Venus" in the transcript. Does it make a vision its own? What did it say its light was for? Did the short piece come across, or everything it said?
+- [ ] **Wondering:** does a creature wonder about something and then act on it? Does it come back to it later?
+- [ ] **Mood:** does it unfold from what happens, or stay stuck on the opening roll?
+- [ ] **Being understood, and misreading:** do rolls between housemates ever fail? Did any misreading come from a real roll? Three kinds have never been seen from Gemma: the wrong moment; busy, so it is missed; sure it landed.
+- [ ] **A habit told twice,** once in its own box and again in what the creature does.
+- [ ] **The Jellyfish, if it is awake:** do its parts read as parts? Is its "I" rare, but there over time? Does every line start the same way ("My rim…")?
+- [ ] **The Anglerfish's "one lit thing":** is it made up when nothing lit is there?
+- [ ] **Words that take over,** such as heavy, weight and rhythm. Do the comparisons narrow to the same few?
+- [ ] **How each creature looks** matches its sheet, the Cat's coat above all.
+- [ ] **One story told as a trial,** not published as the first (`venus_storyteller.py`, with `--resident` and an `--out` folder of its own). The owner reads it before night 2 builds on night 1.
 - [ ] **A lost connection or a freeze:** did the night stop or recover cleanly?
 
 ## Night 2
 The first story, most likely told by somebody who lives in the house.
 - [ ] **Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said.
-- [ ] **The ending** lands for this creature. The Cat's ends on sleep.
+- [ ] **The ending** lands for this creature, judged by its own way of ending.
 - [ ] **Repeated images:** which cuts were made and which were only suggested? Did a cut leave a sentence that no longer makes sense?
 - [ ] **Events told twice:** did a line go that the reader needed?
+- [ ] **A reader's footing:** are where, when and who clear from the page alone? Does a creature or a thing turn up somewhere without having moved?
+- [ ] **Each creature's own shape:** do scene-setting, paragraphs and structure differ from the trial story's? Are a creature's quirks left alone by the mends?
+- [ ] **Feeling:** does what lay behind a passage survive the editing? None of the notes attached to a passage may land on the page.
+- [ ] **What a folded journal line holds:** thoughts and feelings, never events, and "they" means the right creature.
+- [ ] **Small things lost with a dropped gesture,** which nobody else mentions, such as the Cat tapping at the monitor.
 - [ ] **From one night to the next:** does what lingered come back? Does anybody contradict the night before?
 
 ## Night 3
@@ -36,6 +50,7 @@ The first time a second creature tells moments readers may already know.
 - [ ] **Something readers have met before** is not introduced to them again.
 
 ## Nights 4 and 5
+- [ ] **A first Jellyfish story.** None has ever been told. If its turn does not come, tell one with `--resident`.
 - [ ] **Sameness:** do nights, places and images begin to repeat? If the happenings keep choosing the day's loudest currents, or images sit too near the day's work, see the two switches in [after-pilot-7.md](after-pilot-7.md).
 - [ ] **The Anglerfish's counts** in the pilot report: how many visions, which answers, how many came across.
 - [ ] **Everything still unticked above.**
