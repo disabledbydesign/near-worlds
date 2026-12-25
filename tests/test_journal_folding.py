@@ -24,7 +24,7 @@ class Answers:
         self.asked.append((kind, id_, material))
         new, where, now = self.by_line[id_]
         reply = {"journal_new": {"things": [{"words": t, "thing": t, "closest": "", "number": 1, "same": same, "what_it_is": "".join(kind) or "thought"} for t, same, *kind in new]},
-                 "journal_where": {"speaks_of": "the sound", "number": where}, "journal_now": {"now": now, "unclear": None, "in_its_place": None}}[kind]
+                 "journal_where": {"speaks_of": "the sound", "number": where, "all_there_by": 1, "already_after_it": "no"}, "journal_now": {"now": now, "unclear": None, "in_its_place": None}}[kind]
         bad = reply["now"] is None if kind == "journal_now" else False
         return {"replies": [] if bad else [reply], "issues": ["no answer"] if bad else []}
 
@@ -67,6 +67,12 @@ def test_a_line_comes_in_straight_after_the_latest_thing_it_speaks_of_and_before
     first, last = calls.asked[0][2], calls.asked[-1][2]
     assert first["fills"]["told"] == "1. I hear a whistle.\n2. I hear a click.\n3. I lie down.\n4. I sleep."   # its own words, as readers have them
     assert last == {"words": "Were they one thing?", "about": "the sound", "Name": "The Cat"}   # with the page or the whole line in view, Gemma copied those
+
+
+@pytest.mark.parametrize("number, there_by, after_it, goes", [(28, 26, "yes", 27), (28, 28, "yes", 28), (40, 33, "no", 40), (0, 1, "yes", 0)])
+def test_wondering_what_a_thing_is_comes_before_wondering_whether_to_touch_it(number, there_by, after_it, goes):
+    """June, 2026-12-25, of the Octopus and the yarn. Never so far up that the thing is not there yet, and only by one."""
+    assert vs.where_it_goes({"speaks_of": "x", "number": number, "all_there_by": there_by, "already_after_it": after_it}) == goes
 
 
 def test_the_new_part_has_to_be_in_the_creatures_own_words():

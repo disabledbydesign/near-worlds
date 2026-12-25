@@ -1480,7 +1480,16 @@ def _shape_journal_new(m: dict) -> dict:
 
 
 def _shape_journal_where(m: dict) -> dict:
-    return _object(speaks_of=TEXT, number={"type": "integer", "minimum": 0, "maximum": m["passages"]})
+    return _object(speaks_of=TEXT, number={"type": "integer", "minimum": 0, "maximum": m["passages"]},
+                   all_there_by={"type": "integer", "minimum": 1, "maximum": m["passages"]}, already_after_it=YES_NO)
+
+
+def where_it_goes(reply: dict) -> int:
+    """The passage a thought comes straight after. Wondering what a thing is comes before wondering what to do about it, so
+    where that has begun in the passage named, the thought goes one passage up, if everything it speaks of is there by then.
+    Asked as a rule in the question itself, Gemma kept to it one time in three, and moved other lines by it."""
+    number = reply["number"]
+    return number - 1 if reply["already_after_it"] == "yes" and number > reply["all_there_by"] else number
 
 
 def _show_journal_now(t: Callable, m: dict) -> str:
@@ -3404,7 +3413,7 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
         if entry["issues"]:
             record["result"] = NO_ANSWER
             continue
-        number, about = entry["replies"][-1]["number"], entry["replies"][-1]["speaks_of"].strip()
+        number, about = where_it_goes(entry["replies"][-1]), entry["replies"][-1]["speaks_of"].strip()
         last_moment = _last_moment([by_id[seg["passage_id"]] for _, seg in said])
         at = number or last_moment - 1   # what is about the whole evening comes just before its last moment begins
         if at < 1:
@@ -4077,7 +4086,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "journal_new":
         reply = {"things": [{"words": m["text"], "thing": "(stand-in)", "closest": "", "number": 1, "what_it_is": "thought", "same": "no"}]}
     elif kind == "journal_where":
-        reply = {"speaks_of": "(stand-in)", "number": 1}
+        reply = {"speaks_of": "(stand-in)", "number": 1, "all_there_by": 1, "already_after_it": "no"}
     elif kind == "journal_now":
         reply = {"now": "(stand-in thought)", "unclear": None, "in_its_place": None}
     elif kind == "who_did_it":
