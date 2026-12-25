@@ -29,7 +29,7 @@ def test_the_narrator_opens_on_the_far_side_and_the_rest_is_kept_word_for_word()
     assert told["outcome"] == "You are on the porch, rippling. The whistling is only a dry noise now." and told["narrator_wrote"] == WROTE
     assert [label for label, _ in sent] == ["narrator.where_they_rest.r2.inkblob", "narrator.already_across.r2.inkblob"]
     asked = sent[1][1]
-    assert "The Porch" in asked[0]["content"] and "{" not in asked[0]["content"] + sent[0][1][0]["content"]
+    assert "the porch" in asked[0]["content"] and "{" not in asked[0]["content"] + sent[0][1][0]["content"]
     assert "only a dry noise" not in asked[1]["content"]
 
 

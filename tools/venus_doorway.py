@@ -38,7 +38,7 @@ def schema() -> dict:
 
 
 def after_schema() -> dict:
-    return _object(on_this_side=_TEXT, going_through={"type": ["string", "null"]}, opening=_TEXT)
+    return _object(going_through={"type": ["string", "null"]}, on_this_side=_TEXT, opening=_TEXT)
 
 
 def words_that_stand(resident: str, reply: Any, exchanges: list[dict], reach_failed: bool) -> list[str]:
@@ -80,7 +80,7 @@ def already_across(caller: Callable, *, resident: str, name: str, now: str, did:
     if not first:
         return outcome
     own = next(x for x in did if _plain(crossing["their_words"]) in _plain(x))
-    messages = [{"role": "system", "content": _role("narrator-already-across", name=name, place=now, crossed=crossing["what"].strip().rstrip("."))},
+    messages = [{"role": "system", "content": _role("narrator-already-across", name=name, place=now.lower(), crossed=crossing["what"].strip().rstrip("."))},
                 {"role": "user", "content": f"**{name[0].upper() + name[1:]}'s own words:**\n{_quoted([own])}\n\n**The Narrator's opening sentence:**\n{_quoted([first[0]])}"}]
     reply = caller(f"{AFTER}r{round_num}.{resident}", messages, after_schema()).get("parsed")
     opening = reply.get("opening") if isinstance(reply, dict) else None
