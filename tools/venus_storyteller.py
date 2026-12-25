@@ -1432,13 +1432,22 @@ def _shape_told_twice(m: dict) -> dict:
     return _object(things_done={"type": "array", "minItems": 1, "maxItems": 4, "items": _object(what=TEXT, told_again={"type": ["string", "null"]})})
 
 
-def tells_it_again(reply: dict, doer: str, follows: str) -> bool:
-    """Whether a creature's own words can stand without the Narrator's line before them. They say who did it, so nobody is
-    lost; they tell most of what was done; and at most one thing goes untold. Only words that are really there count."""
+NOBODY = "nobody could say"
+
+
+def _show_who_did_it(t: Callable, m: dict) -> str:
+    return "\n\n".join("> " + x.replace("\n", "\n> ") for x in (m["before"], m["follows"]) if x)
+
+
+def _shape_who_did_it(m: dict) -> dict:
+    return _object(what_tells_them={"type": ["string", "null"]}, who={"type": "string", "enum": [*m["company"], NOBODY]})
+
+
+def tells_it_again(reply: dict, follows: str) -> bool:
+    """Whether a creature's own words tell most of what the Narrator's line before them shows, with at most one thing
+    untold. Only words that are really there count."""
     plain = lambda s: f" {' '.join(re.findall(r'\w+', s.casefold()))} "
     own = plain(follows)
-    if plain(re.sub(r"^the ", "", doer, flags=re.I)) not in own:
-        return False
     told = [any(q.strip() for q in quote) and all(plain(q) in own for q in quote if q.strip())
             for quote in (re.split(r"\.\.\.|…", x["told_again"] or "") for x in reply["things_done"])]
     return told.count(False) <= 1 and told.count(True) > told.count(False)
@@ -1911,6 +1920,7 @@ CALLS = {
     "outcomes": Call(_show_outcomes, _shape_outcomes, _check_outcomes),
     "gaps": Call(_show_gaps, _shape_gaps, _check_gaps),
     "told_twice": Call(_show_told_twice, _shape_told_twice, lambda reply, m: [], 0.3),
+    "who_did_it": Call(_show_who_did_it, _shape_who_did_it, lambda reply, m: [], 0.3),
     "fit_lines": Call(_show_fit_lines, _shape_fit_lines, _check_fit_lines),
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
     "coda": Call(_show_scene("coda_user_intro"), _shape_scene, _check_scene, 0.7),
@@ -2449,8 +2459,12 @@ SHOWN_AFTER = "left the page: the next words show it"
 def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str, dict], names: dict[str, str], tag: str) -> list[dict]:
     """Take out each Narrator line whose doing the teller's own next words already tell [June]. Asked alone, one line at a
     time: as one answer among three in the retelling, it was never once given. A gesture that was misread always stays,
-    since that line is all a reader has of what was really done."""
+    since that line is all a reader has of what was really done.
+
+    Then a reader who has never seen the line is asked, twice, who did it. Only when both name the right one does it go."""
     results = []
+    everyone = {vctx.display_name(f"The {f.stem.capitalize()}") for f in (teller.worldbuilding / "characters").glob("*.toml")} | {vctx.display_name(x) for x in names.values()}
+    company = sorted(everyone - {vctx.display_name(teller.name)})
     for scene in scenes:
         for id_, next_id in list(zip(scene["placed"], scene["placed"][1:])):
             x, own = by_id[id_], by_id[next_id]
@@ -2461,7 +2475,12 @@ def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[st
                 continue
             doer, follows = vctx.display_name(names.get(did[0], did[0])), own["text"].strip()
             entry = calls.ask(f"told_twice-{id_}{tag}", "told_twice", teller, {"text": x["text"].strip(), "follows": follows, "doer": doer})
-            if entry["issues"] or not tells_it_again(entry["replies"][-1], doer, follows):
+            if entry["issues"] or not tells_it_again(entry["replies"][-1], follows):
+                continue
+            at = scene["placed"].index(id_)
+            reading = {"before": by_id[scene["placed"][at - 1]]["text"].strip() if at else None, "follows": follows, "company": company}
+            readers = (calls.ask(f"who_did_it-{id_}-{n}{tag}", "who_did_it", teller, reading) for n in (1, 2))
+            if not all(not r["issues"] and r["replies"][-1]["who"] == doer for r in readers):
                 continue
             scene["placed"].remove(id_)
             results.append({"id": id_, "original": x["text"], "mark": x["mentions_storyteller"], "mended": None, "result": SHOWN_AFTER, "told_by": next_id})
@@ -3567,6 +3586,8 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"gaps": [{"gap": g["gap"], "needed": "no" if g["gap"] % 2 else "yes", "why": "(stand-in)"} for g in m["gaps"]]}
     elif kind == "told_twice":
         reply = {"things_done": [{"what": "(stand-in)", "told_again": None}]}
+    elif kind == "who_did_it":
+        reply = {"what_tells_them": None, "who": NOBODY}
     elif kind == "fit_lines":
         reply = {"lines": [{"line": x["line"], "what_happens": "", "retell": "yes" if x["marked"] is True else "no",
                             "told": f"(stand-in telling) {x['text']}" if x["marked"] is True else None} for x in m["lines"]]}

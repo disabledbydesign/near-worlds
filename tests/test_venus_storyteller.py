@@ -1380,7 +1380,7 @@ def test_a_reaction_brings_what_it_answers_onto_the_page():
     assert scenes[0]["placed"].index("ep1-r1-ex1-b2-seen") + 1 == scenes[0]["placed"].index("ep1-r1-ex1-b2-read") and not scenes[0]["folded"]
 
 
-def told_twice_answer(own, told_again, facts=()):
+def told_twice_answer(own, told_again, facts=(), readers=("the Inkblob", "the Inkblob")):
     items = told()["items"]
     by_id = {x["id"]: x for x in items}
     by_id["ep1-r1-ex1-b2-read"]["text"] = own
@@ -1388,9 +1388,12 @@ def told_twice_answer(own, told_again, facts=()):
 
     class Asked:
         asked = []
+        reading = iter(readers)
 
         def ask(self, name, kind, teller, material):
             self.asked = [*self.asked, material]
+            if kind == "who_did_it":
+                return {"replies": [{"what_tells_them": None, "who": next(self.reading)}], "issues": []}
             return {"replies": [{"things_done": [{"what": "x", "told_again": q} for q in told_again]}], "issues": []}
 
     calls, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-read"], "folded": []}]
@@ -1411,7 +1414,20 @@ def test_a_line_stays_while_a_reader_still_needs_it():
     assert not told_twice_answer(own, ["has slid up beside me", None])[0]   # half of it would be lost
     assert not told_twice_answer(own, ["has slid up beside me", "leaned in", None, None])[0]
     assert not told_twice_answer(own, ["it purred at me", "leaned in"])[0]   # words that aren't there don't count
-    assert not told_twice_answer("They have slid up beside me and leaned in.", ["slid up beside me", "leaned in"])[0]   # nobody says who
+
+
+@pytest.mark.parametrize("readers", [("nobody could say", "the Inkblob"), ("the Inkblob", "the Octopus"), ("the Octopus", "the Octopus")])
+def test_a_line_stays_unless_a_reader_knows_both_times_who_did_it(readers):
+    own, quotes = "They have slid up beside me and leaned in.", ["slid up beside me", "leaned in"]
+    assert not told_twice_answer(own, quotes, readers=readers)[0]
+    gone, _, asked = told_twice_answer(own, quotes)   # no name in the words, and still nobody is lost
+    assert gone and len(asked) == 3
+    line, reading = asked[0]["text"], asked[1]
+    assert reading["follows"] == own and reading["before"] and line not in json.dumps(reading) and "the Cat" not in reading["company"]
+
+
+def test_who_did_it_is_only_asked_once_the_telling_has_been_counted():
+    assert len(told_twice_answer("The Inkblob has slid up beside me.", ["has slid up beside me", None])[2]) == 1
 
 
 def test_a_whole_telling_lets_a_line_told_twice_go_and_shows_it_for_review(pond):
@@ -1430,7 +1446,7 @@ def test_a_whole_telling_lets_a_line_told_twice_go_and_shows_it_for_review(pond)
         return reply
 
     quoted = {"things_done": [{"what": "curls an arm round the Cat", "told_again": "has curled an arm around me"}]}
-    fake = Fake(arrange=place_all, told_twice=quoted, choose=lambda r, m: {**r, "moments": [{**x, "keep": "yes"} for x in r["moments"]]})
+    fake = Fake(arrange=place_all, told_twice=quoted, who_did_it={"what_tells_them": "The Octopus", "who": "the Octopus"}, choose=lambda r, m: {**r, "moments": [{**x, "keep": "yes"} for x in r["moments"]]})
     folder, _ = go(pond, fake, resident="cat")
     assert any(name.startswith("told_twice") for name in fake.names())
     story_page, review = (folder / "story.md").read_text(), (folder / "reading.md").read_text()
