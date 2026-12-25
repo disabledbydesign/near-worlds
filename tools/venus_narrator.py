@@ -2347,7 +2347,7 @@ def run_episode(
             as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
             for x in (reply.get("own_boxes") or []) if isinstance(reply, dict) else []:
                 if x["kind"] == "thread" and x.get("part"):
-                    parts_doing.setdefault(res_id, {})[x["part"]] = {"text": x["text"], "round": round_num, "parts": vvoice.members(card, x["part"]), "place": place, "near": (near := (card["body"].get("near") or {}).get(x["part"])),
+                    parts_doing.setdefault(res_id, {})[x["part"]] = {"text": vvoice.at_what(x["text"]), "round": round_num, "parts": vvoice.members(card, x["part"]), "place": place, "near": (near := (card["body"].get("near") or {}).get(x["part"])),
                                                                          "small": vvoice.small_thing(near, (places_toml.get(place) or {}).get("small_things") or [])}
             said = reply.get(vmeet.ANSWER) if isinstance(reply, dict) and just_met[res_id] else None
             if not _usable_text(reply, "what_i_do"):

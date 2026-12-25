@@ -286,6 +286,11 @@ def test_a_team_comes_back_only_when_none_of_it_is_busy_again():
     assert back["part"] in ("front arm", "side arm") and back["was"] == "at the jar"   # one arm of the two is the one it lost
 
 
+def test_what_a_lost_part_goes_on_with_is_what_it_was_at_and_not_how_that_was_felt():
+    assert vv.at_what("My arm is stroking the petals. The sweetness pulls me off after it.") == "My arm is stroking the petals."
+    assert vv.at_what("curled round a feather") == "curled round a feather"
+
+
 def test_a_lost_part_is_told_only_what_there_is_to_tell():
     sheet = {"self": {"lost_part_asked": "You are {part}.\n**Near:** {near}\n**Felt:** {felt}\n**Remembered:** {remembered}\nWhat do you do?"}}
     assert vv.lost_part_prompt(sheet, "front arm", "a jar", " cold glass ", "") == "You are front arm.\n**Near:** a jar\n**Felt:** cold glass\nWhat do you do?"

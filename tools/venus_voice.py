@@ -226,6 +226,12 @@ def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int
     return {"part": part, "was": at["text"], **{k: at[k] for k in ("near", "place") if at.get(k)}}
 
 
+def at_what(text: str) -> str:
+    """What a part is at, out of its creature's answer about it: the first sentence. How that reached the creature comes
+    after, and is no part of what the part goes on doing once it is lost track of."""
+    return re.split(r"(?<=[.!?…])\s+", text.strip(), maxsplit=1)[0]
+
+
 def small_thing(near: str | None, small: list[str]) -> str | None:
     """The thing itself, when what a part was at is something it could have kept hold of."""
     return next((x for x in small if near and near.startswith(x)), None)
