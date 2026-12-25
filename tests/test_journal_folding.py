@@ -51,6 +51,10 @@ def fold(journal, answers, night=NIGHT, scenes=(("a", "n", "b"), ("c", "d"))):
     return lines, [[s["text"] for s in p["segments"] if s["kind"] == "quote"] for p in pages], calls, pages
 
 
+class NoLikeness:
+    dry_run, embedder, log = False, None, []
+
+
 def j(id_="j", text="Were they one thing?", **more):
     return item(id_, text, None, kind="journal", **more)
 
@@ -183,7 +187,7 @@ def test_an_ending_that_lands_is_never_replaced(lands, ends_on):
     vs._ending(Calls(), part)
     assert asked[0]["options"][-1]["text"] == "They turn a hunt into a nap."
     assert pages[1]["segments"][-1]["text"] == ends_on
-    sheet = vs.journal_sheet([part])
+    sheet = vs.journal_sheet(NoLikeness, [part])
     assert ("the story's last line" in sheet) == (lands == "no") and ("the ending was left as it was" in sheet) == (lands == "yes")
 
 
@@ -195,7 +199,7 @@ def test_a_whole_telling_folds_its_journal_and_shows_june_before_and_after(pond)
     assert all(scene["tense"] == "present" for scene in story["scenes"])
     assert {s["passage_id"] for s in folded} <= set(record["passages_shown"])
     sheet = (folder / "journal-lines.md").read_text()
-    assert "**In the journal:** CATWORDS" in sheet and "**In the story:** (stand-in thought)" in sheet
+    assert "## Came into the story" in sheet and "In the journal: " in sheet and "In the story: (stand-in thought)" in sheet
     assert not [name for name, text in fake.sent if name.startswith("journal") and re.search(r"\{\w+\}", text.split("Return JSON")[0])]
 
 
@@ -210,3 +214,36 @@ def test_a_journal_that_stands_alone_is_left_to_the_arranger(pond):
     folder, record = go(pond, fake := Fake(), resident="cat")
     assert record["journal_ending"] == "alone" and not [n for n in fake.names() if n.startswith("journal")]
     assert json.loads((folder / "story.json").read_text())["scenes"][-1]["tense"] == "past"
+
+
+def resting(id_, journal, result=vs.SAID, words=()):
+    return {"id": id_, "episode": 1, "journal": journal, "new": list(words), "words": list(words), "after": None, "line": None, "result": result}
+
+
+def sheet_part(lines, **more):
+    return {"teller": teller, "journal_lines": lines, "scenes": [{"segments": [{"kind": "quote", "passage_id": "a", "text": "I chase the paper. I nap."}]}], **more}
+
+
+def test_lines_left_in_the_journal_are_shown_least_like_the_story_first_with_what_is_new_in_them():
+    """June, 2026-12-25: whether likeness is a better guide than the count of new words is an empirical question."""
+    where = {"I chase the paper.": [1, 0], "I nap.": [0, 1], "They nap.": [0.1, 1], "They turn a hunt into a dance.": [1, 1.2], "They chase.": [1, 0.05]}
+    calls = type("C", (), {"dry_run": False, "log": [], "embedder": type("E", (), {"embed": lambda self, texts, use_cache: [where[x] for x in texts]})()})
+    sheet = vs.journal_sheet(calls, [sheet_part([resting("said", "They nap."), resting("mostly", "They chase. They turn a hunt into a dance.", vs.MOSTLY, ["a hunt into a dance"])])])
+    assert sheet.index("mostly") < sheet.index("<!-- said") and "## Came into the story" not in sheet
+    assert "They turn **a hunt into a dance**." in sheet and f"Why it stayed there: {vs.MOSTLY}." in sheet
+    assert "Closest in the story (0.77 alike): “I nap.”, to its “They turn a hunt into a dance.”" in sheet
+    assert sheet.count("- [ ] should have come in") == 2
+
+
+def test_a_likeness_that_cannot_be_found_leaves_the_sheet_in_the_journals_order():
+    def fails(self, texts, use_cache):
+        raise OSError("asleep")
+    calls = type("C", (), {"dry_run": False, "log": [], "embedder": type("E", (), {"embed": fails})()})
+    sheet = vs.journal_sheet(calls, [sheet_part([resting("one", "They nap."), resting("two", "They chase.")])])
+    assert sheet.index("<!-- one") < sheet.index("<!-- two") and "Closest in the story" not in sheet and calls.log[0]["issues"] == ["asleep"]
+
+
+def test_a_folded_line_that_went_back_says_what_it_repeated():
+    line = {**resting("j1", "It is a bridge between the air and the water.", vs.IN_PLACE), "line": "It is a bridge."}
+    sheet = vs.journal_sheet(NoLikeness, [sheet_part([line], images=[{"id": "j1", "made": True, "action": "back to the journal", "earlier": "A bridge between air and water."}])])
+    assert "only said over again what stands in “A bridge between air and water.”" in sheet and "It read: It is a bridge." in sheet

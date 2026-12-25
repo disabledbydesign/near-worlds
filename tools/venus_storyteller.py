@@ -3105,7 +3105,8 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], installments: Iter
     word in or leaves half a sentence. An act, a wondering, an outcome and the story's last line are never cut.
 
     Joining text is cut when `cut` is on. In a creature's own words, or a Narrator line, a cut is only suggested, for June
-    to decide [June, 2026-12-25]."""
+    to decide [June, 2026-12-25]. A journal line this telling folded in is the exception: it goes back out whole, since it
+    still stands in the journal."""
     page = [x for scene in scenes for x in scene["segments"]]
     if len(page) < 2:
         return []
@@ -3134,14 +3135,14 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], installments: Iter
         id(x) in ends or x.get("has_outcome") or x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")))
     # Joining text that carries more than its picture may lose the picture, and is never let go whole.
     carries = lambda x: id(x) in ends or any(x.get(k) for k in ("has_move", "has_outcome", "introduces"))
-    own = lambda x: x is not None and x.get("by") == "self"
+    own = lambda x: x is not None and x.get("by") == "self" and not x.get("folded_in")
     changes = []
     for k, picture in enumerate(found, 1):
         showings, there = [], set()
         for place in picture["places"]:
             segment = None if "old" in place else page[place["passage"] - 1]
             text = place["old"].strip() if segment is None else segment["text"].strip()
-            if segment is not None and (place["passage"] in there or " ".join(_words(place["words"])) not in " ".join(_words(text))):
+            if segment is not None and (not text or place["passage"] in there or " ".join(_words(place["words"])) not in " ".join(_words(text))):
                 continue   # words that are not in that passage, or that an earlier cut has already let go
             there.add(place.get("passage"))
             showings.append({"segment": segment, "words": place["words"].strip() or text, "text": text})
@@ -3165,6 +3166,11 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], installments: Iter
             if segment is None or safe(segment):
                 continue
             before = segment["text"].strip()
+            if cut and segment.get("folded_in"):
+                changes.append({"id": segment["passage_id"], "before": before, "after": "", "earlier": showings[strongest]["text"],
+                                "picture": showings[i]["words"] if before_now is None else "as in an earlier story", "action": "back to the journal", "made": True})
+                segment["text"] = ""
+                continue
             reply = ask(f"picture-{k}-lift-{i + 1}", "picture_lift", {"words": showings[i]["words"], "text": before, "before": before_now})
             if reply is None:
                 continue
@@ -3444,26 +3450,67 @@ def _journal_segment(x: dict, text: str, tense: str) -> dict:
             **({"about": _about(x)} if x.get("about") else {}), **({"original": x["text"]} if text != x["text"] else {})}
 
 
-def journal_sheet(parts: list[dict]) -> str:
-    """June's sheet: each journal line as it was written, and what became of it."""
-    out = ["# Journal lines", "", "What each kept journal line brought to the story, and where it went."]
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?…])\s+|\n+", text) if _words(s)]
+
+
+def _nearest_told(calls: Calls, part: dict, resting: list[dict]) -> None:
+    """For each journal line left out, its sentence that is least like anything in the story, and the closest thing to it
+    there. It only orders June's sheet: June's marks will say whether likeness or the count of new words is the better
+    guide [June, 2026-12-25: "an empirical question"]."""
+    page = [s for scene in part["scenes"] for seg in scene["segments"] for s in _sentences(seg["text"])]
+    asked = [(r, s) for r in resting for s in _sentences(r["journal"])]
+    if calls.dry_run or not calls.embedder or not page or not asked:
+        return
+    try:
+        vectors = calls.embedder.embed([*page, *(s for _, s in asked)], use_cache=False)
+        if len(vectors) != len(page) + len(asked):
+            raise ValueError("embedding count did not match the sentences")
+        for (r, sentence), v in zip(asked, vectors[len(page):]):
+            alike, told = max(((vmemory.cosine_similarity(v, p), s) for p, s in zip(vectors, page)), key=lambda x: x[0])
+            if "nearest" not in r or alike < r["nearest"]["alike"]:
+                r["nearest"] = {"sentence": sentence, "alike": round(alike, 2), "told": told}
+    except Exception as exc:
+        calls.log.append({"name": "journal-nearest", "kind": "journal_new", "file": "journal-nearest", "replies": [], "issues": [str(exc)], "first_issues": []})
+
+
+def _marked_new(r: dict) -> str:
+    """The journal line with its new words in bold."""
+    text = r["journal"]
+    for words in sorted({w.strip(" .,;:!?") for w in r.get("words", [])} - {""}, key=len, reverse=True):
+        text = re.sub(rf"(?<!\*)\b{re.escape(words)}(?!\w)", lambda m: f"**{m[0]}**", text, count=1, flags=re.I)
+    return text
+
+
+def journal_sheet(calls: Calls, parts: list[dict]) -> str:
+    """June's sheet: the journal lines that came into the story, then those that did not, the least like it first."""
+    came, stayed = [], []
     for part in parts:
         page = {s.get("passage_id"): s["text"].strip() for scene in part["scenes"] for s in scene["segments"]}
-        for r in part.get("journal_lines", []):
-            on_page = page.get(r["id"])
-            out += ["", f"## {part['teller'].name[:1].upper() + part['teller'].name[1:]}, evening {r['episode']}", f"<!-- {r['id']} -->", "", f"**In the journal:** {r['journal']}", ""]
-            if r["new"]:
-                out += [f"**What was new in it:** {' / '.join(r['words'])}", ""]
-            if on_page:
+        lines, who = part.get("journal_lines", []), part["teller"].name[:1].upper() + part["teller"].name[1:]
+        _nearest_told(calls, part, [r for r in lines if not page.get(r["id"])])
+        back = {x["id"]: x["earlier"] for x in part.get("images") or [] if x["made"] and x["action"] == "back to the journal"}
+        for r in lines:
+            head = ["", f"### {who}, evening {r['episode']}", f"<!-- {r['id']} -->", ""]
+            if on_page := page.get(r["id"]):
                 where = "the story's last line" if r["result"] == LAST else f"straight after “{r['after']}”" if r["after"] else "the end of the evening"
-                out += [f"**In the story:** {on_page}", "", f"**Where:** {where}"]
-            elif r["result"] in (IN_PLACE, SIGNAL):
-                out.append(f"**Taken out again by a later step.** It read: {r['line']}")
-            elif r["result"] == LAST:
-                out.append(f"**Not used.** It belongs to the last moment, and the ending was left as it was. It would have read: {r['line']}")
-            else:
-                out.append(f"**Not used:** {r['result']}.")
-    return "\n".join(out) + "\n" if len(out) > 3 else "# Journal lines\n\nNo journal line was folded in.\n"
+                came += [*head, f"In the journal: {_marked_new(r)}", "", f"In the story: {on_page}", "", f"Where: {where}"]
+                continue
+            why = (f"it went in, and came back out because it only said over again what stands in “{back[r['id']]}”. It read: {r['line']}" if r["id"] in back else
+                   f"a later step took it out again. It read: {r['line']}" if r["result"] in (IN_PLACE, SIGNAL) else
+                   f"it belongs to the last moment, and the ending was left as it was. It would have read: {r['line']}" if r["result"] == LAST else f"{r['result']}.")
+            near = r.get("nearest")
+            stayed.append((near["alike"] if near else 2, [*head, f"In the journal: {_marked_new(r)}", "", f"Why it stayed there: {why}", "", *(
+                [f"Closest in the story ({near['alike']:.2f} alike): “{near['told']}”" + (f", to its “{near['sentence']}”" if len(_sentences(r["journal"])) > 1 else ""), ""] if near else []),
+                "- [ ] right to leave out", "- [ ] should have come in"]))
+    if not came and not stayed:
+        return "# Journal lines\n\nNo journal line was folded in.\n"
+    out = ["# Journal lines", "", "New words are in **bold**."]
+    out += ["", "## Came into the story", *came] if came else []
+    if stayed:
+        out += ["", "## Stayed in the journal", "", "The ones least like anything in the story come first. The likeness decides nothing: your marks will show whether it can be trusted.",
+                *(line for _, lines in sorted(stayed, key=lambda x: x[0]) for line in lines)]
+    return "\n".join(out) + "\n"
 
 
 def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
@@ -3842,7 +3889,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         if settings.get("paragraph_pass"):
             for part in parts:
                 _paragraphs(calls, part["teller"], part["scenes"], part["tag"], part["items"], part["nights"])
-        left_out, journal_lines = left_out_sheet(omission_record, parts, dice.seed), journal_sheet(parts)
+        left_out, journal_lines = left_out_sheet(omission_record, parts, dice.seed), journal_sheet(calls, parts)
         continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:

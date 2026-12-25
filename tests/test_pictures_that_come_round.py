@@ -144,3 +144,26 @@ def test_a_whole_telling_asks_and_reports(pond):
     folder, record = go(pond, fake := Fake(picture_find=lambda reply, m: {"pictures": [picture]}), resident="cat")
     sent = [text for name, text in fake.sent if name.startswith("picture")]
     assert sent and not [x for x in sent if "{" in x.split("Return JSON")[0]] and record["title"]
+
+
+FOLDED = dict(kind="journal", folded_in=True)
+
+
+def test_a_folded_journal_line_that_only_says_it_over_goes_back_out_whole():
+    """We put it there, and it still stands in the journal, so nothing is lost [June's review, 2026-12-25]."""
+    calls = Calls()
+    changes, page = run(calls, own(JOIN, **FOLDED), OWN)
+    assert [x["text"] for x in page] == [OWN["text"], "I wait."] and [(c["made"], c["action"], c["earlier"]) for c in changes] == [(True, "back to the journal", OWN["text"])]
+    assert "picture_lift" not in [kind for kind, _ in calls.asked]   # nothing to write
+
+
+@pytest.mark.parametrize("line, cut", [(own(JOIN, must_keep=True, **FOLDED), True), (own(JOIN, **FOLDED), False)])
+def test_a_folded_line_that_must_stay_does_and_with_the_cuts_off_it_is_only_suggested(line, cut):
+    changes, page = run(Calls(), line, OWN, cut=cut)
+    assert page[0]["text"] == JOIN and not any(c["made"] for c in changes)
+
+
+def test_a_folded_line_does_not_push_joining_text_out():
+    """The joining text landed hardest, so the folded line is the one that goes."""
+    changes, page = run(Calls(strongest=1), join(), own("It sounds like a string being stretched tight.", **FOLDED))
+    assert [x["text"] for x in page] == [JOIN, "I wait."]
