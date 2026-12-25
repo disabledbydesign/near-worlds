@@ -422,6 +422,14 @@ def test_an_arm_that_has_not_let_go_holds_its_creature_back(tmp_path, monkeypatc
     assert not [x for x in told["unhandled"] if "held_back" in x["field"]]
 
 
+def test_a_pull_whose_answer_cannot_be_read_is_still_told_and_then_lets_go(tmp_path, monkeypatch):
+    ep, sent, turn, _ = _with_an_arm(tmp_path, monkeypatch, PILING, notices=False, hold="let_go", inquires=())
+    assert "octopus.lost_part.r1.tug.inquire" in sent and "octopus.lost_part.r1.tug.then" not in sent
+    moved = ep["rounds"][0]["movements"]["octopus"]
+    assert moved["held_back"] == "let_go" == turn["held_back"]["hold"] and moved["ended_at"] == "The Porch"
+    assert "**Held back a moment:**" in sent["narrator.judge.r1"] and "**Held back a moment:**" in sent["narrator.resolve.r1"]
+
+
 def test_a_thing_is_not_named_to_the_arm_when_the_narrators_words_for_it_are_lost(tmp_path, monkeypatch):
     monkeypatch.setattr(vnarr, "translate_first_contact", lambda *a, **k: ({}, []))
     _, sent, _, _ = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True)

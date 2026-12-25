@@ -13,6 +13,8 @@ The residents' worlds draw on Donna Haraway's *Situated Knowledges* and Eduardo 
 
 ## Next (start here)
 
+**Put off until after pilot 7:** everything the owner has agreed can wait is in one place, [docs/after-pilot-7.md](docs/after-pilot-7.md). Read it before planning any new design work, and add to it whenever something else is put off.
+
 **Include in the next build (owner, 2026-12-22):** long model runs must save each reply and continue after being stopped. Several scripts lose or delete work today. See [docs/save-and-resume-plan.md](docs/save-and-resume-plan.md).
 
 Read the [episode workflow](docs/story-machinery.md#episode-workflow) and the current seed in the private world repository. The [first writing test](docs/story-machinery.md#first-writing-test) pairs a narrator assignment with the exact world material it receives and shows the proposed opening for review.
@@ -80,6 +82,8 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 | [docs/gemma-tuning-guide.md](docs/gemma-tuning-guide.md) | Observed `gemma4:26b` behavior, ruled-out approaches, and evaluation discipline (read before tuning prompts or schemas) |
 | [docs/pilot6-tuning-plan.md](docs/pilot6-tuning-plan.md) | Pilot 6 tuning plan: what Pilot 6 showed, the agreed fixes (built on `main`), staged tests and fallbacks |
 | [docs/pilot7-build-plan.md](docs/pilot7-build-plan.md) | Pilot 7 build plan: metaphor in steps, Diviner rolls, navigation/wandering updates, and remaining work |
+| [docs/pilot7-watch-list.md](docs/pilot7-watch-list.md) | What to look for after each night of pilot 7 (printed when a night ends) |
+| [docs/after-pilot-7.md](docs/after-pilot-7.md) | What waits until after pilot 7, with what is known so far, and what to watch for in the pilot |
 | [Leak-triage protocol](docs/post-pilot-tuning-plan.md#leak-triage) | Review what the Chroniclers set aside and decide what belongs in continuity |
 | [docs/mechanics-plan.md](docs/mechanics-plan.md) | What is built of the mechanics, the numbers still to decide, and what is left (narrator, chronicler, runner) |
 | [docs/storyteller-design-plan.md](docs/storyteller-design-plan.md) | Agreed redesign plan for the multinatural rotating-POV Storyteller |
