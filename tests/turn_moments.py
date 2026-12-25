@@ -81,6 +81,10 @@ def moments(who: str, character: dict, place: str) -> Iterator[dict[str, Any]]:
         away = next(p for p in character["self"]["parts"] if all(p not in vvoice.members(back, n) for n in back["body"]["awake"]))
         back["body"]["forgotten"] = {"part": away, "was": "turning a bottle cap over and over"}
         yield round_("a-part-comes-back", back)
+        several, parts = new(), character["self"]["parts"]
+        names = {parts[0]: parts[:1], f"{parts[1]} with {parts[2]}": parts[1:3], parts[3]: parts[3:4]}
+        several["body"] = {**several["body"], "awake": list(names), "teams": names, "near": {name: f"a wet pebble {n}" for n, name in enumerate(names, 1)}}
+        yield round_("several-parts-awake", several)
         yield round_("no-part-free", {**new(), "body": {"awake": [], "at_once": False, "teams": {}}})
     yield exchange("first", new())
     yield exchange("wondered-already", new(comparisons=["a ring of rust"]), wondered_already=True, also_present=["The Heron"], focus="the loose board")

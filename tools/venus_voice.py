@@ -563,8 +563,9 @@ ONLY_WHEN = {"elsewhere": "from_elsewhere", "journey": "journey_choice"}   # wor
 # The two ways a turn can be answered: every box at once, or in small steps of prose (tools/venus_steps.py). A line can hold
 # words for one of them only, so that both ways ask the same question from the same place and cannot drift apart.
 FORM, STEPS = "form", "steps"
-# Known only once a step is asked: whether its box may be left empty, and what the creature has just chosen.
-NOTHING, CHOSEN = "nothing", ("follow", "stay", "continue", "linger", "turn_aside")
+# Known only once a step is asked: whether its box may be left empty, whether several parts are at one thing, and what the creature
+# has just chosen.
+NOTHING, TOGETHER, CHOSEN = "nothing", "together", ("follow", "stay", "continue", "linger", "turn_aside")
 
 
 def only_where(text: str, **holds: bool) -> str:
@@ -572,7 +573,7 @@ def only_where(text: str, **holds: bool) -> str:
     must hold. Words marked with something `holds` says nothing of stay marked, for whoever knows."""
     def one(m: re.Match) -> str:
         words = m[1].split()
-        if strange := set(words) - {*ONLY_WHEN, FORM, STEPS, NOTHING, *CHOSEN}:
+        if strange := set(words) - {*ONLY_WHEN, FORM, STEPS, NOTHING, TOGETHER, *CHOSEN}:
             raise KeyError(f"prompt wording is marked [[{m[1]}:...]], and nothing says when {', '.join(sorted(strange))} holds")
         if not all(holds.get(w, True) for w in words):
             return ""
@@ -583,7 +584,7 @@ def only_where(text: str, **holds: bool) -> str:
 
 def in_this_way(text: str, steps: bool = False) -> str:
     """Wording for a turn answered in this way. The form never shows words kept for a step."""
-    return only_where(text, form=False, steps=True) if steps else only_where(text, form=True, **dict.fromkeys((STEPS, NOTHING, *CHOSEN), False))
+    return only_where(text, form=False, steps=True) if steps else only_where(text, form=True, **dict.fromkeys((STEPS, NOTHING, TOGETHER, *CHOSEN), False))
 
 
 def may_come_to_nothing(ask: str) -> bool:

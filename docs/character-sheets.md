@@ -31,6 +31,7 @@ instead_of = "notices"           # optional: a shared box, or a list of them, th
 per = "part"                     # optional: asked once for each part that is awake
 when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
 on_page = false                  # optional: kept for the record, and never placed in a story
+ask_for_all = "..."              # optional, with per = "part": the same question asked once for all the awake parts, when a turn is written in steps (docs/writing-loop.md). The form never shows it
 may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`, and, for a creature that writes in steps, in words a step can use: "...[[form:; or `null`, when nothing reaches you]].[[nothing: If nothing reaches you, write only: nothing.]]"
 
 [misreading]

@@ -122,10 +122,12 @@ def _questions(where: str, value: Any) -> None:
         if not isinstance(q, dict):
             raise ValueError(f"{where} {n} must be a table")
         _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line,
-                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no, "may_be_empty": _yes_no})
+                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no, "may_be_empty": _yes_no, "ask_for_all": _line})
         for needed in ("key", "kind", "ask"):
             if needed not in q:
                 raise ValueError(f"{where} {n} has no {needed!r}")
+        if "ask_for_all" in q and q.get("per") != "part":
+            raise ValueError(f"{where} {n}: ask_for_all is for a question asked of each part (per = \"part\")")
         if not q["key"].isidentifier():
             raise ValueError(f"{where} {n}: {q['key']!r} cannot name a reply box (letters, numbers and underscores only)")
         if q["key"] in seen:

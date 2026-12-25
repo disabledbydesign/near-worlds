@@ -43,6 +43,8 @@ A step with nothing to ask is skipped. Every call goes through the caller it is 
 
 **A part's name stands before its answer** in what is written so far and in the night, unless the question's `kind` is in `SAYS_WHOSE`: a `thread` is told in whole sentences that say themselves whose they are. Two or three parts at one thing are asked as if they were one.
 
+**A question every awake part is asked in the same words can be asked once,** with each part after it as a number and a name. Its wording for that is `ask_for_all`, beside `ask` on the sheet. With one part awake, or when a step is asked again one question at a time, a part gets the whole `ask`.
+
 ## Where things go: two tables
 
 Both are in `tools/venus_steps.py`.
@@ -65,6 +67,7 @@ Each question comes from the same line the form uses (`prompts/roles/resident-ro
 | `[[form:…]]` | in the one form |
 | `[[steps:…]]` | in the steps |
 | `[[nothing:…]]` | in a step, when this box may be left empty. `may_be_empty = true` on the sheet says that it may. A question with this mark and no such setting may be empty in the steps alone |
+| `[[together:…]]` | in an `ask_for_all`, when one of the names stands for several parts |
 | `[[follow:…]]`, `[[stay:…]]`, `[[continue:…]]`, `[[linger:…]]`, `[[turn_aside:…]]` | in a step, once that has been chosen |
 | `[[journey:…]]`, `[[elsewhere:…]]` | in either, only on a turn that has one |
 
@@ -85,6 +88,7 @@ Everything else the steps say is in `prompts/block-text.toml` `[writing_steps]`.
 | "Answer it for yourself in `what_this_place_is_to_me`…", among what the place does | said with the question itself, in step 2 |
 | the map, in a meeting | a meeting never asks where to go |
 | the descriptions of `notices` and `awake_parts` as lists | code numbers what was caught, and asks each part by name |
+| a part's `ask`, when several parts are awake and the sheet has an `ask_for_all` | the question stands once above their names, in that wording |
 | the dice, the character sheets, the stats, the roles, "how the night goes" | how the evening is run, not something to write from |
 
 `tests/test_venus_steps.py` holds the same list, and fails on any other line that reaches no step.

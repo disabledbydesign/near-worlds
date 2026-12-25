@@ -193,6 +193,10 @@ def test_every_line_of_the_one_form_reaches_a_step_or_is_on_the_written_list(who
             whole = [p for p in re.split(r"\[\[.*?\]\]", marked[box[1]].ask) if p.strip(" .")]
             if all(p.strip().lower() in seen for p in whole):
                 continue
+            # What several parts are asked in the same words is asked once for them all, in the words the sheet has for that.
+            once = marked[box[1]].for_all
+            if once and sum(q.box == box[1] for q in turn.asked) > 1 and all(p.strip().lower() in seen for p in re.split(r"\[\[.*?\]\]", once) if p.strip()):
+                continue
         lost.append(text)
     assert not lost
 
@@ -225,7 +229,7 @@ def test_nothing_a_step_says_points_at_something_that_is_not_there(who, moment):
 
 def test_what_was_chosen_is_said_plainly_and_shown_to_the_form_by_the_name_its_words_use():
     moment = moment_of("cat", "round-from-elsewhere-sign")
-    for chosen, said in (("follow", "You have chosen to follow it, so show yourself actually setting out that way."), ("stay", "You have chosen to stay, so stay with what you are doing here.")):
+    for chosen, said in (("follow", "You have chosen to go after what reached you from elsewhere, so show yourself actually setting out that way."), ("stay", "You have chosen to let what reached you from elsewhere pass, so stay with what you are doing here.")):
         gemma = Gemma(lambda label, reply: {"do_i_follow": chosen} if label.endswith("step3b") else reply)
         got = turn_of("cat", moment).write(gemma, "cat.round1")["parsed"]
         prompts = gemma.prompts()
@@ -359,13 +363,61 @@ def test_two_of_four_arms_with_nothing_to_tell_leave_no_trace_on_the_page_and_go
     assert "has gone on without you all this while. It has been feeling its way about near a wet pebble 1." in gemma.prompts()["2"][1]["content"]
 
 
-def test_arms_at_one_thing_together_are_asked_as_one():
+def asked_in(prompt):
+    return prompt[1]["content"].rpartition(line("writing_steps.several"))[2].strip()
+
+
+def test_what_several_arms_are_asked_is_asked_once_and_each_arm_is_a_number_and_a_name():
     arms = CHARACTERS["octopus"]["self"]["parts"]
+    whole = next(q for q in CHARACTERS["octopus"]["questions"]["round"] if q.get("ask_for_all"))
+    begins, together = whole["ask_for_all"].split("**")[1], "Arms named together are at one thing between them."
+    moment, names = with_arms(*([a] for a in arms[:4]))
+    turn, gemma = turn_of("octopus", moment), None
+    gemma = silent(names[1:2], turn)
+    got = turn.write(gemma, "x")["parsed"][steps.AWAKE]
+    words = asked_in(gemma.prompts()["3"])
+    before = sum(q.step == "3" and not q.part for q in turn.asked)
+    assert "write only: nothing." in words.partition(f"**{begins}**")[2].split("\n")[0], "each may have nothing to tell, and is told how to say so"
+    assert before > 1 and words.count(f"**{begins}**") == 1 and together not in words and "[[" not in words
+    assert words.partition(f"\n\n**{begins}**")[2].split("\n")[1:] == [f"{n}. {arm[0].upper()}{arm[1:]}." for n, arm in enumerate(names, before + 1)]
+    # Read back by number, past the questions that come before them.
+    assert [x["what_this_arm_is_at"] for x in got] == [None if n == 1 else f"Said at 3, number {before + 1 + n}." for n in range(4)]
+
     moment, names = with_arms(arms[:1], arms[1:3], arms[3:6])
+    gemma = Gemma()
+    turn_of("octopus", moment).write(gemma, "x")
+    assert asked_in(gemma.prompts()["3"]).count(together) == 1
+
+
+def test_one_arm_is_asked_the_whole_question_alone_in_a_turn_or_when_a_step_has_to_be_asked_piece_by_piece():
+    arms = CHARACTERS["octopus"]["self"]["parts"]
+    moment, _ = with_arms(arms[:1])
     gemma, turn = Gemma(), turn_of("octopus", moment)
     turn.write(gemma, "x")
-    asked = [turn._word(q) for q in turn.asked if q.part]
-    assert ["as if they were one: while" in words for words in asked] == [False, True, True] and all(words in gemma.prompts()["3"][1]["content"] for words in asked)
+    last = asked_in(gemma.prompts()["3"]).splitlines()[-1]
+    assert re.match(r"\d+\. \w", last) and "this arm went on by itself" in last and "These arms" not in gemma.prompts()["3"][1]["content"]
+
+    moment, names = with_arms(arms[:1], arms[1:3])
+    spoilt, turn = Gemma(lambda label, reply: "no numbers" if label.endswith((".step3", ".step3.again")) else reply), turn_of("octopus", moment)
+    got = turn.write(spoilt, "x.round1")["parsed"][steps.AWAKE]
+    alone = [m[1]["content"].rpartition(line("writing_steps.one"))[2].strip() for step, m in spoilt.prompts().items() if step.startswith("3.q")]
+    assert alone[-2:] == [turn._word(q) for q in turn.asked if q.part] and all("this arm went on by itself" in x for x in alone[-2:])
+    assert ["as if they were one: while" in x for x in alone[-2:]] == [False, True] and all(x["what_this_arm_is_at"] for x in got) and [x["part"] for x in got] == names
+
+
+def test_a_question_asked_once_for_all_never_runs_into_the_ones_around_it():
+    """Any creature's, wherever it stands in a step, and with a second question asked of each part."""
+    turn = turn_of("octopus", moment_of("octopus", STAYING))
+    ask = lambda box, part=None, **more: steps.Question(box, "3", f"{box}?", part=part, **more)
+    listed = turn._listed([ask("a"), ask("b", "this rim", for_all="**All.**"), ask("b", "that rim", for_all="**All.**"), ask("c", "this rim"), ask("c", "that rim"), ask("d")])
+    assert listed == "1. A?\n\n**All.**\n2. This rim.\n3. That rim.\n\n4. This rim: c?\n5. That rim: c?\n6. D?"
+
+
+def test_a_question_for_all_the_parts_needs_parts():
+    c = copy.deepcopy(CHARACTERS["cat"])
+    c["questions"]["round"][0]["ask_for_all"] = "All of you: what?"
+    with pytest.raises(ValueError, match="ask_for_all"):
+        sheets.check("cat", c)
 
 
 def test_arriving_never_asks_after_each_arm_as_well():
@@ -660,7 +712,7 @@ def test_two_parts_at_two_things_each_keep_their_own_answer():
     said = [q.answer for q in turn.asked if q.part]
     assert [x["part"] for x in got] == arms and len(set(said)) == 2 and [x["what_this_arm_is_at"] for x in got] == said
     prompts, capital = gemma.prompts(), lambda arm: arm[0].upper() + arm[1:]
-    assert all(f"{capital(arm)}: " in prompts["3"][1]["content"] and f"\n\n{words}\n" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
+    assert all(f". {capital(arm)}." in prompts["3"][1]["content"] and f"\n\n{words}\n" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
     assert not any(f"{capital(arm)}: Said" in prompts["4"][1]["content"] for arm in arms), "a whole sentence says itself whose it is"
 
 

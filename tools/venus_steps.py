@@ -17,6 +17,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from itertools import groupby
 from typing import Any, Callable
 
 import venus_context as vctx
@@ -110,6 +111,7 @@ class Question:
     may_be_empty: bool = False
     part: str | None = None       # whose answer it is, in `awake_parts`
     number: int | None = None     # which of the things it caught, in `notices`
+    for_all: str | None = None    # the question asked once for every part, where the sheet has it in those words too
     answer: str | None = None
 
 
@@ -119,8 +121,11 @@ def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list
     for name, value in schema["properties"].items():
         if name == AWAKE:
             fields = value["items"]["properties"]
-            out += [Question(key, home(box_of(key, fields[key], mine)), mine[key]["ask"], _may_be_empty(fields[key], mine[key]["ask"]), part)
-                    for part in fields["part"]["enum"] for key in fields if key != "part"]
+            parts, keys = fields["part"]["enum"], [key for key in fields if key != "part"]
+            # Part by part; but one question asked once for all of them needs them side by side.
+            pairs = [(p, k) for k in keys for p in parts] if any(mine[k].get("ask_for_all") for k in keys) else [(p, k) for p in parts for k in keys]
+            out += [Question(key, home(box_of(key, fields[key], mine)), mine[key]["ask"], _may_be_empty(fields[key], mine[key]["ask"]), part,
+                             for_all=mine[key].get("ask_for_all")) for part, key in pairs]
             continue
         step, q = home(box_of(name, value, mine)), mine.get(name)
         if name == "notices":
@@ -314,8 +319,21 @@ class Turn:
         text = vvoice.only_where(q.ask, **{vvoice.NOTHING: q.may_be_empty}, **{c: c in self.formed.values() for c in vvoice.CHOSEN})
         return self.say("of_parts_together" if q.part in self.together else "of_a_part", Part=_capital(q.part), ask=text) if q.part else _capital(text)
 
+    def _listed(self, asked: list[Question]) -> str:
+        """The step's questions, numbered. One that several parts are asked in the same words stands once above them, and each part
+        after it by its name alone."""
+        many = Counter(q.for_all for q in asked if q.for_all)
+        out = []
+        for once, some in groupby(enumerate(asked, 1), lambda x: x[1].for_all if many[x[1].for_all] > 1 else None):
+            some = list(some)
+            lines = [f"{n}. {self.say('a_part', Part=_capital(q.part)) if once else self._word(q)}" for n, q in some]
+            if once:
+                lines.insert(0, vvoice.only_where(once, **{vvoice.NOTHING: some[0][1].may_be_empty, vvoice.TOGETHER: any(q.part in self.together for _, q in some)}))
+            out.append("\n".join(lines))
+        return "\n\n".join(out)
+
     def writing(self, asked: list[Question]) -> list[dict]:
-        ask = [self.say("several"), "\n".join(f"{n}. {self._word(q)}" for n, q in enumerate(asked, 1))] if len(asked) > 1 else [self.say("one"), self._word(asked[0])]
+        ask = [self.say("several"), self._listed(asked)] if len(asked) > 1 else [self.say("one"), self._word(asked[0])]
         acts = any(q.box == ACT for q in asked)   # what only the act needs comes after everything the steps share
         return _messages(who_it_is(self.standing, WRITING), _join(
             self.opening(), acts and who_it_is(self.standing, ACT), self.written(), *(self._just_above() if acts else ()), *ask))
@@ -435,7 +453,8 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
     standing = [replace(b, text=_map(b, say) if turn.get("round_data") else "") if b.block_id in MAPS else b for b in state["standing"]]
     return Turn(
         standing=standing, given=vctx.assemble_context(**turn, steps=True).blocks, messages=state["messages"], situations=state["situations"], schema=schema,
-        own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"]) if q["key"] == vvoice.HABIT else vvoice.in_this_way(q["ask"], steps=True)} for q in own],
+        own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"]) if q["key"] == vvoice.HABIT else vvoice.in_this_way(q["ask"], steps=True),
+              **({"ask_for_all": vvoice.in_this_way(q["ask_for_all"], steps=True)} if q.get("ask_for_all") else {})} for q in own],
         feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say,
         together=frozenset(p for p in (turn["card"].get("body") or {}).get("awake") or [] if len(vvoice.members(turn["card"], p)) > 1))
 
