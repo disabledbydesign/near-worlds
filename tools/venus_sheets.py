@@ -35,7 +35,7 @@ AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "aw
 ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "noticing_someone_leave": "perception"}
 # What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting (`ask`), with its
 # everyday answers (`plain`); a yes or no, asked by itself, about sharing a mystery (`share`); the ones it has always known (`knows`,
-# the first of them always offered); and what it is asked only once it has said yes (`tell`).
+# one at a time); and what it is asked only once it has said yes (`tell`).
 MYSTERIES = ("ask", "plain", "share", "knows", "tell")
 COMES_BACK = LOST_TRACK, FORGOTTEN, NEVER_KNEW = ("lost_track", "forgotten", "never_knew")   # how a part's doings can come back
 

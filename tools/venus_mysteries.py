@@ -1,4 +1,4 @@
-"""What a creature that knows this world's mysteries can choose from when it means to share one (June, 2026-12-25).
+"""Which of this world's mysteries goes out when a creature that knows them means to share one (June, 2026-12-25).
 
 Its sheet keeps the ones it has always known (`[mysteries] knows`). Besides those there are the questions the Chronicler has
 left open at a place that touches the water. A question left open on dry land stays unknown to it. No model is called from
@@ -41,9 +41,11 @@ def names_something_above(text: str, places: dict, creatures: list[str]) -> bool
     return bool(_named_places(text, [*(p for p, info in places.items() if not p.startswith("_") and not known(info)), *creatures]))
 
 
-def to_choose_from(dice: Any, who: str, known: list[str], open_ones: list[dict[str, str]], used: dict[str, list[str]]) -> tuple[str, str, dict | None]:
-    """The first it has always known, one more of those, and one from the water when there is one. The last two rest once shown."""
-    first, others = known[0], known[1:]
-    more = _rest(dice, "mystery_known", who, others, used) if others else ""
-    question = _rest(dice, "mystery_open", who, [x["question"] for x in open_ones], used) if open_ones else None
-    return first, more, next((x for x in open_ones if x["question"] == question), None)
+def one_to_share(dice: Any, who: str, known: list[str], open_ones: list[dict[str, str]], used: dict[str, list[str]]) -> tuple[str, dict | None]:
+    """One it has always known, and, half the time when there is one, a question left open in the water to share in its place.
+    Dice choose, because a creature shown several took the last it read, word for word. Both kinds rest once used."""
+    line = _rest(dice, "mystery_known", who, known, used)
+    if not open_ones or dice._pick("which mystery", who, {"known": 1, "left open": 1}) == "known":
+        return line, None
+    question = _rest(dice, "mystery_open", who, [x["question"] for x in open_ones], used)
+    return line, next(x for x in open_ones if x["question"] == question)

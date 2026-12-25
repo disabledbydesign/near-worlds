@@ -333,7 +333,7 @@ def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll
     ep, prompts, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
                                 judge_extra={"exchanges": [{"participants": ["octopus", "cat"], "place": "The Dock", "focus": "each other", "why": "x"}]})
     assert "`a greeting`, `nothing at all`." in prompts["cat.exchange.ex1.b1"] and "- `i_let_them_have_it`: SHARES_IT" in prompts["cat.exchange.ex1.b1"]
-    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT - ALWAYS_KNOWN") is chooses
+    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT ALWAYS_KNOWN") is chooses
     if later := prompts.get("cat.exchange.ex1.b3"):   # shared once in a meeting, it is not asked again
         assert ("SHARES_IT" in later) is not chooses
     kinds = [r["kind"] for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]]
@@ -369,10 +369,12 @@ def test_a_question_from_above_comes_to_the_deep_only_as_the_deep_had_it(tmp_pat
         out["world_state"] = {**(out.get("world_state") or {}), "open_mysteries": [{"text": "What rests beneath the Dock?", "experiences": [{"experience": "It settled."}]}]}
         return out
     monkeypatch.setattr(vnarr.vchron, "default_ledger", ledger)
+    pick = vnarr.vdice.Dice._pick
+    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: "left open" if kind == "which mystery" else pick(self, kind, *a, **k))
     _, prompts, _ = _run(tmp_path, monkeypatch, residents=["octopus", "anglerfish"], place="The Deep", stays=True, below=below,
                          judge_extra={"exchanges": [{"participants": ["octopus", "anglerfish"], "place": "The Deep", "focus": "each other", "why": "x"}]})
     asked = [t for label, t in prompts.items() if label.startswith("anglerfish.exchange.") and label.endswith(".mystery")]
-    assert len(asked) == 1 and ("A_WEIGHT_CAME_DOWN" in asked[0]) is offered and asked[0].count("\n- ") == 2 + offered
+    assert len(asked) == 1 and ("A_WEIGHT_CAME_DOWN" in asked[0]) is offered   # otherwise one it has always known goes out instead
     assert not any("beneath the Dock" in t for label, t in prompts.items() if label.startswith("anglerfish."))
     assert "What rests beneath the Dock?" in next(t for label, t in prompts.items() if label.startswith("narrator.from_below."))
 

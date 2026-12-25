@@ -1199,6 +1199,13 @@ def build_world_chronicler_slice(
             "public_exchanges": public_exchanges,
             "room_events": list(resolved.get("room_events") or []),
             "outward_outcomes": outward,
+            **({"went_against": rows} if (rows := [w for w in resolved.get("went_against") or [] if isinstance(w, dict) and all(
+                str(w.get(k) or "").strip() for k in ("place", "ordinarily", "instead"))]) else {}),
+            # What happened under the lake's own rules, which nobody on the shore could account for.
+            **({"answered_across": rows} if (rows := [
+                {"name": name, "origin": e["origin"], "place": place}
+                for name, e in (rlog.get("happening_turn_effects") or {}).items() if e.get("crosses_lake")
+                for place in e.get("target_places") or [] if place != e["origin"]]) else {}),
         })
 
     closing_turns = ep.get("unengaged_closing_turns") or {}

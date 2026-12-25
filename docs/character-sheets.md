@@ -84,9 +84,9 @@ every_gesture = false            # true: every signal it makes in a meeting is r
 ask = "... {choices} ..."        # asked with every answer it gives in a meeting: what it means by its gesture
 plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
 share = "`true` if ..."          # a yes or no asked by itself, until it has shared one in that meeting. A yes is rolled for on two dice, keeping the lower
-knows = ["...", "..."]           # the mysteries it has always known. The first is always offered, with one of the others
-tell = "... {known} ..."         # asked only after a yes: which of those went out, returned as `what_i_know`. `{known}` also holds a question
-                                 # the Chronicler left open at a place that touches the water, when there is one (tools/venus_mysteries.py)
+knows = ["...", "..."]           # the mysteries it has always known. Dice choose one each time
+tell = "... {known} ..."         # asked only after a yes: the one small piece of it this creature met itself, returned as `what_i_know`. `{known}` is one
+                                 # of `knows`, or a question the Chronicler left open at a place that touches the water (tools/venus_mysteries.py)
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story
