@@ -35,8 +35,8 @@ AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "aw
 ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "noticing_someone_leave": "perception"}
 # What a creature that Venus can reach with a vision needs, all together: how each kind of vision is told to it (`vision_of_...`), the
 # box for what it was to be shown it (`showed`), and what it has always known (`knows`), for a night with nothing else to show. Then a
-# box saying what it means by each gesture in a meeting (`ask`), with its everyday answers (`plain`); a yes or no, asked only after a
-# vision, about sharing some of it (`share`); and what it is asked once it has said yes (`tell`).
+# box, asked in a meeting only while it has a vision to share: what its gesture is for (`ask`), with everyday answers (`plain`) and the one
+# that means sharing some of the vision (`share`); and what it is asked once it has chosen that (`tell`).
 MYSTERIES = ("ask", "plain", "share", "knows", "tell", "showed", "vision_of_others", "vision_of_a_moment", "vision_of_what_is_known")
 VISION_ROOM = {"vision_of_others": ("{reading}",), "vision_of_a_moment": ("{ordinarily}", "{instead}"), "vision_of_what_is_known": ("{known}",)}
 COMES_BACK = LOST_TRACK, FORGOTTEN, NEVER_KNEW = ("lost_track", "forgotten", "never_knew")   # how a part's doings can come back
@@ -197,6 +197,8 @@ def check(resident_id: str, character: dict) -> None:
             raise ValueError(f"{resident_id}.toml [mysteries] vision_of_others needs two or more lines with {{reading}}, one for each body")
         if len(mysteries["plain"]) < 2:
             raise ValueError(f"{resident_id}.toml [mysteries] plain needs two or more everyday answers")
+        if mysteries["share"] in mysteries["plain"]:
+            raise ValueError(f"{resident_id}.toml [mysteries] share must not be one of the everyday answers")
     most = len(me.get("parts") or [])
     for key in (*AWAKE_KEYS, "separate_things", "whole_chance"):
         if any(int(n) > most for n in me.get(key) or {}):

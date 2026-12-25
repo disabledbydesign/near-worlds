@@ -23,6 +23,7 @@ import re
 import tomllib
 
 import venus_developing_notes as vnotes
+import venus_mysteries
 import venus_world_passes as vworld
 
 WORDS = re.compile(r"[\w]+(?:['’][\w]+)?", re.UNICODE)
@@ -483,13 +484,16 @@ def build_report(root):
         path = directory / 'episode.json'
         if number not in episodes and path.is_file():
             episodes[number] = read_json(path)
+    visions = defaultdict(list)
+    for _, ep in sorted(episodes.items()):
+        for resident, told in venus_mysteries.tally(ep).items(): visions[resident].append(told)
     review_ledgers = ledgers or {final.get('last_episode', 0): ({}, final)}
     resident_review = {
         'note_extensions': note_extension_reports(summaries, ledgers, episodes, call_dirs),
         'near_duplicate_ways': [flag for resident, sheet in sheets.items() for flag in near_duplicate_ways(resident, sheet)],
         'eligible_notes': promotion_review(review_ledgers, summaries),
     }
-    return {'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries']),
+    return {'visions': dict(visions), 'generalization': {'can': can_lines({k: fields[k] for k in ('world_entries','world_knowledge','emergent_traits','open_mysteries')}), 'conditional': conditional_lines({k: fields[k] for k in ('emergent_traits','ways','world_knowledge')}), 'present_states': present_states(fields['world_entries']), 'stale': stale_entries(fields['world_entries'], final.get('last_episode', 0)), 'sheet_changes': changes, 'single_episode_additions': singles}, 'world': {'episode_counts': world_history, 'either_or': either_or(fields['open_mysteries']),
             'near_duplicates': near_duplicate_reports(archives, runs, summaries)}, 'notes': resident_notes(final),
             'resident_review': resident_review, 'narrator': {'holding': holding, 'leakage': leakage, 'repeated_views': repeats}, 'voice': {'residents': voice, 'vocabulary': vocabulary([t for eps in resident_episodes.values() for texts in eps.values() for t in texts])}, 'set_aside': set_aside_entries(summaries)}
 
@@ -564,6 +568,8 @@ def markdown(report):
     h=headlines(report); g=report['generalization']; n=report['narrator']
     comparisons = sum(len(item.get('comparisons', [])) for item in report['world'].get('near_duplicates', {}).values())
     out=['## Generalization', f"- Can lines: {sum(map(len,g['can'].values()))}; conditional lines: {sum(map(len,g['conditional'].values()))}; stale entries: {len(g['stale'])}.", f"- World knowledge added / revised / removed: {h['world knowledge added / revised / removed']}; emergent traits added: {h['emergent traits added']}.", f"- Active entry tense (present / past / mixed / unknown): {h['active entries present / past / mixed / unknown']}.", f"- Single-episode additions: {sum(len(lines) for residents in g['single_episode_additions'].values() for lines in residents.values())}.", '## World chronicler', f"- Active world entries by episode: {h['world active by episode']}; inactive at end: {h['world inactive at end']}.", f"- Final open mysteries: {h['open mysteries at end']}; emerging themes: {h['emerging themes at end']}; either/or matches: {len(report['world']['either_or'])}.", f"- Logged near-duplicate comparisons: {comparisons}.", '## Resident notes', f"- Started: {h['notes started']}; quieted: {h['notes quieted']}; extended: {h['notes extended']}.", '## Narrator', f"- Holding checks: {h['holding checks']}; recorded rolls: {h['holding rolls']}; failed: {h['holding failed']}; held: {sum(x['held'] for x in n['holding'].values())}.", f"- Question overlap of at least five words: {sum(x['hit'] for items in n['leakage'].values() for x in items)}; repeated views: {sum(map(len,n['repeated_views'].values()))}.", '## Voice', f"- Residents measured: {len(report['voice']['residents'])}; vocabulary candidates: {len(report['voice']['vocabulary'])}. Full matches and per-episode details are available in JSON."]
+    for told in (report.get('visions') or {}).values():
+        out += [f"## Visions from Venus: {told[0]['name']} ({len(told)} night(s))", *venus_mysteries.tally_lines(told)]
     return '\n\n'.join((MEASURES_GUIDANCE, '\n'.join(out), SET_ASIDE_HEADING,
                         set_aside_markdown(report.get('set_aside', {})), RESIDENT_REVIEW_HEADING,
                         resident_review_markdown(report.get('resident_review', {}))))

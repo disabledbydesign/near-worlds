@@ -334,20 +334,20 @@ MEANS = "what_i_mean_by_it"   # what a creature says its gesture is for. Read by
 
 VISION = "what_venus_showed_me"   # asked only on the turn a vision comes, before anything else. The Storyteller always keeps it
 FIRST = "first"                    # where that box stands
-SHARES = "i_let_them_have_it"   # and whether it also carries some of what Venus showed it. Asked by itself, since beside everyday answers it was seldom chosen
 
 
-def meaning_box(card: dict, character: dict, may_share: bool = True) -> None:
-    """What each gesture is for, among everyday answers, and then, once Venus has shown it something, a yes or no about sharing it."""
+def meaning_box(card: dict, character: dict) -> None:
+    """What its gesture is for, once Venus has shown it something: sharing some of that, among everyday answers. Never last in the
+    list, since Gemma leans toward the last thing it reads."""
     has = character["mysteries"]
-    card["means"] = {"ask": has["ask"], "choices": list(has["plain"]), **({"share": has["share"]} if may_share else {})}
+    card["means"] = {"ask": has["ask"], "choices": [*has["plain"][:-1], has["share"], has["plain"][-1]], "share": has["share"]}
 
 
 def shares_a_mystery(card: dict, sent: Any) -> bool:
     means = card.get("means") or {}
     if means:
         means["chosen"] = sent.get(MEANS) if isinstance(sent, dict) else None
-        means["shared"] = "share" in means and isinstance(sent, dict) and sent.get(SHARES) is True
+        means["shared"] = means["chosen"] == means["share"]
     return bool(means.get("shared"))
 
 
@@ -417,8 +417,6 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
     if turn == "exchange" and (means := card.get("means")):
         mine = [*mine, {"key": MEANS, "kind": "action", "place": "before_action", "choices": means["choices"],
                         "ask": means["ask"].format(choices=", ".join(f"`{c}`" for c in means["choices"]))}]
-        if "share" in means:
-            mine.append({"key": SHARES, "kind": "action", "place": "before_action", "yes_no": True, "ask": means["share"]})
     if turn in ("round", "exchange") and (shown := card.get("vision")):
         mine = [{"key": VISION, "kind": "reading", "place": FIRST, "ask": shown["ask"], "vision_of": shown["from"]}, *mine]
     none_awake = "awake" in body and not body["awake"]   # then there is no part to ask
@@ -461,8 +459,6 @@ def _properties(own: list[dict], card: dict) -> dict[str, Any]:
             entry["required"].append(q["key"])
         elif q.get("choices"):
             out[q["key"]] = {"type": "string", "enum": q["choices"]}
-        elif q.get("yes_no"):
-            out[q["key"]] = {"type": "boolean"}
         else:
             out[q["key"]] = {"type": ["string", "null"] if q.get("may_be_empty") else "string"}
     return out
@@ -555,8 +551,10 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
                 kept.append(_kept(asked[key], text, part=entry.get("part")))
     for key, q in asked.items():
         text = out.pop(key, None)
-        if isinstance(text, str) and text.strip() and not (q.get("choices") or q.get("yes_no")):   # a choice is for code, not for the story
+        if isinstance(text, str) and text.strip() and not q.get("choices"):   # a choice is for code, not for the story
             kept.append(_kept(q, text))
+    if shown := card.get("vision"):   # its own words for it, kept with the vision in case they are ever given whole
+        shown["told"] = next((x["text"] for x in kept if x["key"] == VISION), None)
     if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes
     for q, name in ((q, name) for q in own for name in stands_for(q)):

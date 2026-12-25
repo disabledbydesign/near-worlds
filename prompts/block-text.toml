@@ -296,9 +296,8 @@ evening_after = "**After last night:** Last night left you somewhere off your us
 world_heading = "### Left open on the lakeside tonight"
 world_note = "- **{name}:** {open_mystery}"
 
-# Shown to the world Chroniclers: where the Narrator saw one thing not lead to the next, and what code knows was answered across the lake.
+# Shown to the world Chroniclers: what code knows was answered across the lake.
 against_heading = "### Where one thing did not lead to the next tonight"
-against_note = "- **Round {round}, {place}:** On any other evening: {ordinarily} Tonight: {instead}"
 across_note = "- **Round {round}, {place}:** On any other evening, what stirs in one part of the lake is over where it began. Tonight what began at {origin} ({name}) was answered at {place}, and nothing was seen to go between them."
 
 # Shown to the Diviner for the last two nights' open mysteries, to echo lightly or leave alone.

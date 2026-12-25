@@ -1199,7 +1199,6 @@ def build_world_chronicler_slice(
             "public_exchanges": public_exchanges,
             "room_events": list(resolved.get("room_events") or []),
             "outward_outcomes": outward,
-            **({"went_against": rows} if (rows := [w for w in vmys.against_the_ordinary(resolved.get("went_against")) if w.get("place")]) else {}),
             # What happened under the lake's own rules, which nobody on the shore could account for.
             **({"answered_across": rows} if (rows := [
                 {"name": name, "origin": e["origin"], "place": place}
