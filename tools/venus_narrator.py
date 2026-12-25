@@ -42,6 +42,7 @@ import venus_currents as vc  # noqa: E402
 import venus_elsewhere as elsewhere
 import venus_dice as vdice  # noqa: E402
 import venus_diviner as vd  # noqa: E402
+import venus_doorway as doorway  # noqa: E402
 import venus_misreading as vmis
 import venus_moments as vmom  # noqa: E402
 import venus_own_parts as vown
@@ -790,7 +791,7 @@ def _takes_unreadable(label: str) -> bool:
     """Calls whose caller has its own way on from a reply that cannot be read: a resident's Opening, round or
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
-    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "continuity_check."))
+    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", doorway.LABEL, doorway.AFTER, "continuity_check."))
             or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange.", "lost_part."))))
 
 
@@ -2921,6 +2922,7 @@ def run_episode(
         # (rejected_outcome_items) and not applied; it never ends the episode.
         rejected_outcome_items: list[dict] = []
         movement_corrections: list[dict] = []
+        told_once: dict[str, dict] = {}
         held_residents = {h["resident"] for h in holding_results if h["outcome"] == "held"} - failed_residents
         for out in resolved.get("outcomes") or []:
             r_id = out.get("resident")
@@ -2935,6 +2937,7 @@ def run_episode(
                 rejected_outcome_items.append({"item": out, "reason": "unknown resident or missing outcome"})
                 continue
             st = resident_state[r_id]
+            set_out_from = st["place"]
             destination = out.get("new_place")
             mv = movements[r_id]
             target = mv.get("step_target")
@@ -2971,6 +2974,13 @@ def run_episode(
             if found:
                 keep_wandered_place(r_id, led_by)
                 st["wander_arrival_round"] = round_num + 1
+            # A doorway its own words have already been through is not told again. One the Narrator took up is left alone:
+            # its words were answered there.
+            if mv["kind"] != "taken_up" and (once := doorway.told_once(
+                    caller, resident=r_id, name=vctx.display_name(cast[r_id]["name"]), before=set_out_from, now=st["place"], outcome=out["outcome"], round_num=round_num,
+                    did=doorway.words_that_stand(r_id, round_replies[r_id], round_exchanges_log, any(o in journeys.BLOCKING_ROLL_OUTCOMES for o in action_outcomes.get(r_id, []))))):
+                told_once[r_id] = once
+                out["outcome"] = once["outcome"]
             out.update(resting.fields(out, "outcome", "visible_activity", "holding_reaction"))
             st["last_outcome"] = out["outcome"]
             st["visible_activity"] = out.get("visible_activity") or ""
@@ -3075,6 +3085,7 @@ def run_episode(
             **({"rejected_happening_views": rejected_views, "resident_happening_views": copy.deepcopy(list(continuing_views.values()))} if perspective_mode == "multinatural" else {}),
             "resolved": resolved,
             "resolve_reply": res_call["parsed"],
+            "doorways_told_once": told_once,
         })
 
         if round_num >= min_rounds and resolved.get("episode_settled"):
