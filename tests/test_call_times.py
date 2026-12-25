@@ -30,3 +30,12 @@ def test_each_call_of_a_night_is_kept_whole_and_the_times_add_up(tmp_path, monke
     assert "Gemma: 4 calls, 6 minutes: 4 reading and 2 writing." in page
     assert "| (creature).round# | 2 | 3.0 | 2.0 | 1.0 | 1000 | 600 | 50 |" in page and "| narrator.judge.r# | 1 |" in page
     assert times.report(tmp_path / "nothing") == ""
+
+
+def test_a_storys_calls_are_read_from_the_replies_it_keeps(tmp_path):
+    """One file for each call, with the retry's reply beside the first."""
+    for name, kind, replies in (("01-weave-scene-1", "weave", [REPLY, REPLY]), ("02-weave-scene-2", "weave", [REPLY])):
+        (tmp_path / f"{name}-reply.json").write_text(json.dumps(replies))
+        (tmp_path / f"{name}-material.json").write_text(json.dumps({"kind": kind}))
+    page = times.report(tmp_path)
+    assert "Gemma: 3 calls, 4 minutes" in page and "| weave | 3 | 4.5 |" in page
