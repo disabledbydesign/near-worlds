@@ -329,10 +329,13 @@ def keep(label: str, make):
 
 
 def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, think: bool,
-                host: str = "http://127.0.0.1:11434", schema: dict | None = None) -> dict:
+                host: str = "http://127.0.0.1:11434", schema: dict | None = None, prose: bool = False) -> dict:
+    """One reply: JSON, in the shape of `schema` if there is one, or with `prose` whatever it writes."""
     body = {"model": model, "messages": messages, "format": schema or "json", "stream": False, "think": think,
             "truncate": False, "shift": False,
             "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS}}
+    if prose:
+        del body["format"]
     request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
     began = time.monotonic()

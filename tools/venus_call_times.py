@@ -20,7 +20,7 @@ def kind(label: str) -> str:
     """One name for the same call made for each creature and in each round."""
     first, dot, rest = label.partition(".")
     label = f"(creature).{rest}" if dot and first not in NOT_CREATURES else label
-    return re.sub(r"\d+", "#", label)
+    return re.sub(r"(?<!step)\d+", "#", label)   # which step of a turn it was is a kind of call, not a count (venus_steps.py)
 
 
 def _calls(folder: Path) -> list[tuple[str, dict]]:

@@ -39,3 +39,9 @@ def test_a_storys_calls_are_read_from_the_replies_it_keeps(tmp_path):
         (tmp_path / f"{name}-material.json").write_text(json.dumps({"kind": kind}))
     page = times.report(tmp_path)
     assert "Gemma: 3 calls, 4 minutes" in page and "| weave | 3 | 4.5 |" in page
+
+
+def test_each_step_of_a_turn_is_its_own_kind_of_call():
+    """So that the page says which step the time goes to (venus_steps.py)."""
+    assert times.kind("cat.round2.step4") == times.kind("octopus.round3.step4") != times.kind("cat.round2.step5")
+    assert times.kind("cat.round2.step3b").endswith("round#.step3b")

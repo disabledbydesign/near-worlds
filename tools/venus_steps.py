@@ -1,0 +1,408 @@
+"""A round or a meeting written in small steps of prose, the feeling first, instead of one form filled in all at once.
+
+Filling in a form flattens the prose: every box comes out in the same few even sentences. Here a novelist first says how this
+moment would bend this creature's own way of writing; then the creature writes what reached it, what it thinks, what it feels,
+and what it wants and does. A choice, and where the turn leaves the body, are still small forms. At the end every answer goes
+back under the name its box has always had, so whoever reads a night reads nothing new. Why it is so: docs/writing-loop.md.
+
+Two tables say everything about where things go, and a test reads the same two: HOMES sends each box to a step, and BLOCKS says
+which steps see each piece of a prompt. Splitting a step in two is a row in STEPS and a change of step in HOMES.
+
+No creature is named here, and no wording is kept here: the questions come from the same lines the form uses, and the rest from
+block-text.toml [writing_steps]. Every call goes through the `caller` it is given.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import venus_own_parts as vown
+import venus_sheets as sheets
+import venus_voice as vvoice
+
+# ---- the steps, in the order they are asked ----
+PROSE, CHOICE, FORM = "prose", "choice", "form"
+NOVELIST = "1"
+STEPS: tuple[tuple[str, str], ...] = (
+    ("2", PROSE),    # what reached me
+    ("3", PROSE),    # what I think
+    ("3b", CHOICE),  # which way I go, only when there is something to choose
+    ("4", PROSE),    # what I feel
+    ("5", PROSE),    # what I want, and what I do, in one reply: asked apart, every act began by refusing the want
+    ("6", FORM),     # where it leaves the body
+)
+
+# ---- which step each box is answered in ----
+# Each row: the step, and what must be so of a box that goes there. A box everybody has goes by its name (`box`). A creature's own
+# goes by how its question stands on its sheet, never by its name. A box with fixed answers goes only to a row that says `choices`,
+# whoever owns it. Every box must meet exactly one row: home() stops at none and at two.
+HOMES: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("2", {"place": (vvoice.FIRST,)}),
+    ("2", {"box": ("what_this_place_is_to_me", "meanwhile", "notices", "how_i_read_it")}),
+    ("2", {"place": ("before_notices",)}),
+    ("3", {"box": ("what_crosses_my_mind", "from_elsewhere", "what_i_wonder")}),
+    ("3", {"place": ("before_action",), "kind": ("reading", "wondering", "thread")}),
+    ("3b", {"choices": True}),
+    ("4", {"place": ("before_action",), "kind": ("feeling", "action")}),
+    ("4", {"box": sheets.FELT[:2]}),
+    ("5", {"box": (sheets.FELT[2], "what_i_do")}),
+    ("5", {"place": ("after_action",), "on_page": (True,)}),
+    ("6", {"place": ("after_action",), "on_page": (False,)}),
+    ("6", {"box": ("move_to", "pulling_away")}),
+)
+ACT = "what_i_do"
+AWAKE = "awake_parts"   # the one box that holds several: a question for each part that is awake
+
+# ---- which steps see each piece of the standing prompt, by its block's name in context-map.toml ----
+WRITING = "writing"   # every step of prose, in what they all open with
+WHO = (NOVELIST, WRITING, "3b", "6")
+BLOCKS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("character_self", "character_personality", "character_body_vocab"), WHO),
+    **dict.fromkeys(("seed_vibe_tone", "seed_tone_guardrails"), (NOVELIST, WRITING)),
+    **dict.fromkeys(("resident_part", "resident_mode_multinatural", "resident_mode_situated_knowledge", "seed_lakeside_environment",
+                     "seed_sky_deep_conversation", "character_world_knowledge", "character_known_others", "resident_story_so_far"), (WRITING,)),
+    # Only the act needs its map, so it comes there last of all, where it costs the other steps nothing.
+    **dict.fromkeys(("places_for_resident", "places_for_anglerfish"), (ACT, "6")),
+    # Not for the writing: how the dice, the sheets and the evening work. The opening mood is told once, as the feeling it comes in with.
+    **dict.fromkeys(("world_opening", "roles_overview", "explain_character_sheets", "character_stats", "character_tonight",
+                     "explain_dice_resident", "resident_how_night_goes"), ()),
+}
+# What a turn was given, apart from what it was asked.
+SITUATIONS = ("evening_situation", "anglerfish_deep_sight", "round_situation", "exchange_situation", "recalled_memories")
+# Boxes of an evening that are not prose: choices, and what only code reads.
+NOT_PROSE = frozenset({"where_i_go", "move_to", "pulling_away", "do_i_follow", "journey_choice", vvoice.MEANS, vown.INQUIRE, vown.HOLD, vown.SEES, "part", "gathering"})
+
+
+def box_of(name: str, value: dict, own: dict[str, dict]) -> dict[str, Any]:
+    """What HOMES asks about one box."""
+    q = own.get(name)
+    return {"box": name, "choices": "enum" in value,
+            **({"place": q.get("place", "before_action"), "kind": q["kind"], "on_page": q.get("on_page", True)} if q else {})}
+
+
+def home(box: dict[str, Any]) -> str:
+    """The one step a box is answered in."""
+    def meets(row: dict[str, Any]) -> bool:
+        if box["choices"] or "choices" in row:
+            return box["choices"] and "choices" in row
+        return ("box" in row) == ("place" not in box) and all(box[k] in v for k, v in row.items())
+    steps = [step for step, row in HOMES if meets(row)]
+    if len(steps) != 1:
+        raise ValueError(f"the box {box['box']!r} is at home in {len(steps)} steps ({', '.join(steps) or 'none'}): venus_steps.HOMES must send it to exactly one")
+    return steps[0]
+
+
+# ---- the questions of one turn ----
+
+@dataclass
+class Question:
+    """One thing asked of the creature: a box, or its share of a box that holds several answers."""
+    box: str
+    step: str
+    ask: str
+    may_be_empty: bool = False
+    part: str | None = None       # whose answer it is, in `awake_parts`
+    number: int | None = None     # which of the things it caught, in `notices`
+    answer: str | None = None
+
+
+def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list[str], say: Callable) -> list[Question]:
+    """The turn's boxes in today's order, each sent to its step. `asks`: the shared questions, as the turn's own instructions word them."""
+    mine, out = {q["key"]: q for q in own}, []
+    for name, value in schema["properties"].items():
+        if name == AWAKE:
+            fields = value["items"]["properties"]
+            out += [Question(key, home(box_of(key, fields[key], mine)), mine[key]["ask"], part=part)
+                    for part in fields["part"]["enum"] for key in fields if key != "part"]
+            continue
+        step, q = home(box_of(name, value, mine)), mine.get(name)
+        if name == "notices":
+            if value.get("minItems", 0) != len(catches):
+                raise ValueError(f"{len(catches)} things were caught, and the reply has room for {value.get('minItems', 0)}")
+            out += [Question(name, step, say("of_a_catch", caught=text, ask=_capital(asks["how_i_read_it"])), number=n) for n, text in enumerate(catches, 1)]
+            continue
+        # One of its own in place of what it wonders may come to nothing, as wondering may.
+        empty = "null" in value["type"] if isinstance(value.get("type"), list) else bool(q) and q["kind"] == "wondering" and "what_i_wonder" in vvoice.stands_for(q)
+        out.append(Question(name, step, q["ask"] if q else asks[name], may_be_empty=empty))
+    return out
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+# ---- reading what came back ----
+_NUMBER = r"^[ \t]*\**(\d+)[.)]\**(?!\d)[ \t]*"
+
+
+def answers_in(text: Any, many: int) -> list[str] | None:
+    """The numbered answers, or None unless they are numbered exactly 1 to `many`, in order, with nothing before them. The answer
+    to a single question needs no number, so it can always be read."""
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if many == 1:
+        lone = re.match(_NUMBER, text)
+        return [text[lone.end():] if lone and lone[1] == "1" else text]
+    before, *rest = re.split(_NUMBER, text, flags=re.MULTILINE)
+    return None if before or rest[::2] != [str(n) for n in range(1, many + 1)] else [x.strip() for x in rest[1::2]]
+
+
+def is_nothing(text: str) -> bool:
+    """Whether the whole answer is the one word asked for when there is nothing to say."""
+    return re.sub(r"[^a-z]+", " ", text.lower()).strip() == vvoice.NOTHING
+
+
+def _fits(value: Any, shape: dict) -> bool:
+    if "enum" in shape:
+        return value in shape["enum"]
+    kinds = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
+    return any({"string": isinstance(value, str), "null": value is None, "boolean": isinstance(value, bool)}[k] for k in kinds)
+
+
+# ---- what the night has been, as prose ----
+
+def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset()) -> str:
+    """A saved reply in the creature's own words, in order, with what was only for code left out."""
+    out: list[str] = []
+    def gather(value: Any) -> None:
+        if isinstance(value, str) and value.strip():
+            out.append(value.strip())
+        elif isinstance(value, list):
+            for x in value:
+                gather(x)
+        elif isinstance(value, dict) and isinstance(value.get("part"), str) and "place" not in value:
+            if words := said({k: v for k, v in value.items() if k != "part"}, say, off_page):
+                out.append(say("of_a_part", Part=_capital(value["part"]), ask=words))
+        elif isinstance(value, dict):
+            for key, x in value.items():
+                if key == "own_boxes":   # a reply kept as it was settled: only what is not already there under a shared name
+                    gather([b["text"] for b in x if b.get("on_page", True) and not any(b["text"].strip() in have for have in out)])
+                elif key not in NOT_PROSE and key not in off_page:
+                    gather(x)
+    gather(reply)
+    return " ".join(out)
+
+
+def night(messages: list[dict], situations: list[str | None], say: Callable, off_page: frozenset[str] = frozenset(), last: int | None = None) -> str:
+    """The conversation so far as prose, made afresh from the messages every time and never kept in their place. `situations` holds
+    what each turn was given, at the same positions; a small call has none, and stands there whole. `last`: only that many turns."""
+    began = [i for i, text in enumerate(situations[:len(messages)]) if text]
+    start = began[-last] if last and len(began) >= last else 0
+    out = []
+    for i, m in enumerate(messages):
+        if i < start or m["role"] == "system":
+            continue
+        if m["role"] == "user":
+            out.append((situations[i] if i < len(situations) else None) or m["content"])
+            continue
+        try:
+            words = said(json.loads(m["content"]), say, off_page)
+        except ValueError:
+            words = m["content"].strip()
+        if words:
+            out.append(f"{say('said')} {words}")
+    return _join(*out)
+
+
+def situation(blocks: list[Any]) -> str:
+    """What a turn was given: its situation and the memories that came with it, and none of what it was asked."""
+    return _join(*(b.parts["body"] for b in blocks if b.block_id in SITUATIONS))
+
+
+def who_it_is(blocks: list[Any], step: str) -> str:
+    """The pieces of the standing prompt a step sees, in the order they stand there."""
+    if strange := [b.block_id for b in blocks if b.block_id not in BLOCKS]:
+        raise ValueError(f"nothing says which steps see {', '.join(strange)}: add it to venus_steps.BLOCKS")
+    return _join(*(b.text for b in blocks if step in BLOCKS[b.block_id]))
+
+
+# ---- one turn ----
+
+@dataclass
+class Turn:
+    """Everything one turn is written from. `standing`: the blocks of the creature's standing prompt. `given`: this turn's blocks,
+    assembled for steps. `say(key, **values)` fills a line of block-text.toml [writing_steps]."""
+    standing: list[Any]
+    given: list[Any]
+    messages: list[dict]              # the conversation before this turn
+    situations: list[str | None]      # what each of its turns was given, at the same positions
+    schema: dict
+    own: list[dict]
+    feeling: str
+    say: Callable
+    off_page: frozenset[str] = frozenset()
+    let_through: Callable = lambda value: value
+    asked: list[Question] = field(default_factory=list)
+    formed: dict[str, Any] = field(default_factory=dict)   # what was chosen, and what the last form came to, by box
+    notes: list[str] = field(default_factory=list)
+    calls: list[dict] = field(default_factory=list)
+    trouble: Counter = field(default_factory=Counter)
+
+    def __post_init__(self) -> None:
+        blocks = {b.block_id: b for b in self.given}
+        self.where = blocks.get("round_situation") or blocks["exchange_situation"]
+        self.card = blocks["turn_recap"].parts
+        self.memories = blocks["recalled_memories"].parts["body"] if "recalled_memories" in blocks else ""
+        asks = next(b.parts["asks"] for b in self.given if "asks" in b.parts)
+        self.asked = questions(self.schema, self.own, asks, self.where.parts.get("catches") or [], self.say)
+
+    # ---- what each prompt is made of ----
+    def _moment(self, busy: bool = True) -> str:
+        """This moment, ending on what has just reached it: whatever stands nearest the question is what gets written about."""
+        return _join(self.say("moment_heading"), self.feeling and self.say("feeling", feeling=self.feeling), self.memories,
+                     busy and self.card.get("busy"), self.where.parts["body"])
+
+    def _before(self, heading: str, last: int | None = None) -> str:
+        before = night(self.messages, self.situations, self.say, self.off_page, last)
+        return before and _join(self.say(heading), before)
+
+    def opening(self) -> str:
+        """What every step of prose begins with, the same to the letter, so that it is read once and not four times."""
+        # In a round the situation already says what it is carrying; a meeting says it only on the card.
+        carrying = self.card.get("carrying") if self.where.block_id == "exchange_situation" else None
+        return _join(self._before("night_heading"), self.say("how_heading"), self.say("you_are"), self.card.get("voice"),
+                     self.notes and self.say("notes", notes="\n".join(f"- {x}" for x in self.notes)), self.card.get("takes_things"),
+                     self.card.get("plainly") or self.card.get("comparison"), carrying, self.card["checklist"], self._moment())
+
+    def written(self) -> str:
+        """What it has written so far this turn."""
+        texts = [self.say("of_a_part", Part=_capital(q.part), ask=q.answer) if q.part else q.answer for q in self.asked if q.answer]
+        return _join(self.say("written"), *texts) if texts else ""
+
+    def _just_above(self, asked: list[Question]) -> list[str | None]:
+        """What only the act needs, close above the question and after everything the steps share."""
+        if not any(q.box == ACT for q in asked):
+            return []
+        means = self.formed.get(vvoice.MEANS)
+        return [who_it_is(self.standing, ACT), self.card.get("attitude"), self.card.get("habit"), means and self.say("meaning", meaning=means)]
+
+    def _word(self, q: Question) -> str:
+        """The question as this moment asks it: with the way out when it may be left empty, and with what has been chosen."""
+        text = vvoice.only_where(q.ask, **{vvoice.NOTHING: q.may_be_empty}, **{c: c in self.formed.values() for c in vvoice.CHOSEN})
+        return self.say("of_a_part", Part=_capital(q.part), ask=text) if q.part else _capital(text)
+
+    def writing(self, asked: list[Question]) -> list[dict]:
+        ask = [self.say("several"), "\n".join(f"{n}. {self._word(q)}" for n, q in enumerate(asked, 1))] if len(asked) > 1 else [self.say("one"), self._word(asked[0])]
+        return _messages(who_it_is(self.standing, WRITING), _join(self.opening(), self.written(), *self._just_above(asked), *ask))
+
+    def novelist(self) -> list[dict]:
+        voice, moves = self.card.get("own_voice"), self.card.get("moves")
+        return _messages(who_it_is(self.standing, NOVELIST), _join(
+            self._before("just_before_heading", last=2), self._moment(), self.say("novelist"), voice and self.say("novelist_voice", voice=voice),
+            moves and self.say("novelist_moves", moves=moves), self.say("novelist_ask")))
+
+    def choice(self, asked: list[Question]) -> list[dict]:
+        return _messages(who_it_is(self.standing, asked[0].step), _join(self._moment(busy=False), self.written(), self.say("choose"), _boxes(asked)))
+
+    def form(self, asked: list[Question]) -> list[dict]:
+        """Where the act left the body, in the form's own words, so what it is shown goes by the names those words use."""
+        shown = {ACT: next(q.answer for q in self.asked if q.box == ACT), **{k: v for k, v in self.formed.items() if k != vvoice.MEANS}}
+        return _messages(who_it_is(self.standing, asked[0].step), _join(
+            self.say("form", place=self.where.parts["where"]), *(self.say("form_box", box=k, text=v) for k, v in shown.items()), self.say("form_ask"), _boxes(asked)))
+
+    # ---- asking ----
+    def write(self, caller: Callable, label: str) -> dict[str, Any]:
+        """The whole turn: the same reply the one form would have brought, in the same shape."""
+        def ask(step: str, messages: list[dict], schema: dict | None = None, again: str = "") -> Any:
+            name = f"{label}.step{step}{again}"
+            got = caller(name, messages, schema)
+            self.calls.append({"label": name, "seconds": got.get("seconds") or 0, "messages": messages, "reply": got["parsed"]})
+            return got["parsed"]
+
+        self.notes = self.let_through(self._novelist_says(ask))
+        for step, kind in STEPS:
+            if not (asked := [q for q in self.asked if q.step == step]):
+                continue
+            if kind == PROSE:
+                self._write_step(ask, step, asked)
+            elif kind == CHOICE:
+                self._small_form(ask, step, asked, self.choice(asked), kind)
+            elif any(q.box == ACT and q.answer for q in self.asked):   # with no act there is nothing to go by, and the Narrator takes the turn up
+                self._small_form(ask, step, asked, self.form(asked), kind)
+        return {"parsed": self.reply(), "raw": {}, "seconds": round(sum(c["seconds"] for c in self.calls), 1)}
+
+    def _novelist_says(self, ask: Callable) -> list[str]:
+        shape = {"type": "object", "properties": {"what_changes": {"type": "array", "minItems": 6, "maxItems": 8, "items": {"type": "string"}}}, "required": ["what_changes"]}
+        for again in ("", ".again"):
+            got = ask(NOVELIST, self.novelist(), shape, again)
+            notes = got.get("what_changes") if isinstance(got, dict) else None
+            if isinstance(notes, list) and (notes := [x.strip() for x in notes if isinstance(x, str) and x.strip()]):
+                return notes
+            self.trouble["written without the novelist" if again else "novelist asked again"] += 1
+        return []   # its own voice is still in front of it
+
+    def _write_step(self, ask: Callable, step: str, asked: list[Question]) -> None:
+        def alone(q: Question, n: int, again: str = "") -> str:
+            return (answers_in(ask(step, self.writing([q]), again=f".q{n}{again}"), 1) or [""])[0]
+
+        got = answers_in(ask(step, self.writing(asked)), len(asked))
+        if got is None and len(asked) > 1:
+            self.trouble["step asked again: answers missing or misnumbered"] += 1
+            got = answers_in(ask(step, self.writing(asked), again=".again"), len(asked))
+            if got is None:
+                self.trouble["step asked one question at a time"] += 1
+        for n, q in enumerate(asked, 1):   # one asked alone may lean on the answers before it, as it would among them
+            text = got[n - 1] if got else alone(q, n) if len(asked) > 1 else ""
+            if not text and not q.may_be_empty:
+                self.trouble["question asked again: empty"] += 1
+                text = alone(q, n, ".again")
+                self.trouble["question left empty"] += not text
+            q.answer = None if q.may_be_empty and is_nothing(text) else text or None
+
+    def _small_form(self, ask: Callable, step: str, asked: list[Question], messages: list[dict], what: str) -> None:
+        """A choice, or where the turn ended. What cannot be read twice over is left out, and code meets the gap as it always has."""
+        shapes = {q.box: self.schema["properties"][q.box] for q in asked}
+        for again in ("", ".again"):
+            got = ask(step, messages, {"type": "object", "properties": shapes, "required": list(shapes)}, again)
+            self.formed.update({k: got[k] for k in shapes if k not in self.formed and isinstance(got, dict) and k in got and _fits(got[k], shapes[k])})
+            if all(k in self.formed for k in shapes):
+                return
+            self.trouble[f"{what} left out" if again else f"{what} asked again"] += 1
+
+    # ---- putting it back ----
+    def reply(self) -> dict[str, Any]:
+        """Every answer back under the name of its box, in today's order. A small form that could not be read leaves its box out."""
+        def answer(q: Question, shape: dict) -> str | None:
+            return q.answer or (None if isinstance(shape["type"], list) and "null" in shape["type"] else "")
+
+        out: dict[str, Any] = {}
+        small = {step for step, kind in STEPS if kind != PROSE}
+        for name, shape in self.schema["properties"].items():
+            mine = [q for q in self.asked if q.box == name]
+            if name == AWAKE:
+                fields = shape["items"]["properties"]
+                out[name] = [{"part": part, **{q.box: answer(q, fields[q.box]) for q in self.asked if q.part == part}} for part in fields["part"]["enum"]]
+            elif name == "notices":
+                out[name] = [{"notice": q.number, "how_i_read_it": q.answer or ""} for q in mine]
+            elif mine[0].step not in small:
+                out[name] = answer(mine[0], shape)
+            elif name in self.formed:
+                out[name] = self.formed[name]
+        return out
+
+
+def off_page(character: dict) -> frozenset[str]:
+    """A creature's own boxes that are for code and never for the page."""
+    return frozenset(q["key"] for asked in (character.get("questions") or {}).values() for q in asked if q.get("on_page") is False)
+
+
+def _join(*pieces: str | None) -> str:
+    return "\n\n".join(p.strip() for p in pieces if p and p.strip())
+
+
+def _boxes(asked: list[Question]) -> str:
+    return "\n".join(f"- `{q.box}`: {q.ask}" for q in asked)
+
+
+def _messages(system: str, user: str) -> list[dict]:
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def summary(turns: list[dict]) -> str:
+    """One line for the night's report. Nothing a creature wrote."""
+    trouble = sum((Counter(t["trouble"]) for t in turns), Counter())
+    return f"{len(turns)} turns, {sum(len(t['calls']) for t in turns)} calls; " + ("; ".join(f"{what}: {n}" for what, n in sorted(trouble.items())) or "every step was read the first time")

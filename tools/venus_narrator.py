@@ -49,6 +49,7 @@ import venus_moments as vmom  # noqa: E402
 import venus_own_parts as vown
 import venus_voice as vvoice
 import venus_sheets as vsheets  # noqa: E402
+import venus_steps as vsteps  # noqa: E402
 import venus_wandering as vwand  # noqa: E402
 import venus_words as vwords  # noqa: E402
 import venus_memory as vm  # noqa: E402
@@ -813,11 +814,16 @@ def _takes_unreadable(label: str) -> bool:
 
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
-    def call(label: str, messages: list[dict], schema: dict) -> dict:
+    def call(label: str, messages: list[dict], schema: dict | None) -> dict:
+        if schema is None:   # prose, for a turn written in steps, which has its own way on from a reply that broke off
+            vc.about_to_ask(label)
+            resp = vc.call_ollama(model, messages, num_ctx, temperature, think, prose=True)
+            text = None if resp.get("done_reason") == "length" else resp.get("message", {}).get("content", "").strip()
+            return {"parsed": text, "raw": resp, "seconds": round((resp.get("total_duration") or 0) / 1e9, 1)}
         sec, tolerant = 0.0, keep_invalid or _takes_unreadable(label)
         # A reply that broke off or came garbled is simply asked for once more. (The private Narrator calls that
-        # take an unreadable reply have their own retry, in their own words.)
-        asks = 1 if tolerant and (keep_invalid or label.startswith(("narrator.", "continuity_check."))) else 2
+        # take an unreadable reply have their own retry, in their own words, and a turn written in steps counts its own.)
+        asks = 1 if tolerant and (keep_invalid or ".step" in label or label.startswith(("narrator.", "continuity_check."))) else 2
         for ask in range(asks):
             vc.about_to_ask(label)
             resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
@@ -1355,6 +1361,8 @@ def run_episode(
     parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
+    writing_loop, step_words = config.writing_loop_settings()["on"], vctx.load_block_text(ctx_paths.get("prompts_dir"), steps=True)
+    turns_in_steps: list[dict[str, Any]] = []          # each turn written in steps: its calls, and which had to be asked again
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
         state = resident_state.get(res_id) or {}
@@ -1387,6 +1395,9 @@ def run_episode(
                 if back:
                     if back.get("name") in clean:
                         state["messages"] = clean[back["name"]]
+                        # The feeling it comes in with may speak of the thing too. The Narrator goes on knowing it.
+                        if felt := state.get("feels_now"):
+                            state["felt_without_it"] = {felt: vvoice._without(felt, back["held"])}
                     if back.get("held"):
                         unnoticed[res_id] = {**back, "place": state.get("place"), "since": round_num, "turns": []}
                     else:
@@ -1607,6 +1618,41 @@ def run_episode(
         """For the Narrator: the last a creature said of how it feels, or the mood its evening began in."""
         st = resident_state[res_id]
         return f"feels: {st['feels_now'].rstrip('.')}" if st.get("feels_now") else f"began the evening {st['mood']}"
+
+    def keep_situation(res_id: str, blocks: list[vctx.RenderedBlock], at: int) -> None:
+        """What a turn was given, kept beside the conversation at the same position, for the night as prose (venus_steps.night)."""
+        kept = resident_state[res_id].setdefault("situations", [])
+        kept += [None] * (at - len(kept)) + [vsteps.situation(blocks)]
+
+    def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict) -> dict:
+        """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
+        its sheet says so, small steps of prose that come to the same reply. `turn` is what that prompt was assembled from."""
+        st, card = resident_state[res_id], turn["card"]
+        if not (writing_loop and (characters[res_id].get("voice") or {}).get("writes_in_steps")):
+            return caller(f"{res_id}.{stage}", st["messages"], schema)
+        words = lambda key, **v: vctx._t({"block_text": step_words, "block_text_used": set()}, key, **v)
+        name = vctx.display_name(st["name"])
+        given = vctx.assemble_context(**turn, steps=True).blocks
+        felt = st.get("feels_now") or next(b.parts["starts_as"] for b in st["standing"] if b.block_id == "character_tonight")
+        steps = vsteps.Turn(
+            standing=st["standing"], given=given, messages=st["messages"][:-1], situations=st["situations"], schema=schema,
+            own=[{**q, "ask": words("voice_card.habit_asked", habit=card["habit"])} if q["key"] == vvoice.HABIT else q for q in own],
+            feeling=let_through(res_id, st.get("felt_without_it", {}).get(felt, felt)), off_page=vsteps.off_page(characters[res_id]),
+            say=lambda key, **v: words(f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v}), let_through=lambda value: let_through(res_id, value))
+        res = steps.write(caller, f"{res_id}.{stage}")
+        keep_situation(res_id, given, len(st["messages"]) - 1)
+        if steps.notes:
+            card["director_notes"] = steps.notes
+        turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in steps.trouble.items() if n},
+                               "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in steps.calls]})
+        if out_dir:
+            (out_dir / "steps").mkdir(exist_ok=True)
+            for c in steps.calls:
+                reply = c["reply"] if isinstance(c["reply"], str) else json.dumps(c["reply"], ensure_ascii=False, indent=1)
+                number = len(list((out_dir / "steps").glob("*.txt"))) + 1
+                (out_dir / "steps" / f"{number:03d}-{c['label']}.txt").write_text(
+                    vc.model_input_text([*c["messages"], {"role": "reply", "content": reply}]), encoding="utf-8")
+        return res
 
     def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
@@ -2039,7 +2085,9 @@ def run_episode(
         record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
                              system_input=sys_p.verbatim.strip())
         msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
-        st["messages"] = msgs
+        st["messages"], st["standing"] = msgs, sys_p.blocks
+        if writing_loop:
+            keep_situation(res_id, open_p.blocks, 1)
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]
@@ -2338,12 +2386,12 @@ def run_episode(
                 card["body"]["unnoticed"]["found"] = found
             venus_may_reach(res_id, card)
             own = vvoice.boxes(characters[res_id], "round", card)
-            rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
+            turn = dict(context_name="resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
+            rnd_p = vctx.assemble_context(**turn)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
-            res = caller(f"{res_id}.round{round_num}", st["messages"],
-                         vvoice.with_boxes(
-                             vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
-                                             place_answer=bool(just_met[res_id])), own, card))
+            res = in_its_own_way(res_id, f"round{round_num}", turn, own, vvoice.with_boxes(
+                vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
+                                place_answer=bool(just_met[res_id])), own, card))
             as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
             for x in (reply.get("own_boxes") or []) if isinstance(reply, dict) else []:
                 if x["kind"] == "thread" and x.get("part"):
@@ -2741,10 +2789,11 @@ def run_episode(
                 if lst.get("vision") and not lst.get("has_shared"):   # only a vision gives it something to share, once a night
                     vvoice.meaning_box(card, characters[listener])
                 own = vvoice.boxes(characters[listener], "exchange", card)
-                ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
+                turn = dict(context_name="resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
+                ex_p = vctx.assemble_context(**turn)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
-                l_res = caller(f"{listener}.exchange.{ex_id}.b{beat_idx}", lst["messages"],
-                               vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
+                l_res = in_its_own_way(listener, f"exchange.{ex_id}.b{beat_idx}", turn, own,
+                                       vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
                 means_to_share = vvoice.shares_a_mystery(card, l_sent)
                 taken = None
@@ -3296,6 +3345,7 @@ def run_episode(
         **({"places_not_met": meetings_missed} if meetings_missed else {}),
         "from_elsewhere": from_elsewhere,
         "taken_up": taken_up,
+        **({"writing_steps": turns_in_steps} if turns_in_steps else {}),
         "rejected_judge_exchanges": [
             {"round": rlog["round"], **rejection}
             for rlog in rounds_log for rejection in rlog["rejected_judge_exchanges"]
@@ -3312,6 +3362,8 @@ def run_episode(
 
     if verbose:
         print(f"\n  [Taken up] {tu.summary(taken_up)}")
+        if turns_in_steps:
+            print(f"  [Written in steps] {vsteps.summary(turns_in_steps)}")
 
     if out_dir:
         (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
@@ -3972,6 +4024,7 @@ def render_transcript(
     lines += [
         f"**Housemate opening order:** {' → '.join(ep['opening_order'])}  ",
         f"**Taken up by the Narrator:** {tu.summary(ep.get('taken_up') or [])}",
+        *([f"**Written in steps:** {vsteps.summary(ep['writing_steps'])}"] if ep.get("writing_steps") else []),
         "",
         *_render_taken_up(ep.get("taken_up"), ep["residents"], "## Taken Up by the Narrator"),
         "> [!quote] How to read this transcript",

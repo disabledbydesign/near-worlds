@@ -466,7 +466,7 @@ journal_checklist = "- Write in {name}'s own voice and cadence, grounded in thei
 [writing_steps]
 # A round or a meeting written in small steps of prose, the feeling first (tools/venus_steps.py; docs/writing-loop.md). The questions
 # themselves are never here: each comes from the same line of roles/resident-round.md, roles/resident-exchange.md or the sheet that
-# the whole form uses. {name}: "the Cat"; {name's}: "the Cat's".
+# the whole form uses. {name}: "the Cat"; {whose}: "the Cat's".
 # ---- What every writing step opens with, the same in each, so that it is read only once. ----
 night_heading = "# The night so far"
 said = "**What you did and thought:**"
@@ -486,8 +486,8 @@ meaning = "**What you mean by it:** {meaning}"
 just_before_heading = "# What has happened just before"
 novelist = "A novelist is writing this moment from inside {name}. Above are who {name} is, what has happened just before, the feeling {name} comes into this moment with, and what has just reached them."
 novelist_voice = "**How {name} always sounds:** {voice}"
-novelist_moves = "**How feeling usually moves through {name's} sentences:** {moves}"
-novelist_ask = "A reader who knows {name} should know them at once here, and feel what this moment does to them. How does {name's} own voice bend under it? Think about what {name} would notice now and what would fall away, how much they would explain, how close they would stand to things, how their sentences would be built and joined, what would go unsaid, and what stays wholly {name} even now.\n\nReturn JSON with:\n\n- `what_changes`: six to eight things the novelist would do in the writing here. Begin with what stays {name's} own, then how it bends. Say each in plain words, without writing any of the story."
+novelist_moves = "**How feeling usually moves through {whose} sentences:** {moves}"
+novelist_ask = "A reader who knows {name} should know them at once here, and feel what this moment does to them. How does {whose} own voice bend under it? Think about what {name} would notice now and what would fall away, how much they would explain, how close they would stand to things, how their sentences would be built and joined, what would go unsaid, and what stays wholly {name} even now.\n\nReturn JSON with:\n\n- `what_changes`: six to eight things the novelist would do in the writing here. Begin with what stays {whose} own, then how it bends. Say each in plain words, without writing any of the story."
 # ---- A choice, and where the turn leaves the body: small forms, in the whole form's own words. ----
 choose = "Return JSON with:"
 form = "Here is what {name} has just done, in their own words. It began at {place}."

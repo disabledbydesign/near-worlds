@@ -395,7 +395,7 @@ def card_pieces(t: Callable, name: str, voice: str, mood_shows: str, card: dict,
     if "comparisons" in card:
         lines.append(("comparison", say("comparison", name=name, sources=t("and").join(card["comparisons"]))) if card["comparisons"] else ("plainly", t("plainly")))
     if (body := card.get("body")) and turn != "journal":
-        lines += [("body", line) for line in _body_lines(t, body)]
+        lines += [("busy", line) for line in _body_lines(t, body)]
     return lines
 
 

@@ -1083,6 +1083,12 @@ def _legacy_resident_episode(resident_slice: dict[str, Any]) -> dict[str, Any]:
             "recalled_memories": copy.deepcopy(resident_slice.get("recalled_memories") or [])}
 
 
+def _without_the_novelist(turn: dict[str, Any]) -> dict[str, Any]:
+    """A saved turn without the notes on how it was to be written (venus_steps.py): they are the Storyteller's, and nothing that happened."""
+    card = turn.get("card")
+    return {**turn, "card": {k: v for k, v in card.items() if k != "director_notes"}} if isinstance(card, dict) and "director_notes" in card else turn
+
+
 def _resident_history_record(record: dict[str, Any]) -> dict[str, Any]:
     """Filter old archived episode details to material attributable to this resident."""
     result = copy.deepcopy(record)
@@ -1091,7 +1097,7 @@ def _resident_history_record(record: dict[str, Any]) -> dict[str, Any]:
         transcript = details.get("resident_episode_transcript")
         if isinstance(transcript, list):
             result["details"] = {"episode": details.get("episode"), "resident_id": details.get("resident_id"),
-                                 "resident_episode_transcript": copy.deepcopy(transcript),
+                                 "resident_episode_transcript": [_without_the_novelist(t) if isinstance(t, dict) else t for t in copy.deepcopy(transcript)],
                                  "journal": copy.deepcopy(details.get("journal") or {}),
                                  "resident_happening_views": copy.deepcopy(details.get("resident_happening_views") or [])}
         else:
@@ -1111,7 +1117,7 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     resident_slice = without_source_text(resident_slice)
     transcript = resident_slice.get("resident_episode_transcript")
     if isinstance(transcript, list):   # `felt` says `why` over again, in its parts, for the storyteller
-        transcript = [{k: v for k, v in t.items() if k != "felt"} if isinstance(t, dict) else t for t in transcript]
+        transcript = [{k: v for k, v in _without_the_novelist(t).items() if k != "felt"} if isinstance(t, dict) else t for t in transcript]
     heading = f"## Current episode {resident_slice['episode']}: resident-scoped transcript\n"
     if isinstance(transcript, list):
         return heading + json.dumps({"resident_episode_transcript": transcript, "resident_happening_views": resident_slice.get("resident_happening_views") or []}, ensure_ascii=False, indent=1)
