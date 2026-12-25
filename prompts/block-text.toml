@@ -1165,6 +1165,16 @@ scene_slot_attempt = "- **What {name} reached for (background, only so you know 
 scene_slot_what_met_it = "- **What truly met {name} (tell this one, through {name}'s own body):** {text}"
 
 # --- 6. polish labels ---
+# What lay under a turn's passages, said once above the first of them. For whoever joins and mends, never for the page.
+behind_heading = "**What was stirring under {where}** (for your ears alone, the page never says it):"
+behind_mood = "- The mood {name} came in with: {text}"
+behind_reached = "- What had just reached {name}: {text}"
+behind_felt = "- What {name} felt: {text}"
+behind_habit = "- A small habit of {name}'s, close by just then: {text}"
+behind_own_way = "- Something here, {name} took their own way, and never found out."
+behind_own_way_other = "- What {other} did here, {name} took their own way, and never found out."
+behind_note = "- How this is meant to be told: {text}"
+mend_says_what_lay_beneath = "The mend to `{id}` says aloud what was only stirring under the passage. Leave that unsaid, and mend with words the scene already has."
 polish_previous = "## How the scene before ended\n{text}"
 polish_exceptions = "## Ways that are {name}'s own\n{text}"
 polish_meant = "## What {name} met in their own way\n{text}\nThese gaps are meant. A reader may wonder at them, and {name} never finds out here."

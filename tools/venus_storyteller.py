@@ -274,7 +274,7 @@ class _Night:
         self.out: dict[str, Any] = {
             "episode": self.n, "resident": self.resident, "items": [], "background": [],
             "views": [{k: v[k] for k in ("happening_id", "status", "experience", "what_remains_open") if k in v} for v in night["views"]],
-            "round_views": {}, "met_as": {},
+            "round_views": {}, "met_as": {}, "meant": {},   # what lay under each turn, by turn: for whoever joins and mends, never for the page
             "landed_as_written": landed_as_written(self.record, night.get("rolls"), self.resident, strict=strict),
             "happening_names": {}, "unknown": [], "unhandled": [], "sky": vdice.episode_sky(self.record or {}),
             "mood": (self.record or {"residents": {}})["residents"].get(self.resident, {}).get("starting_mood"),
@@ -282,6 +282,7 @@ class _Night:
             "names": {rid: r.get("name") or rid for rid, r in ((self.record or {}).get("residents") or {}).items()},
         }
         self.ids: set[str] = set()
+        self.turn: str | None = None   # the turn whose passages are being added
 
     # ---- keeping things ----
     def place(self, *, after: bool = False) -> str | None:
@@ -315,6 +316,8 @@ class _Night:
                 "answers": f"ep{self.n}-{answers}" if answers else None, "place": self.place(after=after),
                 "happening_id": happening_id, "exchange_id": f"ep{self.n}-{exchange}" if exchange else None, **more}
         item["nearby"] = self.nearby(more)
+        if by == "self" and self.turn:
+            item["turn"] = f"ep{self.n}-{self.turn}"
         if by == "narrator":
             item["mentions_storyteller"] = mentions_storyteller(text, self.name)
         self.out["items"].append(item)
@@ -361,6 +364,8 @@ class _Night:
         for d in (self.record or {"residents": {}})["residents"].get(self.resident, {}).get("departures_seen") or []:
             if d.get("shown") and d.get("gesture"):   # a housemate leaving, before this resident chose its own way
                 self.add(f"parting-{d['leaver']}", "narrator", "parting", d["gesture"], who=d["leaver"])
+        self.turn = "open"
+        self.under(turn, reply, mood=self.out["mood"])
         self.own("open", reply, "before_notices", "before_action")
         self.add("open", "self", "opening", self.shared(reply, "my_opening"))
         self.round = 1   # the arrival is what the first round opens on
@@ -379,7 +384,7 @@ class _Night:
         if self.round <= len(rounds):
             self.waiting = [(ex, beat) for ex in rounds[self.round - 1].get("exchanges") or [] for beat in ex["beats"]
                             if beat["listener"] == self.resident or self.resident in (beat.get("also_present") or [])]
-        happenings = {}
+        self.turn, happenings, reached = r, {}, []
         # Written first since 2026-12-24, and last before then: each stays where it was written.
         body_first = "meanwhile" in reply and "what_i_do" in reply and list(reply).index("meanwhile") < list(reply).index("what_i_do")
         self.own(r, reply, "first")   # a vision, before anything else the round holds
@@ -396,6 +401,7 @@ class _Night:
                 self.unknown(f"{notice}-untranslated")   # first contact handed back the Diviner's own line
             else:
                 self.add(notice, "narrator", "notice", n.get("text"), happening_id=n.get("happening_id"))
+                reached.append(n.get("text"))
         for n in self.rows(turn_id, "reading", reply.get("notices"), READING_FIELDS):
             number = n["notice"] if n.get("notice") is not None else n.get("number")
             self.add(f"{r}-read-{number}", "self", "reading", n.get("how_i_read_it"),
@@ -412,6 +418,24 @@ class _Night:
         self.own(r, reply, "after_action")
         if not body_first:
             self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
+        card = turn.get("card") or {}
+        astray = (card.get("thing_astray") or {}).get("mechanic") not in (None, "busy_so_it_is_missed")   # one it never met is under none of its words
+        self.under(turn, reply, reached=reached, own_way="behind_own_way" if astray or (card.get("passing") or {}).get("normal_for_me") else None)
+
+    def under(self, turn: dict, reply: dict, *, mood: str | None = None, reached: Iterable[str | None] = (), own_way: str | None = None, other: str = "") -> None:
+        """What lay under this turn's words: what had just reached the creature, what it felt, the habit on its card, whether it
+        took something its own way, and any notes on how the moment was to be told (the card's `director_notes`)."""
+        key, card = f"ep{self.n}-{self.turn}", turn.get("card") or {}
+        felt = [x for x in self.out["items"] if x.get("turn") == key and x["kind"] == "feeling"]
+        felt = [x for x in felt if not x.get("own_box")] or felt   # its own box stands in only where it was not asked what it felt
+        # A habit asked in a box of its own and left empty had no place in this turn. One said on the card had no answer to give.
+        asked = card.get("habit_box") and card["habit_box"] in str(turn.get("input") or "")
+        used = any(box["key"] == vvoice.HABIT for box in reply.get("own_boxes") or [])
+        said = lambda rows: [" ".join(x.split()) for x in rows if isinstance(x, str) and x.strip()]
+        under = {"mood": said([mood]), "reached": said(reached), "felt": said(x["text"] for x in felt),
+                 "habit": said([card.get("habit")]) if used or not asked else [], "own_way": own_way, "other": other, "notes": said(card.get("director_notes") or [])}
+        if any(under[k] for k in ("mood", "reached", "felt", "habit", "own_way", "notes")):
+            self.out["meant"][key] = under
 
     def own(self, base: str, reply: dict, *places: str, jolt: bool = False) -> None:
         """A creature's answers to its own questions. Of a body that comes together only sometimes, the gathering must stay.
@@ -488,6 +512,7 @@ class _Night:
         rounds = (self.record or {}).get("rounds") or []
         ex = next((x for x in (rounds[self.round - 1].get("exchanges") or [] if 0 < self.round <= len(rounds) else []) if str(x["id"]) == ex_id), {})
         hidden = any((b.get("misread") or {}).get("mechanic") == "effect_without_a_cause" and b.get("listener") == self.resident for b in ex.get("beats") or [])
+        self.turn = f"{base}"
         met = [] if hidden else [x for x in ex.get("participants") or [] if x != self.resident]   # nobody it never knew was there
         self.own(base, reply, "first")
         self.add(f"{base}-read", "self", "reading", reply.get("how_i_read_it"), answers=f"{base}-seen", exchange=ex_id, met=met)
@@ -496,6 +521,10 @@ class _Night:
         self.own(base, reply, "before_notices", "before_action")
         self.add(f"{base}-do", "self", "action", self.shared(reply, "what_i_do"), exchange=ex_id, met=met)
         self.own(base, reply, "after_action")
+        this = next((b for b in ex.get("beats") or [] if str(b.get("beat")) == beat and b.get("listener") == self.resident), {})
+        astray, speaker = (this.get("misread") or {}).get("mechanic"), this.get("speaker")
+        self.under(turn, reply, reached=[this.get("what_they_did")], other=self.out["names"].get(speaker, speaker or ""),
+                   own_way="behind_own_way" if hidden else "behind_own_way_other" if astray and this["misread"].get("listener") == self.resident else None)
 
     def outcome(self, turn: dict, reply: dict) -> None:
         self.witness()
@@ -545,6 +574,7 @@ class _Night:
             self.check(turn_id, "turn", turn, TURN_FIELDS)
             reply = {} if kind == "outcome" else self.check(turn_id, kind, turn.get("response"), REPLY_FIELDS[kind])
             steps[kind](turn, reply)
+            self.turn = None
         self.witness()
         # Attach the saved physical record to the passages from that round. These are
         # context for choosing and joining, never passages to place verbatim.
@@ -1263,6 +1293,7 @@ def _show_choose(t: Callable, m: dict) -> str:
         lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo.get("marks") or []]
         lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo["lines"]]
         out.append("\n".join(lines))
+        out += _beneath_a_moment(t, mo)
     if not m["opened"]:
         out.append(t("choose_older_index_heading") + "\n"
                    + ("\n".join(t("choose_older_index_item", **o) for o in m["older"]) or t("choose_older_index_none")))
@@ -1303,6 +1334,7 @@ def _show_arrange(t: Callable, m: dict) -> str:
         if mo.get("readers"):
             lines.extend([t("arrange_readers_heading"), *(t(x["label"], who=x["who"], ago=x["ago"]) for x in mo["readers"])])
         out.append("\n".join([*lines, *(t(x["label"], id=x["id"], text=x["text"], companion=x["about"], kind=x.get("kind", ""), part=x.get("part", "")) for x in mo["items"])]))
+        out += _beneath_a_moment(t, mo)
     return "\n\n".join(out)
 
 
@@ -1481,6 +1513,61 @@ def _show_hours(t: Callable, m: dict) -> list[str]:
     return [t("hour_line", hours="; then ".join(t(h) for h in m["hours"]))] if any(h != "hour_unknown" for h in m.get("hours") or []) else []
 
 
+def beneath(shown: Iterable[tuple[str, dict]], nights: dict[int, dict], *, only: Iterable[str] | None = None) -> list[dict]:
+    """What lay under the passages on show: once for each turn, with the names those passages go by here. `shown` is the
+    (name, item) pairs in order, `only` the kinds of line wanted where the rest is on show already."""
+    out: dict[str, dict] = {}
+    for name, x in shown:
+        under = (nights.get(x.get("episode")) or {}).get("meant", {}).get(x.get("turn"))
+        if under and x["by"] == "self":
+            row = out.setdefault(x["turn"], {"where": [], **{k: v for k, v in under.items() if only is None or k in only or k == "other"}})
+            if name not in row["where"]:
+                row["where"].append(name)
+    return [x for x in out.values() if any(x.get(k) for k in BENEATH)]
+
+
+BENEATH = ("mood", "reached", "felt", "habit", "own_way", "notes")
+
+
+def _show_beneath(t: Callable, under: dict, heading: bool = True) -> str:
+    where = under["where"]
+    lines = [t(f"behind_{k}", text=text) for k in ("mood", "reached", "felt", "habit") for text in under.get(k) or []]
+    lines += [t(under["own_way"], other=under["other"])] if under.get("own_way") else []
+    lines += [t("behind_note", text=text) for text in under.get("notes") or []]
+    said = f"{where[0]} to {where[-1]}" if len(where) > 2 else " and ".join(where)   # a turn's passages stand together
+    return "\n".join([*([t("behind_heading", where=said)] if heading else []), *lines])
+
+
+def _beneath_a_moment(t: Callable, mo: dict) -> list[str]:
+    """The turns of one moment under one heading, each line once."""
+    lines = [line for i, x in enumerate(mo.get("beneath") or []) for line in _show_beneath(t, x, heading=i == 0).split("\n")]
+    return ["\n".join(dict.fromkeys(lines))] if lines else []
+
+
+A_RUN = 6   # this many words in a row are a line copied, not two lines about the same thing
+
+
+def _runs(text: str) -> set[tuple]:
+    words = re.findall(r"[a-z']+", text.lower().replace("’", "'"))
+    return {tuple(words[i:i + A_RUN]) for i in range(len(words) - A_RUN + 1)}
+
+
+def crossed_over(text: str, under: Iterable[dict], open_to_use: Iterable[str]) -> bool:
+    """Whether a line has copied out what was only meant for whoever joins and mends. What the creature wrote itself, and
+    whatever else this call was given to tell (`open_to_use`), may be on the page in the same words."""
+    behind = {run for u in under for k in ("reached", "habit", "notes") for x in u.get(k) or [] for run in _runs(x)}
+    return bool(behind and _runs(text) & behind - {run for x in open_to_use for run in _runs(x)})
+
+
+def without_beneath(text: str, under: list[dict], open_to_use: list[str]) -> str:
+    """Joining words without any sentence copied out of what lay under the passages."""
+    if not crossed_over(text, under, open_to_use):
+        return text
+    paragraphs = [" ".join(s for s in re.split(r"(?<=[.!?…])\s+", p) if not crossed_over(s, under, open_to_use)) for p in re.split(r"\n\s*\n", text)]
+    left = "\n\n".join(p for p in paragraphs if p.strip())
+    return "" if crossed_over(left, under, open_to_use) else left
+
+
 def _show_scene(intro: str) -> Callable:
     def show(t: Callable, m: dict) -> str:
         out = [t(intro)]
@@ -1516,6 +1603,7 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_opening_angle", angle=t(m["opens_on"])))
         out.append(t("scene_body_heading"))
         for part in m["parts"]:
+            out += [_show_beneath(t, x) for x in m.get("beneath") or [] if x["where"][0] == part.get("label", f"`{part.get('slot')}`")]
             if "slot" not in part:
                 out.append(t(f"scene_placed_{part['by']}" + ("_about" if part["about"] else ""), label=part["label"], companion=part["about"], text=part["text"].strip().replace("\n", "\n> ")))
                 continue
@@ -1571,6 +1659,7 @@ def _show_polish(t: Callable, m: dict) -> str:
     for n, scene in enumerate(m["scenes"], 1):
         out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"], hour=t(scene.get("hour") or "hour_unknown")))
         for x in scene["segments"]:
+            out += [_show_beneath(t, u) for u in m.get("beneath") or [] if u["where"][0] == f"`{x['id']}`"]
             if x["by"] == "weave":
                 out.append(t("polish_weave_segment", segment_id=x["id"], text=x["text"]))
             else:
@@ -1639,6 +1728,8 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
             problems.append(_labels("")("protected_beat_revision", id=id_))
         if not r["revised_text"].strip():
             problems.append(f"`{id_}` has an empty `revised_text`.")
+        if crossed_over(r["revised_text"], m.get("beneath") or [], texts.values()):
+            problems.append(_labels("")("mend_says_what_lay_beneath", id=id_))
         if m.get("strict"):
             change = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, texts[id_], r["revised_text"]).get_opcodes() if op != "equal")
             if change > MOST_REWOVEN * len(texts[id_]):
@@ -1657,6 +1748,7 @@ def polished(reply: dict, m: dict) -> tuple[dict[str, dict], list[str]]:
         problem = (_labels("")("protected_beat_revision", id=id_) if id_ in protected and find != new and not only_dots else
                    f"“{find}” is not in `{id_}` exactly once." if not find or now["text"].count(find) != 1 else
                    _labels("")("mend_names_a_feeling", id=id_) if e.get("issue_kind") == "named_feeling" and id_ not in narrators else
+                   _labels("")("mend_says_what_lay_beneath", id=id_) if crossed_over(now["text"].replace(find, new), m.get("beneath") or [], texts.values()) else
                    _labels("")("mend_stutters", id=id_) if _stutters(now["text"].replace(find, new)) - _stutters(now["text"]) else
                    f"The edits to `{id_}` change too much of it." if changed > most * len(texts[id_]) else
                    f"`{id_}` cannot be left empty." if not now["text"].replace(find, new).strip() else
@@ -1760,7 +1852,9 @@ TURNS = ("runs_on", "attention_moves", "someone_else_acts", "place_or_time_turns
 
 def _show_paragraphs(t: Callable, m: dict) -> str:
     return "\n\n".join([t("paragraphs_user_intro"), *([t("paragraphs_lean", guidance=m["lean"])] if m["lean"] else []),
-                        *(t("paragraphs_passage", number=n, text=x.strip().replace("\n", "\n> ")) for n, x in enumerate(m["passages"], 1))])
+                        *(line for n, x in enumerate(m["passages"], 1) for line in (
+                            *(_show_beneath(t, u) for u in m.get("beneath") or [] if u["where"][0] == f"passage {n}"),
+                            t("paragraphs_passage", number=n, text=x.strip().replace("\n", "\n> "))))])
 
 
 def _shape_paragraphs(m: dict) -> dict:
@@ -2208,7 +2302,12 @@ def _choose_material(told: list[dict], nights: dict[int, dict], met: dict[int, d
     return {"opened": opened, "older": [index(n) for n in older], "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"), "marks": (marks or {}).get(mo["moment"], []),
          "sky": " — ".join(sky) if mo["opens_night"] and (sky := sky_lines(nights[mo["episode"]])) else None,
-         "lines": lines(mo)} for mo in told]}
+         "lines": lines(mo), "beneath": _under_a_moment(mo, nights)} for mo in told]}
+
+
+def _under_a_moment(mo: dict, nights: dict[int, dict]) -> list[dict]:
+    """What the moment's own lines do not show already: a habit, something taken its own way, how it was to be told."""
+    return beneath(((f"Moment {mo['moment']}", x) for x in mo["items"]), nights, only=("habit", "own_way", "notes"))
 
 
 def _choose(calls: Calls, teller: Teller, told: list[dict], nights: dict[int, dict], older: list[dict], met: dict[int, dict],
@@ -2304,7 +2403,7 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
     material = {"recent_openings": recent_openings or [], "most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
-         "readers": readers(mo),
+         "readers": readers(mo), "beneath": _under_a_moment(mo, nights or {}),
          "items": [{"id": x["id"], "text": x["text"].strip(), "by": x["by"], "tense": x["tense"], "placeable": _placeable(x), "label": label(x), "about": _about(x), "kind": x["kind"], "journal": x["kind"] == "journal", "part": x.get("part", ""), "must_keep": x.get("must_keep", False)}
                    for x in mo["items"] if x["kind"] not in NEVER_OPENS_A_SLOT and not _nameless(x)]} for mo in kept]}
     entry = calls.ask(f"arrange{tag}", "arrange", teller, material)
@@ -2642,6 +2741,9 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                     "voice": (character.get("personality") or {}).get("voice"), "voice_card": card, "misreadings": misreadings, "mysteries": mysteries,
                     "feeling_moves": voice_settings.get("feeling_moves"),
                     "previous": _page(out[-1]["segments"]).rsplit("\n\n", 1)[-1] if out and starts else None}
+        by_label = {f"Q{q}": x for q, x in enumerate(on_page, 1)}
+        material["beneath"] = [] if coda else beneath([(name, x) for part in parts for name, xs in (
+            [(part["label"], [by_label[part["label"]]])] if "slot" not in part else [(f"`{part['slot']}`", slot[part["slot"]]["items"])]) for x in xs], nights)
         known_already = {p: how_known(met_before or {}, p) not in ("new", "new_here") for p in places}
         if met_before is not None:   # by the next scene, readers know these
             met_before.update({k: {"ago": 0, "through_teller": True} for k in [*places, *company_ids, *(key for key, _ in _things_in(on_page, nights))]})
@@ -2655,6 +2757,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 material["opens_on"] = "opening_room_again"
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         texts = {k: without_neighbours(PASSAGE_LABEL.sub("", v).strip(), [by_id[i]["text"] for i in scene["placed"]]) for k, v in texts.items() if k != STARTS_ON}
+        given = [x["text"] for s in slots for x in [*s["items"], *s["around"]]] + [by_id[i]["text"] for i in scene["placed"]]
+        texts = {k: without_beneath(v, material["beneath"], given) for k, v in texts.items()}
         segments = splice(items, scene["placed"], slots, texts)
         for s in segments:
             if s["kind"] == "weave":
@@ -2684,15 +2788,17 @@ def _page(segments: list[dict]) -> str:
     return "\n\n".join(out)
 
 
-def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> None:
+def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str, items: Iterable[dict] = (), nights: dict[int, dict] | None = None) -> None:
     """Where each scene's paragraphs break, following the sheet. No word changes. A call that fails leaves every passage
     its own paragraph; what must be kept whole, and a line meant to land alone, always stand by themselves."""
     lean = (teller.character.get("storytelling") or {}).get("paragraphs")
+    by_id = {x["id"]: x for x in items}
+    under = lambda parts: beneath([(f"passage {i}", by_id[x["passage_id"]]) for i, x in enumerate(parts, 1) if x.get("passage_id") in by_id], nights or {})
     for n, scene in enumerate(scenes, 1):
         parts = scene["segments"]
         if len(parts) < 2:
             continue
-        entry = calls.ask(f"paragraphs-scene-{n}{tag}", "paragraphs", teller, {"lean": lean, "passages": [x["text"] for x in parts]})
+        entry = calls.ask(f"paragraphs-scene-{n}{tag}", "paragraphs", teller, {"lean": lean, "passages": [x["text"] for x in parts], "beneath": under(parts)})
         if entry["issues"]:
             continue
         turns = {x["passage"]: x["opens_with"] for x in entry["replies"][-1]["joins"]}
@@ -2701,13 +2807,13 @@ def _paragraphs(calls: Calls, teller: Teller, scenes: list[dict], tag: str) -> N
             alone = x.get("must_keep") or before.get("must_keep") or before.get("opens_with") == "lands_alone"
             turn = turns.get(i, "attention_moves")
             x["opens_with"] = "attention_moves" if alone and turn == "runs_on" else turn
-        _breathe(calls, teller, parts, n, tag)
+        _breathe(calls, teller, parts, n, tag, under)
 
 
 FULL = 180  # a second look, not a place to cut
 
 
-def _breathe(calls: Calls, teller: Teller, parts: list[dict], scene: int, tag: str) -> None:
+def _breathe(calls: Calls, teller: Teller, parts: list[dict], scene: int, tag: str, under: Callable = lambda parts: []) -> None:
     """Look again at long paragraphs without breaking one merely for its length."""
     starts = [i for i, x in enumerate(parts) if i == 0 or x.get("opens_with") != "runs_on"] + [len(parts)]
     for number, (start, end) in enumerate(zip(starts, starts[1:]), 1):
@@ -2722,7 +2828,7 @@ def _breathe(calls: Calls, teller: Teller, parts: list[dict], scene: int, tag: s
             if beat:
                 last_round = beat[0]
         entry = calls.ask(f"paragraphs-revisit-scene-{scene}-{number}{tag}", "paragraphs_revisit", teller,
-                          {"lean": None, "passages": passages})
+                          {"lean": None, "passages": passages, "beneath": under(paragraph)})
         if entry["issues"]:
             continue
         for answer in entry["replies"][-1]["joins"]:
@@ -2749,7 +2855,7 @@ def _join_scenes(scenes: list[dict], render: Callable) -> str:
 
 
 def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: float, tag: str,
-            items: list[dict] | None = None, plan: list[list[dict]] | None = None) -> None:
+            items: list[dict] | None = None, plan: list[list[dict]] | None = None, nights: dict[int, dict] | None = None) -> None:
     """Small mends, made in place. Each changed segment keeps its text from before."""
     by_id = {x["id"]: x for x in items or []}
     telling = ((teller.character if teller else {}).get("storytelling") or {})
@@ -2768,7 +2874,8 @@ def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: floa
                     facts.append(fact)
                 if fact.get("label") in MEANT and fact not in meant:
                     meant.append(fact)
-        material = {"most_changed": most_changed, "strict": True, "facts": facts, "meant": meant, "exceptions": exceptions,
+        under = beneath([(f"`{s['passage_id']}`", by_id[s["passage_id"]]) for s in scene["segments"] if s.get("passage_id") in by_id], nights or {})
+        material = {"most_changed": most_changed, "strict": True, "beneath": under, "facts": facts, "meant": meant, "exceptions": exceptions,
                     "crowded": [{**x, "here": here} for x in crowded if (here := [i for i in x["where"] if i in ids])],
                     "voice": (character.get("personality") or {}).get("voice"), "feeling_moves": (character.get("voice") or {}).get("feeling_moves"),
                     "previous": _page(scenes[n - 2]["segments"]).rsplit("\n\n", 1)[-1] if n > 1 else None,
@@ -3433,13 +3540,13 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         omission_record = _omissions(calls, parts)
         if polish:   # after a passage has gone back in, so a jump beside it can be mended
             for part in parts:
-                _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"], part["items"], part["plan"])
+                _polish(calls, part["teller"], part["scenes"], settings["max_quote_edit_ratio"], part["tag"], part["items"], part["plan"], part["nights"])
         for part in parts:
             _finish_part(calls, part, settings, polish, installments)
         ending_record = _ending(calls, parts[-1])
         if settings.get("paragraph_pass"):
             for part in parts:
-                _paragraphs(calls, part["teller"], part["scenes"], part["tag"])
+                _paragraphs(calls, part["teller"], part["scenes"], part["tag"], part["items"], part["nights"])
         left_out = left_out_sheet(omission_record, parts, dice.seed)
         continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
