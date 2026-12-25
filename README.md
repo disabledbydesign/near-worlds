@@ -78,6 +78,7 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 | [docs/ideas.md](docs/ideas.md) | Ideas talked through so far |
 | [docs/story-machinery.md](docs/story-machinery.md) | How episodes are made, triggered, delivered and shared |
 | [docs/gemma-tuning-guide.md](docs/gemma-tuning-guide.md) | Observed `gemma4:26b` behavior, ruled-out approaches, and evaluation discipline (read before tuning prompts or schemas) |
+| [docs/why-each-question.md](docs/why-each-question.md) | The same for every other question in the system, traced by agents from the record (read before cutting or changing one) |
 | [docs/worlding-why-each-question.md](docs/worlding-why-each-question.md) | What each question in the world-building steps is for, and what was seen when it was tried (read before cutting or changing one) |
 | [docs/pilot6-tuning-plan.md](docs/pilot6-tuning-plan.md) | Pilot 6 tuning plan: what Pilot 6 showed, the agreed fixes (built on `main`), staged tests and fallbacks |
 | [docs/pilot7-build-plan.md](docs/pilot7-build-plan.md) | Pilot 7 build plan: metaphor in steps, Diviner rolls, navigation/wandering updates, and remaining work |
