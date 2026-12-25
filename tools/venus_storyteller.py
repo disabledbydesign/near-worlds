@@ -2470,7 +2470,7 @@ def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[st
 
     Then a reader who has never seen the line is asked, twice, who did it. Only when both name the right one does it go."""
     results = []
-    everyone = {vctx.display_name(f"The {f.stem.capitalize()}") for f in (teller.worldbuilding / "characters").glob("*.toml")} | {vctx.display_name(x) for x in names.values()}
+    everyone = {vctx.display_name(f"The {f.stem.capitalize()}") for f in (teller.worldbuilding / "characters").glob("[!_]*.toml")} | {vctx.display_name(x) for x in names.values()}
     company = sorted(everyone - {vctx.display_name(teller.name)})
     for scene in scenes:
         for id_, next_id in list(zip(scene["placed"], scene["placed"][1:])):

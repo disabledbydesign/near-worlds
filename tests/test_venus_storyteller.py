@@ -1380,7 +1380,7 @@ def test_a_reaction_brings_what_it_answers_onto_the_page():
     assert scenes[0]["placed"].index("ep1-r1-ex1-b2-seen") + 1 == scenes[0]["placed"].index("ep1-r1-ex1-b2-read") and not scenes[0]["folded"]
 
 
-def told_twice_answer(own, told_again, facts=(), readers=("the Inkblob", "the Inkblob")):
+def told_twice_answer(own, told_again, facts=(), readers=("the Inkblob", "the Inkblob"), world=Path(".")):
     items = told()["items"]
     by_id = {x["id"]: x for x in items}
     by_id["ep1-r1-ex1-b2-read"]["text"] = own
@@ -1397,7 +1397,7 @@ def told_twice_answer(own, told_again, facts=(), readers=("the Inkblob", "the In
             return {"replies": [{"things_done": [{"what": "x", "told_again": q} for q in told_again]}], "issues": []}
 
     calls, scenes = Asked(), [{"placed": ["ep1-r1-do", "ep1-r1-ex1-b2-seen", "ep1-r1-ex1-b2-read"], "folded": []}]
-    gone = vs._told_twice(calls, vs.Teller("cat", "The Cat", "", Path("."), Path(".")), scenes, by_id, {"inkblob": "The Inkblob"}, "")
+    gone = vs._told_twice(calls, vs.Teller("cat", "The Cat", "", world, Path(".")), scenes, by_id, {"inkblob": "The Inkblob"}, "")
     return [x["id"] for x in gone], scenes[0]["placed"], calls.asked
 
 
@@ -1424,6 +1424,14 @@ def test_a_line_stays_unless_a_reader_knows_both_times_who_did_it(readers):
     assert gone and len(asked) == 3
     line, reading = asked[0]["text"], asked[1]
     assert reading["follows"] == own and reading["before"] and line not in json.dumps(reading) and "the Cat" not in reading["company"]
+
+
+def test_the_reader_chooses_among_creatures_and_never_the_shared_settings(tmp_path):
+    (tmp_path / "characters").mkdir()
+    for name in ("_shared", "cat", "inkblob", "octopus"):
+        (tmp_path / "characters" / f"{name}.toml").write_text("")
+    asked = told_twice_answer("They have slid up beside me and leaned in.", ["slid up beside me", "leaned in"], world=tmp_path)[2]
+    assert asked[1]["company"] == ["the Inkblob", "the Octopus"]
 
 
 def test_who_did_it_is_only_asked_once_the_telling_has_been_counted():
