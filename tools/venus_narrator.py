@@ -819,6 +819,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         # take an unreadable reply have their own retry, in their own words.)
         asks = 1 if tolerant and (keep_invalid or label.startswith(("narrator.", "continuity_check."))) else 2
         for ask in range(asks):
+            vc.about_to_ask(label)
             resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
             content = resp.get("message", {}).get("content", "")
             sec = round(sec + (resp.get("total_duration") or 0) / 1e9, 1)
@@ -1412,7 +1413,8 @@ def run_episode(
         for the record: the creature hears of it only once it notices, and the Storyteller only from the creature."""
         arm = unnoticed[res_id]
         arm.setdefault("felt", vctx.block_text_line("own_part.only_felt", ctx_paths.get("prompts_dir")))
-        asked = vvoice.lost_part_prompt(characters[res_id], arm["part"], None, "", remembered_at_place(res_id), arm["felt"], arm.get("did", ""))
+        way = vvoice.part_way(dice, res_id, characters[res_id], cards_used[res_id], bool(arm.get("fast")))
+        asked = vvoice.lost_part_prompt(characters[res_id], arm["part"], None, "", remembered_at_place(res_id), arm["felt"], arm.get("did", ""), way)
         quick = caller(f"{res_id}.lost_part.r{round_num}", [{"role": "user", "content": asked}], vown.ARM_REPLY)["parsed"]
         if _usable_text(quick, "what_i_do"):
             arm.update(did=quick["what_i_do"].strip(), feels=quick["what_i_feel"].strip() if _usable_text(quick, "what_i_feel") else arm["felt"],
@@ -1456,14 +1458,19 @@ def run_episode(
                 vown.texts(*senses))["parsed"]
             out["met"] = {w: resting.line(got[w].strip()) for w in senses if _usable_text(got, w)} or {senses[0]: arm["felt"]}
         looked = vown.LOOK in ways
-        asked, schema = vown.then_asked(say, looked=looked, tug=tug)
-        found = vown.found_text(say, arm["held"], ways, out["met"])
+        known = False
+        if senses and not looked:   # its eyes would tell it anyway
+            known = dice.know_by_touch(res_id, len(senses), applies=always_bears(characters[res_id], "knowing_by_touch"),
+                                       conditions=_roll_conditions(resident_state[res_id]), what=arm["held"]).outcome == "known"
+            out["known_by_touch"] = known
+        asked, schema = vown.then_asked(say, looked=looked or known, tug=tug)
+        found = vown.found_text(say, arm["held"], ways, out["met"], known)
         answer = ask("\n\n".join(x for x in (found, asked) if x), schema, "then")
         if not _usable_text(answer, vown.DOES):
             del messages[before:]
             return None
         out["answers"].append(answer)
-        if not looked and answer.get(vown.SEES) is True:   # it lifted the thing to its eyes after all, so it sees it
+        if not (looked or known) and answer.get(vown.SEES) is True:   # it lifted the thing to its eyes after all, so it sees it
             asked, schema = vown.then_asked(say, looked=True, tug=tug)
             seen = ask(vown.found_text(say, arm["held"], [vown.LOOK], {}) + "\n\n" + asked, schema, "seen")
             if _usable_text(seen, vown.DOES):
@@ -1518,7 +1525,8 @@ def run_episode(
         this place. What it does goes on its creature's card and nowhere else, so the Storyteller has only what the creature
         makes of it."""
         back = card["body"]["forgotten"]
-        asked = vvoice.lost_part_prompt(characters[res_id], back["part"], back.get("near"), felt, remembered_at_place(res_id))
+        way = vvoice.part_way(dice, res_id, characters[res_id], cards_used[res_id], True)   # what it touches may not be a thing it could lift
+        asked = vvoice.lost_part_prompt(characters[res_id], back["part"], back.get("near"), felt, remembered_at_place(res_id), way=way)
         back["felt"] = felt
         quick = caller(f"{res_id}.lost_part.r{round_num}", [{"role": "user", "content": asked}], vown.ARM_REPLY)["parsed"]
         back["asked"] = asked

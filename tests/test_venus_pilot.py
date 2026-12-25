@@ -317,6 +317,8 @@ def test_each_night_ends_with_what_to_look_for_in_it(setup_pilot, monkeypatch, c
     monkeypatch.setattr(pilot, 'WATCH_LIST', page)
     pilot.run('test', '2026-01-01')
     assert '  - Arms: LOOK\n' in capsys.readouterr().out
+    left = list(root.rglob(pilot.LOOK_FOR))
+    assert len(left) == 1 and '- [ ] Arms: LOOK\n' in left[0].read_text(encoding='utf-8') and 'STORY' not in left[0].read_text(encoding='utf-8')
     pilot.status('test')
     said = capsys.readouterr().out
     assert '  - Arms: LOOK\n' in said and 'STORY' not in said and 'NOT_THIS' not in said

@@ -40,9 +40,10 @@ def noticed_text(t: Callable, arm: dict, tug: bool) -> str:
     return "\n\n".join([t(key, part=part, Part=part[:1].upper() + part[1:]), t("so_far", part=part, feels=arm["feels"], did=arm["did"]), t("inquire")])
 
 
-def found_text(t: Callable, thing: str, ways: list[str], met: dict[str, str]) -> str:
-    """Only what it asked for. Its eyes are the one sense that tells it plainly what the thing is."""
-    return "\n".join([*([t("eyes_find", thing=thing)] if LOOK in ways else []), *(t(f"{w}_finds", text=met[w].strip()) for w in (TOUCH, TASTE) if met.get(w))])
+def found_text(t: Callable, thing: str, ways: list[str], met: dict[str, str], known: bool = False) -> str:
+    """Only what it asked for. Its eyes always tell it plainly what the thing is; touch and taste only when a roll says so (`known`)."""
+    return "\n".join([*([t("eyes_find", thing=thing)] if LOOK in ways else []), *(t(f"{w}_finds", text=met[w].strip()) for w in (TOUCH, TASTE) if met.get(w)),
+                      *([t("suckers_know", thing=thing)] if known else [])])
 
 
 def then_asked(t: Callable, *, looked: bool, tug: bool) -> tuple[str, dict[str, Any]]:

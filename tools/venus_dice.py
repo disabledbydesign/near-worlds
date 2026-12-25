@@ -283,6 +283,16 @@ class Dice:
         r.inputs = {"what": what}
         return self._record(r)
 
+    def know_by_touch(self, who: str, senses: int, *, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "") -> Roll:
+        """Whether a creature that touches or tastes a thing, without looking, knows what it is: "known" or "not known"."""
+        extra = {"touch and taste together": int(rule(self.rules, "own_parts.both_senses"))} if senses > 1 else None
+        r = self._stat_roll("knowing by touch", who, "perception", applies=applies, conditions=conditions, extra=extra)
+        r.target = int(rule(self.rules, "own_parts.known_at"))
+        r.margin = r.total - r.target
+        r.outcome = "known" if r.margin >= 0 else "not known"
+        r.inputs = {"what": what}
+        return self._record(r)
+
     # ---- holding (nerve) ----
     def hold(self, who: str, *, applies: list[str] = (), conditions: list[dict] | None = None, what: str = "") -> Roll:
         """Whether a resident's nerve holds when something happens to it: "held" or "reaction"."""

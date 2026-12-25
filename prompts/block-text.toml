@@ -372,6 +372,7 @@ inquire = "Return JSON with:\n\n- `inquire`: how you turn your attention to the 
 eyes_find = "**What your eyes find:** {thing}."
 touch_finds = "**What your suckers feel:** {text}"
 taste_finds = "**What your suckers taste:** {text}"
+suckers_know = "**What your suckers know it for:** {thing}."   # when a roll lets touch or taste tell it, without its eyes
 then = "Return JSON with:\n\n- `what_i_make_of_it`: what you think of it, or what it sets you wondering. One or two sentences.\n- `what_i_do_with_it`: what you decide to do with it. One sentence."
 then_eyes = "- `before_my_eyes`: `true` if what you have just decided brings it up to where your eyes can see it, `false` if it stays out of their sight."
 then_hold = "- `the_hold`: `let_go` if that arm lets go and you go on your way, `stay` if you stay here after all, `pull` if you haul against its grip."

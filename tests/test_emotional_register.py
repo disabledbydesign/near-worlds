@@ -316,7 +316,7 @@ FEATHER = {"part": "the left back arm", "was": "", "held": "a washed-up feather"
 PILING = {**FEATHER, "held": "a mossy piling", "fast": True}
 
 
-def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("touch",), lifts=False, hold=None):
+def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("touch",), lifts=False, hold=None, knows=False):
     """One round at the Dock with an arm at something the Octopus has not noticed. `hold`: it also sets off for the Porch."""
     monkeypatch.setattr(vnarr.vvoice, "comes_back", lambda *a, **k: dict(arm))
     roll = vnarr.vdice.Dice.notice_own_part
@@ -326,6 +326,13 @@ def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("
         r.outcome = "noticed" if notices else "not yet"
         return r
     monkeypatch.setattr(vnarr.vdice.Dice, "notice_own_part", notice)
+    by_touch = vnarr.vdice.Dice.know_by_touch
+
+    def know(self, *a, **k):
+        r = by_touch(self, *a, **k)
+        r.outcome = "known" if knows else "not known"
+        return r
+    monkeypatch.setattr(vnarr.vdice.Dice, "know_by_touch", know)
     run = vnarr.run_episode
     sent = {}
 
@@ -383,6 +390,27 @@ def test_it_notices_then_inquires_then_thinks_and_only_then_acts(tmp_path, monke
     assert [b["text"] for b in turn["response"]["own_boxes"][:2]] == ["MAKES_THEN.", "DOES_THEN."]
     told = vst.timeline({"episode": ep["episode"], "resident": "octopus", "name": "The Octopus", "transcript": ep["residents"]["octopus"]["resident_episode_transcript"], "record": ep, "views": [], "rolls": None})
     assert "MAKES_THEN." in json.dumps(told["items"]) and "THE_ARM" not in json.dumps(told) and "CLOSER" not in json.dumps(told)
+
+
+def test_a_good_roll_lets_its_suckers_tell_it_what_the_thing_is(tmp_path, monkeypatch):
+    _, sent, turn, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("touch", "taste"), knows=True)
+    then = sent["octopus.lost_part.r1.then"]
+    assert then.index("CLOSER_TASTE") < then.index("**What your suckers know it for:** a washed-up feather.") < then.index("what_i_make_of_it")
+    assert "before_my_eyes" not in then and "octopus.lost_part.r1.seen" not in sent and rolls.count("knowing by touch") == 1
+
+
+def test_looking_needs_no_roll_to_know_a_thing(tmp_path, monkeypatch):
+    _, sent, _, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=True, inquires=("look", "touch"))
+    assert "knowing by touch" not in rolls and "suckers know" not in sent["octopus.lost_part.r1.then"]
+
+
+@pytest.mark.parametrize("arm, key", [(FEATHER, "lost_part_ways"), (PILING, "lost_part_ways_fast")])
+def test_code_says_what_an_arm_has_an_itch_to_do_and_what_it_touches_is_still_read_last(tmp_path, monkeypatch, arm, key):
+    me = tomllib.loads((config.story_paths()["worldbuilding"] / "characters" / "octopus.toml").read_text(encoding="utf-8"))["self"]
+    _, sent, _, rolls = _with_an_arm(tmp_path, monkeypatch, arm, notices=False)
+    asked = sent["octopus.lost_part.r1"]
+    itch = asked.split("**What you have an itch to do with it:** ")[1].split("\n")[0]
+    assert itch in me[key] and asked.index(itch) < asked.index("right now:**") and sum(r.startswith("what a part does with a") for r in rolls) == 1
 
 
 def test_lifting_it_to_its_eyes_is_looking(tmp_path, monkeypatch):

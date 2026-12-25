@@ -60,8 +60,10 @@ separate_things = { 1 = 1, 2 = 3 }   # centre_with_parts only. How many things t
                                  # several can work at one together. Left out: each part is at a thing of its own
 lost_part_feels = "..."          # optional, with lost_part_asked. When a busy part slips the creature's mind, it gets a small call of
 lost_part_asked = "..."          # its own. The first line tells the Narrator how {part} feels a thing; the second is what the part
-                                 # is asked, with {part}, {near}, {felt}, {held}, {did} and {remembered}. A line left empty is dropped.
+                                 # is asked, with {part}, {near}, {felt}, {held}, {did}, {way} and {remembered}. A line left empty is dropped.
                                  # It answers `what_i_feel`, `what_i_do` and `in_the_beak`
+lost_part_ways = ["..."]         # optional: what a part might get up to with a thing it has hold of, one rolled for each turn into {way}
+lost_part_ways_fast = ["..."]    # the same, for a thing that stays put. Each should keep hold of it, or there is nothing to notice
 comes_back = { lost_track = 1, forgotten = 1, never_knew = 1 }   # what a part has been at: something the creature lost track of,
                                  # something clean forgotten, or something it was never told of. The last two need `small_things` or
                                  # `holds_fast` in places.toml, and go on unnoticed: the part has a turn each round until a roll
@@ -77,6 +79,7 @@ gatherings = { no_self = 1, hint = 1, i = 1 }      # what a whole body holds whe
 startled = ["..."]               # phrases from its own [stats.nerve] that always bear when another resident startles it
 being_understood = ["..."]       # phrases from its own [stats.rapport] that always bear when it signals to anyone
 noticing_its_own_parts = ["..."]   # phrases from its own [stats.perception] that always bear on noticing what one of its parts is at
+knowing_by_touch = ["..."]       # phrases from its own [stats.perception] that always bear on knowing a thing by touch or taste alone
 noticing_someone_leave = ["..."]   # phrases from its own [stats.perception] that always bear on noticing, while engrossed, that somebody leaves
 every_gesture = false            # true: every signal it makes in a meeting is rolled for, not only the first of one side
 

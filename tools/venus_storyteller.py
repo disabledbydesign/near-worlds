@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import venus_cast as vcast  # noqa: E402
 import config  # noqa: E402
+import venus_call_times as call_times  # noqa: E402
 import venus_chronicler as vchron  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vcurrents  # noqa: E402
@@ -3838,7 +3839,8 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "left-out.md": left_out, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
-    for name, text in {**files, "journal-lines.md": journal_lines, "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
+    times = "" if dry_run else call_times.report(folder)
+    for name, text in {**files, "journal-lines.md": journal_lines, **({call_times.REPORT: times} if times else {}), "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
         vchron._atomic_write_text(folder / name, text)
     save = redo_latest if redo else save_installment
     return folder, save(out, out / "episodes", installment, files, settings)

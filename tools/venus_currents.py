@@ -335,9 +335,49 @@ def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, th
             "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS}}
     request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
-    if _RUN is None:
-        return _send(request)
-    return _RUN.call({"host": host, "body": body}, lambda: _send(request))
+    began = time.monotonic()
+    reply = _send(request) if _RUN is None else _RUN.call({"host": host, "body": body}, lambda: _send(request))
+    _keep_call(messages, schema, temperature, reply, round(time.monotonic() - began, 1))
+    return reply
+
+
+# Every call of a pilot night, kept whole beside the night: what was sent, what came back, and how long the reading and the
+# writing took. A call kept this way can be asked again with one piece taken out, to see whether anything is lost.
+_CALLS: Path | None = None
+_LABEL = ""
+
+
+@contextlib.contextmanager
+def keeping_calls():
+    """Inside this, keep_calls_in() says where; on the way out, nothing more is kept."""
+    global _CALLS
+    try:
+        yield
+    finally:
+        _CALLS = None
+
+
+def keep_calls_in(folder: Path) -> None:
+    global _CALLS
+    _CALLS = folder
+
+
+def about_to_ask(label: str) -> None:
+    """The name of the next call, for the record."""
+    global _LABEL
+    _LABEL = label
+
+
+def _keep_call(messages: list, schema: dict | None, temperature: float, reply: dict, seconds: float) -> None:
+    global _LABEL
+    label, _LABEL = _LABEL, ""
+    if _CALLS is None:
+        return
+    _CALLS.mkdir(parents=True, exist_ok=True)
+    number = len(list(_CALLS.glob("*.json"))) + 1
+    (_CALLS / f"{number:03d}.json").write_text(json.dumps(
+        {"label": label or "+".join(list((schema or {}).get("properties") or {})[:3]) or "unnamed", "seconds": seconds, "temperature": temperature,
+         "messages": messages, "schema": schema, "reply": reply}, ensure_ascii=False), encoding="utf-8")
 
 
 # While the gate on Venus holds a call back for someone else's sake, it sends a blank every ten seconds. A call it has

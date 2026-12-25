@@ -172,7 +172,7 @@ The reading for each goes to `private/readings/`, laid out so Gemini can read it
   - Settle the "provisional" rolled-cue section.
 
   Also refresh `README.md` and the status lines of `pilot6-tuning-plan.md` and `pilot6-build-decisions.md`.
-- **D2.** Pilot 7: three fresh closed-loop nights, read closely before nights 4–5. Check the fallbacks in tuning plan §4 (F2, F3, F6, F7, F8, F11) and the watch items in §1d.
+- **D2.** Pilot 7, in the order the owner set on 2026-12-25: night 1, then 2, then 3, then 4 and 5 apart or together, with reading and tuning between them. What is tested first, what each night tests and what to look for is in [pilot7-watch-list.md](pilot7-watch-list.md). Check the fallbacks in tuning plan §4 (F2, F3, F6, F7, F8, F11) and the watch items in §1d.
   *(Agreed order: Storyteller and world building on `main` first, then Pilot 7's three nights using contrasting real days rather than consecutive ones.)*
 - **D3. Expand the far-domain deck for multi-month live play (`100 → ~300–400`, Option B).** Once D2 confirms which realms and registers sing best in live episodes, run an offline expansion pass seeded from Darius Kazemi's public-domain [`corpora`](https://github.com/dariusk/corpora) JSON slices (birds, wild plants, herbs, fabrics, weather, everyday objects—read and verify CC0 licence before use per `AGENTS.md`). Draft bespoke, eye-level living micro-situations (not template mashups) across all 5 realms, 5 registers, and 4 seasons; deduplicate near-matches on CPU with `nomic-embed-text`; skim-audit once for voice and lakeside non-overlap; and append straight into `prompts/metaphor-domains.toml` (zero runtime code change needed).
 

@@ -2327,6 +2327,7 @@ def _apply_to_world(
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool) -> ModelCaller:
     def call(label: str, messages: list[dict], schema: dict) -> dict:
+        vc.about_to_ask(label)
         resp = vc.call_ollama(model, messages, num_ctx, vworld.temperature_for(label, temperature), think, schema=schema)
         content = resp.get("message", {}).get("content", "")
         sec = round((resp.get("total_duration") or 0) / 1e9, 1)

@@ -32,7 +32,7 @@ AWAKE = {"still": ("awake",), "moving": ("awake_moving", "awake"), "floating": (
          "on_the_bed": ("awake_on_the_bed", "awake_in_water", "awake"), "swimming": ("awake_swimming", "awake_in_water", "awake")}
 AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "awake_swimming")
 # The rolls code makes without asking the Narrator, and the stat each one uses. A sheet names its own phrases that always bear on one.
-ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "noticing_someone_leave": "perception"}
+ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "knowing_by_touch": "perception", "noticing_someone_leave": "perception"}
 # What a creature that Venus can reach with a vision needs, all together: how each kind of vision is told to it (`vision_of_...`), the
 # box for what it was to be shown it (`showed`), and what it has always known (`knows`), for a night with nothing else to show. Then a
 # box, asked in a meeting only while it has a vision to share: what its gesture is for (`ask`), with everyday answers (`plain`) and the one
@@ -150,7 +150,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions, "opening": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, **{key: _odds(none=key != "awake") for key in AWAKE_KEYS}, "separate_things": _odds(), "brushed": _lines,
-             "lost_part_feels": _line, "lost_part_asked": _line, "comes_back": _odds(*COMES_BACK),
+             "lost_part_feels": _line, "lost_part_asked": _line, "lost_part_ways": _lines, "lost_part_ways_fast": _lines, "comes_back": _odds(*COMES_BACK),
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "rolls": {**dict.fromkeys(ALWAYS_BEARS, _lines), "every_gesture": _yes_no},
     "mysteries": {"ask": _line, "plain": _lines, "share": _line, "knows": _lines, "tell": _line, "showed": _line, **dict.fromkeys(VISION_ROOM, _line)},
@@ -183,6 +183,8 @@ def check(resident_id: str, character: dict) -> None:
         raise ValueError(f"{resident_id}.toml [self] brushed names {', '.join(sorted(unknown))}, which `parts` does not")
     if ("lost_part_feels" in me) != ("lost_part_asked" in me):
         raise ValueError(f"{resident_id}.toml [self]: lost_part_feels and lost_part_asked go together, or neither")
+    if ("lost_part_ways" in me or "lost_part_ways_fast" in me) and "{way}" not in me.get("lost_part_asked", ""):
+        raise ValueError(f"{resident_id}.toml [self]: lost_part_ways needs a line with {{way}} in lost_part_asked")
     if "comes_back" in me and "lost_part_asked" not in me:
         raise ValueError(f"{resident_id}.toml [self]: comes_back needs lost_part_feels and lost_part_asked")
     if (mysteries := character.get("mysteries")) is not None:
