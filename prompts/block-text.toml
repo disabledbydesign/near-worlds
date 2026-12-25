@@ -1086,6 +1086,7 @@ Return JSON with `things`, a list. Each holds:
 - `thing`: the one thing being said there, in a few plain words.
 - `closest`: what {name} says nearest to it in the story, in a few plain words.
 - `number`: the number of the closest passage.
+- `what_it_is`: `"happened"` when it tells of something that took place, such as a move, a touch, or somebody coming or going. `"thought"` when it is only what {name} thought, felt or wondered. When it is both, `"happened"`.
 - `same`: `"yes"` when a reader of the story already knows this thing, `"no"` when the journal line would tell them something new."""
 journal_where_ask = """
 What it says that the story doesn't:

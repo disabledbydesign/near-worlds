@@ -23,7 +23,7 @@ class Answers:
         id_ = name.split("-", 1)[1]
         self.asked.append((kind, id_, material))
         new, where, now = self.by_line[id_]
-        reply = {"journal_new": {"things": [{"words": t, "thing": t, "closest": "", "number": 1, "same": same} for t, same in new]},
+        reply = {"journal_new": {"things": [{"words": t, "thing": t, "closest": "", "number": 1, "same": same, "what_it_is": "".join(kind) or "thought"} for t, same, *kind in new]},
                  "journal_where": {"speaks_of": "the sound", "number": where}, "journal_now": {"now": now, "unclear": None, "in_its_place": None}}[kind]
         bad = reply["now"] is None if kind == "journal_now" else False
         return {"replies": [] if bad else [reply], "issues": ["no answer"] if bad else []}
@@ -93,6 +93,21 @@ def test_a_sentence_the_page_has_mostly_told_rests():
     long = "They turn a hunt into a dance and a chase and a long slow game, and a nap."
     lines, texts, calls, _ = fold([j(text=long)], {"j": ([("and a nap", "no")], 1, "x")})
     assert lines[0]["result"] == vs.MOSTLY and len(calls.asked) == 1
+
+
+def test_something_that_happened_stays_in_the_journal_with_its_whole_sentence():
+    """A line written looking back drifted "closer along the bottom", which the evening may never have held."""
+    text = "The singing goes on, but now I am watching. I am not just hiding; I am looking."
+    things = [("The singing goes on", "yes", "happened"), ("but now I am watching. I am not just hiding; I am looking.", "no", "thought")]
+    _, texts, calls, _ = fold([j(text=text)], {"j": (things, 1, "I am not just hiding; I am looking.")})
+    assert calls.asked[-1][2]["words"] == "I am not just hiding; I am looking." and "I am not just hiding; I am looking." in texts[0]
+    lines, texts, calls, _ = fold([j(text="I drifted closer.")], {"j": ([("I drifted closer", "no", "happened")], 1, "x")})
+    assert lines[0]["result"] == vs.EVENT and len(calls.asked) == 1 and sum(map(len, texts)) == 5
+
+
+def test_the_makes_makes_line_as_gemma_answered_it():
+    now = "It makes a cloud of dust that swirls around my face, and I have to hold very still."
+    assert vs.in_the_present({"now": now, "unclear": "It", "in_its_place": "A sudden darting movement in the silt makes"}) == now.replace("It makes", "A sudden darting movement in the silt makes")
 
 
 def test_what_the_page_already_says_rests():

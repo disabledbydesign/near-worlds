@@ -1441,7 +1441,7 @@ def _show_journal(ask: str) -> Callable:
 
 def _shape_journal_new(m: dict) -> dict:
     return _object(things={"type": "array", "minItems": 1, "maxItems": 4, "items": _object(
-        words=TEXT, thing=TEXT, closest=TEXT, number={"type": "integer", "minimum": 1, "maximum": m["passages"]}, same=YES_NO)})
+        words=TEXT, thing=TEXT, closest=TEXT, number={"type": "integer", "minimum": 1, "maximum": m["passages"]}, what_it_is={"type": "string", "enum": ["happened", "thought"]}, same=YES_NO)})
 
 
 def _shape_journal_where(m: dict) -> dict:
@@ -1484,14 +1484,15 @@ def in_the_present(reply: dict) -> str:
 SCRAP = 1 / 3   # a sentence with less than this much in it that is new would mostly tell readers what they know
 
 
-def whole_sentences(text: str, words: list[str]) -> tuple[str, float]:
+def whole_sentences(text: str, words: list[str], events: Iterable[str] = ()) -> tuple[str, float]:
     """The sentences of a journal line that hold its new words, and how much of them is new. A scrap of a sentence made
-    Gemma invent the rest; whole ones it leaves alone."""
+    Gemma invent the rest; whole ones it leaves alone. A sentence that also tells of one of the `events` stays out."""
     held, new = [], 0
     for sentence in re.findall(r"[^.!?;]+(?:[.!?;]+[\"”’']*|$)", text):
-        here = [w for w in words if _bare(sentence) and (_bare(w) in _bare(sentence) or _bare(sentence) in _bare(w))
-                or any(_bare(p) and _bare(p) in _bare(sentence) for p in re.split(r"[.!?;]+", w))]
-        if here:
+        within = lambda w: bool(_bare(sentence) and (_bare(w) in _bare(sentence) or _bare(sentence) in _bare(w))
+                                or any(_bare(p) and _bare(p) in _bare(sentence) for p in re.split(r"[.!?;]+", w)))
+        here = [w for w in words if within(w)]
+        if here and not any(map(within, events)):
             held.append(sentence)
             new += min(len(_bare(sentence).split()), sum(len(_bare(p).split()) for w in here for p in re.split(r"[.!?;]+", w) if _bare(p) and _bare(p) in _bare(sentence)))
     whole = "".join(held).strip()
@@ -3137,6 +3138,7 @@ def left_out_sheet(record: dict, parts: list[dict], seed: int) -> str:
 
 
 IN_PLACE, SIGNAL, LAST = "in the story", "in the story, word for word", "offered as a last line"
+EVENT = "what is new in it is something that happened, and a journal may remember that wrongly"
 SAID, MOSTLY, ENDS, NOWHERE, NO_ANSWER = ("the evening already says it", "the evening already says most of its sentence", "it belongs to the evening's last moment, and would give it away",
                                   "nothing comes before the last moment", "no usable answer")
 
@@ -3174,11 +3176,16 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
         if not new:
             record["result"] = SAID
             continue
-        words, share = whole_sentences(x["text"], record["words"])
+        # A journal may remember an event wrongly, which is a pleasure in a journal. Told as happening now it would be a fact.
+        words, share = whole_sentences(x["text"], [t["words"] for t in record["things"] if t["same"] == "no" and t["what_it_is"] == "thought"],
+                                       [t["words"] for t in record["things"] if t["what_it_is"] == "happened"])
+        if not words:
+            record["result"] = EVENT
+            continue
         if share < SCRAP:
             record["result"] = MOSTLY
             continue
-        entry = ask("journal_where", {"new": new})
+        entry = ask("journal_where", {"new": [t["thing"].strip() for t in record["things"] if t["same"] == "no" and t["what_it_is"] == "thought"]})
         if entry["issues"]:
             record["result"] = NO_ANSWER
             continue
@@ -3807,7 +3814,7 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
     elif kind == "told_twice":
         reply = {"things_done": [{"what": "(stand-in)", "told_again": None}]}
     elif kind == "journal_new":
-        reply = {"things": [{"words": m["text"], "thing": "(stand-in)", "closest": "", "number": 1, "same": "no"}]}
+        reply = {"things": [{"words": m["text"], "thing": "(stand-in)", "closest": "", "number": 1, "what_it_is": "thought", "same": "no"}]}
     elif kind == "journal_where":
         reply = {"speaks_of": "(stand-in)", "number": 1}
     elif kind == "journal_now":
