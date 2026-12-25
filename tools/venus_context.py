@@ -893,9 +893,17 @@ def _gen_character_world_knowledge(ctx: dict) -> tuple[str, str, dict]:
     items = character.get("world", {}).get("knowledge") or character.get("world_knowledge") or []
     if not items:
         return "", f"world/worldbuilding/characters/{resident_id}.toml (empty world.knowledge)", {}
-    lines = [_t(ctx, "world_knowledge.intro"), ""]
-    for text in items:
-        lines.append(_t(ctx, "world_knowledge.item", text=text))
+    lines, changed = [_t(ctx, "world_knowledge.intro"), ""], []
+    if ctx.get("perspective_mode") == "multinatural":
+        import venus_meeting
+        found = ctx.get("found_versions")
+        found = venus_meeting.load_met(ctx["story_dir"])["residents"] if found is None else found
+        changed = [v for v in (found.get(resident_id) or {}).values() if v.get("met")]
+    past = {text: v for v in changed for text in items if text.startswith(v["met"])}
+    lines += [_t(ctx, "world_knowledge.item", text=text) for text in items if text not in past]
+    for text, version in past.items():   # what it is now, and only then what they knew of it, as memory
+        lines += ["", _t(ctx, "world_knowledge.thing_now", thing=version["name"], text=version["what_it_has_become"].strip()), "",
+                  _t(ctx, "places_for_resident.before_it_changed", place=version["name"]), _t(ctx, "world_knowledge.item", text=text)]
     char_dir = ctx["worldbuilding"] / "characters"
     return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [world]", {
         "count": len(items),
@@ -2726,6 +2734,7 @@ def assemble_context(
     topside_cues: dict[str, str] | None = None,
     scene_places: list[str] | None = None,
     card: dict | None = None,
+    found_versions: dict[str, dict] | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement."""
     paths = config.story_paths()
@@ -2837,6 +2846,7 @@ def assemble_context(
         "card": card or {},
         # A body whose parts act for themselves is described, never addressed: [gathers.*] rewords the lines that say "you".
         "own_wording": own_wording,
+        "found_versions": found_versions,
         "memory_result": memory_result,
         "active_residents": active_residents,
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},

@@ -13,14 +13,14 @@ DOC = Path(__file__).resolve().parents[1] / "docs" / "worlding-why-each-question
 def asked() -> dict[int, set[str]]:
     """The fields each step asks for, from the shapes of its answers."""
     w = vworld.Worlding(kind="place", entity="this place", lines=["One.", "Two."], name="the Cat", map_lines=[], body_and_temperament=[],
-                        connected={"places": [], "residents": [], "other": []}, already=[], mood="", company="", become={"the porch": "A sill."})
+                        connected={"places": [], "residents": [], "other": []}, already=[], mood="", company="", become={"the porch": "A sill."}, within_reach=["a jar"])
     item = {name: "x" for name in (*vworld.NAMED, "own_life", "how_it_holds_there")} | {"is": "line", "lines": [1]}
     items = [item, {**item, "is": "whole"}]
     met = {"relationships": [{name: "x" for name in vworld.MET}] * 2, **{name: "x" for name in vworld.REMINDS}}
     picked = {"number": 1, **{name: "x" for name in vworld.CHOOSE}}
     steps = [w.relationships(), w.landscape(items), w.two_webs(items), w.choose(items, {"where_it_sits": "x"}, met), w.transform(item, picked),
-             w.gather("x", [{**picked, **{name: "x" for name in vworld.TURN}}])]
-    holders = {"number", "relationships", "each_thing", "groups", "the_whole", "line_1", "line_2"}  # they hold answers and ask nothing
+             w.gather("x", [turned := {**picked, **{name: "x" for name in vworld.TURN}}]), w.reach("x", [turned])]
+    holders = {"number", "relationships", "each_thing", "groups", "the_whole", "line_1", "line_2", "within_reach"}  # they hold answers and ask nothing
 
     def names(shape: dict) -> set[str]:
         inside = shape.get("properties") or {}

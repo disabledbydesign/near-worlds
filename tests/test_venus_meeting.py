@@ -5,6 +5,7 @@ import shutil
 import urllib.error
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -901,3 +902,95 @@ def test_nothing_is_found_until_the_worlds_relationships_have_been_named(tmp_pat
     monkeypatch.setattr(vmeet, "load_things", lambda wb: [copy.deepcopy(SEEDLING)])
     episode, calls, *_ = play(tmp_path, monkeypatch, relationships=(), happenings=[copy.deepcopy(STONE)])
     assert not any(label.startswith("narrator.meet") for label in calls) and not episode.get("places_not_met", [])[2:]
+
+
+# ---- What is past is told as past ----
+
+MEMORY = "You remember this as the world existed for you then, although that existence has changed since:"
+
+
+def test_when_a_place_changes_in_the_evening_the_opening_instructions_change_with_it(tmp_path, monkeypatch):
+    seen = {}
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label in ("cat.opening", "cat.round1", "cat.round2"):
+                seen[label] = messages[0]["content"]
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, through=through)
+    note = "- cat note on The Study."
+    assert note in seen["cat.opening"] and MEMORY not in seen["cat.opening"]
+    for later in (seen["cat.round1"], seen["cat.round2"]):
+        assert later.count(note) == 1 and later.index("FOR CAT what_it_has_become") < later.index(MEMORY) < later.index(note)
+    before, after = seen["cat.opening"].split("### The Study")[0], seen["cat.round1"].split("### The Study")[0]
+    assert before == after and seen["cat.opening"].split("## What you know")[1] == seen["cat.round1"].split("## What you know")[1]
+
+
+def test_nothing_becomes_anything_before_the_episode_it_starts_in(tmp_path, monkeypatch):
+    settings = config.place_meeting_settings()
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "from_episode": 3})   # the test evening is episode 2
+    episode, calls, *_ = play(tmp_path, monkeypatch, happenings=[copy.deepcopy(STONE)])
+    assert not any(label.startswith("narrator.meet") for label in calls) and not episode.get("places_not_met")
+
+
+def test_notes_from_since_the_change_are_not_told_as_past():
+    entry = {**place_entry("cat", "The Dock"), vrmap.VERSION_KEY: version("Here.")}
+    at = entry[vrmap.VERSION_KEY]["episode"]
+    entry["knowledge"].append({"description": "Later.", "experiences": [{"episode_id": f"episode-{at:03d}", "experience": "x"}]})
+    assert vmeet.remembered(entry) == (["Later."], ["cat note on The Dock."])
+    entry.pop(vrmap.VERSION_KEY)
+    assert vmeet.remembered(entry) == (["cat note on The Dock.", "Later."], [])
+
+
+def test_an_arm_reaches_only_for_what_is_there_now(monkeypatch):
+    monkeypatch.setattr(config, "perspective_mode", lambda: "multinatural")
+    held = {"The Study": {"within_reach": ["a jar on the shelf", "a cold pane"], "small_things": ["a jar"], "holds_fast": ["the basin's rim"]}}
+    assert vmeet.reachable(held["The Study"]) == ["a jar on the shelf", "a cold pane", "the basin's rim"]
+    character = cat("The Study")
+    assert vmeet.in_reach(character, "The Study", held)["small_things"] == ["a jar"]
+    made = version("Here.", within_reach={"a jar on the shelf": "a round snail shell", "a cold pane": "a sheet of ice", "the basin's rim": "a reef ledge"})
+    vrmap.entry_at(character, "The Study")[vrmap.VERSION_KEY] = made
+    assert vmeet.in_reach(character, "The Study", held) == {"within_reach": ["a round snail shell", "a sheet of ice"], "small_things": ["a round snail shell"], "holds_fast": ["a reef ledge"]}
+    made["within_reach"] = {}   # the step failed: nothing to touch, and never the old things
+    assert not any(vmeet.in_reach(character, "The Study", held).values())
+
+
+def test_a_memory_from_before_the_change_is_framed_and_the_place_is_told_whole_once(world):
+    story, characters = world
+    vrmap.entry_at(characters["cat"], "The Dock")[vrmap.VERSION_KEY] = {**version("Here."), "episode": 5, "how_it_was": ["Plain boards."]}
+    rec = lambda n, e: SimpleNamespace(record={"id": n, "episode": e, "kind": "perceived", "text": f"Told {n}.", "places": ["The Dock"]}, score=1, semantic_score=1,  # noqa: E731
+                                       matched_tags=[], matched_terms=[], why="")
+    found = SimpleNamespace(memories=[rec("a", 2), rec("b", 3), rec("c", 5)], blocked_by_visibility=[], below_threshold=0, over_budget=[], mode="recent", total_considered=3)
+    ctx = {"block_text": BLOCK_TEXT, "block_text_used": set(), "withheld": [], "perspective_mode": "multinatural", "resident_id": "cat", "characters": characters, "memory_result": found}
+    text, _, _ = vctx._gen_recalled_memories(ctx)
+    assert text.count("although that existence has changed since this moment.") == 2 and text.count("Here. become") == 1 and text.count("Plain boards.") == 1
+    assert text.index("Told a.") < text.index("Plain boards.") < text.index("Here. become") < text.index("Told b.") < text.index("as it is told just above") < text.index("Told c.")
+
+
+def test_the_narrator_is_told_who_a_place_has_changed_for(tmp_path, monkeypatch):
+    _, _, sent, _ = play(tmp_path, monkeypatch)
+    text = sent["narrator.resolve.r1"]
+    assert "For the Cat and the Octopus, The Study has undergone a transformation" in text
+    cats = text.split("### The Study as the Cat knows it")[1].split("\n### ")[0]
+    assert cats.index("undergone a transformation") < cats.index("FOR CAT what_it_has_become") < cats.index("This is memory for the Cat now.") < cats.index("cat note on The Study.")
+
+
+def test_what_a_resident_knew_of_a_thing_is_memory_once_it_has_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(vmeet, "load_things", lambda wb: [copy.deepcopy(SEEDLING)])
+    seen = {}
+
+    def prepare(slug, character):
+        character["world"]["knowledge"] = ["You nap beside the pot.", "Venus is bright."]
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("narrator.meet_thing."):
+                return {"parsed": meeting_reply(schema, "SEED"), "raw": {}, "seconds": 0}
+            if label == "cat.round1":
+                seen["cat"] = messages[0]["content"]
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, prepare=prepare, through=through)
+    told = seen["cat"].split("## What you know about this world")[1]
+    assert told.index("Venus is bright.") < told.index("SEED what_it_has_become") < told.index(MEMORY) < told.index("You nap beside the pot.")

@@ -98,6 +98,12 @@ The order is the Human's: relationships first, then the thing, so that each answ
 |---|---|---|---|
 | `what_it_has_become` | One place, thing or happening again | The version everyone reads, and the one the Human judges: whether the pieces fit together "is essential". A closing summary once gave "a fragile sanctuary", and "gather the strongest parts" fixed it. That line was later taken out, and the Human has since agreed it was weaker (2026-12-25): what is here now works, so leave it. | Seen |
 
+## 7. Within reach (only a body whose parts reach for things by themselves)
+
+| Question | What it's for | Why, and what was seen | How sure |
+|---|---|---|---|
+| `what_it_is_now` | Turns each small thing an arm could touch into what it now is there | The arms were still "near the sagging hammock rope" after the hammock had become kelp, right above the Octopus's answer, and it wrote the old terrace. The Human: the arm "needs to run on the post-transformation material". Code uses the last word to tell whether a dropped thing has been spoken of, so it must end on the thing's name. The wording is Claude's. | Not yet run |
+
 ## Suggested, and why not
 
 | Suggestion | Answer |

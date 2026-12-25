@@ -1418,7 +1418,8 @@ def run_episode(
         """What the whole creature remembers of where it is now, for one of its parts."""
         place = tu.on_map(resident_state[res_id]["place"])
         return vvoice.remembered_here([m for m in [*stored_memories, *candidate_memories] if res_id in (m.get("visible_to") or [])
-                                       and m.get("kind") == "perceived" and place in (m.get("places") or [])])
+                                       and m.get("kind") == "perceived" and place in (m.get("places") or [])
+                                       and not (perspective_mode == "multinatural" and vmeet.changed_since(m, characters[res_id]))])
 
     def part_goes_on(res_id: str, card: dict, round_num: int) -> None:
         """A part's next turn at whatever it has hold of, and the roll for whether its creature notices. Kept with the card,
@@ -1665,7 +1666,7 @@ def run_episode(
                 else journey.get("words") or journey.get("destination_label"))
 
     # Multinatural mode: what a place becomes for a resident the first time they are in it (venus_meeting).
-    named_places = vrel.load(story_dir) if perspective_mode == "multinatural" else None
+    named_places = vrel.load(story_dir) if perspective_mode == "multinatural" and episode_num >= vmeet.config.place_meeting_settings()["from_episode"] else None
     meetings_missed: list[dict[str, Any]] = []
 
     def meet_place(res_id: str, round_num: int) -> dict[str, Any] | None:
@@ -1702,6 +1703,7 @@ def run_episode(
         if vcast.knows_only_the_deep(res_id):
             version = resident_map.entry_at(characters[res_id], place)[resident_map.VERSION_KEY] = vreach.withhold_topside(version, topside_cues)
         st.setdefault("place_versions", []).append({"place": place, "why": why, "version": version})
+        told_again(res_id)
         if verbose:
             print(f"  [Meeting] {st['name']:14} @ {place} ({why})")
         return version
@@ -1709,6 +1711,24 @@ def run_episode(
     # The same for a happening, the first time a resident catches it in full, and for a thing, the first time they are where it is.
     found_met = vmeet.load_met(story_dir)["residents"] if perspective_mode == "multinatural" else {}
     things = vmeet.load_things(wb) if perspective_mode == "multinatural" else []
+    ctx_paths["found_versions"] = found_met
+    TOLD_AT_FIRST = ("places_for_resident", "places_for_anglerfish", "character_world_knowledge")   # what a change makes out of date
+
+    def told_again(res_id: str) -> None:
+        """Bring the instructions a resident was given at the evening's opening up to date with what has just changed for them, so that
+        what a place or thing was is never still told as what it is. Everything else in them stays as it was sent."""
+        st = resident_state[res_id]
+        first, fresh = st["messages"][0], vctx.assemble_context("resident.system", **ctx_paths, resident_id=res_id, mood=st["mood"], conditions=st["conditions"], divination=div)
+        text = first["content"]
+        for block in fresh.blocks:
+            was = st["told_at_first"].get(block.block_id)
+            if was is None or was == block.text:
+                continue
+            if text.count(was) != 1:
+                raise RuntimeError(f"{res_id}: the {block.block_id} block of tonight's instructions could not be found again")
+            text, st["told_at_first"][block.block_id] = text.replace(was, block.text), block.text
+        st["messages"][0] = {**first, "content": text}
+
 
     def meet_found(res_id: str, kind: str, found: dict, round_num: int) -> dict[str, Any] | None:
         """What this happening or thing is for a resident who has just met it, before their turn. None when they have met it already, or it
@@ -1734,6 +1754,8 @@ def run_episode(
         if vcast.knows_only_the_deep(res_id):
             version = vreach.withhold_topside(version, topside_cues)
         found_met.setdefault(res_id, {})[ident] = version
+        if version.get("met"):
+            told_again(res_id)
         st.setdefault("met_versions", []).append({"id": ident, "kind": kind, "name": found["name"], "version": version})
         if verbose:
             print(f"  [Meeting] {st['name']:14} ~ {found['name']}")
@@ -2075,6 +2097,7 @@ def run_episode(
                              system_input=sys_p.verbatim.strip())
         msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
         st["messages"] = msgs
+        st["told_at_first"] = {b.block_id: b.text for b in sys_p.blocks if b.block_id in TOLD_AT_FIRST}
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]

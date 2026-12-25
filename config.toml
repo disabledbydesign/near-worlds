@@ -108,6 +108,8 @@ near_duplicate_check = false
 # Links between saved records (tools/venus_links.py): what a new place or thing is joined to for a resident.
 # Multinatural mode only. The Human has not confirmed the details; they are all here and in that module.
 [place_meeting]
+# The first episode in which places, things and happenings become something in a resident's own world. 1 = from the start.
+from_episode = 1
 # How often code deals a turning card (prompts/world-building/cues.toml) when a place first meets a resident.
 # 0 = never. Off until the Human has read the same meeting with and without one.
 card_chance = 0.0

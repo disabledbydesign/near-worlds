@@ -92,6 +92,8 @@ item = "- {text}"
 [world_knowledge]
 intro = "What you currently know, believe, or once guessed about this world (aside from your home and neighbours, treat earlier entries as personal impressions from past nights rather than fixed laws—even if a note sounds certain, the lake, house, and sky can behave differently tonight):"
 item = "- {text}"
+# A thing they knew that has become something else for them. {thing}: "the potted seedling".
+thing_now = "**What {thing} is to you now:** {text}"
 
 [body_vocab]
 physical_heading = "### Your body and signals"
@@ -1277,6 +1279,7 @@ before_it_changed = "**A memory of {place}, before it changed.** This is how the
 
 [gathers.world_knowledge]
 intro = "Impressions gathered from earlier nights—held lightly as passing experience rather than fixed laws, since every stretch of the world can behave differently tonight:"
+thing_now = "**What {thing} is to this body now:** {text}"
 
 [gathers.personality]
 heading = "### Temperament, cadence, and shifting tendencies"

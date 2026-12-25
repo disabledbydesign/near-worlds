@@ -329,7 +329,8 @@ def meet_found(kind: str, found: dict, *, caller: vrel.Caller, label: str, syste
     worlding = prepare_it(**{kind: found}, resident=resident, residents=residents, places_toml=places_toml, **known)
     written, checked = _write(worlding, caller=caller, label=label, system=system, residents=residents, places_toml=places_toml, out_dir=out_dir)
     return {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{kind}-version:{resident}:{found['id']}:{episode}:{round_num}")),
-            "episode": episode, "round": round_num, "checked_for_residents": checked, **written}
+            "episode": episode, "round": round_num, "checked_for_residents": checked, "kind": kind, "name": found["name"],
+            **({"met": met} if kind == "thing" and (met := (found.get("met") or {}).get(resident)) else {}), **written}
 
 
 def found_narrator_lines(met: list[dict], name: str, block_text: dict) -> list[str]:
