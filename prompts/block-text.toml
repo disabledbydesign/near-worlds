@@ -1042,7 +1042,6 @@ arrange_moment_heading = "### Moment {moment} — Night {episode}, {part} ({plac
 arrange_readers_met_differ = "- **Readers have met this moment before; {name}'s side differs in:** {passage_ids}"
 arrange_readers_met_same = "- **Readers have met this moment before (much the same).**"
 arrange_sheet = "For this creature's story: {instruction}"
-arrange_journal_woven = "Let the kept journal passages come to rest at the close of the night's last scene."
 arrange_journal_alone = "Let the kept journal passages stand together as their own short closing scene in the past tense."
 arrange_wondered_line = "- `{id}` ({name} wonders, in the moment — present tense): {text}"
 arrange_want_line = "- `{id}` (what {name} wants just then, in the moment — present tense): {text}"
@@ -1076,6 +1075,41 @@ fit_lines_context_line = "   *(Just before this on the page: {prev_line})*"
 # --- 4a. told_twice labels ---
 told_twice_line = "**The Narrator's line.** This is {who}'s doing: {text}"
 told_twice_own = "**{name}'s own words, straight after:** {follows}"
+
+# --- 4a2. a journal line back in the evening it is about ---
+journal_line = "# The journal line\n\n\"{text}\""
+journal_new_ask = """
+Take the line apart into the separate things {name} says in it, one to four of them. For each one, look through the story for a place where {name} has already said the same thing.
+
+Return JSON with `things`, a list. Each holds:
+
+- `words`: the part of the journal line that says it, copied exactly.
+- `thing`: the one thing being said there, in a few plain words.
+- `closest`: what {name} says nearest to it in the story, in a few plain words.
+- `number`: the number of the closest passage.
+- `same`: `"yes"` when a reader of the story already knows this thing, `"no"` when the journal line would tell them something new."""
+journal_where_ask = """
+What it says that the story doesn't:
+{new}
+
+Find where in the story {name} could have thought this, there and then. Everything the thought speaks of has to have happened already by that point.
+
+Return JSON with:
+
+- `speaks_of`: the things from the story this thought speaks of, in a few plain words.
+- `number`: the passage the thought would come straight after, where the last of those things has just been noticed. Use 0 when it is about the whole story and no one moment."""
+journal_now_ask = """
+{Name} wrote this down once it was all over:
+
+"{words}"
+
+It goes back into the story while things are still happening, straight after this has been told: {about}.
+
+Return JSON with:
+
+- `now`: the same words, moved into the present. Change only what the present needs, and leave every other word as it is. Where nothing needs to change, copy them.
+- `unclear`: the one word in `now` that a reader could not place here, because it only points at something or someone. Use null when every word is clear.
+- `in_its_place`: the few words that would go there instead, to say who or what is meant. Use null when nothing is unclear."""
 
 # --- 4b. gaps labels ---
 outcomes_user_intro = "Read each numbered line from {name}'s story and decide whether it belongs after what {name} first tried or after the last thing they did:"
@@ -1206,6 +1240,9 @@ retry_choose = "A couple of entries in your choices did not match the numbered m
 retry_arrange = "A few pieces in your last scene arrangement did not quite line up with the night's notes:\n{issues}\nAdjust those scenes—using only supplied IDs, matching each scene's tense, keeping original order, and giving every kept moment at least one passage or folded-in line in a scene—and return clean JSON matching the schema."
 retry_outcomes = "A few entries in your last placement check did not line up cleanly:\n{issues}\nReturn one entry for every numbered line in order—using each exact line number from `### Line ...`, \"attempt\" or \"ending\" in `belongs_after`, and one short sentence in `why`—as clean JSON matching the schema."
 retry_who_did_it = "One thing still needs you:\n{issues}\nRead the lines again as a reader would, and return the full JSON."
+retry_journal_new = "Something still needs you:\n{issues}\nRead the journal line against the story again, and return the full JSON."
+retry_journal_where = "One thing still needs you:\n{issues}\nLook along the story for the thought's place again, and return the full JSON."
+retry_journal_now = "One thing still needs you:\n{issues}\nLet the thought come again, plainly, and return the full JSON."
 retry_told_twice = "One thing still needs you:\n{issues}\nGo through the Narrator's line again, one thing done at a time, and return the full JSON."
 retry_gaps = "A few entries in your last gap check did not line up cleanly:\n{issues}\nReturn one entry for every numbered gap in order—using each exact gap number, \"yes\" or \"no\" in `needed`, and one short sentence in `why`—as clean JSON matching the schema."
 retry_fit_lines = "A few lines still need you:\n{issues}\nGive one entry for every numbered line, in order. What happened, and who did it, stays as it was; where a line will not come right, answer `retell` with `\"no\"` and leave it. Return the full JSON again."
@@ -1227,6 +1264,18 @@ retry_record = "Something in your record notes did not match the listed happenin
 
 # Storyteller wording for a body whose parts gather and scatter.
 [gathers.storyteller]
+journal_now_ask = """
+This was left in {name}'s journal once it was all over:
+
+"{words}"
+
+It goes back into the story while things are still happening, straight after this has been told: {about}.
+
+Return JSON with:
+
+- `now`: the same words, moved into the present. Change only what the present needs, and leave every other word as it is. Where nothing needs to change, copy them.
+- `unclear`: the one word in `now` that a reader could not place here, because it only points at something or someone. Use null when every word is clear.
+- `in_its_place`: the few words that would go there instead, to say who or what is meant. Use null when nothing is unclear."""
 fit_lines_user_intro = "Let this body tell these lines, in its own way:"
 retry_fit_lines = "A few lines still need you:\n{issues}\nGive one entry for every numbered line, in order. What happened, and who did it, stays as it was; where a line will not come right, answer `retell` with `\"no\"` and leave it. Return the full JSON again."
 retry_weave = "Something in your open slots did not match this scene:\n{issues}\nFill every named open slot shown under `### The open slots and their neighbouring passages` with non-empty prose in the body's own way of telling, keeping spoken words, dice, dates, and clock times out. Return the full JSON again."

@@ -1147,6 +1147,9 @@ def withdraw(story_dir: Path, episode: int, settings: dict) -> list[dict[str, An
 # Moments: how `choose` and `arrange` see the nights
 # ============================================================================
 
+JOURNAL = "the journal"
+
+
 def _moment_key(x: dict) -> tuple[int, Any]:
     """An evening's opening, round, or single journal piece. The arrival belongs with the opening that led to it."""
     if x["kind"] in ("parting", "opening", "arrival"):
@@ -1162,7 +1165,7 @@ def moments(nights: list[dict], first: int = 1) -> list[dict[str, Any]]:
             found.setdefault(_moment_key(x), []).append(x)
     started, out = set(), []
     for number, ((episode, part), items) in enumerate(found.items(), first):
-        out.append({"moment": number, "episode": episode, "part": f"round {part}" if type(part) is int else ("the journal" if items[0]["kind"] == "journal" else f"the {part}"),
+        out.append({"moment": number, "episode": episode, "part": f"round {part}" if type(part) is int else (JOURNAL if items[0]["kind"] == "journal" else f"the {part}"),
                     "place": next((x["place"] for x in items if x["place"]), None) or NO_PLACE, "items": items,
                     "opens_night": episode not in started})
         started.add(episode)
@@ -1329,7 +1332,7 @@ def _check_arrange(reply: dict, m: dict) -> list[str]:
         for i in [*scene["placed_ids"], *scene["fold_in_ids"]]:
             seen.add(i)
         for i in scene["placed_ids"]:
-            if by_id[i]["tense"] != scene["tense"] and not (m.get("journal_ending") == "woven" and by_id[i].get("journal")):
+            if by_id[i]["tense"] != scene["tense"]:
                 issues.append(f"`{i}` (“{_start_of(by_id[i]['text'])}”) is in the {by_id[i]['tense']} tense, but scene {n} is in the {scene['tense']}.")
     for mo in m["moments"]:
         # Every moment the chooser kept must reach a scene.
@@ -1427,6 +1430,72 @@ def _line_issue(reply: dict, number: int, line: dict | None = None) -> str | Non
 
 def _check_fit_lines(reply: dict, m: dict) -> list[str]:
     return [issue for x in m["lines"] if (issue := _line_issue(reply, x["line"], x))]
+
+
+# ---- a journal line back in the evening it is about ----
+def _show_journal(ask: str) -> Callable:
+    def show(t: Callable, m: dict) -> str:
+        return "\n\n".join([t("journal_line", text=m["text"]), t(ask, new="\n".join(f"- {x}" for x in m.get("new", []))).strip()])
+    return show
+
+
+def _shape_journal_new(m: dict) -> dict:
+    return _object(things={"type": "array", "minItems": 1, "maxItems": 4, "items": _object(
+        words=TEXT, thing=TEXT, closest=TEXT, number={"type": "integer", "minimum": 1, "maximum": m["passages"]}, same=YES_NO)})
+
+
+def _shape_journal_where(m: dict) -> dict:
+    return _object(speaks_of=TEXT, number={"type": "integer", "minimum": 0, "maximum": m["passages"]})
+
+
+def _show_journal_now(t: Callable, m: dict) -> str:
+    return t("journal_now_ask", words=m["words"], about=m["about"].rstrip("."), Name=m["Name"]).strip()
+
+
+def _shape_journal_now(m: dict) -> dict:
+    return _object(now=TEXT, unclear={"type": ["string", "null"]}, in_its_place={"type": ["string", "null"]})
+
+
+def _check_journal_new(reply: dict, m: dict) -> list[str]:
+    """The new part goes into the story in the creature's own words, so those words have to be there."""
+    said = _bare(m["text"])
+    return [f"“{_start_of(x['words'])}” is not in the journal line. Copy `words` from it exactly." for x in reply["things"] if not _bare(x["words"]) or _bare(x["words"]) not in said]
+
+
+def _bare(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold().replace("’", "").replace("'", "")))
+
+
+def _check_journal_now(reply: dict, m: dict) -> list[str]:
+    return ([] if reply["now"].strip() else ["`now` is empty."]) + _dates("The thought", reply["now"], reply["in_its_place"])
+
+
+def in_the_present(reply: dict) -> str:
+    """The creature's words in the present, with the one word that only pointed at something made plain."""
+    now, word, plain = reply["now"].strip().strip('"“”'), (reply["unclear"] or "").strip(), (reply["in_its_place"] or "").strip().rstrip(".")
+    if not word or not plain or not (found := re.search(rf"\b{re.escape(word)}\b", now)):
+        return now
+    rest = now[found.end():]
+    if (after := re.match(r"\s+(\w+)", rest)) and plain.split()[-1].casefold() == after.group(1).casefold():
+        rest = rest[after.end():]   # the plain words ran on into the next one
+    return now[:found.start()] + (plain[:1].upper() + plain[1:] if word[0].isupper() else plain) + rest
+
+
+SCRAP = 1 / 3   # a sentence with less than this much in it that is new would mostly tell readers what they know
+
+
+def whole_sentences(text: str, words: list[str]) -> tuple[str, float]:
+    """The sentences of a journal line that hold its new words, and how much of them is new. A scrap of a sentence made
+    Gemma invent the rest; whole ones it leaves alone."""
+    held, new = [], 0
+    for sentence in re.findall(r"[^.!?;]+(?:[.!?;]+[\"”’']*|$)", text):
+        here = [w for w in words if _bare(sentence) and (_bare(w) in _bare(sentence) or _bare(sentence) in _bare(w))
+                or any(_bare(p) and _bare(p) in _bare(sentence) for p in re.split(r"[.!?;]+", w))]
+        if here:
+            held.append(sentence)
+            new += min(len(_bare(sentence).split()), sum(len(_bare(p).split()) for w in here for p in re.split(r"[.!?;]+", w) if _bare(p) and _bare(p) in _bare(sentence)))
+    whole = "".join(held).strip()
+    return whole, new / max(1, len(_bare(whole).split()))
 
 
 # ---- told_twice ----
@@ -1927,6 +1996,9 @@ CALLS = {
     "outcomes": Call(_show_outcomes, _shape_outcomes, _check_outcomes),
     "gaps": Call(_show_gaps, _shape_gaps, _check_gaps),
     "told_twice": Call(_show_told_twice, _shape_told_twice, lambda reply, m: [], 0.3),
+    "journal_new": Call(_show_journal("journal_new_ask"), _shape_journal_new, _check_journal_new, 0.3),
+    "journal_where": Call(_show_journal("journal_where_ask"), _shape_journal_where, lambda reply, m: [], 0.3),
+    "journal_now": Call(_show_journal_now, _shape_journal_now, _check_journal_now, 0.4),
     "who_did_it": Call(_show_who_did_it, _shape_who_did_it, lambda reply, m: [], 0.3),
     "fit_lines": Call(_show_fit_lines, _shape_fit_lines, _check_fit_lines),
     "weave": Call(_show_scene("weave_user_intro"), _shape_scene, _check_scene, 0.7),
@@ -2038,9 +2110,6 @@ class Calls:
                                        worldbuilding=teller.worldbuilding, story_dir=teller.story, scene_places=material.get("places"))
         blocks = [{"id": b.block_id, "file": Path(b.source).name if b.kind == "file" else None, "text": b.text, "from": "prompts/"}
                   for b in prompt.blocks]
-        if kind == "arrange" and material.get("journal_ending") == "woven":   # the same role, with the journal inside the last scene
-            role = vctx.fill_placeholders((vctx.PROMPTS / "roles/storyteller-arrange-woven.md").read_text(encoding="utf-8").strip(), {"name": teller.name})
-            blocks = [{**b, "text": role} if b["file"] == "storyteller-arrange.md" else b for b in blocks]
         if material.get("fills"):
             blocks = [{**b, "text": vctx.fill_placeholders(b["text"], {f"{{{k}}}": str(v) for k, v in material["fills"].items()})} for b in blocks]
         if self.prompts:
@@ -2256,11 +2325,6 @@ def _in_order(reply: dict, m: dict) -> dict:
         s["fold_in_ids"] = [i for i in dict.fromkeys(s["fold_in_ids"]) if i not in had | folded]
         folded |= set(s["fold_in_ids"])
     scenes = [s for s in scenes if s["placed_ids"] or s["fold_in_ids"]]
-    looks_back = {x["id"] for mo in m["moments"] for x in mo["items"] if x.get("journal")}
-    if m.get("journal_ending") == "woven" and len(scenes) > 1 and {*scenes[-1]["placed_ids"], *scenes[-1]["fold_in_ids"]} <= looks_back:
-        last = scenes.pop()   # its last thoughts come to rest inside the evening, not after a break
-        for key in ("placed_ids", "fold_in_ids"):
-            scenes[-1][key] = [*scenes[-1][key], *last[key]]
     return {**reply, "scenes": scenes}
 
 
@@ -2301,7 +2365,7 @@ def _arrange(calls: Calls, teller: Teller, kept: list[dict], met: dict[int, dict
         entries += [(key, _labels(teller.name if teller else "")("scene_readers_thing", text=text)) for key, text in things]
         return _reader_notes(met_before, entries)
 
-    material = {"recent_openings": recent_openings or [], "most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending, "moments": [
+    material = {"recent_openings": recent_openings or [], "most_scenes": most_scenes, "for_arranging": ((teller.character if teller else {}).get("storytelling") or {}).get("for_arranging"), "journal_ending": journal_ending if any(mo["part"] == JOURNAL for mo in kept) else None, "moments": [
         {**{k: mo[k] for k in ("moment", "episode", "part", "place")}, "met": met.get(mo["moment"], {}).get("as"),
          "differs_in": met.get(mo["moment"], {}).get("ids", []),
          "readers": readers(mo),
@@ -2984,6 +3048,7 @@ def _omissions(calls: Calls, parts: list[dict]) -> dict:
         at = {x["id"]: n for n, x in enumerate(items)}
         placed = [(at[s["passage_id"]], n, s) for n, scene in enumerate(scenes) for s in scene["segments"] if s.get("passage_id") in at]
         there = {s["passage_id"] for _, _, s in placed}
+        placed = [a for a in placed if not a[2].get("folded_in")]   # it no longer stands where the evening's order would put it
         whole = {x["id"] for mo in part["moments"] if mo.get("keep") == "no" for x in mo["items"]}
         for n, x in enumerate(items):
             # Not what a gap's writer was handed, what another line on the page tells, or what belongs to nobody's telling.
@@ -3062,13 +3127,129 @@ def left_out_sheet(record: dict, parts: list[dict], seed: int) -> str:
     lines = ["# Left out", "", "Passages that are not in the story, each between the lines that stand around its place."]
     for n, x in enumerate((x for x in out if x in likely or x in picked), 1):
         at = {y["id"]: i for i, y in enumerate(parts[x["part"]]["items"])}
-        page = [s for scene in parts[x["part"]]["scenes"] for s in scene["segments"] if s.get("passage_id") in at]
+        page = [s for scene in parts[x["part"]]["scenes"] for s in scene["segments"] if s.get("passage_id") in at and not s.get("folded_in")]
         before = max((s for s in page if at[s["passage_id"]] < at[x["id"]]), default=None, key=lambda s: at[s["passage_id"]])
         after = min((s for s in page if at[s["passage_id"]] > at[x["id"]]), default=None, key=lambda s: at[s["passage_id"]])
         lines += ["", f"## {n}. Evening {x['episode']}", f"<!-- {x['id']} -->", "", f"*Before it:* {before['text'].strip() if before else '(the story opens here)'}", "",
                   f"> {x['text']}".replace("\n", "\n> "), "", f"*After it:* {after['text'].strip() if after else '(the story ends here)'}", "",
                   "- [ ] right to drop", "- [ ] should have stayed"]
     return "\n".join(lines) + "\n" if out else "# Left out\n\nNothing to look at.\n"
+
+
+IN_PLACE, SIGNAL, LAST = "in the story", "in the story, word for word", "offered as a last line"
+SAID, MOSTLY, ENDS, NOWHERE, NO_ANSWER = ("the evening already says it", "the evening already says most of its sentence", "it belongs to the evening's last moment, and would give it away",
+                                  "nothing comes before the last moment", "no usable answer")
+
+
+def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: list[dict], by_id: dict[str, dict], tag: str) -> list[dict]:
+    """Bring what a journal line adds back into the evening, as a thought at the moment it depends on [June, 2026-12-25].
+    It is read against the finished page, so what was left out counts as unsaid and nothing is tied to it.
+
+    A line about the evening's last moment is never slipped in just before it: that would give the ending away. On the
+    last page it is offered to the ending step. Whatever has no place rests, and June's sheet says why."""
+    out = []
+    for x in (x for mo in looks_back for x in mo["items"] if _placeable(x)):
+        record = {"id": x["id"], "episode": x["episode"], "journal": x["text"].strip(), "new": [], "after": None, "line": None}
+        out.append(record)
+        there = [(scene, seg) for scene in pages for seg in scene["segments"] if not seg.get("folded_in") and by_id.get(seg.get("passage_id"), {}).get("episode") == x["episode"]]
+        said = [(scene, seg) for scene, seg in there if seg["by"] == "self"]
+        if x.get("must_keep"):
+            scene = there[-1][0] if there else pages[-1]
+            _set_after(scene, there[-1][1] if there else scene["segments"][-1], _journal_segment(x, x["text"], x["tense"]))
+            record.update(result=SIGNAL, line=x["text"].strip())
+            continue
+        if not said:
+            record["result"] = NOWHERE
+            continue
+        told = "\n".join(f"{n}. {seg['text'].strip()}" for n, (_, seg) in enumerate(said, 1))
+        shown = {"text": x["text"].strip(), "passages": len(said), "fills": {"told": told, "Name": teller.name[:1].upper() + teller.name[1:]}}
+        ask = lambda kind, more: calls.ask(f"{kind}-{x['id']}{tag}", kind, teller, {**shown, **more})
+        entry = ask("journal_new", {})
+        if entry["issues"]:
+            record["result"] = NO_ANSWER
+            continue
+        record["things"] = entry["replies"][-1]["things"]
+        record["new"] = new = [t["thing"].strip() for t in record["things"] if t["same"] == "no"]
+        record["words"] = [t["words"].strip() for t in record["things"] if t["same"] == "no"]
+        if not new:
+            record["result"] = SAID
+            continue
+        words, share = whole_sentences(x["text"], record["words"])
+        if share < SCRAP:
+            record["result"] = MOSTLY
+            continue
+        entry = ask("journal_where", {"new": new})
+        if entry["issues"]:
+            record["result"] = NO_ANSWER
+            continue
+        number, about = entry["replies"][-1]["number"], entry["replies"][-1]["speaks_of"].strip()
+        last_moment = _last_moment([by_id[seg["passage_id"]] for _, seg in said])
+        at = number or last_moment - 1   # what is about the whole evening comes just before its last moment begins
+        if at < 1:
+            record["result"] = NOWHERE
+            continue
+        scene, anchor = said[at - 1]
+        record.update(about=about, after=anchor["text"].strip())
+        ends = number and (number == len(said) or number >= last_moment and by_id[said[-1][1]["passage_id"]].get("exchange_id"))
+        if ends and scene is not pages[-1]:
+            record["result"] = ENDS
+            continue
+        # An impression is of one companion. Shown the others there too, Gemma gave its "they" to all of them.
+        entry = calls.ask(f"journal_now-{x['id']}{tag}", "journal_now", teller, {"words": words.rstrip(";"), "about": _about(x) or about, "Name": shown["fills"]["Name"]})
+        if entry["issues"]:
+            record["result"] = NO_ANSWER
+            continue
+        record["line"] = in_the_present(entry["replies"][-1])
+        record["segment"] = _journal_segment(x, record["line"], scene["tense"])
+        if ends:
+            record["result"] = LAST
+            continue
+        _set_after(scene, anchor, record["segment"])
+        record["result"] = IN_PLACE
+    return out
+
+
+def _set_after(scene: dict, anchor: dict, segment: dict) -> None:
+    segments = scene["segments"]
+    at = next(i for i, x in enumerate(segments) if x is anchor) + 1
+    while at < len(segments) and segments[at].get("folded_in"):   # two thoughts at one moment keep the journal's order
+        at += 1
+    segments.insert(at, segment)
+
+
+def _last_moment(said: list[dict]) -> int:
+    """The number of the passage where the evening's last moment begins: its last exchange, or its last round alone."""
+    key, n = lambda x: (x["round"], x.get("exchange_id")), len(said)
+    while n > 1 and key(said[n - 2]) == key(said[-1]):
+        n -= 1
+    return n
+
+
+def _journal_segment(x: dict, text: str, tense: str) -> dict:
+    return {"kind": "quote", "by": "self", "passage_id": x["id"], "text": text, "source_kind": "journal", "tense": tense, "folded_in": True, "must_keep": x.get("must_keep", False),
+            **({"about": _about(x)} if x.get("about") else {}), **({"original": x["text"]} if text != x["text"] else {})}
+
+
+def journal_sheet(parts: list[dict]) -> str:
+    """June's sheet: each journal line as it was written, and what became of it."""
+    out = ["# Journal lines", "", "What each kept journal line brought to the story, and where it went."]
+    for part in parts:
+        page = {s.get("passage_id"): s["text"].strip() for scene in part["scenes"] for s in scene["segments"]}
+        for r in part.get("journal_lines", []):
+            on_page = page.get(r["id"])
+            out += ["", f"## {part['teller'].name[:1].upper() + part['teller'].name[1:]}, evening {r['episode']}", f"<!-- {r['id']} -->", "", f"**In the journal:** {r['journal']}", ""]
+            if r["new"]:
+                out += [f"**What was new in it:** {' / '.join(r['words'])}", ""]
+            if on_page:
+                where = "the story's last line" if r["result"] == LAST else f"straight after “{r['after']}”" if r["after"] else "the end of the evening"
+                out += [f"**In the story:** {on_page}", "", f"**Where:** {where}"]
+            elif r["result"] in (IN_PLACE, SIGNAL):
+                out.append(f"**Taken out again by a later step.** It read: {r['line']}")
+            elif r["result"] == LAST:
+                out.append(f"**Not used.** It belongs to the last moment, and the ending was left as it was. It would have read: {r['line']}")
+            else:
+                out.append(f"**Not used:** {r['result']}.")
+    return "\n".join(out) + "\n" if len(out) > 3 else "# Journal lines\n\nNo journal line was folded in.\n"
 
 
 def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict], told_before: tuple[list, OtherAccounts, dict, dict],
@@ -3084,7 +3265,11 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     by_id = {x["id"]: x for x in items}
     names = {rid: name for n in by_night.values() for rid, name in n["names"].items()}
     recent_openings = _recent_openings(calls.out.parent, installments, settings["recent_ledger_installments"])
-    scenes = _arrange_each_night(calls, teller, kept, met, coda, tag, journal_ending, met_before, by_night, recent_openings)
+    # A woven journal waits for the finished page. An evening that kept nothing else has only its journal to tell.
+    lived = {mo["episode"] for mo in kept if mo["part"] != JOURNAL}
+    looks_back = [mo for mo in kept if journal_ending == "woven" and mo["part"] == JOURNAL and mo["episode"] in lived]
+    scenes = _arrange_each_night(calls, teller, [mo for mo in kept if not any(mo is x for x in looks_back)], met, coda, tag,
+                                 "alone" if journal_ending else None, met_before, by_night, recent_openings)
     let_go = _keep_wondering(items, scenes)
     once = _once_each(items, scenes)
     lines = _told_twice(calls, teller, scenes, by_id, names, tag)
@@ -3100,9 +3285,10 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     _facts_once(plan)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
                    recent_openings)
-    placed = {i for s in scenes for i in s["placed"]}
+    journal_lines = _fold_journal(calls, teller, pages, looks_back, by_id, tag)
+    placed = {i for s in scenes for i in s["placed"]} | {x["id"] for x in journal_lines if x["result"] in (IN_PLACE, SIGNAL)}
     material = {x["id"] for slots in plan for s in slots for x in [*s["items"], *s["around"]]}
-    return {"teller": teller, "scenes": pages, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes,
+    return {"teller": teller, "scenes": pages, "journal_lines": journal_lines, "moments": told, "lines": lines, "review": review, "nights": by_night, "once": once, "gaps": gaps, "outcomes": outcomes,
             "plan": plan, "items": items, "let_go": let_go, "tag": tag,
             "tally": _tally([n for n in by_night.values() if n["episode"] in {x["episode"] for x in items}], items, placed, plan, let_go), "placed": placed, "material": material, "shown": [x for x in items if x["id"] in placed | material]}
 
@@ -3153,8 +3339,12 @@ def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
                 continue
             for x in mo["items"]:
                 if positions[x["id"]] > positions[last_id] and x["id"] not in present and x["by"] == "self" and x["tense"] == scene["tense"] and _placeable(x):
-                    add("later", x["text"], "", x)
+                    add("later", x["text"], "", {"kind": "quote", "text": x["text"], "passage_id": x["id"], "by": x["by"], "tense": x["tense"],
+                                                 "source_kind": x["kind"], "must_keep": x.get("must_keep", False), **({"about": _about(x)} if x.get("about") else {})})
             break
+    for x in part.get("journal_lines", []):
+        if x["result"] == LAST and x["segment"]["passage_id"] not in present:
+            add("later", x["line"], "", x["segment"])
     material = {"scene": _page(segments), "settings": _how_they_tell(part["teller"].character), "options": options}
     try:
         entry = calls.ask("ending", "ending", part["teller"], material)
@@ -3175,9 +3365,7 @@ def _ending(calls: Calls, part: dict, *, can_cut: bool = True) -> dict:
         removed = [{"id": x.get("passage_id") or x.get("segment_id"), "text": x["text"]} for x in segments[target + 1:]]
         del segments[target + 1:]
     else:
-        x = target
-        segments.append({"kind": "quote", "text": x["text"], "passage_id": x["id"], "by": x["by"], "tense": x["tense"],
-                         "source_kind": x["kind"], "must_keep": x.get("must_keep", False), **({"about": _about(x)} if x.get("about") else {})})
+        segments.append(target)
     page_ids = {s.get("passage_id") for sc in part["scenes"] for s in sc["segments"]}
     part["placed"] = {x["id"] for x in items if x["id"] in page_ids}
     part["shown"] = [x for x in items if x["id"] in part["placed"] | part["material"]]
@@ -3440,7 +3628,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
         if settings.get("paragraph_pass"):
             for part in parts:
                 _paragraphs(calls, part["teller"], part["scenes"], part["tag"])
-        left_out = left_out_sheet(omission_record, parts, dice.seed)
+        left_out, journal_lines = left_out_sheet(omission_record, parts, dice.seed), journal_sheet(parts)
         continuity = _continuity(calls, parts, installments, others)
         notes = _title_and_record(calls, told, [title for i in installments[-settings["recent_ledger_installments"]:] for title in (i.get("title_one", i["title"]), i.get("title_two")) if title] if settings["recent_ledger_installments"] else [], turn["untold"])
     except Stopped as stop:
@@ -3459,7 +3647,7 @@ def tell(story: Path, runs: Path | None, out: Path, through: int, settings: dict
     story_md = story_text(installment, told, closing)
     files = {"story.md": story_md, "left-out.md": left_out, "story.json": json.dumps({**installment, "scenes": told["scenes"], "coda_scenes": closing["scenes"] if closing else []},
                                                             ensure_ascii=False, indent=1) + "\n"}
-    for name, text in {**files, "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
+    for name, text in {**files, "journal-lines.md": journal_lines, "reading.md": reading_text(installment, told, closing, calls.log, coda_failure)}.items():
         vchron._atomic_write_text(folder / name, text)
     save = redo_latest if redo else save_installment
     return folder, save(out, out / "episodes", installment, files, settings)
@@ -3498,6 +3686,7 @@ def _left_out(told: dict) -> list[str]:
     """Every moment and passage that is not on the page, in full, and why."""
     out = []
     texts = {x["id"]: x["text"] for mo in told["moments"] for x in mo["items"]}
+    rests = {x["id"]: x["result"] for x in told.get("journal_lines", [])}
     for mo in told["moments"]:
         gone = [x for x in mo["items"] if x["id"] not in told["placed"] | told["material"]]
         if not gone:
@@ -3506,6 +3695,7 @@ def _left_out(told: dict) -> list[str]:
                 f"**Not kept.** {mo['why']}\n" if mo["keep"] == "no" else f"**Kept, but without these.** {mo['why']}\n"]
         for x in gone:
             why = "" if mo["keep"] == "no" else (
+                f" ({rests[x['id']]})" if x["id"] in rests else
                 " (the attempt went another way)" if x.get("went_another_way") else
                 " (no name saved for whom it is about)" if _nameless(x) else
                 " (background)" if x["kind"] in NEVER_OPENS_A_SLOT else
@@ -3616,6 +3806,12 @@ def stand_in(call: dict, messages: list[dict], schema: dict, temperature: float)
         reply = {"gaps": [{"gap": g["gap"], "needed": "no" if g["gap"] % 2 else "yes", "why": "(stand-in)"} for g in m["gaps"]]}
     elif kind == "told_twice":
         reply = {"things_done": [{"what": "(stand-in)", "told_again": None}]}
+    elif kind == "journal_new":
+        reply = {"things": [{"words": m["text"], "thing": "(stand-in)", "closest": "", "number": 1, "same": "no"}]}
+    elif kind == "journal_where":
+        reply = {"speaks_of": "(stand-in)", "number": 1}
+    elif kind == "journal_now":
+        reply = {"now": "(stand-in thought)", "unclear": None, "in_its_place": None}
     elif kind == "who_did_it":
         reply = {"what_tells_them": None, "who": NOBODY}
     elif kind == "fit_lines":

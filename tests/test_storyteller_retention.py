@@ -376,7 +376,8 @@ def test_settled_new_boxes_reach_choose_arrange_and_count_when_placed():
     assert "thought crossing" in choice and "From edge (action)" in choice
     assert "The whole body coming together (wondering — must stay)" in choice
     calls = Answers({"scenes": []})
-    vs._arrange(calls, SimpleNamespace(character={"storytelling": {"for_arranging": "Follow the light."}}), [mo], {}, 3, "", "alone")
+    looks_back = next(m for m in vs.moments([line]) if m["part"] == vs.JOURNAL)
+    vs._arrange(calls, SimpleNamespace(character={"storytelling": {"for_arranging": "Follow the light."}}), [mo, looks_back], {}, 3, "", "alone")
     material = calls.asked[0][1]
     shown = vs._show_arrange(vs._labels("A creature"), material)
     assert "Follow the light." in shown and "own short closing scene" in shown
@@ -401,16 +402,14 @@ def test_seed_and_journal_choice_are_saved_and_repeated_on_retell(pond, monkeypa
     assert json.loads((second / "story.json").read_text())["journal_ending"] == redone["journal_ending"] == saved["journal_ending"]
     arrange_file = next(first.glob('*arrange*-material.json'))
     prompt = json.loads(arrange_file.read_text())["messages"][0]["content"]
-    assert "inside the last scene of the night" in prompt and "What to return" in prompt
-    assert "never mixed with present-tense passages" not in prompt
+    assert "What to return" in prompt and "-j-" not in json.dumps(json.loads(arrange_file.read_text())["material"])   # a woven journal waits for the page
 
 
-def test_a_woven_journal_can_share_a_live_scene_but_alone_cannot():
+def test_a_journal_passage_standing_alone_never_shares_a_live_scene():
     items = [{"id": "live", "text": "Here.", "tense": "present", "by": "self", "placeable": True},
              {"id": "journal", "text": "I wondered.", "tense": "past", "by": "self", "placeable": True, "journal": True}]
-    material = {"moments": [{"moment": 1, "items": items}], "journal_ending": "woven"}
+    material = {"moments": [{"moment": 1, "items": items}]}
     reply = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["live", "journal"], "fold_in_ids": []}]}
-    assert not vs._check_arrange(reply, material)
     assert vs._check_arrange(reply, {**material, "journal_ending": "alone"})
     separate = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["live"], "fold_in_ids": []},
                            {"tense": "past", "shape": "full_scene", "placed_ids": ["journal"], "fold_in_ids": []}]}
