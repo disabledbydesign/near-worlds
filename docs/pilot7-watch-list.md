@@ -46,10 +46,11 @@ The second and fourth read the most for the little they write.
 
 ## Before night 1
 - [ ] **The writing loop has passed its own test,** on four saved moments, and the owner has read before and after. It changes every creature's every turn, so it is the one piece that cannot wait for the night to show it.
+- [ ] **Everything has been tested together.** The writing loop, world building, the folded journal lines and the arms were built apart. One full run of the test suite with all of them merged, and one stand-in evening with the loop on, before the first real night.
 - [ ] **World building is merged, and set to begin with episode 2.** The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. A pretend second evening, without Gemma, has shown that it can join a world already under way.
 
 ## Night 1
-- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act?
+- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act? And in its ordinary turns, does what an arm is at break in on its thoughts, in its own words, and not as a report on which arm is where?
 - [ ] **TEST. Knowing by touch:** when a roll lets the suckers tell the Octopus what a thing is, does it read as recognising it? When they don't, does it stay unsure and not name it?
 - [ ] **Held fast:** if an arm holds something fixed as the Octopus sets off, is the pull told?
 - [ ] **TEST. The writing loop over a whole night:** can the creatures be told apart when they are frightened, and when they are drowsy? Do turns run too long? Does anyone refuse the very thing they just wanted?
