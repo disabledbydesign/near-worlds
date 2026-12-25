@@ -167,3 +167,22 @@ def test_a_folded_line_does_not_push_joining_text_out():
     """The joining text landed hardest, so the folded line is the one that goes."""
     changes, page = run(Calls(strongest=1), join(), own("It sounds like a string being stretched tight.", **FOLDED))
     assert [x["text"] for x in page] == [JOIN, "I wait."]
+
+
+@pytest.mark.parametrize("kind", ["reading", "wondering"])
+def test_a_folded_line_goes_even_where_it_landed_hardest_when_the_creature_had_said_it_already(kind):
+    changes, page = run(Calls(strongest=2), own(JOIN, kind), own("It sounds like a string being stretched tight.", **FOLDED))
+    assert [x["text"] for x in page] == [JOIN, "I wait."] and [(c["made"], c["action"]) for c in changes] == [(True, "back to the journal")]
+
+
+@pytest.mark.parametrize("more, goes", [({}, True), ({"must_keep": True}, False)])
+def test_a_folded_line_that_ends_a_scene_gives_the_scene_its_own_ending_back(more, goes):
+    scenes = [{"segments": [own(JOIN), own("It sounds like a string being stretched tight.", **FOLDED, **more)]}, {"segments": [own("I wait.", "action")]}]
+    vs._images(Calls(strongest=1), None, scenes, (), 0, "", cut=True)
+    assert len(scenes[0]["segments"]) == (1 if goes else 2)
+
+
+def test_a_folded_line_that_ends_the_story_stays():
+    scenes = [{"segments": [own(JOIN), own("It sounds like a string being stretched tight.", **FOLDED)]}]
+    vs._images(Calls(strongest=1), None, scenes, (), 0, "", cut=True)
+    assert len(scenes[0]["segments"]) == 2

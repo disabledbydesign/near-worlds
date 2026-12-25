@@ -3132,7 +3132,7 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], installments: Iter
     ends = {id(s["segments"][-1]) for s in scenes if s["segments"]}
     joins = lambda x: x.get("kind") == "weave"
     safe = lambda x: (x is page[-1] or x.get("must_keep") or x.get("only_bearer") or not joins(x) and (
-        id(x) in ends or x.get("has_outcome") or x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")))
+        id(x) in ends and not x.get("folded_in") or x.get("has_outcome") or x.get("source_kind") in ("action", "wondering", "outcome", "startle", "arrival", "parting")))
     # Joining text that carries more than its picture may lose the picture, and is never let go whole.
     carries = lambda x: id(x) in ends or any(x.get(k) for k in ("has_move", "has_outcome", "introduces"))
     own = lambda x: x is not None and x.get("by") == "self" and not x.get("folded_in")
