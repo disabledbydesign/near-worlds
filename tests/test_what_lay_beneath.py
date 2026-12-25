@@ -130,3 +130,25 @@ def test_choosing_and_arranging_see_only_what_the_moment_does_not_show():
 def test_every_prompt_that_shows_it_says_it_is_not_for_the_page():
     for role in ("polish", "weave", "weave-gathers", "arrange", "choose", "paragraphs", "paragraphs-revisit"):
         assert "stirring under" in Path(f"prompts/roles/storyteller-{role}.md").read_text(encoding="utf-8")
+
+
+def test_each_sheets_own_ways_reach_the_mending_step():
+    import config
+    import venus_context as vctx
+    _, characters = vctx.load_characters(config.story_paths()["worldbuilding"])
+    n = night()
+    for rid, character in characters.items():
+        for way in (character.get("storytelling") or {}).get("own_ways") or []:
+            seen = {}
+
+            class Calls:
+                log = []
+
+                def ask(self, name, kind, teller, material):
+                    seen[kind] = material
+                    return {"replies": [], "issues": ["none"]}
+
+            teller = type("T", (), {"character": character, "name": rid, "resident": rid})()
+            vs._polish(Calls(), teller, [{"tense": "present", "segments": [{"kind": "quote", "by": "self", "passage_id": "ep1-r1-do", "text": "I go."}]}], 0.3, "", n["items"], None, {1: n})
+            page = vs._show_polish(vs._labels(rid), seen["polish"])
+            assert "## Ways that are" in page and f"- {way}" in page, rid
