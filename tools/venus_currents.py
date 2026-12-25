@@ -340,15 +340,57 @@ def call_ollama(model: str, messages: list, num_ctx: int, temperature: float, th
     return _RUN.call({"host": host, "body": body}, lambda: _send(request))
 
 
+# While the gate on Venus holds a call back for someone else's sake, it sends a blank every ten seconds. A call it has
+# let through gets nothing until the reply. So not one byte in all this time was never a pause: Gemma has frozen.
+SILENCE_SECONDS = 1200
+# A frozen Gemma unloads by itself after five minutes with no calls, and the next call loads it fresh.
+UNLOAD_SECONDS = 420
+UNLOAD_POLL_SECONDS = 15
+
+
 def _send(request) -> dict:
     for attempt in range(MAX_LENGTH_RETRIES + 1):
-        with urllib.request.urlopen(request, timeout=3600) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        result = _answer(request)
         if result.get("done_reason") != "length":
             return result
         print(f"  [model reply hit the {MAX_OUTPUT_TOKENS}-token cap (attempt {attempt + 1}); "
               + ("retrying]" if attempt < MAX_LENGTH_RETRIES else "giving up]"), flush=True)
     return result  # still cut off: callers see invalid JSON and handle it as before
+
+
+def _answer(request) -> dict:
+    """The reply to one call. If Gemma freezes, leave it alone until it unloads, then ask once more, and only once.
+
+    Not covered: once a pause has begun sending blanks, they go on while the call runs, so a freeze straight after a
+    pause is waited on for good."""
+    try:
+        response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
+    except TimeoutError:  # sent, and not one byte back; a Venus that cannot be reached is a URLError, and stops here
+        print(f"  [no sign of Gemma in {SILENCE_SECONDS // 60} minutes; leaving it quiet until it unloads, "
+              "then asking once more]", flush=True)
+        _wait_for_unload(request)
+        # Always back through the gate: if it has paused by now, it holds this call like any other.
+        response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
+    with response:
+        result = json.loads(response.read().decode("utf-8"))
+    if "error" in result and "message" not in result:
+        # Once a pause has begun an answer, the gate can only report a failure inside it.
+        raise ConnectionError(f"Gemma's reply was an error: {result['error']}")
+    return result
+
+
+def _wait_for_unload(request) -> None:
+    """Make no model calls until nothing is loaded, or the time is up. Asking what is loaded does not keep it loaded."""
+    url = urllib.parse.urljoin(request.full_url, "/api/ps")
+    end = time.monotonic() + UNLOAD_SECONDS
+    while time.monotonic() < end:
+        time.sleep(UNLOAD_POLL_SECONDS)
+        try:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                if json.loads(response.read().decode("utf-8")).get("models") == []:
+                    return
+        except (*CUT_OFF, ValueError):
+            pass  # no telling yet; keep quiet
 
 
 def model_input_text(messages) -> str:
