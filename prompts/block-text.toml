@@ -233,6 +233,8 @@ views_item = "- {experience}{open_text}"
 views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
+# The Human's words. For a happening they caught only the edge of earlier tonight, and now catch in full.
+caught_whole = "Before, you had only caught a hint of this; now, you catch it whole: {text}"
 passing = "- And, very faintly, something more: {felt}"
 caught_by_part = "- **At {part}:** {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
@@ -840,13 +842,13 @@ contact_views = "What {name} is already meeting tonight (\"you\" means {name}; l
 memory = "{text}"
 memory_answer = "{text} {answer}"
 
-[happening_meeting]
-# A happening becoming what it is for one resident (tools/venus_meeting.py). The place wording above, said of a happening.
-first_time = "- This is {name}'s first time meeting this happening."
+[found_meeting]
+# A happening or a thing becoming what it is for one resident (tools/venus_meeting.py). The place wording above, said of those.
+first_time = "- This is {name}'s first time meeting this {kind}."
 where = "- In {place}."
 where_unknown = "- It is somewhere {name} has no name for yet."
 nearest = "- The nearest places on the map are {places}."
-narrator_heading = "#### What {happening} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
+narrator_heading = "#### What {found} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
 
 [chronicler_places]
 # User prompt lead-in and input section headings for chronicler.places (Stage 1).
@@ -1304,6 +1306,7 @@ kind_place_version = "what a place became then"
 where = "**Current place:** {place}."
 neighbours = "**Nearby places within reach:** {neighbours}."
 conditions = "**Carried right now:** {conditions}"
+caught_whole = "Before, only a hint of this had been caught; now, it is caught whole: {text}"
 last_action = "**What came of the last movement:** {outcome}"
 room_event = "**What just visibly happened nearby:** {event}"
 views_heading = "**Continuing encounters:**"

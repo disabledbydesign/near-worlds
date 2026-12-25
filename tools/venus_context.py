@@ -1689,8 +1689,9 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
         for item in notices:
             part = reached.get(str(item["number"]))
-            lines.append(_t(ctx, "round.caught_by_part", part=part, text=item["text"]) if part
-                         else _t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
+            text = _t(ctx, "round.caught_whole", text=item["text"]) if item.get("hinted_before") else item["text"]
+            lines.append(_t(ctx, "round.caught_by_part", part=part, text=text) if part
+                         else _t(ctx, "round.caught_item", number=item["number"], text=text))
     else:
         lines.append(_t(ctx, "round.caught_nothing"))
     passed = rd.get("passing") or {}

@@ -3857,9 +3857,9 @@ def run_chronicler(
             all_places, vrel.described(wb, vctx.seed_place_descriptions(seed_text)), place_details,
             (prepared["next_ledger"].get("world_state") or {}).get("world_entries") or [], names, happenings=True), episode_num)
         place_state.append((vrel.STATE_PATH, vrel.dump(relationships), relationships != vrel.load(sdir)))
-        met = vmeet.load_happenings(sdir)
-        vmeet.keep_happenings(met, ep)
-        place_state.append((vmeet.HAPPENINGS_PATH, vmeet.dump_happenings(met), met != vmeet.load_happenings(sdir)))
+        met = vmeet.load_met(sdir)
+        vmeet.keep_met(met, ep)
+        place_state.append((vmeet.MET_PATH, vmeet.dump_met(met), met != vmeet.load_met(sdir)))
     prepared["place_state"] = {rel_path: text for rel_path, text, changed in (
         (vplaces.STATE_PATH, vplaces.dump(place_details), place_details != vplaces.load(sdir)),
         (vlinks.STATE_PATH, vlinks.dump(link_state), link_state != vlinks.load(sdir)), *place_state) if changed}

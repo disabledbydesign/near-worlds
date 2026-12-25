@@ -8,11 +8,12 @@ changes nothing.
 
 GAPS, on purpose: no wording exists for updating a version, which must start from what is already there, so a place whose
 relationships were named anew keeps its version and the night's report says "changed, waiting on wording". The six steps
-have no place for a turning card yet; the dealing code is kept and never called. Things can be written by the six steps,
-but nothing starts them yet.
+have no place for a turning card yet; the dealing code is kept and never called. A thing left behind by
+play has no record of its own yet (build plan, "one record for things"), so only those in `things.toml` are written.
 
 A happening is written the first time a resident catches it in full, before their turn (`meet_happening`). A faint edge of it
-is not yet a meeting. It has no place on a map, so those versions live in `state/happening-versions.json`, by resident and id.
+is not yet a meeting. A thing is written the first time a resident is where it is, after the place itself, so that it can grow
+from what the place already is for them (`meet_thing`). Neither is on a map, so both live in `state/met-versions.json`, by resident and id.
 """
 from __future__ import annotations
 
@@ -37,7 +38,8 @@ import venus_worlding as vworld
 
 GROUPS = ("places", "residents", "other")
 ANSWER = "what_this_place_is_to_me"
-HAPPENINGS_PATH = "state/happening-versions.json"
+MET_PATH = "state/met-versions.json"
+THINGS_FILE = "things.toml"
 # Which Narrator calls read a resident's own world, and what of the places that open onto the one they are in.
 # How much of the place itself they read is [place_meeting] narrator_reads; `how_you_know` is never in it.
 NARRATOR_READS = {"exchange": {"neighbours": "what_it_has_become"}, "resolve": {"neighbours": "what_it_has_become"}}
@@ -197,7 +199,7 @@ def prepare(*, resident: str, name: str, character: dict, place: str, relationsh
         mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.", become=near)
 
 
-# ---- A happening ----
+# ---- A happening or a thing ----
 
 def happening_lines(happening: dict, unknown: Iterable[str]) -> list[str]:
     """What a happening is, one thing said a line. A place in `unknown` is not named. Raises CallFailed when it cannot be cut."""
@@ -216,22 +218,34 @@ def happening_lines(happening: dict, unknown: Iterable[str]) -> list[str]:
     return lines
 
 
-def prepare_happening(*, resident: str, name: str, character: dict, happening: dict, relationships: dict, links: dict,
-                      memories: list[dict], entries: list[dict], details: dict, places_toml: dict, block_text: dict,
-                      residents: dict[str, str], company: list[str], mood: str) -> vworld.Worlding:
+def prepare_happening(*, character: dict, happening: dict, places_toml: dict, **known: Any) -> vworld.Worlding:
     """Everything the steps read about a happening. Only places this resident knows are named."""
-    words, body = block_text["happening_meeting"], character.get("body") or {}
-    label = lambda place: resident_map.label_for(character, place)  # noqa: E731
     where = happening.get("where") if happening.get("where") in places_toml else None
-    near = [place for place in dict.fromkeys([where, *((places_toml.get(where) or {}).get("neighbours") or [])]) if place and label(place)]
-    unknown = [place for place in places_toml if not place.startswith("_") and not label(place)]
+    unknown = [place for place in places_toml if not place.startswith("_") and not resident_map.label_for(character, place)]
+    return _found(kind="happening", entity="this happening", target=vlinks.key("happening", happening["id"]), where=where,
+                  near=[where, *((places_toml.get(where) or {}).get("neighbours") or [])], lines=lambda: happening_lines(happening, unknown),
+                  character=character, places_toml=places_toml, **known)
+
+
+def prepare_thing(*, resident: str, thing: dict, **known: Any) -> vworld.Worlding:
+    """Everything the steps read about a thing in `things.toml`. What a resident already does with it is told as that."""
+    return _found(kind="thing", entity=thing["name"], target=vlinks.key("thing", thing["id"]), where=thing["where"], near=thing["near"],
+                  lines=lambda: thing["lines"], said_where=thing["where_it_is"], met=(thing.get("met") or {}).get(resident), resident=resident, **known)
+
+
+def _found(*, kind: str, entity: str, target: str, where: str | None, near: Iterable[str | None], lines: Any, resident: str, name: str,
+           character: dict, relationships: dict, links: dict, memories: list[dict], entries: list[dict], details: dict, places_toml: dict,
+           block_text: dict, residents: dict[str, str], company: list[str], mood: str, said_where: str | None = None,
+           met: str | None = None) -> vworld.Worlding:
+    words, body = block_text["found_meeting"], character.get("body") or {}
+    label = lambda place: resident_map.label_for(character, place)  # noqa: E731
+    near = [place for place in dict.fromkeys(near) if place and label(place)]
 
     def become(target: str) -> list[str]:
         kind, ident = vlinks.split(target)
         version = resident_map.version_at(character, ident) if kind == "place" else None
         return own_words(version) if version else []
 
-    target = vlinks.key("happening", happening["id"])
     connected = vlinks.connected(
         target, resident=resident, character=character, state=links, memories=memories, entries=entries, details=details,
         places_toml=places_toml, block_text=block_text, residents=residents, become=become,
@@ -241,52 +255,61 @@ def prepare_happening(*, resident: str, name: str, character: dict, happening: d
         line = block_text["links"]["place_line"].format(place=label(place), text=" ".join(about))
         if about and not any(held.startswith(f"- {label(place)}: ") for held in connected["places"]):
             connected["places"].append(line)
-    around = [words["where"].format(place=label(where)) if where and label(where) else words["where_unknown"].format(name=name)]
+    around = [f"- {said_where}" if said_where and label(where) else words["where"].format(place=label(where)) if where and label(where)
+              else words["where_unknown"].format(name=name)]
     if near:
         around.append(words["nearest"].format(places=", ".join(label(place) for place in near)))
     for place in near:
         opens = "; ".join((places_toml[place].get("open_to") or []))
         onto = ", ".join(label(other) for other in places_toml[place].get("neighbours") or [] if label(other)) or "nowhere else"
         around.append(f"- {label(place)} is open to {opens}. It opens onto {onto}." if opens else f"- {label(place)} opens onto {onto}.")
+    knows = already_known(character, connected, residents)
+    here = [line for line in knows["other"] if met and line.startswith(f"- {met}")]
+    knows["other"] = [line for line in knows["other"] if line not in here]
     return vworld.Worlding(
-        kind="happening", entity="this happening", lines=happening_lines(happening, unknown), name=name, map_lines=around,
-        connected=already_known(character, connected, residents),
-        already=[f"- {line}" for line in connected["here"]] or [words["first_time"].format(name=name)],
+        kind=kind, entity=entity, lines=lines(), name=name, map_lines=around, connected=knows,
+        already=[*here, *(f"- {line}" for line in connected["here"])] or [words["first_time"].format(name=name, kind=kind)],
         body_and_temperament=[*(body.get("physical_vocabulary") or body.get("form_vocabulary") or []), *((character.get("personality") or {}).get("temperament") or [])],
         mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.",
         become={label(place): version["what_it_has_become"].strip() for place in near if (version := resident_map.version_at(character, place))})
 
 
-def meet_happening(*, caller: vrel.Caller, label: str, system: str, resident: str, happening: dict, residents: dict[str, str],
-                   places_toml: dict, episode: int, round_num: int, out_dir: Path | None = None, **known: Any) -> dict[str, Any]:
-    """Write what this happening is for this resident. Raises `CallFailed` when nothing usable came."""
-    worlding = prepare_happening(resident=resident, happening=happening, residents=residents, places_toml=places_toml, **known)
+def load_things(worldbuilding: Path) -> list[dict[str, Any]]:
+    path = Path(worldbuilding) / THINGS_FILE
+    return [{"id": ident, **held} for ident, held in tomllib.loads(path.read_text(encoding="utf-8")).items()] if path.exists() else []
+
+
+def meet_found(kind: str, found: dict, *, caller: vrel.Caller, label: str, system: str, resident: str, residents: dict[str, str],
+               places_toml: dict, episode: int, round_num: int, out_dir: Path | None = None, **known: Any) -> dict[str, Any]:
+    """Write what this happening or thing is for this resident. Raises `CallFailed` when nothing usable came."""
+    prepare_it = prepare_happening if kind == "happening" else prepare_thing
+    worlding = prepare_it(**{kind: found}, resident=resident, residents=residents, places_toml=places_toml, **known)
     written, checked = _write(worlding, caller=caller, label=label, system=system, residents=residents, places_toml=places_toml, out_dir=out_dir)
-    return {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"happening-version:{resident}:{happening['id']}:{episode}:{round_num}")),
+    return {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{kind}-version:{resident}:{found['id']}:{episode}:{round_num}")),
             "episode": episode, "round": round_num, "checked_for_residents": checked, **written}
 
 
-def happening_narrator_lines(met: list[dict], name: str, block_text: dict) -> list[str]:
-    """What the Narrator reads of the happenings one resident has met. `met`: {"happening": its name, "text"}."""
-    words = block_text["happening_meeting"]
-    return [line for row in met for line in ("", words["narrator_heading"].format(name=name, happening=row["happening"]), "",
+def found_narrator_lines(met: list[dict], name: str, block_text: dict) -> list[str]:
+    """What the Narrator reads of the happenings and things one resident has met. `met`: {"name", "text"}."""
+    words = block_text["found_meeting"]
+    return [line for row in met for line in ("", words["narrator_heading"].format(name=name, found=row["name"]), "",
                                              block_text["place_meeting"]["narrator_line"].format(text=row["text"]))]
 
 
-def load_happenings(story_dir: Path) -> dict[str, Any]:
-    path = Path(story_dir) / HAPPENINGS_PATH
+def load_met(story_dir: Path) -> dict[str, Any]:
+    path = Path(story_dir) / MET_PATH
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "residents": {}}
 
 
-def dump_happenings(state: dict) -> str:
+def dump_met(state: dict) -> str:
     return json.dumps(state, ensure_ascii=False, indent=1) + "\n"
 
 
-def keep_happenings(state: dict, episode: dict) -> None:
-    """Put tonight's versions of happenings with the saved ones. Doing the same night twice changes nothing."""
+def keep_met(state: dict, episode: dict) -> None:
+    """Put tonight's versions of happenings and things with the saved ones. Doing the same night twice changes nothing."""
     for resident, info in (episode.get("residents") or {}).items():
-        for row in (info or {}).get("happening_versions") or []:
-            state["residents"].setdefault(resident, {})[row["happening_id"]] = copy.deepcopy(row["version"])
+        for row in (info or {}).get("met_versions") or []:
+            state["residents"].setdefault(resident, {})[row["id"]] = copy.deepcopy(row["version"])
 
 
 # ---- Who reads a version ----
