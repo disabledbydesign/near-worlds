@@ -3,6 +3,8 @@
 1 relationships | 2 landscape and the creature's own life | 3 two webs meet | 4 choose what each thing is made from |
 5 transform, one line a call and with no opening | 6 gather. Everything a call reads is handed in; nothing here
 looks at the story folder. The wording lives in prompts/world-building/worlding/ and is changed only by the Human.
+Before cutting or changing a question, read what it is for: docs/worlding-why-each-question.md. Some answers are read by no
+later step on purpose.
 """
 from __future__ import annotations
 

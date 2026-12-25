@@ -784,12 +784,10 @@ def test_a_happening_is_written_once_before_the_turn_of_whoever_catches_it_in_fu
     for r in who:
         [row] = episode["residents"][r]["happening_versions"]
         assert row["happening_id"] == STONE["id"] and row["version"]["what_it_has_become"] == f"STONE FOR {r.upper()} what_it_has_become"
-        assert "How this happening meets you" in sent[f"{r}.round1"] and row["version"]["what_it_has_become"] in sent[f"{r}.round1"]
-        assert sent[f"{r}.round2"].count("How this happening meets you") == 1  # only round 1's own, still in what they remember of tonight
+        # It reaches them through what the Narrator says they catch, never as a section of its own.
+        assert row["version"]["what_it_has_become"] in sent["narrator.first_contact.r1"] and "STONE FOR" not in sent[f"{r}.round1"]
         assert row["version"]["what_it_has_become"] in sent["narrator.resolve.r1"] and row["version"]["what_it_has_become"] in sent["narrator.resolve.r2"]
-        other = "octopus" if r == "cat" else "cat"
-        assert f"STONE FOR {r.upper()}" not in sent[f"{other}.round1"]
-    assert PRIVATE not in json.dumps(sent) and "{" not in "".join(l for l in sent[f"{who[0]}.round1"].splitlines() if "STONE" in l)
+    assert PRIVATE not in json.dumps(sent)
 
 
 def test_a_faint_edge_of_a_happening_is_not_yet_a_meeting(tmp_path, monkeypatch):

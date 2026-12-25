@@ -2341,7 +2341,6 @@ def run_episode(
                 "from_elsewhere": came,
                 "somewhere": st.get("somewhere"),
                 "place_version": just_met[res_id],
-                "happening_versions": just_happened.get(res_id) or [],
             }
             card = cards.get(res_id) or new_card(res_id, round_num)
             if st.get("asked_on_arriving") != place:

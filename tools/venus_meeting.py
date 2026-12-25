@@ -266,13 +266,6 @@ def meet_happening(*, caller: vrel.Caller, label: str, system: str, resident: st
             "episode": episode, "round": round_num, "checked_for_residents": checked, **written}
 
 
-def happening_resident_lines(versions: list[dict], name: str, block_text: dict) -> list[str]:
-    """How the happenings a resident has just met turn toward them, for that one round."""
-    words = block_text["happening_meeting"]
-    return [words["resident_heading"], "", words["resident_intro"].format(name=name),
-            *(line for version in versions for line in ("", version["what_it_has_become"].strip()))] if versions else []
-
-
 def happening_narrator_lines(met: list[dict], name: str, block_text: dict) -> list[str]:
     """What the Narrator reads of the happenings one resident has met. `met`: {"happening": its name, "text"}."""
     words = block_text["happening_meeting"]

@@ -1647,10 +1647,6 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         import venus_meeting
         lines += ["", *venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]),
                                                     ctx["block_text"])]
-    if rd.get("happening_versions"):
-        import venus_meeting
-        lines += ["", *venus_meeting.happening_resident_lines(rd["happening_versions"], display_name(ctx["cast"][ctx["resident_id"]]["name"]),
-                                                              ctx["block_text"])]
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
