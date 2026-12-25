@@ -840,6 +840,16 @@ contact_views = "What {name} is already meeting tonight (\"you\" means {name}; l
 memory = "{text}"
 memory_answer = "{text} {answer}"
 
+[happening_meeting]
+# A happening becoming what it is for one resident (tools/venus_meeting.py). The place wording above, said of a happening.
+first_time = "- This is {name}'s first time meeting this happening."
+where = "- In {place}."
+where_unknown = "- It is somewhere {name} has no name for yet."
+nearest = "- The nearest places on the map are {places}."
+resident_heading = "### How this happening meets you"
+resident_intro = "This is what the happening does with you tonight—it speaks of you by name, so \"{name}\" in it is you."
+narrator_heading = "#### What {happening} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
+
 [chronicler_places]
 # User prompt lead-in and input section headings for chronicler.places (Stage 1).
 # {episode}: episode number.

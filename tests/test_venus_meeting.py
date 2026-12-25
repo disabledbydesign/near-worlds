@@ -734,3 +734,106 @@ def test_situated_mode_meets_nothing(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch, mode="situated_knowledge")
     assert not any(c.startswith("narrator.meet") for c in calls) and "places_not_met" not in episode
     assert set(vn.round_schema(0, [])["properties"]) <= set(schemas["cat.round1"]["properties"]) and "links" not in schemas["cat.journal"]["properties"]
+
+
+# ---- A happening ----
+
+STONE = {"id": "episode-002/happening-1", "name": "The Warm Stone", "where": "The Study", "what_begins": "A stone in the study gives off warmth.",
+         "how_it_can_be_sensed": [{"from": "The Study", "what": "Warmth comes off a stone.", "edge": "Something is warm."}]}
+MET = [f"narrator.meet_happening.{{}}.r1.warm-stone.{step}" for step in STEPS]
+
+
+class Cutter:
+    def lines(self, entity, text, kind):
+        return [text]
+
+    def wrong(self, answer, residents):
+        return []
+
+
+def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, **kw):
+    """One happening in the room with both; every catch comes out as `outcome`."""
+    if grammar:
+        monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
+    real = vnarr.vdice.Dice.catch
+
+    def catch(self, *args, **kwargs):
+        rolled = real(self, *args, **kwargs)
+        rolled.outcome = outcome
+        return rolled
+    monkeypatch.setattr(vnarr.vdice.Dice, "catch", catch)
+    monkeypatch.setattr(vnarr.vmis, "THINGS_NARRATED", ())
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("narrator.meet_happening."):
+                through.sent[label] = "\n".join(m["content"] for m in messages)
+                if broken:
+                    raise RuntimeError("no valid JSON")
+                return {"parsed": meeting_reply(schema, f"STONE FOR {label.split('.')[2].upper()}"), "raw": {}, "seconds": 0}
+            return caller(label, messages, schema)
+        return call
+    through.sent = {}
+    return (*play(tmp_path, monkeypatch, relationships=(), through=through, happenings=[copy.deepcopy(STONE)], **kw), through.sent)
+
+
+def test_a_happening_is_written_once_before_the_turn_of_whoever_catches_it_in_full(tmp_path, monkeypatch):
+    episode, calls, sent, _, meeting = happen(tmp_path, monkeypatch)
+    who = [r for r in ("cat", "octopus") if episode["residents"][r].get("happening_versions")]
+    assert who and list(meeting) == [label.format(r) for r in who for label in MET]
+    for r in who:
+        [row] = episode["residents"][r]["happening_versions"]
+        assert row["happening_id"] == STONE["id"] and row["version"]["what_it_has_become"] == f"STONE FOR {r.upper()} what_it_has_become"
+        assert "How this happening meets you" in sent[f"{r}.round1"] and row["version"]["what_it_has_become"] in sent[f"{r}.round1"]
+        assert sent[f"{r}.round2"].count("How this happening meets you") == 1  # only round 1's own, still in what they remember of tonight
+        assert row["version"]["what_it_has_become"] in sent["narrator.resolve.r1"] and row["version"]["what_it_has_become"] in sent["narrator.resolve.r2"]
+        other = "octopus" if r == "cat" else "cat"
+        assert f"STONE FOR {r.upper()}" not in sent[f"{other}.round1"]
+    assert PRIVATE not in json.dumps(sent) and "{" not in "".join(l for l in sent[f"{who[0]}.round1"].splitlines() if "STONE" in l)
+
+
+def test_a_faint_edge_of_a_happening_is_not_yet_a_meeting(tmp_path, monkeypatch):
+    episode, *_, meeting = happen(tmp_path, monkeypatch, outcome="edge")
+    assert not meeting and not any(info.get("happening_versions") for info in episode["residents"].values())
+
+
+@pytest.mark.parametrize("how, said", [({"broken": True}, "JSON"), ({"grammar": False}, "not set up")])
+def test_a_happening_that_cannot_be_written_is_told_as_it_is_and_the_report_says_so(tmp_path, monkeypatch, how, said):
+    episode, *_ = happen(tmp_path, monkeypatch, **how)
+    missed = [row for row in episode["places_not_met"] if row.get("happening")]
+    assert missed and all(row["happening"] == "The Warm Stone" for row in missed) and len(missed) == len({row["resident"] for row in missed})
+    assert not any(info.get("happening_versions") for info in episode["residents"].values())
+
+
+def test_situated_mode_meets_no_happening(tmp_path, monkeypatch):
+    assert not happen(tmp_path, monkeypatch, mode="situated_knowledge")[-1]
+
+
+def test_a_happening_met_on_an_earlier_night_is_not_written_again(tmp_path, monkeypatch):
+    held = {"version": 1, "residents": {}}
+    vmeet.keep_happenings(held, {"residents": {r: {"happening_versions": [{"happening_id": STONE["id"], "happening": "The Warm Stone",
+                                                                           "version": {"what_it_has_become": f"KEPT {r}"}}]} for r in ("cat", "octopus")}})
+    monkeypatch.setattr(vmeet, "load_happenings", lambda story: copy.deepcopy(held))
+    _, _, sent, _, meeting = happen(tmp_path, monkeypatch)
+    assert not meeting and "KEPT cat" in sent["narrator.resolve.r1"] and "KEPT octopus" in sent["narrator.resolve.r1"]
+
+
+def test_a_happening_somewhere_they_do_not_know_is_not_named_for_them(monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
+    given = dict(resident="cat", name="the Cat", happening={**STONE, "where": "The Dock", "what_begins": "Under the dock a stone is warm."},
+                 relationships=named("The Dock"), links={"version": 1, "records": {}}, memories=[], entries=[], details=empty(), places_toml=PLACES,
+                 block_text=BLOCK_TEXT, residents=NAMES, company=[], mood="wary.")
+    unknown = vmeet.prepare_happening(character=cat("The Study"), **given)
+    assert unknown.lines == ["Under this place a stone is warm."] and "Dock" not in " ".join(unknown.map_lines)
+    known = vmeet.prepare_happening(character=cat("The Dock"), **given)
+    assert known.lines == ["Under the dock a stone is warm."] and known.map_lines[0].startswith("- In ") and known.connected["places"]
+    assert known.already == ["- This is the Cat's first time meeting this happening."]
+
+
+def test_a_nights_happenings_are_kept_by_id_and_twice_is_once(tmp_path):
+    night = {"residents": {"cat": {"happening_versions": [{"happening_id": "h", "happening": "H", "version": {"id": "v"}}]}, "octopus": {}}}
+    state = vmeet.load_happenings(tmp_path)
+    vmeet.keep_happenings(state, night)
+    once = copy.deepcopy(state)
+    vmeet.keep_happenings(state, night)
+    assert state == once == {"version": 1, "residents": {"cat": {"h": {"id": "v"}}}}

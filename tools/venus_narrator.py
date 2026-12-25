@@ -29,7 +29,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import venus_cast as vcast  # noqa: E402
@@ -1706,6 +1706,49 @@ def run_episode(
             print(f"  [Meeting] {st['name']:14} @ {place} ({why})")
         return version
 
+    # The same for a happening: written the first time a resident catches it in full, kept for as long as it goes on.
+    happenings_met = vmeet.load_happenings(story_dir)["residents"] if perspective_mode == "multinatural" else {}
+
+    def meet_happenings(res_id: str, notices: list[dict], happenings: list[dict], round_num: int) -> list[dict[str, Any]]:
+        """What each happening this resident has just met for the first time is for them, before their turn. A failed one is told as it
+        is, and not tried again tonight."""
+        st, by_id, new = resident_state[res_id], {h["id"]: h for h in happenings}, []
+        if named_places is None:
+            return new
+        for notice in notices:
+            ident = notice["happening_id"]
+            if (notice["caught"] != "full" or ident not in by_id or ident in happenings_met.get(res_id, {})
+                    or ident in st.setdefault("happenings_tried", set())):
+                continue
+            st["happenings_tried"].add(ident)
+            try:
+                version = vmeet.meet_happening(
+                    caller=caller, label=f"narrator.meet_happening.{res_id}.r{round_num}.{vctx.slug(notice['happening'])}", system=vrel.system_prompt(wb),
+                    resident=res_id, name=vctx.display_name(st["name"]), character=characters[res_id], happening=by_id[ident], relationships=named_places,
+                    links=vlinks.load(story_dir), memories=[*stored_memories, *candidate_memories],
+                    entries=(vchron.load_ledger(story_dir).get("world_state") or {}).get("world_entries") or [], details=place_details,
+                    places_toml=places_toml, block_text=vctx.load_block_text(),
+                    residents={r: entry["name"] for r, entry in cast.items() if r in characters},
+                    company=[o for o in active_ids if o != res_id and _together(resident_state[o], st)],
+                    mood=", ".join([(st.get("feels_now") or st["mood"]).rstrip("."), *(c["name"] for c in st["conditions"])]) + ".",
+                    episode=episode_num, round_num=round_num, out_dir=out_dir)
+            except vrel.CallFailed as exc:
+                meetings_missed.append({"resident": res_id, "happening": notice["happening"], "round": round_num, "reason": str(exc)})
+                continue
+            if vcast.knows_only_the_deep(res_id):
+                version = vreach.withhold_topside(version, topside_cues)
+            happenings_met.setdefault(res_id, {})[ident] = version
+            st.setdefault("happening_versions", []).append({"happening_id": ident, "happening": notice["happening"], "version": version})
+            new.append(version)
+            if verbose:
+                print(f"  [Meeting] {st['name']:14} ~ {notice['happening']}")
+        return new
+
+    def happenings_for(residents: Iterable[str], happenings: list[dict]) -> dict[str, list[dict[str, str]]]:
+        """What the happenings still going on are for each of these residents, for the Narrator."""
+        return {r: [{"happening": h["name"], "text": happenings_met[r][h["id"]]["what_it_has_become"]} for h in happenings if h["id"] in happenings_met.get(r, {})]
+                for r in residents}
+
     from_elsewhere: list[dict[str, Any]] = []
 
     def something_from_elsewhere(res_id: str, round_num: int, *, alone: bool) -> dict | None:
@@ -2221,6 +2264,9 @@ def run_episode(
                 round_notices[res_id] = [{**n, "number": i} for i, n in enumerate((n for n in notices if n["happening_id"] != astray["happening_id"]), 1)]
 
         encountered.update((rid, n["happening_id"]) for rid, notices in round_notices.items() for n in notices)
+        # A thing that went astray for a resident this round is not met yet: what they were given of it is not what is there.
+        just_happened = {rid: meet_happenings(rid, [n for n in notices if (things_astray.get(rid) or {}).get("happening_id") != n["happening_id"]],
+                                              active_happenings, round_num) for rid, notices in round_notices.items()}
         catches = [{"resident": rid, "place": resident_state[rid]["place"], "happening": n["happening"],
                     "strength": n["caught"], "text": n["text"],
                     "astray": astray["mechanic"] if (astray := things_astray[rid]) and astray["happening_id"] == n["happening_id"]
@@ -2233,7 +2279,8 @@ def run_episode(
         if catches:
             translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
                                                               system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir,
-                                                              views={r: _active_continuing_views_at_contact(r, continuing_views) for r in active_ids})
+                                                              views={r: [*_active_continuing_views_at_contact(r, continuing_views),
+                                                                         *({"experience": v["what_it_has_become"]} for v in just_happened.get(r, []))] for r in active_ids})
             first_contact_fallbacks.extend(fallbacks)
             for rid, c in lost.items():
                 # When the Narrator's words for it could not be read, a thing nobody has noticed is still not named.
@@ -2294,6 +2341,7 @@ def run_episode(
                 "from_elsewhere": came,
                 "somewhere": st.get("somewhere"),
                 "place_version": just_met[res_id],
+                "happening_versions": just_happened.get(res_id) or [],
             }
             card = cards.get(res_id) or new_card(res_id, round_num)
             if st.get("asked_on_arriving") != place:
@@ -2640,6 +2688,7 @@ def run_episode(
                     "speaker_action": speaker_action,
                     "speaker_rolls": own_rolls.get(speaker, []),
                     "place_view": {"call": "exchange", "here": {speaker: ex_place, listener: ex_place},
+                                   "happenings_met": happenings_for((speaker, listener), active_happenings),
                                    "here_words": {r: own_words(movements[r], arrived=True) for r in (speaker, listener)}},
                 }
                 med_p = vctx.assemble_context("narrator.exchange", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=ex_med_data)
@@ -2868,7 +2917,7 @@ def run_episode(
             "happening_turns": happening_turns,
             "happening_turn_effects": happening_effects,
             "scene_world_entries": scene_world_entries,
-            "place_view": {"call": "resolve", "here": scene_places,
+            "place_view": {"call": "resolve", "here": scene_places, "happenings_met": happenings_for(scene_places, active_happenings),
                            "toward": {r: movements[r].get("step_target") for r in active_ids},
                            "here_words": {r: own_words(movements[r], arrived=True) for r in active_ids},
                            "toward_words": {r: own_words(movements[r], arrived=False) for r in active_ids}},
@@ -3260,6 +3309,7 @@ def run_episode(
                 **({"wander_arrival": True} if resident_state[r].get("wander_arrival") else {}),
                 **({"wandered_places": resident_state[r]["wandered_places"]} if resident_state[r].get("wandered_places") else {}),
                 **({"place_versions": copy.deepcopy(resident_state[r]["place_versions"])} if resident_state[r].get("place_versions") else {}),
+                **({"happening_versions": copy.deepcopy(resident_state[r]["happening_versions"])} if resident_state[r].get("happening_versions") else {}),
                 "ending_place": resident_state[r]["place"],
                 "ending_place_perceived": _subjective_place(characters[r], resident_state[r]["place"], resident_state[r].get("somewhere")),
                 **({"somewhere": resident_state[r]["somewhere"]} if resident_state[r].get("somewhere") else {}),

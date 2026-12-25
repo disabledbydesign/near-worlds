@@ -288,6 +288,8 @@ def narrator_text(ctx: dict) -> tuple[str, str, dict]:
                     import venus_meeting
                     own += venus_meeting.narrator_lines(call, ctx["characters"][resident], vctx.display_name(names[resident]), place,
                                                         ctx["places_toml"], ctx["block_text"])
+                    own += venus_meeting.happening_narrator_lines((view.get("happenings_met") or {}).get(resident) or [],
+                                                                  vctx.display_name(names[resident]), ctx["block_text"])
         if own:
             lines += ["", _n(ctx, "resident_maps_heading"), *own]
     return "\n".join(lines), f"seed.md places + story/{STATE_PATH} + residents' own maps", meta
