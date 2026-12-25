@@ -1,51 +1,59 @@
-"""Which of this world's mysteries goes out when a creature that knows them means to share one (June, 2026-12-25).
+"""A vision from Venus, for a creature whose sheet has [mysteries] (June, 2026-12-25).
 
-Its sheet keeps the ones it has always known (`[mysteries] knows`). Besides those there are the questions the Chronicler has
-left open at a place that touches the water. A question left open on dry land stays unknown to it. No model is called from
-here, and no creature is named: tools/venus_narrator.py asks the Narrator how a question from above would reach the deep.
+A roll at each of its turns decides whether Venus reaches it (venus_dice.py venus_reaches), once a night at most. What comes is the
+first of these that exists: one happening as two or three others met it, in their own words; a moment that went against how one
+thing ordinarily leads to another; or something it has always known. The first crosses the wall between residents' private
+readings on purpose, here and nowhere else, and nobody is named by code. No model is called from here.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from venus_carry import _mystery_place, _named_places
 from venus_voice import _rest
 
-AT_THE_SURFACE = ("direct", "from_below")
+OTHERS, MOMENT, KNOWN = ("others", "a_moment", "what_is_known")   # where a vision came from
+MOST_BODIES = 3
 
 
-def touches_the_water(info: dict) -> bool:
-    return any(r["id"] == "deep_water" or r["id"] == "lake_surface" and r["quality"] in AT_THE_SURFACE for r in info.get("reaches") or [])
+def against_the_ordinary(rows: Any) -> list[dict[str, Any]]:
+    """The moments that say both what would ordinarily follow and what came instead."""
+    return [r for r in rows or [] if isinstance(r, dict) and r.get("active") is not False
+            and all(isinstance(r.get(k), str) and r[k].strip() for k in ("ordinarily", "instead"))]
 
 
-def left_open_in_the_water(ledger: dict, places: dict) -> list[dict[str, str]]:
-    """The open questions whose one named place touches the water, each with what was met there."""
-    names, out = [p for p in places if not p.startswith("_")], []
-    for item in (ledger.get("world_state") or {}).get("open_mysteries") or []:
-        item = item if isinstance(item, dict) else {"text": item}
-        question = item.get("question") or item.get("text")
-        if not question or item.get("active") is False:
-            continue
-        met = "\n".join(e.get("experience") or "" for e in item.get("experiences") or []).strip()
-        place, _ = _mystery_place(question, met, names)
-        if place and touches_the_water(places[place]):
-            out.append({"question": question, "met": met})
-    return out
+def met_by_others(who: str, records: list[dict]) -> dict[str, dict[str, str]]:
+    """What each other creature last took a happening for, for every happening at least two of them met."""
+    met: dict[str, dict[str, str]] = {}
+    for r in records:
+        if r.get("reading") and r.get("happening_id") and r.get("perspective") != who:
+            met.setdefault(r["happening_id"], {})[r["perspective"]] = " ".join(r["reading"].split())
+    return {h: by for h, by in met.items() if len(by) > 1}
 
 
-def names_something_above(text: str, places: dict, creatures: list[str]) -> bool:
-    """Whether a retelling for the deep still names a place it cannot know, or a creature. The deep and the surface over it are known."""
-    def known(info: dict) -> bool:
-        reaches = {r["id"]: r["quality"] for r in info.get("reaches") or []}
-        return "deep_water" in reaches and reaches.get("lake_surface") in AT_THE_SURFACE
-    return bool(_named_places(text, [*(p for p, info in places.items() if not p.startswith("_") and not known(info)), *creatures]))
+def _in_other_bodies(template: str, readings: list[str]) -> str:
+    """Each reading on the next line that has room for one. A line left without one goes."""
+    left, out = iter(readings), []
+    for line in template.strip().splitlines():
+        if "{reading}" in line:
+            if (reading := next(left, None)) is None:
+                continue
+            line = line.replace("{reading}", reading)
+        out.append(line)
+    return "\n".join(out)
 
 
-def one_to_share(dice: Any, who: str, known: list[str], open_ones: list[dict[str, str]], used: dict[str, list[str]]) -> tuple[str, dict | None]:
-    """One it has always known, and, half the time when there is one, a question left open in the water to share in its place.
-    Dice choose, because a creature shown several took the last it read, word for word. Both kinds rest once used."""
-    line = _rest(dice, "mystery_known", who, known, used)
-    if not open_ones or dice._pick("which mystery", who, {"known": 1, "left open": 1}) == "known":
-        return line, None
-    question = _rest(dice, "mystery_open", who, [x["question"] for x in open_ones], used)
-    return line, next(x for x in open_ones if x["question"] == question)
+def vision(dice: Any, who: str, has: dict, *, tonight: list[dict], night_before: list[dict], went_against: list, left_open: list,
+           used: dict[str, list[str]]) -> dict[str, str]:
+    """What Venus shows it, and where that came from. There is always something: the last source is its own sheet."""
+    if met := met_by_others(who, tonight) or met_by_others(who, night_before):
+        most = max(map(len, met.values()))
+        chosen = met[dice._pick("which happening the vision holds", who, {h: 1 for h, by in met.items() if len(by) == most})]
+        readings = dice.rng.sample(list(chosen.values()), min(MOST_BODIES, len(chosen)))
+        return {"from": OTHERS, "text": _in_other_bodies(has["vision_of_others"], readings)}
+    if rows := against_the_ordinary(went_against) or against_the_ordinary(left_open):
+        row = dice.rng.choice(rows)
+        text = has["vision_of_a_moment"].strip()
+        for key in ("ordinarily", "instead"):
+            text = text.replace("{%s}" % key, row[key].strip())
+        return {"from": MOMENT, "text": text}
+    return {"from": KNOWN, "text": has["vision_of_what_is_known"].strip().replace("{known}", _rest(dice, "mystery_known", who, has["knows"], used))}

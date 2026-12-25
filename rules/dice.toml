@@ -31,7 +31,7 @@ partway_down_to = -5  # margin from -1 down to this: partway, or at a price; bel
 close = 9                 # housemates, closeness of +2 or more, or ways already learned together
 closeness_1 = 10
 strangers = 11
-mystery = 14              # sharing a mystery, with anyone: two dice, keeping the lower. For the Anglerfish 6% with a stranger, then 9%, 12% and 16% as closeness grows to +3
+mystery = 14              # Venus reaching a creature with a vision, rolled at each of its turns until one lands that night: two dice, keeping the lower. About 6% a turn for the Anglerfish
 always_astray_at = 2      # a natural roll this low goes astray whatever is added: nobody is perfectly understood
 
 # ---- Catching (perception; agreed 2026-12-08) ----

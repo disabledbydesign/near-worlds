@@ -91,7 +91,7 @@ FIRST = {"first_instant": "BARE_TOUCH", "what_slips_out": "A_SLIP", "the_plain_m
 
 
 def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction=None, triggers_holding=False,
-         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False, below=None):
+         rapport_natural=None, recall_log=None, conditions_add=None, place="The Study", stays=False):
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     if rapport_natural is not None:
         original_signal = vnarr.vdice.Dice.signal
@@ -143,8 +143,6 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return {"parsed": parsed, "raw": {}, "seconds": 0.1}
         if ".lost_part." in label:
             return {"parsed": {"what_i_do": "THE_ARM_DID_THIS."}, "raw": {}, "seconds": 0.1}
-        if label.startswith("narrator.from_below."):
-            return {"parsed": below, "raw": {}, "seconds": 0.1}
         if label.endswith(".mystery"):
             return {"parsed": {"what_i_know": "A_TRUE_THING."}, "raw": {}, "seconds": 0.1}
         if label.endswith(".first"):
@@ -313,70 +311,6 @@ def test_a_lost_arm_has_its_own_call_and_only_its_creature_ever_hears_of_it(tmp_
     assert "THE_ARM_DID_THIS" in json.dumps(turns)   # kept with the card, for the record
     told = vst.timeline({"episode": ep["episode"], "resident": "octopus", "name": "The Octopus", "transcript": turns, "record": ep, "views": [], "rolls": None})
     assert told["items"] and "THE_ARM_DID_THIS" not in json.dumps(told)
-
-
-# ---- one who knows a mystery ----------------------
-
-@pytest.mark.parametrize("chooses, natural, lands", [(True, 20, True), (True, 5, False), (False, 20, False)])
-def test_a_mystery_is_asked_for_only_once_chosen_and_received_only_when_the_roll_lets_it(tmp_path, monkeypatch, chooses, natural, lands):
-    import venus_storyteller as vst
-    load = vnarr.vctx.load_characters
-
-    def loaded(*a, **k):
-        shared, characters = load(*a, **k)
-        characters["cat"]["mysteries"] = {"ask": "One of {choices}.", "plain": ["a greeting", "nothing at all"], "share": "SHARES_IT", "knows": ["ALWAYS_KNOWN"], "tell": "TELL_IT {known}"}
-        return shared, characters
-    monkeypatch.setattr(vnarr.vctx, "load_characters", loaded)
-    monkeypatch.setattr(vnarr.vdice.Dice, "d20", lambda self: natural)
-    if not chooses:
-        monkeypatch.setattr(vnarr.vvoice, "shares_a_mystery", lambda card, sent: False)
-    ep, prompts, out_dir = _run(tmp_path, monkeypatch, residents=["cat", "octopus"], place="The Dock", stays=True,
-                                judge_extra={"exchanges": [{"participants": ["octopus", "cat"], "place": "The Dock", "focus": "each other", "why": "x"}]})
-    assert "`a greeting`, `nothing at all`." in prompts["cat.exchange.ex1.b1"] and "- `i_let_them_have_it`: SHARES_IT" in prompts["cat.exchange.ex1.b1"]
-    assert (prompts.get("cat.exchange.ex1.b1.mystery") == "TELL_IT ALWAYS_KNOWN") is chooses
-    if later := prompts.get("cat.exchange.ex1.b3"):   # shared once in a meeting, it is not asked again
-        assert ("SHARES_IT" in later) is not chooses
-    kinds = [r["kind"] for r in json.loads((out_dir / "dice-rolls.json").read_text(encoding="utf-8"))["rolls"]]
-    assert bool(kinds.count("sharing a mystery")) is chooses
-    assert ("A_TRUE_THING" in prompts.get("octopus.exchange.ex1.b2", "")) is lands
-    assert not any("A_TRUE_THING" in text for label, text in prompts.items() if label.startswith("narrator."))
-
-    def facts(who):
-        turns = ep["residents"][who]["resident_episode_transcript"]
-        assert not any(k in json.dumps(t.get("response")) for t in turns for k in ("what_i_mean_by_it", "i_let_them_have_it"))   # a choice is for code
-        told = vst.timeline({"episode": ep["episode"], "resident": who, "name": who, "transcript": turns, "record": ep, "views": [], "rolls": None}, strict=True)
-        return {f["label"]: f["text"] for x in told["items"] for f in x.get("facts", []) if f["label"] in vst.MYSTERY}
-    assert facts("cat") == ({"scene_slot_mystery_given": "A_TRUE_THING."} if chooses else {})
-    assert facts("octopus") == ({"scene_slot_mystery_met": "A_TRUE_THING."} if lands else {"scene_slot_mystery_passed_by": ""} if chooses else {})
-
-
-def test_only_what_was_left_open_in_the_water_can_reach_one_who_knows_the_deep():
-    import venus_mysteries as vmys
-    places = tomllib.loads((config.story_paths()["worldbuilding"] / "places.toml").read_text(encoding="utf-8"))
-    asks = lambda text, **more: {"text": text, "experiences": [{"experience": "It was met."}], **more}
-    ledger = {"world_state": {"open_mysteries": [asks("What rests beneath the Dock?"), asks("What hums in The Study?"), asks("What was it?"),
-                                                 asks("Why do the drips in the Grotto wait?", active=False), asks("What passed between the Dock and the Porch?")]}}
-    assert vmys.left_open_in_the_water(ledger, places) == [{"question": "What rests beneath the Dock?", "met": "It was met."}]
-
-
-@pytest.mark.parametrize("below, offered", [({"from_below": "A_WEIGHT_CAME_DOWN from the water's surface."}, True), (None, False),
-                                             ({"from_below": "A_WEIGHT_CAME_DOWN beneath the Dock."}, False), ({"from_below": "A_WEIGHT_CAME_DOWN past the Octopus."}, False)])
-def test_a_question_from_above_comes_to_the_deep_only_as_the_deep_had_it(tmp_path, monkeypatch, below, offered):
-    plain = vnarr.vchron.default_ledger
-
-    def ledger(*a, **k):
-        out = plain(*a, **k)
-        out["world_state"] = {**(out.get("world_state") or {}), "open_mysteries": [{"text": "What rests beneath the Dock?", "experiences": [{"experience": "It settled."}]}]}
-        return out
-    monkeypatch.setattr(vnarr.vchron, "default_ledger", ledger)
-    pick = vnarr.vdice.Dice._pick
-    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: "left open" if kind == "which mystery" else pick(self, kind, *a, **k))
-    _, prompts, _ = _run(tmp_path, monkeypatch, residents=["octopus", "anglerfish"], place="The Deep", stays=True, below=below,
-                         judge_extra={"exchanges": [{"participants": ["octopus", "anglerfish"], "place": "The Deep", "focus": "each other", "why": "x"}]})
-    asked = [t for label, t in prompts.items() if label.startswith("anglerfish.exchange.") and label.endswith(".mystery")]
-    assert len(asked) == 1 and ("A_WEIGHT_CAME_DOWN" in asked[0]) is offered   # otherwise one it has always known goes out instead
-    assert not any("beneath the Dock" in t for label, t in prompts.items() if label.startswith("anglerfish."))
-    assert "What rests beneath the Dock?" in next(t for label, t in prompts.items() if label.startswith("narrator.from_below."))
 
 
 FEATHER = {"part": "the left back arm", "was": "", "held": "a washed-up feather", "way": "never_knew"}

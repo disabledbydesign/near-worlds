@@ -68,6 +68,7 @@ import venus_diviner as vd  # noqa: E402
 import venus_memory as vm  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_resident_map as vrmap  # noqa: E402
+import venus_mysteries as vmys  # noqa: E402
 import venus_taken_up as tu  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_developing_notes as vnotes  # noqa: E402
@@ -1199,8 +1200,7 @@ def build_world_chronicler_slice(
             "public_exchanges": public_exchanges,
             "room_events": list(resolved.get("room_events") or []),
             "outward_outcomes": outward,
-            **({"went_against": rows} if (rows := [w for w in resolved.get("went_against") or [] if isinstance(w, dict) and all(
-                str(w.get(k) or "").strip() for k in ("place", "ordinarily", "instead"))]) else {}),
+            **({"went_against": rows} if (rows := [w for w in vmys.against_the_ordinary(resolved.get("went_against")) if w.get("place")]) else {}),
             # What happened under the lake's own rules, which nobody on the shore could account for.
             **({"answered_across": rows} if (rows := [
                 {"name": name, "origin": e["origin"], "place": place}

@@ -820,7 +820,7 @@ def _takes_unreadable(label: str) -> bool:
     """Calls whose caller has its own way on from a reply that cannot be read: a resident's Opening, round or
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
-    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "narrator.from_below.", "narrator.sensing.", doorway.LABEL, doorway.AFTER, "continuity_check."))
+    return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "narrator.sensing.", doorway.LABEL, doorway.AFTER, "continuity_check."))
             or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange.", "lost_part."))))
 
 
@@ -1365,7 +1365,6 @@ def run_episode(
     parts_doing: dict[str, dict[str, dict]] = {}       # what each part of a body was last at
     parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
-    from_below: dict[str, str | None] = {}            # an open question from above, as the deep water had it
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
@@ -1555,26 +1554,40 @@ def run_episode(
         out = vmis.choose_thing(dice, res_id, characters[res_id], earlier, busy)
         return out and {**out, "happening_id": faint["happening_id"], "what_was_there": faint["text"]}
 
-    def as_it_reached(res_id: str, question: dict[str, str], stage: str) -> str | None:
-        """An open question as this creature could have met it. For one that knows only the deep, the Narrator says what came
-        down through the water; when that cannot be read, the question is left out, so that nothing from above slips in."""
+    def venus_may_reach(res_id: str, card: dict) -> None:
+        """Rolled at each turn of a creature Venus can reach, until it lands once that night. What it is shown is on this turn's card."""
+        st, has = resident_state[res_id], characters[res_id].get("mysteries")
+        if not has or st.get("vision"):
+            return
+        conds = _roll_conditions(st)
+        if dice.venus_reaches(res_id, conditions=conds, applies=bearing_in_meeting(characters[res_id], "being_understood", None, conds)).outcome != "reached":
+            return
+        shown = vmys.vision(dice, res_id, has, tonight=[m for m in candidate_memories if m.get("kind") == "perceived"],
+                            night_before=[m for m in stored_memories if m.get("kind") == "perceived" and m.get("episode") == episode_num - 1],
+                            went_against=[row for rd in rounds_log for row in rd["resolved"].get("went_against") or []],
+                            left_open=(vchron.load_ledger(story_dir).get("world_state") or {}).get("open_mysteries") or [],
+                            used=cards_used.setdefault(res_id, {}))
+        card["vision"] = st["vision"] = {**shown, "ask": has["showed"].strip()}
+        if verbose:
+            print(f"  [Venus] reaches {st['name']} with a vision ({shown['from']})")
+
+    def let_through(res_id: str, value: Any) -> Any:
+        """A creature that knows only the deep hears nothing plainly from above it, except in what it says of a vision."""
         if not vcast.knows_only_the_deep(res_id):
-            return question["question"]
-        if question["question"] not in from_below:
-            got = caller(f"narrator.from_below.{stage}", [{"role": "user", "content": vctx.block_text_line("from_below.ask", ctx_paths.get("prompts_dir"), **question)}],
-                         vown.texts("from_below"))["parsed"]
-            told = got["from_below"].strip() if _usable_text(got, "from_below") else None
-            known_as = [cast[r]["name"] for r in cast if isinstance(cast[r], dict) and cast[r].get("name")]
-            from_below[question["question"]] = None if told and vmys.names_something_above(told, places_toml, known_as) else told
-        told = from_below[question["question"]]
-        return told and vreach.withhold_topside(told, topside_cues)
+            return value
+        kept = vreach.withhold_topside(value, topside_cues)
+        if isinstance(value, dict) and kept is not value:
+            if vvoice.VISION in value:
+                kept[vvoice.VISION] = value[vvoice.VISION]
+            for was, now in zip(value.get("own_boxes") or [], kept.get("own_boxes") or []):
+                if was["key"] == vvoice.VISION:
+                    now["text"] = was["text"]
+        return kept
 
     def what_it_knows(res_id: str, stage: str) -> str | None:
-        """The mystery a creature has just chosen to share, in its own words. Both stay in its conversation."""
-        messages, has = resident_state[res_id]["messages"], characters[res_id]["mysteries"]
-        known, question = vmys.one_to_share(dice, res_id, has["knows"], vmys.left_open_in_the_water(vchron.load_ledger(story_dir), places_toml), cards_used.setdefault(res_id, {}))
-        known = question and as_it_reached(res_id, question, stage) or known
-        messages.append({"role": "user", "content": has["tell"].format(known=known)})
+        """The piece of its vision a creature has just chosen to share, in its own words. Both stay in its conversation."""
+        messages = resident_state[res_id]["messages"]
+        messages.append({"role": "user", "content": characters[res_id]["mysteries"]["tell"].strip()})
         got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
         if not _usable_text(got, "what_i_know"):
             messages.pop()
@@ -1602,7 +1615,7 @@ def run_episode(
 
     def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
-        own = vreach.withhold_topside(sent, topside_cues) if vcast.knows_only_the_deep(res_id) else sent
+        own = let_through(res_id, sent)
         return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
@@ -2328,6 +2341,7 @@ def run_episode(
             if (arm := unnoticed.get(res_id)) and arm.get("noticed") and (found := turns_to_it(res_id, arm, round_num)):
                 unnoticed.pop(res_id)   # known now, like anything else it has hold of
                 card["body"]["unnoticed"]["found"] = found
+            venus_may_reach(res_id, card)
             own = vvoice.boxes(characters[res_id], "round", card)
             rnd_p = vctx.assemble_context("resident.round", **common, card=card, round_data=rd_data, memory_result=mem_rnd)
             st["messages"].append({"role": "user", "content": rnd_p.verbatim.strip()})
@@ -2351,7 +2365,7 @@ def run_episode(
                 reply = {"notices": kept.get("notices") if isinstance(kept.get("notices"), list) else [], "what_i_do": "",
                          "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else ""}
             if vcast.knows_only_the_deep(res_id):
-                reply = vreach.withhold_topside(reply, topside_cues)
+                reply = let_through(res_id, reply)
                 said = vreach.withhold_topside(said, topside_cues) if isinstance(said, str) else said
             if isinstance(said, str) and said.strip():
                 just_met[res_id][vmeet.ANSWER] = said.strip()  # their own answer stays, on their own map
@@ -2418,6 +2432,7 @@ def run_episode(
                     "caught": n["caught"],
                     "source": n["happening"],
                     "source_text": n["source_text"],
+                    **({"reading": reading} if reading else {}),   # its own words alone, for a vision (venus_mysteries.py)
                     "account": [{"noticed": n["text"].strip(), "how_i_took_it": " ".join(x for x in (reading, why) if x)}],
                     "text": " ".join(mem_parts),
                 })
@@ -2594,7 +2609,6 @@ def run_episode(
             each_time = {p for p in active_participants if (characters[p].get("rolls") or {}).get("every_gesture") or (judged_bears.get(p) or {}).get("every_gesture") is True}
             rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
             sharing: dict[str, str] = {}   # who has just made a gesture meant to share a mystery, and what it was
-            has_shared: set[str] = set()   # who has shared one in this meeting: it is not asked again
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
                     break
@@ -2726,8 +2740,9 @@ def run_episode(
                                 divination=div, topside_cues=topside_cues)
                 card = new_card(listener, round_num, meeting=True)
                 how_sure(listener, card, mechanic)
-                if characters[listener].get("mysteries"):
-                    vvoice.meaning_box(card, characters[listener], may_share=listener not in has_shared)
+                venus_may_reach(listener, card)
+                if characters[listener].get("mysteries"):   # only a vision gives it something to share, once a night
+                    vvoice.meaning_box(card, characters[listener], may_share=bool(lst.get("vision")) and not lst.get("has_shared"))
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
@@ -2747,8 +2762,7 @@ def run_episode(
                 if body_did:   # its own words, for its story
                     l_reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": body_did, "place": "before_notices", "on_page": True},
                                             *(l_reply.get("own_boxes") or [])]
-                if vcast.knows_only_the_deep(listener):
-                    l_reply = vreach.withhold_topside(l_reply, topside_cues)
+                l_reply = let_through(listener, l_reply)
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply))
                 lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
@@ -2756,7 +2770,7 @@ def run_episode(
                 if means_to_share and beat_idx < max_exchange_beats and not l_reply.get("pulling_away"):
                     if told := what_it_knows(listener, f"exchange.{ex_id}.b{beat_idx}.mystery"):
                         sharing[listener] = told
-                        has_shared.add(listener)
+                        lst["has_shared"] = True
 
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],

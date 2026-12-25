@@ -388,10 +388,6 @@ narrator_pull = "**Held back:** as {name} sets off, {part} still has fast hold o
 ask_plain = "The evening is just beginning, and nobody has noticed anything yet. These happenings are near enough to reach these residents:\n\n{pairs}\n\nReturn JSON with:\n\n- `what_bears`: one object for each line above:\n  - `resident`: resident slug.\n  - `happening`: exact happening name.\n  - `applies`: exact `perception` or condition phrases from their sheet that plainly bear on sensing this happening (`[]` if none)."
 ask = "The evening is just beginning, and nobody has noticed anything yet. These happenings are near enough to reach these residents:\n\n{pairs}\n\nReturn JSON with:\n\n- `what_bears`: one object for each line above:\n  - `resident`: resident slug.\n  - `happening`: exact happening name.\n  - `applies`: exact `perception` or condition phrases from their sheet that plainly bear on sensing this happening (`[]` if none).\n  - `mood_bears`: `helps` when the mood they begin in makes a body good at what sensing this takes, `gets_in_the_way` when it makes a body poor at it, `neither` when it leaves this alone, as it often will."
 
-[from_below]
-# To the Narrator, when a creature that knows only the deep water means to share a question left open above it (tools/venus_mysteries.py).
-ask = "This was left open on the lakeside:\n\n**The question:** {question}\n**What was met there:** {met}\n\nFar down in the dark water, some of it was felt too. Tell what came down: a weight, a stillness, a tremor, a change in the light or in the pull of the water. Say it as the deep would have it, where nothing above the water has a name and nobody is known. Leave the question as open as it is. Return JSON with `from_below`: one short, plain sentence."
-
 [part_memory]
 # What one part of a body met, kept as that part's own memory. It comes back when the same part is awake.
 met = "At {place}, {part} met this: {text}"
@@ -1155,6 +1151,8 @@ scene_slot_missed = "- {who} took what {other} did here their own way. What {oth
 scene_slot_thing_missed = "- {who} met something here and took it their own way. What was really there: {text} Let a reader glimpse it, while {who}'s own reading stays untouched."
 scene_slot_thing_unnoticed = "- While something else held {who}, this went by unmet: {text} Let it pass at the edge of the scene, where a reader may catch it and {who} does not."
 scene_slot_passing = "- {who} felt this: {felt} It was {was} Let a reader glimpse the difference without making {who} understand it."
+scene_slot_vision_of_others = "- A vision from Venus came to {who} here, of one happening lived through other bodies. Let it arrive whole, and leave it unexplained."
+scene_slot_vision = "- A vision from Venus came to {who} here. Let it arrive whole, and leave it unexplained."
 scene_slot_mystery_given = "- {who} meant that gesture to carry a thing it knows and seldom gives away: {text} Whether {other} ever had it, {who} cannot tell."
 scene_slot_mystery_met = "- With what {other} did, {who} all at once knew something, and could never say how: {text} Let it arrive whole and stay unexplained."
 scene_slot_mystery_passed_by = "- {other} meant that gesture to carry a thing it knows and seldom gives away, and it went by {who} unmet. {text}Let a reader feel something large go past, while {who}'s own reading stays untouched."
@@ -1172,6 +1170,8 @@ polish_previous = "## How the scene before ended\n{text}"
 polish_exceptions = "## Ways that are {name}'s own\n{text}"
 polish_meant = "## What {name} met in their own way\n{text}\nThese gaps are meant. A reader may wonder at them, and {name} never finds out here."
 polish_missed = "- {who} took what {other} did their own way. What {other} was really doing: {text}"
+polish_vision_of_others = "- A vision from Venus came to {who}, of one happening lived through other bodies. Leave it whole and unexplained."
+polish_vision = "- A vision from Venus came to {who}. Leave it whole and unexplained."
 polish_mystery_given = "- {who} meant a gesture to carry something it knows, and never learned whether {other} had it. Leave that open."
 polish_mystery_met = "- {who} came to know this from {other} all at once, with no telling how: {text} Leave it unexplained."
 polish_mystery_passed_by = "- {other} meant a gesture to carry something it knows, and {who} never had it. {text}Leave {who}'s own reading as it is."

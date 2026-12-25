@@ -332,11 +332,13 @@ def lost_part_prompt(character: dict, part: str, near: str | None, felt: str, re
 MEANS = "what_i_mean_by_it"   # what a creature says its gesture is for. Read by code, and never passed on
 
 
-SHARES = "i_let_them_have_it"   # and whether it also carries something it knows. Asked by itself, since beside everyday answers it was seldom chosen
+VISION = "what_venus_showed_me"   # asked only on the turn a vision comes, before anything else. The Storyteller always keeps it
+FIRST = "first"                    # where that box stands
+SHARES = "i_let_them_have_it"   # and whether it also carries some of what Venus showed it. Asked by itself, since beside everyday answers it was seldom chosen
 
 
 def meaning_box(card: dict, character: dict, may_share: bool = True) -> None:
-    """What each gesture is for, among everyday answers, and then, while it may still share one, a yes or no about a mystery."""
+    """What each gesture is for, among everyday answers, and then, once Venus has shown it something, a yes or no about sharing it."""
     has = character["mysteries"]
     card["means"] = {"ask": has["ask"], "choices": list(has["plain"]), **({"share": has["share"]} if may_share else {})}
 
@@ -417,6 +419,8 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
                         "ask": means["ask"].format(choices=", ".join(f"`{c}`" for c in means["choices"]))}]
         if "share" in means:
             mine.append({"key": SHARES, "kind": "action", "place": "before_action", "yes_no": True, "ask": means["share"]})
+    if turn in ("round", "exchange") and (shown := card.get("vision")):
+        mine = [{"key": VISION, "kind": "reading", "place": FIRST, "ask": shown["ask"], "vision_of": shown["from"]}, *mine]
     none_awake = "awake" in body and not body["awake"]   # then there is no part to ask
     return [q for q in mine if here[q.get("when")] and not (none_awake and q.get("per") == "part")]
 
@@ -432,7 +436,7 @@ def with_boxes(schema: dict, own: list[dict], card: dict, action: str = "what_i_
     boxes this turn does not ask for."""
     replaced = {*without, *(name for q in own for name in stands_for(q))}
     made = {place: _properties([q for q in own if q.get("place", "before_action") == place], card) for place in sheets.PLACES}
-    properties: dict[str, Any] = {}
+    properties = _properties([q for q in own if q.get("place") == FIRST], card)
     for key, value in schema["properties"].items():
         if key == "notices" or (key == action and "notices" not in schema["properties"]):
             properties.update(made.pop("before_notices", {}))
@@ -571,4 +575,4 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
 
 def _kept(q: dict, text: str, part: str | None = None) -> dict[str, Any]:
     return {"key": q["key"], "kind": q["kind"], "text": text.strip(), "place": q.get("place", "before_action"), "on_page": q.get("on_page", True),
-            **({"part": part} if part else {})}
+            **({"part": part} if part else {}), **({"vision_of": q["vision_of"]} if q.get("vision_of") else {})}

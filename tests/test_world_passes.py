@@ -193,7 +193,7 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
     ws = ledger["world_state"]
     assert [(e["id"], e["text"], e["active"]) for e in ws["world_entries"]] == [("we-001", DOCK_ENTRY["text"], True)]
-    assert ws["open_mysteries"] == [{**mystery_text, "history": []}]
+    assert ws["open_mysteries"] == [{**mystery_text, "history": [], "ordinarily": MYSTERY["ordinarily"], "instead": MYSTERY["instead"]}]
     assert ws["emerging_themes"] == []
     assert ledger["active_deep_signal"] == "Three slow pulses rose toward the ceiling."
     record_ = ledger["continuity"]["world"]["episodes"][-1]
@@ -591,7 +591,7 @@ def test_mystery_retry_asks_what_remains_unknown(tmp_path, operation):
     assert confirmed[operation] == [{"text": question, **{k: v for k, v in item.items() if k != "question"}}]
     if operation == "revise":
         assert vworld.apply_growth_ops([old], confirmed) == [
-            {"text": question, "experiences": source(), "history": [old]}]
+            {"text": question, "experiences": source(), "history": [old], "ordinarily": item["ordinarily"], "instead": item["instead"]}]
 
 
 def test_notes_fade_and_theme_apply_through_a_full_run(sandbox):

@@ -319,13 +319,12 @@ class Dice:
         """How clearly one resident's gesture comes across to another. Closeness adds to the roll, so closer friends
         are clearer, but a low enough natural roll goes astray between anyone (rules/dice.toml [between_residents]).
         `known_well`: housemates, or two who have learned each other's ways. `applies`: what on its sheet always bears on this.
-        `mystery`: a true thing it means to share. That takes two dice, keeping the lower, against a target of its own."""
+        `mystery`: a piece of a vision it means to share, for the record. The hard roll was for the vision (venus_reaches)."""
         known = toward in (self.characters.get(who) or {}).get("relationships", {})
         closeness = int(self.characters[who]["relationships"][toward].get("closeness", 0)) if known else 0
         step = "close" if known_well or closeness >= 2 else "closeness_1" if closeness == 1 else "strangers"
-        r = self._stat_roll("sharing a mystery" if mystery else "signalling", who, "rapport", applies=applies, conditions=conditions,
-                            toward=toward if known else None, lowest_of=2 if mystery else 1)
-        r.target = int(rule(self.rules, "between_residents.mystery" if mystery else f"between_residents.{step}"))
+        r = self._stat_roll("signalling", who, "rapport", applies=applies, conditions=conditions, toward=toward if known else None)
+        r.target = int(rule(self.rules, f"between_residents.{step}"))
         r.margin = r.total - r.target
         if r.natural_20:
             r.outcome, r.note = "critical success", "natural 20 — a stroke of grace: works cleanly, and something extra or quietly wonderful comes of it"
@@ -336,6 +335,14 @@ class Dice:
             if r.margin >= 0 and r.natural <= int(rule(self.rules, "between_residents.always_astray_at")):
                 r.outcome, r.note = self.band(-1), "even close friends miss each other now and then"
         r.inputs = {"difficulty": step, "what": what, **({"mystery": mystery} if mystery else {})}
+        return self._record(r)
+
+    def venus_reaches(self, who: str, *, applies: list[str] = (), conditions: list[dict] | None = None) -> Roll:
+        """Whether Venus reaches a creature with a vision this turn: "reached" or "not this time". Two dice, keeping the lower."""
+        r = self._stat_roll("a vision from Venus", who, "rapport", applies=applies, conditions=conditions, lowest_of=2)
+        r.target = int(rule(self.rules, "between_residents.mystery"))
+        r.margin = r.total - r.target
+        r.outcome = "reached" if r.margin >= 0 else "not this time"
         return self._record(r)
 
     def band(self, margin: int) -> str:

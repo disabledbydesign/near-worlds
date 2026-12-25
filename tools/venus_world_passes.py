@@ -104,6 +104,14 @@ def temperature_for(label: str, default: float) -> float:
 # Items: open_mysteries and emerging_themes
 # ---------------------------------------------------------------------------
 
+AGAINST = ("ordinarily", "instead")
+
+
+def _both_sides(item: dict) -> dict[str, str]:
+    """What would ordinarily have followed and what came instead, on a mystery that says so."""
+    return {k: item[k] for k in AGAINST if isinstance(item.get(k), str) and item[k].strip()}
+
+
 def normalize_items(items: list | None) -> list[dict]:
     """Items are {"text", "experiences", "history"}, plus ``"active": False`` once
     faded; a bare string has no record yet."""
@@ -111,7 +119,7 @@ def normalize_items(items: list | None) -> list[dict]:
     for item in items or []:
         if isinstance(item, dict):
             norm = {"text": str(item.get("text") or ""), "experiences": copy.deepcopy(item.get("experiences") or []),
-                    "history": copy.deepcopy(item.get("history") or [])}
+                    "history": copy.deepcopy(item.get("history") or []), **_both_sides(item)}
             if item.get("active", True) is False:
                 norm["active"] = False
             out.append(norm)
@@ -127,9 +135,6 @@ def active_items(items: list | None) -> list:
 
 def item_text(item: Any) -> str:
     return str(item.get("text") or "") if isinstance(item, dict) else str(item)
-
-
-AGAINST = ("ordinarily", "instead")
 
 
 def _mystery_text_ops(ops: dict) -> dict:
@@ -161,13 +166,15 @@ def apply_growth_ops(items: list | None, ops: dict) -> list[dict]:
             history.extend(other["history"])
             history.append({"text": other["text"], "experiences": other["experiences"]})
             merged.add(id(other))
-        target.update({"text": rev["text"], "experiences": copy.deepcopy(rev["experiences"]), "history": history})
+        for key in AGAINST:   # an older gap does not stand beside a new question
+            target.pop(key, None)
+        target.update({**_both_sides(rev), "text": rev["text"], "experiences": copy.deepcopy(rev["experiences"]), "history": history})
     for fade in ops.get("fade") or []:
         target = active[fade["index"] - 1]
         target["history"].append({"fade": copy.deepcopy(fade["experiences"])})
         target["active"] = False
     result = [item for item in slots if id(item) not in merged]
-    result.extend({"text": item["text"], "experiences": copy.deepcopy(item["experiences"]), "history": []}
+    result.extend({"text": item["text"], "experiences": copy.deepcopy(item["experiences"]), "history": [], **_both_sides(item)}
                   for item in ops.get("append") or [])
     return result
 

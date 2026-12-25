@@ -85,8 +85,8 @@ def test_the_judge_is_asked_about_every_roll_code_makes():
     assert {"applies", "mood_bears"} < set(props["keen_on"]["items"]["properties"])
 
 
-def test_a_mystery_takes_two_dice_and_a_target_of_its_own():
-    odds = []
+def test_venus_rarely_reaches_anyone_and_what_is_shared_after_takes_the_ordinary_roll():
+    odds, plain, sharing = [], [], []
     for closeness in (None, 1, 2, 3):
         who = pair(0, closeness)
         who["ada"]["stats"]["rapport"]["poor_at"] = ["being understood"]
@@ -95,7 +95,11 @@ def test_a_mystery_takes_two_dice_and_a_target_of_its_own():
             for second in range(1, 21):
                 faces = iter((first, second))
                 dice.d20 = lambda: next(faces)
-                clear += dice.signal("ada", "bo", applies=["being understood"], mystery="A true thing.").outcome in CLEAR
+                clear += dice.venus_reaches("ada", applies=["being understood"]).outcome == "reached"
         odds.append(round(clear / 400, 4))
-    assert odds == [0.0625, 0.09, 0.1225, 0.16]   # June: almost never, and closeness helps, but not that much
-    assert dice.log[-1]["kind"] == "sharing a mystery"
+        for out, more in ((plain, {}), (sharing, {"mystery": "A true thing."})):
+            faces = iter(range(1, 21))
+            dice.d20 = lambda: next(faces)
+            out.append(sum(dice.signal("ada", "bo", applies=["being understood"], **more).outcome in CLEAR for _ in range(20)))
+    assert odds == [0.0625] * 4   # about 6% a turn, whoever is near
+    assert plain == sharing and dice.log[-1]["kind"] == "signalling"

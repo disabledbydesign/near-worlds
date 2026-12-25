@@ -80,13 +80,16 @@ noticing_its_own_parts = ["..."]   # phrases from its own [stats.perception] tha
 noticing_someone_leave = ["..."]   # phrases from its own [stats.perception] that always bear on noticing, while engrossed, that somebody leaves
 every_gesture = false            # true: every signal it makes in a meeting is rolled for, not only the first of one side
 
-[mysteries]                      # for one that knows what the others do not. All five, or leave the table out
+[mysteries]                      # for one that Venus can reach with a vision. All nine, or leave the table out
+vision_of_others = """..."""     # one happening as others met it: two or more lines with {reading}, one for each body (tools/venus_mysteries.py)
+vision_of_a_moment = "... {ordinarily} ... {instead} ..."   # when nobody has met anything: a moment that went against the ordinary
+vision_of_what_is_known = "... {known} ..."                 # when there is none of those either: one of `knows`
+showed = "what it was to be ..." # the box for it, `what_venus_showed_me`, first in the reply on that one turn. The Storyteller always keeps it
+knows = ["...", "..."]           # what it has always known
 ask = "... {choices} ..."        # asked with every answer it gives in a meeting: what it means by its gesture
 plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
-share = "`true` if ..."          # a yes or no asked by itself, until it has shared one in that meeting. A yes is rolled for on two dice, keeping the lower
-knows = ["...", "..."]           # the mysteries it has always known. Dice choose one each time
-tell = "... {known} ..."         # asked only after a yes: the one small piece of it this creature met itself, returned as `what_i_know`. `{known}` is one
-                                 # of `knows`, or a question the Chronicler left open at a place that touches the water (tools/venus_mysteries.py)
+share = "`true` if ..."          # a yes or no asked by itself, only after a vision and until it has shared some of it that night
+tell = "..."                     # asked only after a yes: which piece went out, returned as `what_i_know`. The gesture then takes the ordinary roll
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story

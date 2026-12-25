@@ -33,10 +33,12 @@ AWAKE = {"still": ("awake",), "moving": ("awake_moving", "awake"), "floating": (
 AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "awake_swimming")
 # The rolls code makes without asking the Narrator, and the stat each one uses. A sheet names its own phrases that always bear on one.
 ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "noticing_someone_leave": "perception"}
-# What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting (`ask`), with its
-# everyday answers (`plain`); a yes or no, asked by itself, about sharing a mystery (`share`); the ones it has always known (`knows`,
-# one at a time); and what it is asked only once it has said yes (`tell`).
-MYSTERIES = ("ask", "plain", "share", "knows", "tell")
+# What a creature that Venus can reach with a vision needs, all together: how each kind of vision is told to it (`vision_of_...`), the
+# box for what it was to be shown it (`showed`), and what it has always known (`knows`), for a night with nothing else to show. Then a
+# box saying what it means by each gesture in a meeting (`ask`), with its everyday answers (`plain`); a yes or no, asked only after a
+# vision, about sharing some of it (`share`); and what it is asked once it has said yes (`tell`).
+MYSTERIES = ("ask", "plain", "share", "knows", "tell", "showed", "vision_of_others", "vision_of_a_moment", "vision_of_what_is_known")
+VISION_ROOM = {"vision_of_others": ("{reading}",), "vision_of_a_moment": ("{ordinarily}", "{instead}"), "vision_of_what_is_known": ("{known}",)}
 COMES_BACK = LOST_TRACK, FORGOTTEN, NEVER_KNEW = ("lost_track", "forgotten", "never_knew")   # how a part's doings can come back
 
 
@@ -151,7 +153,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
              "lost_part_feels": _line, "lost_part_asked": _line, "comes_back": _odds(*COMES_BACK),
              "whole_chance": _odds(chance=True), "gatherings": _odds(*GATHERINGS)},
     "rolls": {**dict.fromkeys(ALWAYS_BEARS, _lines), "every_gesture": _yes_no},
-    "mysteries": {"ask": _line, "plain": _lines, "share": _line, "knows": _lines, "tell": _line},
+    "mysteries": {"ask": _line, "plain": _lines, "share": _line, "knows": _lines, "tell": _line, "showed": _line, **dict.fromkeys(VISION_ROOM, _line)},
     "storytelling": {"nights_needed": _count, "journal_ending": _odds("woven", "alone"), "for_arranging": _line,
                      "for_joining": _line, "paragraphs": _line, "own_ways": _lines, "opens_on": _some_of(*OPENINGS), "go_easy_on": _lines},
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
@@ -188,8 +190,11 @@ def check(resident_id: str, character: dict) -> None:
             raise ValueError(f"{resident_id}.toml [mysteries] has no {', '.join(missing)}")
         if "{choices}" not in mysteries["ask"]:
             raise ValueError(f"{resident_id}.toml [mysteries] ask must say where its {{choices}} go")
-        if "{known}" not in mysteries["tell"]:
-            raise ValueError(f"{resident_id}.toml [mysteries] tell must say where the {{known}} mysteries go")
+        for key, needed in VISION_ROOM.items():
+            if missing := [x for x in needed if x not in mysteries[key]]:
+                raise ValueError(f"{resident_id}.toml [mysteries] {key} must say where its {' and '.join(missing)} go")
+        if sum("{reading}" in line for line in mysteries["vision_of_others"].splitlines()) < 2:
+            raise ValueError(f"{resident_id}.toml [mysteries] vision_of_others needs two or more lines with {{reading}}, one for each body")
         if len(mysteries["plain"]) < 2:
             raise ValueError(f"{resident_id}.toml [mysteries] plain needs two or more everyday answers")
     most = len(me.get("parts") or [])

@@ -1620,6 +1620,13 @@ def _condition_frame(ctx: dict, condition: dict) -> str:
     return (condition.get("frame") or _t(ctx, "character_sheet.condition_default_frame")).strip()
 
 
+THE_VISION = "\0the vision\0"   # stands for it until what comes from above the water has been withheld: a vision is let through
+
+
+def _vision_lines(ctx: dict) -> list[str]:
+    return ["", THE_VISION, ""] if (ctx.get("card") or {}).get("vision") else []
+
+
 def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     rd = ctx["round_data"]
     place = rd["place"]
@@ -1634,6 +1641,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     # A creature that wandered somewhere it has no name for still knows whether it is in the open, under trees or in water.
     if not _knows_place(ctx, place) and (around := place_around(ctx, place)):
         lines.append(_t(ctx, "round.around", around=around))
+    lines += _vision_lines(ctx)
     journey_line = _on_the_way_line(ctx, rd)
     if journey_line:
         lines.append(journey_line)
@@ -1716,6 +1724,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx["exchange_data"]
     lines = [
         _t(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"])),
+        *_vision_lines(ctx),
         _t(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _t(ctx, "exchange.who_unknown"),
     ]
     if ex.get("also_present"):
@@ -2775,6 +2784,9 @@ def assemble_context(
         for place in venus_sheets.PLACES:
             fills["{%s_fields}" % place] = venus_voice.ask_lines(
                 lambda key, **v: _t({"block_text": block_text, "block_text_used": set()}, f"voice_card.{key}", **v), own_boxes, place, card or {})
+        # What a vision was comes before anything else asked of the turn.
+        at_the_top = "{place_answer_field}" if turn == "round" else "{before_notices_fields}"
+        fills[at_the_top] = venus_voice.ask_lines(str, own_boxes, venus_voice.FIRST, card or {}) + fills[at_the_top]
 
     audience = compute_effective_audience(role, resident_id, home_places, cmap.get("audiences"))
     protected = {}
@@ -2938,6 +2950,8 @@ def assemble_context(
 
         if kind == "generator":
             body = venus_reach.withhold_topside(body, protected)
+            if THE_VISION in body:
+                body = body.replace(THE_VISION, card["vision"]["text"])
             for item in meta.get("places_glimpsed", []):
                 item["line"] = venus_reach.withhold_topside(item["line"], protected)
             if meta.get("wandering_hint"):

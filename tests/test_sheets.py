@@ -125,9 +125,11 @@ def test_a_body_that_gathers_and_scatters_is_never_addressed():
 
 
 @pytest.mark.parametrize("change, says", [({"share": None}, "has no share"), ({"ask": "No room."}, "choices"), ({"plain": ["one"]}, "two or more"),
-                                          ({"knows": None}, "has no knows"), ({"tell": "What is it?"}, "known")])
+                                          ({"knows": None}, "has no knows"), ({"vision_of_others": "- {reading}"}, "two or more lines"),
+                                          ({"vision_of_a_moment": "{instead}"}, "ordinarily"), ({"vision_of_what_is_known": "Sure."}, "known"), ({"showed": None}, "has no showed")])
 def test_a_mystery_needs_all_its_parts_and_everyday_answers(change, says):
-    whole = {"ask": "One of {choices}.", "plain": ["one", "two"], "share": "yes or no", "knows": ["a", "b"], "tell": "Which? {known}"}
+    whole = {"ask": "One of {choices}.", "plain": ["one", "two"], "share": "yes or no", "knows": ["a", "b"], "tell": "Which?", "showed": "what it was",
+             "vision_of_others": "- {reading}\n- {reading}", "vision_of_a_moment": "{ordinarily} {instead}", "vision_of_what_is_known": "{known}"}
     sheets.check("ada", {"mysteries": whole})
     with pytest.raises(ValueError, match=says):
         sheets.check("ada", {"mysteries": {k: v for k, v in {**whole, **change}.items() if v is not None}})

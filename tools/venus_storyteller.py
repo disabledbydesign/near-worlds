@@ -382,6 +382,7 @@ class _Night:
         happenings = {}
         # Written first since 2026-12-24, and last before then: each stays where it was written.
         body_first = "meanwhile" in reply and "what_i_do" in reply and list(reply).index("meanwhile") < list(reply).index("what_i_do")
+        self.own(r, reply, "first")   # a vision, before anything else the round holds
         self.own(r, reply, "before_notices", jolt=True)   # it came before the body it leaves behind
         if body_first:
             self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
@@ -424,7 +425,8 @@ class _Night:
             whole = bool(reply.get("gathering")) and not box.get("part")
             text = _with_its_part(box["part"], box["text"]) if box["kind"] == "thread" and box.get("part") else box["text"]
             self.add(f"{base}-own-{n}", "self", box["kind"], text, own_box=box["key"], **({"sets_out": True} if base == "open" and box["place"] != "after_action" else {}), **({"part": box["part"]} if box.get("part") else {}),
-                     **({"gathering": reply["gathering"], "must_keep": True} if whole else {}))
+                     **({"gathering": reply["gathering"], "must_keep": True} if whole else {}),
+                     **({"vision_of": box["vision_of"], "must_keep": True} if box.get("vision_of") else {}))
 
     def feeling(self, base: str, turn: dict, reply: dict, **more: Any) -> None:
         """What it felt, how its body showed it, and what it wanted: three passages, so one may go without the others.
@@ -487,6 +489,7 @@ class _Night:
         ex = next((x for x in (rounds[self.round - 1].get("exchanges") or [] if 0 < self.round <= len(rounds) else []) if str(x["id"]) == ex_id), {})
         hidden = any((b.get("misread") or {}).get("mechanic") == "effect_without_a_cause" and b.get("listener") == self.resident for b in ex.get("beats") or [])
         met = [] if hidden else [x for x in ex.get("participants") or [] if x != self.resident]   # nobody it never knew was there
+        self.own(base, reply, "first")
         self.add(f"{base}-read", "self", "reading", reply.get("how_i_read_it"), answers=f"{base}-seen", exchange=ex_id, met=met)
         self.add(f"{base}-wonder", "self", "wondering", self.shared(reply, "what_i_wonder"), exchange=ex_id, met=met)
         self.feeling(base, turn, reply, exchange=ex_id, met=met)
@@ -620,6 +623,8 @@ class _Night:
                             facts.append({"label": label, "who": self.out["names"].get(self.resident, self.resident),
                                           "other": self.out["names"].get(rid := beat["listener"] if self.resident == beat["speaker"] else beat["speaker"], rid),
                                           "text": "" if label.endswith("passed_by") else gave["text"]})
+                facts += [{"label": "scene_slot_vision_of_others" if x["vision_of"] == "others" else "scene_slot_vision", "who": self.out["names"].get(self.resident, self.resident), "text": ""}
+                          for x in self.out["items"] if x["round"] == number and x.get("vision_of")]
                 for x in self.out["items"]:
                     if x["round"] == number:
                         x["facts"], x["stands"] = facts, {who: at[1] for who, at in stands.items() if at[0] == here}
@@ -1456,8 +1461,9 @@ def tells_it_again(reply: dict, follows: str) -> bool:
 
 # ---- weave and coda ----
 # Saved facts that help a writer find the way, never passages to copy.
+VISION = ("scene_slot_vision_of_others", "scene_slot_vision")   # Venus reached it
 MYSTERY = ("scene_slot_mystery_given", "scene_slot_mystery_met", "scene_slot_mystery_passed_by")   # one creature meant to share something it knows
-FACT_LABELS = ("scene_slot_already_told", "scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY)
+FACT_LABELS = ("scene_slot_already_told", "scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY, *VISION)
 
 
 def _hour(sky: dict | None) -> str:
@@ -1584,7 +1590,7 @@ def _shape_polish(m: dict) -> dict:
         quote_edits={"type": "array", "items": _object(passage_id={"type": "string", "enum": quotes}, issue_kind={"type": "string", "enum": kinds}, find=TEXT, replace=TEXT, why=TEXT)})
 
 
-MEANT = ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY)   # what the teller took wrongly, never met, or could not say how it knew
+MEANT = ("scene_slot_missed", "scene_slot_thing_missed", "scene_slot_thing_unnoticed", *MYSTERY, *VISION)   # what the teller took wrongly, never met, or could not say how it knew
 MOST_REWOVEN = 0.6   # of a connecting passage, which is nobody's own words and may need a missing step added
 
 
@@ -2616,7 +2622,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
                 plain = {k: v for k, v in fact.items() if k != "label"}
                 if fact.get("label") == "scene_slot_missed" and plain not in misreadings:
                     misreadings.append(plain)
-                if fact.get("label") in MYSTERY and fact not in mysteries:
+                if fact.get("label") in (*MYSTERY, *VISION) and fact not in mysteries:
                     mysteries.append(fact)
         relevant = [*shown, *(x for s in slots for x in s["items"])]
         things = _things_in(relevant, nights)
