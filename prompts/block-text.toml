@@ -235,7 +235,7 @@ caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
 passing = "- And, very faintly, something more: {felt}"
 caught_by_part = "- **At {part}:** {text}"
-caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now (`notices` should be `[]`)."
+caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now[[form: (`notices` should be `[]`)]]."
 wander_arrival = "Following your drift past the edge ({direction}), you came out into an unnamed stretch altogether new to you—meeting it fresh through whatever light, movement, texture, temperature, or sound reaches your body first."
 where_unfamiliar = "an unnamed stretch past the edges you know"
 around = "**Around you there:** {around}."
@@ -403,7 +403,7 @@ passed_on = "At {place}, a pulse came round to {part} and left something there t
 heading = "**Writing as {name} right now**"
 heading_gathers = "**How things stand with {name} right now**"
 and = " and "
-voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
+voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in [[form:every box below]][[steps:everything you write here]]."
 voice_gathers = "**Voice and cadence:** {voice}"
 feeling_moves = "**As a feeling moves through you, let it move your sentences:** how long they run, how they join, where they break. Go by the feeling in the very thing you are telling, and when it turns partway through, let the sentences turn with it. {ways}"
 feeling_moves_gathers = "**As feeling moves through the body, the lines move with it:** how long they run, how they join, where they break. When it turns partway through, the lines turn too. {ways}"
@@ -418,7 +418,7 @@ mood_one = "**How this evening finds your body:** {mood} That is only where you 
 mood_gathers = "**How this evening finds the body:** {mood} That is only where it begins."
 attitude = "**Something {name} might do:** {attitude} If the moment opens room for it, lean that way. If it pulls elsewhere, follow the moment."
 habit = "**A habit for this turn:** {habit}"
-habit_asked = "A small habit of yours: {habit} If this moment gives it room, how does it come out here, with whatever is around you? One sentence; or `null`, when it has no place in this."
+habit_asked = "A small habit of yours: {habit} If this moment gives it room, how does it come out here, with whatever is around you? One sentence[[form:; or `null`, when it has no place in this]].[[nothing: If it has no place in this, write only: nothing.]]"
 habit_gathers = "**How the lines fall this time:** {habit}"
 plainly = "**Say it plainly this turn.** Name what is there and what happens in direct, concrete words, and let the small true details do the work."
 comparison = "**If a comparison sharpens something, draw it from {name}'s own life:** {sources}. One is enough."
@@ -460,8 +460,39 @@ other = "- **{who}:** {doing}"
 status_line = "**Where things stand:** {parts}"
 carrying = "**Carrying with you:** {conditions}"
 checklist_heading = "**Before you answer:**"
-checklist = "- Lead with {name}'s real body, senses and creature habits, and answer others through body, gesture, colour, shape, light or sound, never spoken words.\n- Act straight through {name}'s body, and leave how others and the world answer to them.\n- Return only valid JSON matching the fields below."
+checklist = "- Lead with {name}'s real body, senses and creature habits, and answer others through body, gesture, colour, shape, light or sound, never spoken words.\n- Act straight through {name}'s body, and leave how others and the world answer to them.[[form:\n- Return only valid JSON matching the fields below.]]"
 journal_checklist = "- Write in {name}'s own voice and cadence, grounded in their body and senses.\n- Keep to what you lived and saw as you understood it; others' inner thoughts stay their own.\n- Let the evening's moods, choices and small moments come through.\n- Return only valid JSON matching the fields below."
+
+[writing_steps]
+# A round or a meeting written in small steps of prose, the feeling first (tools/venus_steps.py; docs/writing-loop.md). The questions
+# themselves are never here: each comes from the same line of roles/resident-round.md, roles/resident-exchange.md or the sheet that
+# the whole form uses. {name}: "the Cat"; {name's}: "the Cat's".
+# ---- What every writing step opens with, the same in each, so that it is read only once. ----
+night_heading = "# The night so far"
+said = "**What you did and thought:**"
+how_heading = "# How to write it"
+you_are = "You are {name}, in the middle of this moment. Write it in your own words, as it would stand on the page of your story."
+notes = "**How that voice bends in this moment:**\n{notes}\nLet these show in how the sentences go, and keep them out of what you say."
+moment_heading = "# This moment"
+feeling = "**The feeling you come into it with:** {feeling}"
+# ---- Then what is different from step to step. ----
+written = "**What you have written so far:**"
+several = "**Answer these in turn.** Begin each answer with its number, on a new line. Write nothing but the answers."
+one = "**Answer this.** Write nothing but the answer."
+of_a_catch = "\"{caught}\" {ask}"
+of_a_part = "{Part}: {ask}"
+meaning = "**What you mean by it:** {meaning}"
+# ---- The novelist, who only says how the moment might be written. The part about sentences is left out for a sheet that has no such lines. ----
+just_before_heading = "# What has happened just before"
+novelist = "A novelist is writing this moment from inside {name}. Above are who {name} is, what has happened just before, the feeling {name} comes into this moment with, and what has just reached them."
+novelist_voice = "**How {name} always sounds:** {voice}"
+novelist_moves = "**How feeling usually moves through {name's} sentences:** {moves}"
+novelist_ask = "A reader who knows {name} should know them at once here, and feel what this moment does to them. How does {name's} own voice bend under it? Think about what {name} would notice now and what would fall away, how much they would explain, how close they would stand to things, how their sentences would be built and joined, what would go unsaid, and what stays wholly {name} even now.\n\nReturn JSON with:\n\n- `what_changes`: six to eight things the novelist would do in the writing here. Begin with what stays {name's} own, then how it bends. Say each in plain words, without writing any of the story."
+# ---- A choice, and where the turn leaves the body: small forms, in the whole form's own words. ----
+choose = "Return JSON with:"
+form = "Here is what {name} has just done, in their own words. It began at {place}."
+form_box = "`{box}`: {text}"
+form_ask = "Go by the words themselves. Return JSON with:"
 
 [chronicler]
 # Chronicler retry wrappers (Gemini brief 20): {issues} is the bulleted list of check messages, {exc} the parse error.
@@ -813,7 +844,7 @@ known_place = "- This place is already familiar to {name}, though no particular 
 
 # ---- Shown to the resident in their round, once, when it has just been written. {text}: it, told about them by name. ----
 resident_heading = "### How this place meets you as you arrive"
-resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you. Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays."
+resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you. Answer it for yourself[[form: in `what_this_place_is_to_me`]], saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays."
 
 # First under "Return JSON with" in that round only (resident_intro's own words).
 answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."

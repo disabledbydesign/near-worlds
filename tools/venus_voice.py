@@ -364,31 +364,38 @@ def _listed(t: Callable, names: list[str]) -> str:
 
 def card_lines(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str, moves: list[str] = (),
                ready: str = "", habit_asked: bool = False) -> list[str]:
-    """The card as this creature reads it. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
+    """The card as this creature reads it."""
+    return [line for _, line in card_pieces(t, name, voice, mood_shows, card, turn, moves, ready, habit_asked)]
+
+
+def card_pieces(t: Callable, name: str, voice: str, mood_shows: str, card: dict, turn: str, moves: list[str] = (),
+                ready: str = "", habit_asked: bool = False) -> list[tuple[str, str]]:
+    """Each line of the card under a name, so that a turn written in steps can take the ones it wants without reading them
+    for their words. `t(key, **values)` fills a line of block-text.toml [voice_card]."""
     kind = "gathers" if (card.get("body") or {}).get("spread") else "one"
     def say(key: str, **values: Any) -> str:
         return t(f"{key}_gathers" if kind == "gathers" else key, **values)
 
-    lines = [say("heading", name=name)]
+    lines = [("heading", say("heading", name=name))]
     if voice:
-        lines.append(t(f"voice_{kind}", voice=voice))
-        lines.append(say("feeling_moves", ways=" ".join(moves)).rstrip())
+        lines.append(("voice", t(f"voice_{kind}", voice=voice)))
+        lines.append(("feeling_moves", say("feeling_moves", ways=" ".join(moves)).rstrip()))
     # The roll only chooses where the evening begins. After that its own earlier replies are in front of it every turn, and
     # the card says nothing of mood (June, 2026-12-24).
     if turn == "opening" and (mood_shows := card.get("mood_feel") or mood_shows):
-        lines.append(t(f"mood_{kind}", mood=mood_shows))
+        lines.append(("mood", t(f"mood_{kind}", mood=mood_shows)))
         if ready and kind == "one":
-            lines.append(t("ready", ready=ready))
+            lines.append(("ready", t("ready", ready=ready)))
     if card.get("takes_things") and turn != "journal":
-        lines.append(say(f"takes_things_{card['takes_things']}"))
+        lines.append(("takes_things", say(f"takes_things_{card['takes_things']}")))
     if card.get("attitude") and turn != "journal":
-        lines.append(t("attitude", name=name, attitude=card["attitude"]))
+        lines.append(("attitude", t("attitude", name=name, attitude=card["attitude"])))
     if card.get("habit") and not habit_asked:
-        lines.append(say("habit", habit=card["habit"]))
+        lines.append(("habit", say("habit", habit=card["habit"])))
     if "comparisons" in card:
-        lines.append(say("comparison", name=name, sources=t("and").join(card["comparisons"])) if card["comparisons"] else t("plainly"))
+        lines.append(("comparison", say("comparison", name=name, sources=t("and").join(card["comparisons"]))) if card["comparisons"] else ("plainly", t("plainly")))
     if (body := card.get("body")) and turn != "journal":
-        lines += _body_lines(t, body)
+        lines += [("body", line) for line in _body_lines(t, body)]
     return lines
 
 
@@ -536,11 +543,40 @@ def unasked(exchange: dict | None, round_data: dict | None = None) -> tuple[str,
 
 
 ONLY_WHEN = {"elsewhere": "from_elsewhere", "journey": "journey_choice"}   # words about a box, gone when the box is
+# The two ways a turn can be answered: every box at once, or in small steps of prose (tools/venus_steps.py). A line can hold
+# words for one of them only, so that both ways ask the same question from the same place and cannot drift apart.
+FORM, STEPS = "form", "steps"
+# Known only once a step is asked: whether its box may be left empty, and what the creature has just chosen.
+NOTHING, CHOSEN = "nothing", ("follow", "stay", "continue", "linger", "turn_aside")
 
 
-def only_what_is_asked(text: str, without: tuple[str, ...]) -> str:
-    """An instruction may hold words for some turns only, written [[elsewhere:...]] or [[journey:...]]."""
-    return re.sub(r"\[\[(\w+):(.*?)\]\]", lambda m: "" if ONLY_WHEN[m[1]] in without else m[2], text)
+def only_where(text: str, **holds: bool) -> str:
+    """Prompt wording may hold words for some turns only, written [[elsewhere:...]]. With several words before the colon, all
+    must hold. Words marked with something `holds` says nothing of stay marked, for whoever knows."""
+    def one(m: re.Match) -> str:
+        words = m[1].split()
+        if strange := set(words) - {*ONLY_WHEN, FORM, STEPS, NOTHING, *CHOSEN}:
+            raise KeyError(f"prompt wording is marked [[{m[1]}:...]], and nothing says when {', '.join(sorted(strange))} holds")
+        if not all(holds.get(w, True) for w in words):
+            return ""
+        left = [w for w in words if w not in holds]
+        return f"[[{' '.join(left)}:{m[2]}]]" if left else m[2]
+    return re.sub(r"\[\[([\w ]+):(.*?)\]\]", one, text, flags=re.DOTALL)
+
+
+def in_this_way(text: str, steps: bool = False) -> str:
+    """Wording for a turn answered in this way. The form never shows words kept for a step."""
+    return only_where(text, form=False, steps=True) if steps else only_where(text, form=True, **dict.fromkeys((STEPS, NOTHING, *CHOSEN), False))
+
+
+def only_what_is_asked(text: str, without: tuple[str, ...], steps: bool = False) -> str:
+    """An instruction file, without the words about boxes this turn does not ask for."""
+    return only_where(in_this_way(text, steps), **{word: box not in without for word, box in ONLY_WHEN.items()})
+
+
+def questions_in(text: str) -> dict[str, str]:
+    """What an instruction file asks for in each box, by the box's name."""
+    return {m[1]: m[2].strip() for m in re.finditer(r"^ *- `(\w+)`: (.*)$", text, re.MULTILINE)}
 
 
 def settle(reply: Any, own: list[dict], card: dict) -> Any:

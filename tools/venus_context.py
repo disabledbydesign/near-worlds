@@ -101,8 +101,16 @@ def require_ready_prompts(prompts_dir: Path | None = None) -> None:
         raise RuntimeError("Live model run blocked by PENDING-GEMINI in prompts/: " + ", ".join(pending))
 
 
-def load_block_text(prompts_dir: Path | None = None) -> dict:
-    return tomllib.loads(((prompts_dir or PROMPTS) / BLOCK_TEXT_FILE).read_text(encoding="utf-8"))
+def load_block_text(prompts_dir: Path | None = None, steps: bool = False) -> dict:
+    """The wording code places around things. Words marked for one way of answering a turn (venus_voice.only_where) are
+    settled here, so that nobody ever meets a mark: the whole form's, unless `steps` asks for a turn written in steps."""
+    def settled(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: settled(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [settled(v) for v in value]
+        return venus_voice.in_this_way(value, steps) if isinstance(value, str) and "[[" in value else value
+    return settled(tomllib.loads(((prompts_dir or PROMPTS) / BLOCK_TEXT_FILE).read_text(encoding="utf-8")))
 
 
 def _read_conditions_file(prompts_dir: Path | None = None) -> dict[str, dict]:
@@ -447,6 +455,9 @@ class RenderedBlock:
     chars: int
     source_links: list[dict[str, str]] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
+    # Its text without the heading (`body`), and any lines a generator or a question list gives a name of their own, for a
+    # turn written in steps (tools/venus_steps.py).
+    parts: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -1099,6 +1110,7 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
         "mood": mood,
         "conditions": conditions,
         "links": links,
+        "parts": {"starts_as": " ".join(x for x in (frame, "; ".join(mood_tells(character, mood))) if x)},
     }
 
 
@@ -1717,6 +1729,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
         "on_the_way": bool(journey_line),
+        "parts": {"where": _round_place_label(ctx, rd), "catches": [item["text"] for item in notices]},
     }
 
 
@@ -1762,6 +1775,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"narrator exchange state (with={ex['with_who']})", {
         "place": ex["place"],
         "with_who": ex["with_who"],
+        "parts": {"where": _resident_place_label(ctx, ex["place"])},
     }
 
 
@@ -1838,20 +1852,21 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     shows = "; ".join(mood_tells(character, ctx["mood"])) or ((ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}).get("frame", "").strip() or ctx["mood"]
     turn = (ctx.get("context_name") or "").rpartition(".")[2]
     mood_def = (ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}
-    lines = venus_voice.card_lines(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
+    pieces = venus_voice.card_pieces(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
                                    ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],
                                    ready=mood_def.get("frame", "").strip() if (ctx.get("card") or {}).get("mood_feel") else "",
                                    habit_asked=any(q["key"] == venus_voice.HABIT for q in venus_voice.boxes(character, turn, ctx.get("card") or {})))
     if conditions:
-        lines.append(_t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions)))
+        pieces.append(("carrying", _t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions))))
     if parts:
-        lines.append(_t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts)))
-    lines += [
-        "",
-        _t(ctx, "turn_recap.checklist_heading"),
-        _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=display_name(name)),
-    ]
-    return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {"status_parts": parts}
+        pieces.append(("status", _t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts))))
+    checklist = _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=display_name(name))
+    lines = [*(line for _, line in pieces), "", _t(ctx, "turn_recap.checklist_heading"), checklist]
+    named: dict[str, str] = {}
+    for key, line in pieces:
+        named[key] = f"{named[key]}\n{line}" if key in named else line
+    return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {
+        "status_parts": parts, "parts": {**named, "checklist": checklist, "own_voice": voice, "moves": " ".join((character.get("voice") or {}).get("feeling_moves") or [])}}
 
 
 def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
@@ -2721,8 +2736,10 @@ def assemble_context(
     topside_cues: dict[str, str] | None = None,
     scene_places: list[str] | None = None,
     card: dict | None = None,
+    steps: bool = False,
 ) -> AssembledPrompt:
-    """Assemble any context declared in context-map.toml with strict visibility enforcement."""
+    """Assemble any context declared in context-map.toml with strict visibility enforcement. With `steps`, a turn's blocks hold
+    the wording for a turn written in steps, and are read by name (venus_steps.py): together they are not a prompt."""
     paths = config.story_paths()
     wb = worldbuilding or paths["worldbuilding"]
     sdir = story_dir or paths["story"]
@@ -2749,7 +2766,7 @@ def assemble_context(
     cast = extract_cast_entries(seed_text)
     all_places = seed_places_list(seed_text)
 
-    block_text = load_block_text(pdir)
+    block_text = load_block_text(pdir, steps)
     home_places: list[str] = []
     fills: dict[str, str] = {
         "{resident_happening_views_clause}": ((pdir / "shared/narrator-resolve-views-multinatural.md").read_text(encoding="utf-8").strip() + "\n" if perspective_mode == "multinatural" else ""),
@@ -2890,6 +2907,7 @@ def assemble_context(
         heading = fill_placeholders(heading, fills) if heading else None
         meta: dict[str, Any] = {}
         source_links: list[dict[str, str]] = []
+        parts: dict[str, Any] = {}
 
         if kind == "file":
             fpath = pdir / bdef["source"]
@@ -2911,7 +2929,7 @@ def assemble_context(
             line_count = last
             if resident_id:
                 without = venus_voice.unasked(exchange_data, round_data)
-                raw = venus_voice.only_what_is_asked(venus_voice.without_replaced(raw, own_boxes, without), without)
+                raw = venus_voice.only_what_is_asked(venus_voice.without_replaced(raw, own_boxes, without), without, steps)
             body = fill_placeholders(raw, fills)
             file_source = fpath.relative_to(pdir).as_posix()
             source_detail = f"machinery/prompts/{file_source} (L{first}-L{line_count})"
@@ -2932,7 +2950,7 @@ def assemble_context(
             gen_ctx["block_text_used"] = set()
             gen_ctx["block_def"] = bdef
             body, source_detail, meta = gen_fn(gen_ctx)
-            source_links = meta.pop("links", [])
+            source_links, parts = meta.pop("links", []), meta.pop("parts", {})
             if gen_ctx["block_text_used"]:
                 sections = sorted(gen_ctx["block_text_used"])
                 meta["block_text"] = sections
@@ -2949,7 +2967,7 @@ def assemble_context(
             raise ValueError(f"Required block {block_id!r} rendered empty in {context_name!r}")
 
         if kind == "generator":
-            body = venus_reach.withhold_topside(body, protected)
+            body, parts = venus_reach.withhold_topside(body, protected), venus_reach.withhold_topside(parts, protected)
             if THE_VISION in body:
                 body = body.replace(THE_VISION, card["vision"]["text"])
             for item in meta.get("places_glimpsed", []):
@@ -2968,6 +2986,7 @@ def assemble_context(
             chars=len(full_block_text),
             source_links=source_links,
             meta=meta,
+            parts={**parts, "body": body.strip(), **({"asks": venus_voice.questions_in(body)} if kind == "file" and resident_id else {})},
         ))
 
     # What of the seed this prompt carries, computed from the lines its blocks actually used.
