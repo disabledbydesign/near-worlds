@@ -125,9 +125,9 @@ def test_a_body_that_gathers_and_scatters_is_never_addressed():
 
 
 @pytest.mark.parametrize("change, says", [({"share": None}, "has no share"), ({"ask": "No room."}, "choices"), ({"plain": ["one"]}, "two or more"),
-                                          ({"plain": ["one", "it"]}, "none of them")])
+                                          ({"knows": None}, "has no knows"), ({"tell": "What is it?"}, "known")])
 def test_a_mystery_needs_all_its_parts_and_everyday_answers(change, says):
-    whole = {"ask": "One of {choices}.", "plain": ["one", "two"], "share": "it", "tell": "What is it?"}
+    whole = {"ask": "One of {choices}.", "plain": ["one", "two"], "share": "yes or no", "knows": ["a", "b"], "tell": "Which? {known}"}
     sheets.check("ada", {"mysteries": whole})
     with pytest.raises(ValueError, match=says):
         sheets.check("ada", {"mysteries": {k: v for k, v in {**whole, **change}.items() if v is not None}})

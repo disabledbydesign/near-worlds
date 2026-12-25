@@ -241,7 +241,7 @@ DEEDS = ("what_i_do", "my_opening", "move_to", "what_i_do_with_it")   # what it 
 
 def forget(messages: list[dict], turns: list[dict], name: str, thing: str, t: Callable) -> list[dict] | None:
     """The conversation as it stands for a creature that has clean forgotten one thing a part of it had hold of, or None
-    when that thing runs through something it did. Only what is sent to it changes: every saved turn stays whole."""
+    when that thing runs through something it did, or the evening itself has spoken of it to them. Only what is sent to it changes: every saved turn stays whole."""
     cards = {turn["input"]: turn.get("card") or {} for turn in turns if isinstance(turn.get("input"), str)}
     out = []
     for m in messages:
@@ -254,7 +254,9 @@ def forget(messages: list[dict], turns: list[dict], name: str, thing: str, t: Ca
             less = {**body, "awake": left}
             for was, now in ((_body_lines(t, body)[0], _body_lines(t, less)[0]), (_listed(t, body["awake"]), _listed(t, left))):
                 text = text.replace(was, now)
-        elif m["role"] == "assistant" and _speaks_of(thing, text):
+        if m["role"] == "user" and _speaks_of(thing, text):   # it would still be read there, so it cannot be new again
+            return None
+        if m["role"] == "assistant" and _speaks_of(thing, text):
             try:
                 said = json.loads(text)
             except ValueError:
@@ -330,17 +332,21 @@ def lost_part_prompt(character: dict, part: str, near: str | None, felt: str, re
 MEANS = "what_i_mean_by_it"   # what a creature says its gesture is for. Read by code, and never passed on
 
 
-def meaning_box(card: dict, character: dict) -> None:
-    """The box is there for every gesture, and most of its answers are everyday ones, so filling it in need not make a mystery."""
+SHARES = "i_let_them_have_it"   # and whether it also carries something it knows. Asked by itself, since beside everyday answers it was seldom chosen
+
+
+def meaning_box(card: dict, character: dict, may_share: bool = True) -> None:
+    """What each gesture is for, among everyday answers, and then, while it may still share one, a yes or no about a mystery."""
     has = character["mysteries"]
-    card["means"] = {"ask": has["ask"], "choices": [*has["plain"], has["share"]], "share": has["share"]}
+    card["means"] = {"ask": has["ask"], "choices": list(has["plain"]), **({"share": has["share"]} if may_share else {})}
 
 
 def shares_a_mystery(card: dict, sent: Any) -> bool:
     means = card.get("means") or {}
     if means:
         means["chosen"] = sent.get(MEANS) if isinstance(sent, dict) else None
-    return bool(means) and means["chosen"] == means["share"]
+        means["shared"] = "share" in means and isinstance(sent, dict) and sent.get(SHARES) is True
+    return bool(means.get("shared"))
 
 
 def _listed(t: Callable, names: list[str]) -> str:
@@ -409,6 +415,8 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
     if turn == "exchange" and (means := card.get("means")):
         mine = [*mine, {"key": MEANS, "kind": "action", "place": "before_action", "choices": means["choices"],
                         "ask": means["ask"].format(choices=", ".join(f"`{c}`" for c in means["choices"]))}]
+        if "share" in means:
+            mine.append({"key": SHARES, "kind": "action", "place": "before_action", "yes_no": True, "ask": means["share"]})
     none_awake = "awake" in body and not body["awake"]   # then there is no part to ask
     return [q for q in mine if here[q.get("when")] and not (none_awake and q.get("per") == "part")]
 
@@ -449,6 +457,8 @@ def _properties(own: list[dict], card: dict) -> dict[str, Any]:
             entry["required"].append(q["key"])
         elif q.get("choices"):
             out[q["key"]] = {"type": "string", "enum": q["choices"]}
+        elif q.get("yes_no"):
+            out[q["key"]] = {"type": "boolean"}
         else:
             out[q["key"]] = {"type": ["string", "null"] if q.get("may_be_empty") else "string"}
     return out
@@ -541,7 +551,7 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
                 kept.append(_kept(asked[key], text, part=entry.get("part")))
     for key, q in asked.items():
         text = out.pop(key, None)
-        if isinstance(text, str) and text.strip() and not q.get("choices"):   # a choice is for code, not for the story
+        if isinstance(text, str) and text.strip() and not (q.get("choices") or q.get("yes_no")):   # a choice is for code, not for the story
             kept.append(_kept(q, text))
     if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes

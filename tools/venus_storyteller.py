@@ -61,7 +61,8 @@ STORY, BACKGROUND, IGNORED = "story", "background", "ignored"
 
 FELT_PARTS = {"how_it_feels_in_me": "", "how_my_body_shows_it": "-body", "what_it_makes_me_want": "-want"}
 TURN_FIELDS = {"turn_id": IGNORED, "kind": IGNORED, "response": STORY, "notices": STORY, "outcome": STORY,
-               "system_input": IGNORED, "input": IGNORED, "card": IGNORED, "memories_presented": IGNORED, "felt": STORY}
+               "system_input": IGNORED, "input": IGNORED, "card": IGNORED, "memories_presented": IGNORED, "felt": STORY,
+               "held_back": IGNORED}   # a tug from its own arm: its story is in the creature's own words about it
 REPLY_FIELDS: dict[str, dict[str, str]] = {
     "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
     "round": {"notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
