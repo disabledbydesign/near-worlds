@@ -1383,7 +1383,8 @@ def _show_fit_lines(t: Callable, m: dict) -> str:
         line = t(f"fit_lines_item{'_partial' if x.get('crooked') else ''}{'_marked' if x['marked'] is True else ''}", line=x["line"], text=x["text"],
                  companions="not recorded" if x["companions"] is None else ", ".join(x["companions"]) or "nobody else")
         met = "\n" + t("fit_lines_met_as", **x["met_as"]) if x.get("met_as") else ""
-        out.append(line + doer + met + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else "")
+        hour = "\n" + t("hour_of_line", hour=t(x["hour"])) if x.get("hour", "hour_unknown") != "hour_unknown" else ""
+        out.append(line + hour + doer + met + ("\n" + t("fit_lines_context_line", prev_line=x["previous"]) if x["previous"] else "")
                    + ("\n" + t("fit_lines_follows", next_line=x["follows"]) if x.get("follows") else ""))
     return "\n\n".join(out)
 
@@ -1422,6 +1423,21 @@ def _check_fit_lines(reply: dict, m: dict) -> list[str]:
 FACT_LABELS = ("scene_slot_already_told", "scene_slot_new_to_readers", "scene_slot_new_to_readers_at", "scene_slot_known_again", "scene_slot_activity", "scene_slot_movement", "scene_slot_moved", "scene_slot_moved_beside", "scene_slot_missed", "scene_slot_passing", "scene_slot_thing_missed", "scene_slot_thing_unnoticed")
 
 
+def _hour(sky: dict | None) -> str:
+    """The key of the hour code rolled for a night. June, 2026-12-25: every step that writes is told it, by name. The sky's
+    own words are still held back where the page has them already (`_weave`), and with nothing at all in their place the
+    joining text put an evening breeze into a dawn."""
+    return f"hour_{(sky or {}).get('time_of_day') or 'unknown'}"
+
+
+def _hours_of(scenes: Iterable[dict]) -> list[str]:
+    return list(dict.fromkeys(_hour(s) for s in scenes))
+
+
+def _show_hours(t: Callable, m: dict) -> list[str]:
+    return [t("hour_line", hours="; then ".join(t(h) for h in m["hours"]))] if any(h != "hour_unknown" for h in m.get("hours") or []) else []
+
+
 def _show_scene(intro: str) -> Callable:
     def show(t: Callable, m: dict) -> str:
         out = [t(intro)]
@@ -1431,7 +1447,7 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_previous_breath", last_paragraph=m["previous"]))
         out += [t("scene_heading", scene_num=m["scene"], place=m["place"], tense=m["tense"])]
         if "orientation" in m:
-            out.append("\n".join([t("scene_orientation", **m["orientation"]), *(t(x["label"], who=x["who"], ago=x["ago"]) for x in m.get("readers", []))]))
+            out.append("\n".join([t("scene_orientation", **{**m["orientation"], "hour": t(m["orientation"]["hour"]), "elapsed": t(m["orientation"]["elapsed"], nights=m["orientation"]["nights"])}), *(t(x["label"], who=x["who"], ago=x["ago"]) for x in m.get("readers", []))]))
         if m.get("joining"):
             out.append(t("scene_joining", guidance=m["joining"]))
         if m.get("paragraphs"):
@@ -1508,7 +1524,7 @@ def _show_polish(t: Callable, m: dict) -> str:
     if m.get("facts"):
         out.append(t("polish_facts", text="\n".join(t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in m["facts"])))
     for n, scene in enumerate(m["scenes"], 1):
-        out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"]))
+        out.append(t("polish_scene_heading", scene_num=n, tense=scene["tense"], hour=t(scene.get("hour") or "hour_unknown")))
         for x in scene["segments"]:
             if x["by"] == "weave":
                 out.append(t("polish_weave_segment", segment_id=x["id"], text=x["text"]))
@@ -1714,7 +1730,7 @@ def _check_paragraphs(reply: dict, m: dict) -> list[str]:
 
 
 def _show_images(t: Callable, m: dict) -> str:
-    out = [t("images_user_intro"), t("images_page", page=m["page"])]
+    out = [t("images_user_intro"), *_show_hours(t, m), t("images_page", page=m["page"])]
     for pair in m["pairs"]:
         out.append(t("images_pair", number=pair["number"], earlier=pair["earlier"], later=pair["later"],
                      material="\n".join(pair["material"])))
@@ -1811,7 +1827,7 @@ def _check_continuity(reply: dict, m: dict) -> list[str]:
 
 def _show_title(t: Callable, m: dict) -> str:
     return "\n\n".join([
-        t("title_prompt"), t("title_story_heading"), m["story"],
+        t("title_prompt"), *_show_hours(t, m), t("title_story_heading"), m["story"],
         t("title_recent_heading") + "\n" + ("\n".join(t("title_recent_item", title=x) for x in m["recent"]) or t("title_recent_none"))])
 
 
@@ -1833,7 +1849,7 @@ def _check_title(reply: dict, m: dict) -> list[str]:
 
 def _show_record(t: Callable, m: dict) -> str:
     return "\n\n".join([
-        t("record_user_intro"), t("record_story_heading"), m["story"],
+        t("record_user_intro"), *_show_hours(t, m), t("record_story_heading"), m["story"],
         t("record_happenings_heading") + "\n" + ("\n".join(t("record_happenings_item", **h) for h in m["happenings"]) or t("record_happenings_none"))])
 
 
@@ -2411,7 +2427,7 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
                 crooked = any(f["label"] in gone_astray for f in x.get("facts") or [])
                 reaction = next((by_id[j] for j in scene["placed"] if by_id[j].get("answers") == id_), {})
                 did = [vctx.display_name(names.get(r, r)) for r in reaction and (reaction.get("met") or x["nearby"]) or []]
-                lines.append({"line": len(lines) + 1, "doer": did[0] if len(did) == 1 and not crooked else None,
+                lines.append({"line": len(lines) + 1, "hour": _hour(((nights or {}).get(x["episode"]) or {}).get("sky")), "doer": did[0] if len(did) == 1 and not crooked else None,
                               "follows": next((by_id[j]["text"].strip() for j in scene["placed"][i + 1:] if by_id[j]["by"] == "self"), None), "text": x["text"].strip(), "marked": x["mentions_storyteller"], "by_glow": bool(vctx._gathers(teller.character)),
                               "crooked": crooked, "met_as": None if crooked else _met_as(nights or {}, x),
                               "companions": None if x["nearby"] is None else [vctx.display_name(names.get(r, r)) for r in x["nearby"]],
@@ -2488,10 +2504,11 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
             return [{"slot": name, "stretches": stretches}]
 
         def already(name: str, q: int) -> None:
-            """What it has just told of its own going, further up the page, where a slot is handed that same going again."""
+            """What it has just told of its own going, where a slot is handed that same going again. The passage right before the
+            slot counts too: it was left out as plain to see, and a doorway crossed in it was crossed again straight after."""
             for stretch in (y for part in parts[-1:] if part.get("slot") == name for y in part["stretches"][:1]):
                 if any(m["label"] == "scene_slot_movement" and m.get("moved") for m in stretch["material"]):
-                    did = [x for x in on_page[:q - 1] if x["by"] == "self" and x["kind"] == "action" and not x.get("own_box")
+                    did = [x for x in on_page[:q] if x["by"] == "self" and x["kind"] == "action" and not x.get("own_box")
                            and (x["episode"], x["round"]) == (on_page[q - 1]["episode"], on_page[q - 1]["round"])]
                     stretch["material"] += [{"label": "scene_slot_already_told", "text": x["text"].strip()} for x in did]
 
@@ -2511,9 +2528,8 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         parts = [x for i, x in enumerate(parts) if any("slot" in y for y in parts[max(i - 1, 0):i + 2])]
         episode = shown[0]["episode"]
         previous_episode = out[-1]["episodes"][-1] if out else None
-        elapsed = ("nothing yet—this is the first scene" if previous_episode is None else
-                   "the same evening, a little further on" if episode == previous_episode else
-                   ("a night has gone by" if episode == previous_episode + 1 else f"{episode - previous_episode} nights have gone by"))
+        gone_by = episode - (previous_episode or episode)
+        elapsed = "elapsed_first" if previous_episode is None else {0: "elapsed_same", 1: "elapsed_next"}.get(gone_by, "elapsed_more")
         company_ids = {rid for x in shown for rid in (x.get("nearby") or [])}
         names = nights[episode].get("names") or {}
         known_company = any(x.get("nearby") is not None for x in shown)
@@ -2533,7 +2549,7 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         entries = [*((p, p) for p in places), *((r, names.get(r, r)) for r in sorted(company_ids))]
         entries += [(key, _labels(teller.name if teller else "")("scene_readers_thing", text=text)) for key, text in things]
         material = {"scene": n, "sky": sky, "place": ", then ".join(places) or NO_PLACE, "places": places, "tense": scene["tense"], "parts": parts,
-                    "orientation": {"evening": episode, "elapsed": elapsed, "place": ", then ".join(places) or "somewhere left unnamed", "company": company},
+                    "orientation": {"hour": _hour(nights[episode].get("sky")), "elapsed": elapsed, "nights": gone_by, "place": ", then ".join(places) or "somewhere left unnamed", "company": company},
                     "met_as": next((m for x in reversed(shown) if (m := _met_as(nights, x))), None),
                     "readers": _reader_notes(met_before, entries) if met_before is not None else [],
                     "joining": telling.get("for_joining"), "paragraphs": telling.get("paragraphs"),
@@ -2670,7 +2686,7 @@ def _polish(calls: Calls, teller: Teller, scenes: list[dict], most_changed: floa
                     "crowded": [{**x, "here": here} for x in crowded if (here := [i for i in x["where"] if i in ids])],
                     "voice": (character.get("personality") or {}).get("voice"), "feeling_moves": (character.get("voice") or {}).get("feeling_moves"),
                     "previous": _page(scenes[n - 2]["segments"]).rsplit("\n\n", 1)[-1] if n > 1 else None,
-                    "scenes": [{"tense": scene["tense"], "segments": [
+                    "scenes": [{"tense": scene["tense"], "hour": _hour(scene), "segments": [
                         {"id": x.get("segment_id") or x["passage_id"], "by": x.get("by", "weave"), "about": x.get("about", ""), "text": x["text"],
                          "source_kind": x.get("source_kind"), "must_keep": x.get("must_keep", False), "has_move": x.get("has_move", False),
                          "has_outcome": x.get("has_outcome", False), "went_astray": bool(by_id.get(x.get("passage_id"), {}).get("went_another_way"))} for x in scene["segments"]]}]}
@@ -2753,7 +2769,7 @@ def _images(calls: Calls, teller: Teller, scenes: list[dict], moments_: list[dic
         segment = page[pair["later_index"]]
         id_ = segment.get("segment_id") or segment.get("passage_id")
         pair.update(number=number, earlier=texts[pair["earlier_index"]], later=segment["text"], material=contexts.get(id_, []))
-    material = {"page": _pages(scenes), "pairs": pairs}
+    material = {"page": _pages(scenes), "hours": _hours_of(scenes), "pairs": pairs}
     try:
         entry = calls.ask(f"images{tag}", "images", teller, material)
     except Exception as exc:
@@ -3189,13 +3205,13 @@ def _happenings(told: dict) -> list[dict]:
 
 def _title_and_record(calls: Calls, told: dict, recent: list[str], episodes: list[int]) -> dict[str, Any]:
     story, happenings = _pages(told["scenes"]), _happenings(told)
-    entry = calls.ask("title", "title", told["teller"], {"story": story, "recent": recent})
+    entry = calls.ask("title", "title", told["teller"], {"story": story, "recent": recent, "hours": _hours_of(told["scenes"])})
     if entry["issues"]:
         calls.stop(entry)
     titles = [entry["replies"][-1][key].strip() for key in ("title_one", "title_two")]
     title = titles[0]
     entry = calls.ask("record", "record", told["teller"], {
-        "story": story, "happenings": [{k: h[k] for k in ("happening_id", "hint")} for h in happenings]})
+        "story": story, "hours": _hours_of(told["scenes"]), "happenings": [{k: h[k] for k in ("happening_id", "hint")} for h in happenings]})
     record = entry["replies"][-1] if not entry["issues"] else None
     how = {h["happening_id"]: h["how_it_appeared"] for h in record["happenings"]} if record else {}
     return {"title": title, "title_one": titles[0], "title_two": titles[1], "record_missing": record is None, "reader_summary": record["reader_summary"] if record else None,

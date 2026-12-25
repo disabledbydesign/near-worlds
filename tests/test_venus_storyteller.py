@@ -1,7 +1,9 @@
 """The Storyteller's code, with stand-ins for the model. Every record here is invented."""
 import copy
 import json
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -948,7 +950,7 @@ def test_an_older_night_is_opened_in_a_call_of_its_own(pond):
     folder, done = vs.tell(story, runs, out, 3, config.storyteller_settings(), fake, resident="cat")
     assert done["episodes_covered"] == [3] and done["lookup_episodes_used"] == [1]
     first, second = (text for name, text in fake.sent if name.startswith("choose"))
-    assert "CATWORDS opening 1." not in first and "**Evening 2:**" in first
+    assert "CATWORDS opening 1." not in first and "**Night 2:**" in first
     assert "CATWORDS opening 1." in second and "CATWORDS opening 3." not in second
 
 
@@ -1485,3 +1487,36 @@ def test_a_body_settling_from_a_jolt_brings_the_jolt():
     scenes = [{"placed": ["settling", "read", "do2"], "folded": []}]
     vs._keep_wondering(items, scenes)
     assert scenes[0]["placed"] == ["jolt", "settling", "read", "do2"]
+
+
+def test_every_step_that_writes_is_told_the_hour_and_no_storyteller_line_calls_it_an_evening(pond, monkeypatch):
+    """June, 2026-12-25: code sets the time of day. The night's own opening is on the page here, so its sky is held back."""
+    folder, _ = go(pond, fake := Fake(), resident="cat")
+    writes = {k: [text for name, text in fake.sent if name.startswith(k)] for k in ("weave", "polish", "title", "record")}
+    assert all(writes.values())
+    assert all("**The hour:** dusk" in text for text in writes["weave"])
+    assert all("the hour: dusk)" in text for text in writes["polish"])
+    assert all("**The hour of these scenes:** dusk." in text for text in [*writes["title"], *writes["record"]])
+    lines = {k: v for k, v in vctx.load_block_text()["storyteller"].items() if k != "hour_late_evening"}
+    roles = {p.name: p.read_text(encoding="utf-8") for p in (vctx.PROMPTS / "roles").glob("storyteller-*.md")}
+    assert not [k for k, v in {**lines, **roles}.items() if re.search(r"(?i)\bevenings?\b", v)]
+    phases = tomllib.loads((vctx.PROMPTS.parent / "rules" / "dice.toml").read_text(encoding="utf-8"))["time_of_day"]
+    assert all(f"hour_{hour}" in vctx.load_block_text()["storyteller"] for table in phases.values() for hour in table)
+
+
+def test_the_hour_of_a_narrator_line_goes_with_it_and_an_unsaved_one_is_not_made_up():
+    show = lambda hour: vs._show_fit_lines(vs._labels("the Cat"), {"lines": [{"line": 1, "hour": hour, "text": "A tap.", "marked": False, "companions": [], "previous": None}]})
+    assert "The hour: dawn" in show(vs._hour({"time_of_day": "dawn"}))
+    assert "The hour" not in show(vs._hour(None)) and vs._show_hours(vs._labels("the Cat"), {"hours": ["hour_unknown"]}) == []
+
+
+def test_a_crossing_told_just_above_the_gap_is_handed_over_as_already_told():
+    """The Inkblob flowed past the threshold in its own words, and the joining text took it past again straight after."""
+    line = copy.deepcopy(told())
+    did, came = item(line, "ep1-r1-do"), item(line, "ep1-r1-outcome")
+    came["facts"] = [{"label": "scene_slot_movement", "who": "the Cat", "from_place": "The Study", "to_place": "The Porch", "intent": "-", "moved": True}]
+    came["place"] = "The Porch"
+    seen, _ = woven_inputs(line["items"], {1: line}, [{"placed": ["ep1-r1-read-1", "ep1-r1-do"]}])
+    slot = next(p for p in seen[0]["parts"] if p.get("slot") == "after_Q2")
+    labels = [(m["label"], m.get("text")) for stretch in slot["stretches"] for m in stretch["material"]]
+    assert ("scene_slot_already_told", did["text"].strip()) in labels

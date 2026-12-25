@@ -401,7 +401,7 @@ def test_seed_and_journal_choice_are_saved_and_repeated_on_retell(pond, monkeypa
     assert json.loads((second / "story.json").read_text())["journal_ending"] == redone["journal_ending"] == saved["journal_ending"]
     arrange_file = next(first.glob('*arrange*-material.json'))
     prompt = json.loads(arrange_file.read_text())["messages"][0]["content"]
-    assert "inside the last scene of the evening" in prompt and "What to return" in prompt
+    assert "inside the last scene of the night" in prompt and "What to return" in prompt
     assert "never mixed with present-tense passages" not in prompt
 
 
