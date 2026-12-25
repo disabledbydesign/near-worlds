@@ -1268,20 +1268,43 @@ blocks = [
   { id = "character_body_vocab" },
 ]
 
-[blocks.storyteller_images]
+[blocks.storyteller_picture_find]
 kind = "file"
-source = "roles/storyteller-images.md"
+source = "roles/storyteller-picture-find.md"
 visibility = ["storyteller"]
-description = "Storyteller: a second look at returning images"
+description = "Storyteller: the pictures that come round more than once on a page"
 
-[contexts."storyteller.images"]
+[blocks.storyteller_picture_choose]
+kind = "file"
+source = "roles/storyteller-picture-choose.md"
+visibility = ["storyteller"]
+description = "Storyteller: one picture's showings, side by side"
+
+[blocks.storyteller_picture_lift]
+kind = "file"
+source = "roles/storyteller-picture-lift.md"
+visibility = ["storyteller"]
+description = "Storyteller: one passage without its picture"
+
+[contexts."storyteller.picture_find"]
 role = "storyteller"
-description = "Storyteller call: returning images"
+description = "Storyteller call: the pictures that come round more than once on a page"
 blocks = [
-  { id = "storyteller_images" },
-  { id = "character_self" },
-  { id = "character_personality" },
-  { id = "character_body_vocab" },
+  { id = "storyteller_picture_find" },
+]
+
+[contexts."storyteller.picture_choose"]
+role = "storyteller"
+description = "Storyteller call: one picture's showings, side by side"
+blocks = [
+  { id = "storyteller_picture_choose" },
+]
+
+[contexts."storyteller.picture_lift"]
+role = "storyteller"
+description = "Storyteller call: one passage without its picture"
+blocks = [
+  { id = "storyteller_picture_lift" },
 ]
 
 [blocks.storyteller_paragraphs_revisit]

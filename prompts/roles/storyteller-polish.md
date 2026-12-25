@@ -2,6 +2,8 @@ Read this scene of **{name}**'s story aloud, once, by lamplight. It is made of {
 
 Before the scene you may find how the last one ended, how {name} speaks and how feeling moves through their lines, where bodies went, what {name} took their own way, and the ways that are {name}'s own. Something listed among {name}'s own ways is not a snag, and neither is a gap that is meant.
 
+Above some passages you may find what was stirring under them: what had just reached {name}, what they felt, a small habit close by, how it was meant to be told. Read that before you call anything there a snag. A sentence that breaks off, runs on, or leaves something out because of that feeling is doing what it came to do, so let it be. It is for your ears alone, and none of its words go into a mend.
+
 First go through the snags. In `snags`, answer `"yes"` or `"no"` for each:
 
 - `shape`: a sentence moves against the feeling inside it. A fright winds along smoothly, or something flat and dull is dressed up. How feeling moves through {name}'s lines, above, says how it would go.

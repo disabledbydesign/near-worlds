@@ -149,18 +149,6 @@ def test_a_failed_ending_call_leaves_the_page_unchanged():
     assert [s["text"] for s in part["scenes"][-1]["segments"]] == ["I look.", "I wait."]
 
 
-def test_changed_image_classification_is_saved_on_the_passage(tmp_path):
-    class Calls:
-        out, dry_run, embedder, log = tmp_path, True, None, []
-        def ask(self, name, kind, teller, material):
-            return {"issues": [], "replies": [{"pairs": [{"number": p["number"], "same_image": "yes", "changed": "yes", "holds_later": "no", "action": "leave", "find": "", "replace": ""} for p in material["pairs"]]}]}
-    scenes = [{"segments": [{"passage_id": "a", "text": "A speck.", "kind": "quote"},
-                             {"passage_id": "b", "text": "A bending speck.", "kind": "quote"}]}]
-    vs._images(Calls(), None, scenes, [], [], [], 0, "")
-    assert scenes[0]["segments"][0]["image_first"]
-    assert scenes[0]["segments"][1]["image_changed"]
-
-
 def _continuity_part(tmp_path, two_nights=True):
     person = SimpleNamespace(resident="a", name="A", worldbuilding=tmp_path / "worldbuilding",
                              character={"storytelling": {"for_joining": "Quietly."}})

@@ -14,6 +14,9 @@ A one-line list of {name}'s older nights at the end; request an episode number i
 ## Marks on a moment
 Some moments carry a short mark: somebody or somewhere new to readers, a sudden jolt, or something that comes back in another moment. Use them to see what a reader would miss. A moment that shows readers someone or somewhere for the first time belongs in the story.
 
+## What was stirring under a moment
+Below certain moments, what {name}'s own words there do not tell you: a small habit close by, something {name} took their own way and never found out about, or how the moment was meant to be told. A moment that carries one of these may matter more than it first seems.
+
 # How to choose
 
 - **Lean toward keeping (`"yes"`).** It is easier for a human reader to trim a moment that should go than to notice a good one left behind. Leave a moment out (`"no"`) when it clearly repeats what is already on the page or adds nothing a reader needs.

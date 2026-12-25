@@ -113,6 +113,30 @@ def _print_migration_reminder() -> None:
     print("    (review private/resident-map-migration/REVIEW.md, then re-run with --apply)")
 
 
+WATCH_LIST = config.REPO / "docs" / "pilot7-watch-list.md"
+
+
+def look_for(episode: int, path: Path | None = None) -> list[str]:
+    """The lines still unticked for this night, under a heading such as "## Night 1" or "## Nights 4 and 5"."""
+    path = path or WATCH_LIST
+    if not path.is_file():
+        return []
+    out, here = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            here = bool(re.match(r"## Nights?\b", line)) and str(episode) in re.findall(r"\d+", line)
+        elif here and line.startswith("- [ ] "):
+            out.append(line.removeprefix("- [ ] ").replace("**", ""))
+    return out
+
+
+def _print_look_for(episode: int) -> None:
+    if lines := look_for(episode):
+        print(f"Look for in night {episode}, and tell the owner what you found (docs/{WATCH_LIST.name}):")
+        for line in lines:
+            print(f"  - {line}")
+
+
 def status(name: str) -> None:
     root = _pilot(name)
     _check_tree(root)
@@ -121,6 +145,8 @@ def status(name: str) -> None:
     print("Episodes completed: " + (", ".join(str(x) for x in data["episodes"]) or "none"))
     for item in data.get("taken_up") or []:
         print(f"Taken up by the Narrator in episode {item['episode']}: {item['summary']}")
+    if data["episodes"]:
+        _print_look_for(int(data["episodes"][-1]))
     _print_migration_reminder()
 
 
@@ -398,6 +424,7 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
         report(name, diagnostics_root=diagnostics_root)
         print(f"Taken up by the Narrator: {tu.summary(night_taken)}")
         print(f"Completed episode {episode} for {day}: {out}")
+        _print_look_for(episode)
 
 
 def report(name: str, *, diagnostics_root: Path | None = None) -> None:
