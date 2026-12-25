@@ -113,9 +113,12 @@ near_duplicate_check = false
 card_chance = 0.0
 # What the Narrator reads of the place a resident is in: "manifests" (all but how the two webs entangle),
 # "whole", or "what_it_has_become" alone.
-narrator_reads = "manifests"
+narrator_reads = "what_it_has_become"
 # true: step 1 is told only "this place", never its name. The Human has not seen that prompt yet.
 step_1_unnamed = false
+# The Python that has spaCy in it, from this folder (tools/venus_grammar.py). It catches a resident who was turned into
+# part of the landscape. Without it a night still runs, and each version says it was not checked.
+grammar_python = "private/spacy-env/bin/python"
 
 [links]
 # How many of a resident's own memories of one linked thing are shown, newest first.

@@ -1695,8 +1695,7 @@ def run_episode(
                 residents={r: entry["name"] for r, entry in cast.items() if r in characters},
                 company=[o for o in active_ids if o != res_id and _together(resident_state[o], st)],
                 mood=", ".join([(st.get("feels_now") or st["mood"]).rstrip("."), *(c["name"] for c in st["conditions"])]) + ".",
-                doing=st.get("last_doing") or (st.get("opening") or {}).get("my_opening") or st["visible_activity"],
-                episode=episode_num, round_num=round_num, seed=dice.seed, out_dir=out_dir)
+                episode=episode_num, round_num=round_num, out_dir=out_dir)
         except vrel.CallFailed as exc:
             meetings_missed.append({**missed, "reason": str(exc)})
             return None

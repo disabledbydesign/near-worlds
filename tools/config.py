@@ -188,7 +188,7 @@ def links_settings() -> dict:
 
 def place_meeting_settings() -> dict:
     """Merged [place_meeting] config: how a place becomes what it is for one resident."""
-    settings = {"card_chance": 0.0, "narrator_reads": "manifests", "step_1_unnamed": False, **_merged_section("place_meeting")}
+    settings = {"card_chance": 0.0, "narrator_reads": "manifests", "step_1_unnamed": False, "grammar_python": "", **_merged_section("place_meeting")}
     if settings["narrator_reads"] not in ("manifests", "whole", "what_it_has_become"):
         raise ValueError("[place_meeting].narrator_reads must be manifests, whole or what_it_has_become")
     if not isinstance(settings["step_1_unnamed"], bool):
