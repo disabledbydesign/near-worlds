@@ -32,7 +32,7 @@ AWAKE = {"still": ("awake",), "moving": ("awake_moving", "awake"), "floating": (
          "on_the_bed": ("awake_on_the_bed", "awake_in_water", "awake"), "swimming": ("awake_swimming", "awake_in_water", "awake")}
 AWAKE_KEYS = ("awake", "awake_moving", "awake_in_water", "awake_on_the_bed", "awake_swimming")
 # The rolls code makes without asking the Narrator, and the stat each one uses. A sheet names its own phrases that always bear on one.
-ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception"}
+ALWAYS_BEARS = {"startled": "nerve", "being_understood": "rapport", "noticing_its_own_parts": "perception", "noticing_someone_leave": "perception"}
 # What a creature that knows a mystery needs, all together: a box saying what it means by each gesture in a meeting (`ask`), with its
 # everyday answers (`plain`); a yes or no, asked by itself, about sharing a mystery (`share`); the ones it has always known (`knows`,
 # the first of them always offered); and what it is asked only once it has said yes (`tell`).

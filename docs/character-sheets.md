@@ -77,6 +77,7 @@ gatherings = { no_self = 1, hint = 1, i = 1 }      # what a whole body holds whe
 startled = ["..."]               # phrases from its own [stats.nerve] that always bear when another resident startles it
 being_understood = ["..."]       # phrases from its own [stats.rapport] that always bear when it signals to anyone
 noticing_its_own_parts = ["..."]   # phrases from its own [stats.perception] that always bear on noticing what one of its parts is at
+noticing_someone_leave = ["..."]   # phrases from its own [stats.perception] that always bear on noticing, while engrossed, that somebody leaves
 every_gesture = false            # true: every signal it makes in a meeting is rolled for, not only the first of one side
 
 [mysteries]                      # for one that knows what the others do not. All five, or leave the table out

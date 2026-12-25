@@ -27,6 +27,7 @@ Return JSON with:
     - `resident`: resident slug.
     - `on_being_understood`: exact `rapport` or condition phrases from their sheet that plainly bear on how clearly their gestures come across here (`[]` if none).
     - `mood_on_being_understood`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for coming across clearly.
+    - `every_gesture`: `true` when each thing they do here could easily be lost on the other, as between strangers, or bodies with little in common; `false` when only an early gesture might be.
     - `on_staying_steady`: exact `nerve` or condition phrases from their sheet that would plainly bear if the other's movement caught them off guard (`[]` if none).
     - `mood_on_staying_steady`: `"helps"`, `"gets_in_the_way"` or `"neither"`, as above, for keeping steady.
 - `contests`: array (empty `[]` if none) where two residents in the same place directly oppose one another (e.g. one hides, one seeks):

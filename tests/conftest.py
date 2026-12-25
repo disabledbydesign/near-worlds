@@ -51,3 +51,14 @@ def nobody_asks_about_doorways(request, monkeypatch):
     import venus_doorway
     if Path(str(request.node.fspath)).name != "test_venus_doorway.py":
         monkeypatch.setattr(venus_doorway, "told_once", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def nothing_bears_before_the_first_round(request, monkeypatch):
+    """The one small call before the first round's catching rolls (venus_narrator.bearing_at_first), stubbed out the same way."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import venus_narrator
+    if Path(str(request.node.fspath)).name != "test_sheet_bears.py":
+        monkeypatch.setattr(venus_narrator, "bearing_at_first", lambda *args, **kwargs: {})

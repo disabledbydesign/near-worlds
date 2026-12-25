@@ -424,8 +424,10 @@ def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("
 
 
 def test_an_arm_goes_on_with_a_thing_and_nobody_hears_of_it_until_its_creature_notices(tmp_path, monkeypatch):
+    monkeypatch.setattr(vnarr.vvoice, "remembered_here", lambda memories: "MET_HERE_BEFORE")
     ep, sent, turn, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=False)
     asked = sent["octopus.lost_part.r1"]
+    assert asked.index("MET_HERE_BEFORE") < asked.index("right now:**")   # what it is touching is always read last
     assert "**What your suckers touch and taste right now:**" in asked and "doing with it" not in asked and "**What your suckers touch and taste:**" not in asked
     assert "only through the suckers of the left back arm" in sent["narrator.first_contact.r1"] and rolls.count("noticing its own part") == 1
     assert not any("THE_ARM" in text for label, text in sent.items()) and "octopus.lost_part.r1.inquire" not in sent

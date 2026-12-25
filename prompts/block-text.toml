@@ -377,6 +377,11 @@ narrator_let_go = "**Held back a moment:** as {name} sets off, {part} still has 
 narrator_stay = "**Held back:** as {name} sets off, {part} still has fast hold of {thing}, and the sudden pull runs through the whole body. {name} stays where it is after all."
 narrator_pull = "**Held back:** as {name} sets off, {part} still has fast hold of {thing}, and the sudden pull runs through the whole body. {name} hauls against that grip, and whether it comes free is still open."
 
+[sensing_first]
+# To the Narrator, before the first round's catching rolls (tools/venus_narrator.py bearing_at_first). Later rounds have the judge's `keen_on`.
+ask_plain = "The evening is just beginning, and nobody has noticed anything yet. These happenings are near enough to reach these residents:\n\n{pairs}\n\nReturn JSON with:\n\n- `what_bears`: one object for each line above:\n  - `resident`: resident slug.\n  - `happening`: exact happening name.\n  - `applies`: exact `perception` or condition phrases from their sheet that plainly bear on sensing this happening (`[]` if none)."
+ask = "The evening is just beginning, and nobody has noticed anything yet. These happenings are near enough to reach these residents:\n\n{pairs}\n\nReturn JSON with:\n\n- `what_bears`: one object for each line above:\n  - `resident`: resident slug.\n  - `happening`: exact happening name.\n  - `applies`: exact `perception` or condition phrases from their sheet that plainly bear on sensing this happening (`[]` if none).\n  - `mood_bears`: `helps` when the mood they begin in makes a body good at what sensing this takes, `gets_in_the_way` when it makes a body poor at it, `neither` when it leaves this alone, as it often will."
+
 [from_below]
 # To the Narrator, when a creature that knows only the deep water means to share a question left open above it (tools/venus_mysteries.py).
 ask = "This was left open on the lakeside:\n\n**The question:** {question}\n**What was met there:** {met}\n\nFar down in the dark water, some of it was felt too. Tell what came down: a weight, a stillness, a tremor, a change in the light or in the pull of the water. Say it as the deep would have it, where nothing above the water has a name and nobody is known. Leave the question as open as it is. Return JSON with `from_below`: one short, plain sentence."
