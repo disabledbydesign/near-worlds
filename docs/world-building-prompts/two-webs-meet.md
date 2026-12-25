@@ -66,4 +66,4 @@ For {name}'s already-known world, write:
 
 Then, develop your above output by writing:
 
-- `what_it_has_become`: in 5-7 sentences, gather the strongest parts of your own answers above: the most vivid images, the details of sense and movement, the metaphors and symbols that carry the most, and the details that tell us something about this world. Draw in the worldbuilding from your `known_connections` answers: what this {kind} becomes through the residents, places and things {name} already knows. Keep your own wording, and join the parts so they read as one place.
+- `what_it_has_become`: in 5-7 sentences, gather the strongest parts of your own answers above: the most vivid images, the details of sense and movement, the metaphors and symbols that carry the most, and the details that tell us something about this world. Draw in the worldbuilding from your `known_connections` answers: what this {kind} becomes through the residents, places and things {name} already knows. Keep your own wording, and join the parts so they read as one {kind}.

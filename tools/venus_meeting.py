@@ -80,7 +80,7 @@ def message(*, kind: str, items: list[dict], name: str, character: dict, connect
              *((character.get("personality") or {}).get("temperament") or [])]
     text = vrel.fill(template(groups), {
         "what_is_added": f"{cues['added']['note_heading']}\n\n{cues['turning_cards'][card]}\n\n" if card else "",
-        "turn_field": cues["added"]["turn_field"] if card else "", "comes_to": "comes to a place"})
+        "turn_field": cues["added"]["turn_field"] if card else "", "comes_to": "comes to a place" if kind == "place" else f"meets a {kind}"})
     # The template's own words are filled first, so nothing in the records can be taken for a placeholder.
     text = vrel.fill(text, {"kind": kind, "name": name, "Name": name[0].upper() + name[1:]})
     text = vrel.fill(text, {

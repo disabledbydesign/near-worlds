@@ -90,7 +90,7 @@ def test_the_source_is_numbered_with_lasting_changes_and_additions_and_unused_li
     anchored = {"where": [{"type": "place", "id": "The Dock"}], "active": True}
     entries = [{"id": "we-001", "kind": "lasting_change", "text": "A plank is gone.", **anchored},
                {"id": "we-002", "kind": "phenomenon", "text": "Fog tonight.", **anchored}]
-    lines = vrel.place_lines("The Dock", {"The Dock": "A dock. Rope hangs; a lamp swings."}, details, entries, NAMES)
+    lines = vrel.place_lines("The Dock", {"The Dock": ["A dock.", "Rope hangs.", "A lamp swings."]}, details, entries, NAMES)
     assert lines == ["A dock.", "Rope hangs.", "A lamp swings.", "A plank is gone.", f"{NAMES['cat']}: {KNOT['as_met']}"]
     source = {"kind": "place", "entity": "The Dock", "lines": lines}
     got = vrel.name_relationships(source, caller=lambda label, messages, schema: {"parsed": {"items": [item(1, (1, 3)), item(2, (4,))]}},
@@ -98,6 +98,14 @@ def test_the_source_is_numbered_with_lasting_changes_and_additions_and_unused_li
     assert got["unused_lines"] == [2, 5] and got["fingerprint"] == vrel.fingerprint(lines)
     text, _ = vrel.relationships_message(source)
     assert "4. A plank is gone." in text and "{" not in text
+
+
+def test_a_place_is_read_from_its_written_lines_and_never_cut_up(tmp_path):
+    text = "A dock. Rope hangs; a lamp swings."
+    assert vrel.described(tmp_path, {"The Dock": text}) == {"The Dock": [text]}
+    (tmp_path / "place-lines.toml").write_text('"The Dock" = ["Rope hangs. It creaks; it drips.", "A lamp swings."]', encoding="utf-8")
+    assert vrel.described(tmp_path, {"The Dock": text, "The Deep": text}) == {
+        "The Dock": ["Rope hangs. It creaks; it drips.", "A lamp swings."], "The Deep": [text]}
 
 
 def test_step_one_names_the_place_unless_the_setting_says_otherwise(monkeypatch):

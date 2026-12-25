@@ -22,6 +22,7 @@ This section is what to build. What was tried on the way is in [world-building-t
 **2. What the Narrator is given.** Code looks up saved records; no extra model call chooses them.
 - **About what is met:** its own saved description, read from its one source when needed and never copied into a second file. For a place that is `seed.md`, `places.toml` and lasting changes in `ledger.json`.
 - **About the resident:** see *Where ties come from*.
+- **One meaning per line (the Human, 2026-12-24).** A description is written with one meaningful relationship, pattern or thing per line. Code never cuts one at a full stop or semicolon, and the model is not asked to split it. Step 1 reads places from `place-lines.toml`. *Open:* that file repeats `seed.md`, against the one-source rule above, until the seed itself is written as lines.
 - **A description is not a list of ties.** A crack or a snail is not a relationship. Ties are what passes between: what this does to those who meet it, what they come to it for, what it goes with. Step 1 names them.
 - **Places are tied to other places,** and what one has become for a resident shapes what its neighbour becomes. If the house is breathing, the next room is part of the same body, not another lung.
 

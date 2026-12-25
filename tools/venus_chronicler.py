@@ -3854,7 +3854,7 @@ def run_chronicler(
         vlinks.note_happenings(link_state, prepared["next_ledger"].get("live_happenings") or [])
         relationships = vrel.load(sdir)
         place_worlds["relationships_out_of_date"] = vrel.mark_out_of_date(relationships, vrel.sources(
-            all_places, vctx.seed_place_descriptions(seed_text), place_details,
+            all_places, vrel.described(wb, vctx.seed_place_descriptions(seed_text)), place_details,
             (prepared["next_ledger"].get("world_state") or {}).get("world_entries") or [], names, happenings=True), episode_num)
         place_state.append((vrel.STATE_PATH, vrel.dump(relationships), relationships != vrel.load(sdir)))
     prepared["place_state"] = {rel_path: text for rel_path, text, changed in (

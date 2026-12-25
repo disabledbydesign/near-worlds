@@ -18,6 +18,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -98,10 +99,17 @@ def dump(state: dict) -> str:
     return json.dumps(state, ensure_ascii=False, indent=1) + "\n"
 
 
-def place_lines(place: str, descriptions: dict[str, str], details: dict, entries: list[dict], names: dict[str, str]) -> list[str]:
-    """A place's description a line at a time, then its lasting changes, then what play added to it."""
-    general, features = vplaces.place_layout(descriptions[place])
-    return [general, *features,
+def described(worldbuilding: Path, descriptions: dict[str, str]) -> dict[str, list[str]]:
+    """Each place as `place-lines.toml` writes it: one meaningful relationship, pattern or thing per line. A place
+    with no lines there yet is given whole, as one line: a full stop or a semicolon is never taken for a unit."""
+    path = Path(worldbuilding) / "place-lines.toml"
+    written = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {place: written.get(place) or [text] for place, text in descriptions.items()}
+
+
+def place_lines(place: str, descriptions: dict[str, list[str]], details: dict, entries: list[dict], names: dict[str, str]) -> list[str]:
+    """A place's own lines (`described`), then its lasting changes, then what play added to it."""
+    return [*descriptions[place],
             *(entry["text"] for entry in vlinks.entries_at(place, entries) if entry.get("kind") == "lasting_change"),
             *(f"{names.get(line['resident'], line['resident'])}: {line['as_met']}"
               for addition in vplaces.additions_at(details, place) for line in addition["lines"])]
@@ -115,8 +123,7 @@ def sources(places: list[str], descriptions: dict, details: dict, entries: list[
     if happenings:
         # Still to do (build plan): step 1's wording is to be adapted for things and happenings. An entry has no name.
         for entry in vlinks.active_entries(entries):
-            general, features = vplaces.place_layout(entry["text"])
-            found[vlinks.key("entry", entry["id"])] = {"kind": "happening", "entity": "this happening", "lines": [general, *features]}
+            found[vlinks.key("entry", entry["id"])] = {"kind": "happening", "entity": "this happening", "lines": [entry["text"]]}
     return found
 
 
@@ -225,7 +232,7 @@ def world(worldbuilding: Path, story: Path) -> dict[str, Any]:
     seed = (worldbuilding / "seed.md").read_text(encoding="utf-8")
     ledger = story / "state" / "ledger.json"
     entries = ((json.loads(ledger.read_text(encoding="utf-8")).get("world_state") or {}).get("world_entries") or []) if ledger.exists() else []
-    return {"places": vctx.seed_places_list(seed), "descriptions": vctx.seed_place_descriptions(seed),
+    return {"places": vctx.seed_places_list(seed), "descriptions": described(worldbuilding, vctx.seed_place_descriptions(seed)),
             "details": vplaces.load(story), "entries": entries,
             "names": {slug: entry["name"] for slug, entry in vctx.extract_cast_entries(seed).items()}}
 
