@@ -831,6 +831,8 @@ known_place = "- This place is already familiar to {name}, though no particular 
 # ---- Shown to the resident in their round, once, when it has just been written. {text}: it, told about them by name. ----
 resident_heading = "### How this place meets you as you arrive"
 resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you. Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays."
+# Just above {text}, so that whatever this evening has already told of the place reads as past. From the Human's words for memories. {place}: their own name for it.
+earlier_tonight = "What you were told of {place} before this moment is how the world existed for you then, although that existence has changed since. How the world exists to you now:"
 
 # First under "Return JSON with" in that round only (resident_intro's own words).
 answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."
@@ -1387,6 +1389,7 @@ resident_deep_reply_heading = "### Waiting in the deep"
 [gathers.place_meeting]
 resident_heading = "### How this place meets this body on arrival"
 resident_intro = "This is what the place becomes around {name} tonight. Answer in `what_this_place_is_to_me`, saying in {name}'s own senses what this place is; that answer may differ from what is below, and it is the one that stays."
+earlier_tonight = "What was told of {place} before this moment is how the world existed for this body then, although that existence has changed since. How the world exists to this body now:"
 answer_field = "- `what_this_place_is_to_me`: in this body's own senses, what this place is right now."
 
 [reader]

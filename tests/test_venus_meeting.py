@@ -994,3 +994,19 @@ def test_what_a_resident_knew_of_a_thing_is_memory_once_it_has_changed(tmp_path,
     play(tmp_path, monkeypatch, prepare=prepare, through=through)
     told = seen["cat"].split("## What you know about this world")[1]
     assert told.index("Venus is bright.") < told.index("SEED what_it_has_become") < told.index(MEMORY) < told.index("You nap beside the pot.")
+
+
+def test_what_the_evening_already_told_of_a_place_reads_as_past_from_the_moment_it_changes(tmp_path, monkeypatch):
+    seen = {}
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("cat.round"):
+                seen[label] = "\n".join(m["content"] for m in messages if m["role"] == "user")
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, through=through)
+    line = "What you were told of The Study before this moment is how the world existed for you then"
+    for text in seen.values():   # said once, and still in view on later turns
+        assert text.count(line) == 1 and text.index(line) < text.index("FOR CAT what_it_has_become")
+    assert set(seen) == {"cat.round1", "cat.round2"}
