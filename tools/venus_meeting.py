@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import random
+import re
 import tomllib
 import uuid
 from pathlib import Path
@@ -120,6 +121,18 @@ def meet(*, caller: vrel.Caller, label: str, system: str, resident: str, name: s
                        memories=memories, entries=entries, details=details, places_toml=places_toml, block_text=block_text,
                        residents=residents, company=company, mood=mood)
     called, grammar = vworld.called(places_toml), venus_grammar.open()
+    checked = grammar is not None
+
+    def wrong(answer: dict) -> list[str]:
+        """Without the helper, or once it has failed, an answer is taken as it is and the version says it was not checked."""
+        nonlocal checked
+        if not checked:
+            return []
+        try:
+            return grammar.wrong({field: answer[field] for field in vworld.TURN}, list(residents.values()))
+        except venus_grammar.GrammarFailed:
+            checked = False
+            return []
 
     def ask(step: str, with_opening: bool, made: vworld.Made) -> dict:
         text, schema, check = made
@@ -133,9 +146,9 @@ def meet(*, caller: vrel.Caller, label: str, system: str, resident: str, name: s
             (out_dir / f"{stem}-reply.json").write_text(json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
         return reply
 
-    written = worlding.write(ask, grammar.wrong if grammar else lambda answer: [])
+    written = worlding.write(ask, wrong)
     version = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"place-version:{resident}:{place}:{episode}:{round_num}")),
-               "episode": episode, "round": round_num, "card": "", "checked_for_residents": grammar is not None,
+               "episode": episode, "round": round_num, "card": "", "checked_for_residents": checked,
                "relationships_fingerprint": relationships["records"][vlinks.key("place", place)]["fingerprint"], **written}
     resident_map.entry_at(character, place)[resident_map.VERSION_KEY] = version
     return version
@@ -158,11 +171,15 @@ def prepare(*, resident: str, name: str, character: dict, place: str, relationsh
     already = [f"- {line}" for line in connected["here"]] or [
         words["first_time" if resident_map.is_newly_wandered(entry) else "known_place"].format(name=name)]
     # A place come upon by wandering has no name for them yet, so the steps are not told one.
-    entity = "this place" if resident_map.is_newly_wandered(entry) else place
+    wandered, lines = resident_map.is_newly_wandered(entry), relationships["records"][vlinks.key("place", place)]["lines"]
+    entity = "this place" if wandered or config.place_meeting_settings()["step_1_unnamed"] else place
+    if wandered:
+        said = re.compile(rf"\b(t)he {re.escape(place.removeprefix('The '))}\b", re.IGNORECASE)
+        lines = [said.sub(lambda m: f"{m.group(1)}his place", line) for line in lines]
     near = {resident_map.label_for(character, other): version["what_it_has_become"].strip()
             for other in (places_toml.get(place) or {}).get("neighbours") or [] if (version := resident_map.version_at(character, other))}
     return vworld.Worlding(
-        kind="place", entity=entity, lines=relationships["records"][vlinks.key("place", place)]["lines"], name=name,
+        kind="place", entity=entity, lines=lines, name=name,
         map_lines=map_lines(place, character, places_toml), connected=already_known(character, connected, residents), already=already,
         body_and_temperament=[*(body.get("physical_vocabulary") or body.get("form_vocabulary") or []), *((character.get("personality") or {}).get("temperament") or [])],
         mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.", become=near)

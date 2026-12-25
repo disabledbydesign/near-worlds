@@ -353,6 +353,40 @@ def test_a_wandered_place_is_only_ever_called_by_the_residents_words():
     assert "toward the slap of water" in lines and "The Dock" not in lines
 
 
+def test_a_wandered_places_own_lines_do_not_name_it():
+    character = cat()
+    character["world"]["known_places"].append(vrmap.wandered_entry("cat", episode=1, where_i_go="toward the slap of water", canonical="The Dock"))
+    held = {"records": {"place:The Dock": {**record(), "lines": ["The dock is lit.", "Water laps under the Dock."]}}}
+    assert ready(character, relationships=held).lines == ["This place is lit.", "Water laps under this place."]
+
+
+# ---- The grammar helper ----
+
+def helper(tmp_path, body):
+    script = tmp_path / "helper"
+    script.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    script.chmod(0o755)
+    return venus_grammar.Grammar(script)
+
+
+@pytest.mark.parametrize("body", ["raise SystemExit(1)", "import time; time.sleep(30)", "print('{\"error\": \"no\"}', flush=True)\nimport time; time.sleep(30)"])
+def test_a_grammar_helper_that_dies_hangs_or_cannot_read_fails_soon(tmp_path, monkeypatch, body):
+    monkeypatch.setattr(venus_grammar, "WAIT", 2)
+    held = helper(tmp_path, body)
+    with pytest.raises(venus_grammar.GrammarFailed):
+        held.wrong({}, ["The Cat"])
+    held.close()
+
+
+def test_a_night_goes_on_without_the_grammar_helper_and_says_so(tmp_path, monkeypatch):
+    class Broken:
+        def wrong(self, answer, residents):
+            raise venus_grammar.GrammarFailed("gone")
+    monkeypatch.setattr(venus_grammar, "open", lambda: Broken())
+    [made] = play(tmp_path, monkeypatch)[0]["residents"]["cat"]["place_versions"]
+    assert made["version"]["checked_for_residents"] is False and made["version"]["what_it_has_become"]
+
+
 # ---- 9. Who reads it ----
 
 def test_the_narrator_reads_all_but_the_entangling_here_and_only_the_gist_next_door(world, monkeypatch):
