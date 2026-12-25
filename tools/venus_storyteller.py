@@ -694,6 +694,8 @@ def _with_its_part(part: str, text: str) -> str:
     the rug" would belong to nobody."""
     if part.lower().removeprefix("the ") in text.lower() or not re.match(r"[a-z]", text):
         return text
+    if re.match(r"(?:one of )?my ", text):   # its creature has said whose it is
+        return text[:1].upper() + text[1:]
     joined = f"{part[:1].upper()}{part[1:]}{' is' if re.match(r'(?:[a-z]+ly )?[a-z]+(?:ing|ed)\b', text) else ','} {text}"
     return joined if re.search(r"[.!?…]$", joined) else joined + "."
 

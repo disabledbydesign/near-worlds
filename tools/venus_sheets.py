@@ -122,7 +122,7 @@ def _questions(where: str, value: Any) -> None:
         if not isinstance(q, dict):
             raise ValueError(f"{where} {n} must be a table")
         _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line,
-                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no})
+                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no, "may_be_empty": _yes_no})
         for needed in ("key", "kind", "ask"):
             if needed not in q:
                 raise ValueError(f"{where} {n} has no {needed!r}")

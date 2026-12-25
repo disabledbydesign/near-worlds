@@ -286,9 +286,24 @@ def test_a_team_comes_back_only_when_none_of_it_is_busy_again():
     assert back["part"] in ("front arm", "side arm") and back["was"] == "at the jar"   # one arm of the two is the one it lost
 
 
-def test_what_a_lost_part_goes_on_with_is_what_it_was_at_and_not_how_that_was_felt():
-    assert vv.at_what("My arm is stroking the petals. The sweetness pulls me off after it.") == "My arm is stroking the petals."
-    assert vv.at_what("curled round a feather") == "curled round a feather"
+def test_a_part_nothing_was_heard_of_goes_on_near_what_it_was_near():
+    t = lambda key, **v: f"near {v['thing']}"
+    card = {"body": {"awake": ["left arm", "right arm", "back arm"], "near": {"left arm": "a jar", "right arm": "a rope"}}}
+    said = [{"key": "at", "kind": "thread", "part": "left arm", "text": "My arm has a lid off."}]
+    assert vv.what_parts_are_at(t, _armed(), card, said) == {"left arm": "My arm has a lid off.", "right arm": "near a rope"}
+    assert vv.what_parts_are_at(t, _armed(), card, None) == {"left arm": "near a jar", "right arm": "near a rope"}   # it had just arrived, and was not asked
+    assert vv.what_parts_are_at(t, {"questions": {}}, card, None) == {}   # a creature that keeps no such thread
+
+
+def test_arriving_a_part_is_not_asked_after_twice_and_may_have_nothing_to_say():
+    sheet = _armed()
+    sheet["questions"]["arrival"] = [{"key": "meets", "kind": "reading", "place": "after_action", "ask": "What do your arms meet?"}]
+    sheet["questions"]["round"][0]["may_be_empty"] = True
+    card = {"body": {"awake": ["left arm"]}}
+    assert [q["key"] for q in vv.boxes(sheet, "round", {**card, "just_arrived": True})] == ["meets"]
+    own = vv.boxes(sheet, "round", card)
+    assert vv.with_boxes({"properties": {"what_i_do": {}}}, own, card)["properties"]["awake_parts"]["items"]["properties"]["at"]["type"] == ["string", "null"]
+    assert not vv.settle({"awake_parts": [{"part": "left arm", "at": None}]}, own, card).get("own_boxes")
 
 
 def test_a_lost_part_is_told_only_what_there_is_to_tell():
