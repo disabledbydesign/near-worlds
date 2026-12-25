@@ -29,7 +29,7 @@ The owner calls this one very important (2026-12-25): cut what does no work, so 
 **How to test a cut**
 1. Start from `CALL-TIMES.md` in the night's folder. It says where the time went, by kind of call. Go for the largest first.
 2. Every call of the night is kept whole in the night's `calls` folder. Ask the same call again with one thing taken out, a few tries each way, and set the replies side by side. One thing at a time.
-3. Before cutting a box, read why it was put there. One that nothing reads may still be what makes Gemma think before the next one, so judge it by the boxes after it.
+3. Before cutting a box, read why it was put there. The reasons are in `docs/why-each-question.md` and `docs/worlding-why-each-question.md` (on the `worlding` branch until it is merged). One that nothing reads may still be what makes Gemma think before the next one, so judge it by the boxes after it.
 4. The owner reads before and after. Keep a cut only if nothing is lost.
 
 **Where to begin,** from the last saved evening (three rounds and the Chronicler, no story: 66 calls, about 51 minutes of Gemma). About 31 of those minutes went on reading and 16 on writing, so what a call is given costs more than what it is asked. One evening, before the writing loop, so check it against night 1.
