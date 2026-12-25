@@ -524,6 +524,7 @@ def an_evening(tmp_path, monkeypatch, on=True, spoil=lambda label, reply: reply,
             got.update(exchanges=[{"participants": who[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}], holding_checks=[], contests=[])
         for o in got.get("outcomes") or []:
             o.update(new_place=place, conditions_add=[], conditions_clear=[])
+        got = spoil(label, got)
         return {"parsed": got, "raw": {}, "seconds": 0}
 
     story = tmp_path / "story"
@@ -585,6 +586,16 @@ def test_the_night_never_asks_again_what_a_small_call_asked(tmp_path, monkeypatc
         if seen == set(told_without):
             break
     assert seen == set(told_without)
+
+
+def test_a_small_call_that_came_to_nothing_leaves_nothing_in_the_night(tmp_path, monkeypatch):
+    """Its message is taken out of the conversation, so what was kept beside it may not stand beside the next one."""
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier, answered=False: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
+    asked, _, _ = an_evening(tmp_path, monkeypatch, spoil=lambda label, reply: {} if label.endswith(".first") else reply)
+    refused = {label.split(".")[0] for label, _ in asked if label.endswith(".first")}
+    nights = [headed(m[1]["content"], "night_heading", "how_heading") for label, m in asked if label.split(".")[0] in refused and label.endswith(".step2")]
+    assert refused and len(nights) > 2 and not any("All at once, before you can tell" in night for night in nights)
+    assert "**Where you are:**" in nights[-1]
 
 
 def test_an_arm_left_empty_goes_on_near_its_thing_until_it_is_asked_itself(tmp_path, monkeypatch):
