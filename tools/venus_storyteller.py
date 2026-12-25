@@ -1623,20 +1623,29 @@ def _runs(text: str) -> set[tuple]:
     return {tuple(words[i:i + A_RUN]) for i in range(len(words) - A_RUN + 1)}
 
 
-def crossed_over(text: str, under: Iterable[dict], open_to_use: Iterable[str]) -> bool:
-    """Whether a line has copied out what was only meant for whoever joins and mends. What the creature wrote itself, and
+def crossed_over(text: str, under: Iterable[dict], open_to_use: Iterable[str]) -> str | None:
+    """What a line has copied out of the words only meant for whoever joins and mends. What the creature wrote itself, and
     whatever else this call was given to tell (`open_to_use`), may be on the page in the same words."""
-    behind = {run for u in under for k in ("reached", "habit", "notes") for x in u.get(k) or [] for run in _runs(x)}
-    return bool(behind and _runs(text) & behind - {run for x in open_to_use for run in _runs(x)})
+    said = _runs(text) - {run for x in open_to_use for run in _runs(x)}
+    return next((x for u in under for k in ("reached", "habit", "notes") for x in u.get(k) or [] if said & _runs(x)), None)
 
 
-def without_beneath(text: str, under: list[dict], open_to_use: list[str]) -> str:
-    """Joining words without any sentence copied out of what lay under the passages."""
-    if not crossed_over(text, under, open_to_use):
-        return text
-    paragraphs = [" ".join(s for s in re.split(r"(?<=[.!?…])\s+", p) if not crossed_over(s, under, open_to_use)) for p in re.split(r"\n\s*\n", text)]
-    left = "\n\n".join(p for p in paragraphs if p.strip())
-    return "" if crossed_over(left, under, open_to_use) else left
+def without_beneath(text: str, under: list[dict], open_to_use: list[str]) -> tuple[str, list[dict]]:
+    """Joining words without any sentence copied out of what lay under the passages, and each sentence that went, with
+    what it had copied."""
+    gone, paragraphs = [], []
+    for p in re.split(r"\n\s*\n", text):
+        stays = []
+        for s in re.split(r"(?<=[.!?…])\s+", p):
+            if note := crossed_over(s, under, open_to_use):
+                gone.append({"text": s.strip(), "copied": note})
+            else:
+                stays.append(s)
+        paragraphs.append(" ".join(stays))
+    left = "\n\n".join(p for p in paragraphs if p.strip()) if gone else text
+    if note := crossed_over(left, under, open_to_use):   # copied across two sentences
+        return "", [*gone, {"text": left.strip(), "copied": note}]
+    return left, gone
 
 
 def _show_scene(intro: str) -> Callable:
@@ -2883,7 +2892,13 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         texts = calls.must("coda" if coda else f"weave-scene-{n}", "coda" if coda else "weave", teller, material) if slots else {}
         texts = {k: without_neighbours(PASSAGE_LABEL.sub("", v).strip(), [by_id[i]["text"] for i in scene["placed"]]) for k, v in texts.items() if k != STARTS_ON}
         given = [x["text"] for s in slots for x in [*s["items"], *s["around"]]] + [by_id[i]["text"] for i in scene["placed"]]
-        texts = {k: without_beneath(v, material["beneath"], given) for k, v in texts.items()}
+        copied = []
+        for k, v in texts.items():
+            left, gone = without_beneath(v, material["beneath"], given)
+            # Code can't tell which sentence of a slot tells its outcome, its move or who someone is, so there nothing goes.
+            stays = bool(gone) and k in slot and _tells_something(slot[k])
+            texts[k] = v if stays else left
+            copied += [{"slot": f"s{n}-{k}", **x, "stayed": stays} for x in gone]
         segments = splice(items, scene["placed"], slots, texts)
         for s in segments:
             if s["kind"] == "weave":
@@ -2897,8 +2912,15 @@ def _weave(calls: Calls, teller: Teller, scenes: list[dict], plan: list[list[dic
         night = nights[shown[0]["episode"]]
         company = {r for x in shown for r in _company(x)} - {teller.resident}
         out.append({"episodes": sorted({x["episode"] for x in shown}), "places": places, "tense": scene["tense"], "shape": scene["shape"],
-                    **night["sky"], "mood": night["mood"], "companions": sorted(company), "voice_card": card, "segments": segments})
+                    **night["sky"], "mood": night["mood"], "companions": sorted(company), "voice_card": card, "segments": segments, **({"copied": copied} if copied else {})})
     return out
+
+
+def _tells_something(slot: dict) -> bool:
+    """Whether a slot has an outcome, a move or an introduction to tell, which readers would find nowhere else."""
+    facts = [*(slot.get("facts") or []), *(f for x in slot["items"] for f in x.get("facts") or [])]
+    return bool(slot.get("introduces") or slot.get("known_again") or any(x["kind"] in ("outcome", "startle") for x in slot["items"])
+                or any(f["label"].startswith("scene_slot_move") for f in facts))
 
 
 def _page(segments: list[dict]) -> str:
@@ -3949,6 +3971,10 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
                 f"`{x['id']}` ({x['action']}, {'made' if x['made'] else 'only suggested: the page is as it was'})\n\n"
                 f"The picture: {x['picture']}\n\nWhere it stays: {x['earlier']}\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
                 for x in part["images"])]
+        if copied := [x for scene in part["scenes"] for x in scene.get("copied", [])]:
+            out += [f"## Joining sentences that copied a private note: {who}", "\n\n".join(
+                f"`{x['slot']}` ({'still in the story: its place also had an outcome, a move or an introduction to tell' if x['stayed'] else 'taken out'})\n\n"
+                f"The sentence: {x['text']}\n\nThe note: {x['copied']}" for x in copied)]
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
             out.append("The saved files cannot say: " + "; ".join(unclear))
