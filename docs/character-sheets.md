@@ -31,6 +31,7 @@ instead_of = "notices"           # optional: a shared box, or a list of them, th
 per = "part"                     # optional: asked once for each part that is awake
 when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
 on_page = false                  # optional: kept for the record, and never placed in a story
+may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`
 
 [misreading]
 root = "..."                     # why it gets others wrong. For people; never sent to a model

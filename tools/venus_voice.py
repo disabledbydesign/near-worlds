@@ -226,6 +226,21 @@ def forgotten_part(dice: Any, card: dict, doing: dict[str, dict], round_num: int
     return {"part": part, "was": at["text"], **{k: at[k] for k in ("near", "place") if at.get(k)}}
 
 
+def _asks_after_a_part(q: dict) -> bool:
+    return q["kind"] == "thread" and q.get("per") == "part"
+
+
+def what_parts_are_at(t: Callable, character: dict, card: dict, own_boxes: list[dict] | None) -> dict[str, str]:
+    """What each busy part goes on with, for when its creature loses track of it: the creature's own words, or only what the
+    part was near, when nothing of it had reached the creature or it was not asked (June, 2026-12-25)."""
+    if not any(map(_asks_after_a_part, (character.get("questions") or {}).get("round") or [])):
+        return {}
+    body = card.get("body") or {}
+    said = {x["part"]: x["text"] for x in own_boxes or [] if x["kind"] == "thread" and x.get("part")}
+    near = {p: t("part_only_near", thing=thing) for p, thing in (body.get("near") or {}).items()}
+    return {p: at for p in body.get("awake") or [] if (at := said.get(p) or near.get(p))}
+
+
 def small_thing(near: str | None, small: list[str]) -> str | None:
     """The thing itself, when what a part was at is something it could have kept hold of."""
     return next((x for x in small if near and near.startswith(x)), None)
@@ -425,7 +440,8 @@ def boxes(character: dict, turn: str, card: dict) -> list[dict]:
     if turn == "round" and card.get("just_arrived"):
         # Asked once it is there, not when it only chose where to go. What meets it first stands in for its usual first look.
         first = [{**q, "place": "before_notices"} for q in (character.get("questions") or {}).get("arrival") or []]
-        mine = [*first, *(q for q in mine if not (first and q["kind"] == "reading" and q.get("place") == "before_notices" and q.get("per") != "part"))]
+        # So does it for each part: asked after apart as well, the same arm met the same petals four times in one turn.
+        mine = [*first, *(q for q in mine if not (first and (_asks_after_a_part(q) or q["kind"] == "reading" and q.get("place") == "before_notices" and q.get("per") != "part")))]
     if habit := habit_in_its_box(card, mine, turn):
         mine = [*mine, habit]
     if turn == "exchange" and (means := card.get("means")):
@@ -469,7 +485,7 @@ def _properties(own: list[dict], card: dict) -> dict[str, Any]:
             # One answer for each part that is awake: its name first, then everything asked of a part.
             entry = out.setdefault("awake_parts", {"type": "array", "minItems": len(awake), "maxItems": len(awake), "items": {
                 "type": "object", "properties": {"part": {"type": "string", "enum": awake}}, "required": ["part"]}})["items"]
-            entry["properties"][q["key"]] = {"type": "string"}
+            entry["properties"][q["key"]] = {"type": ["string", "null"] if q.get("may_be_empty") else "string"}
             entry["required"].append(q["key"])
         elif q.get("choices"):
             out[q["key"]] = {"type": "string", "enum": q["choices"]}

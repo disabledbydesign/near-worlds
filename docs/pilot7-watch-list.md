@@ -17,6 +17,7 @@ A story can be told again from the saved nights, so a fault in the telling never
 | The writing loop | Four saved moments before night 1, then the whole of night 1, which stands in for a separate practice evening |
 | The arms' new variety, and knowing a thing by touch | A few short calls beside the loop's test, then night 1 |
 | The Anglerfish's visions and sharing, as finally built | Night 1, or the first night it is awake |
+| World building: a place, a thing or a happening becoming part of a creature's own world | Night 2, its first night switched on, and every night after |
 | Journal lines folded in, and repeated images cut | The trial story after night 1, then night 2's story |
 | A detail readers recognise in a second telling | Night 3's story |
 
@@ -45,6 +46,7 @@ The second and fourth read the most for the little they write.
 
 ## Before night 1
 - [ ] **The writing loop has passed its own test,** on four saved moments, and the owner has read before and after. It changes every creature's every turn, so it is the one piece that cannot wait for the night to show it.
+- [ ] **World building is merged, and set to begin with episode 2.** The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. A pretend second evening, without Gemma, has shown that it can join a world already under way.
 
 ## Night 1
 - [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act?
@@ -69,6 +71,7 @@ The second and fourth read the most for the little they write.
 - [ ] **A lost connection or a freeze:** did the night stop or recover cleanly?
 
 ## Before night 2
+- [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run. Allow about two hours more for the night.
 - [ ] **Folded journal lines are merged,** once the owner has read the before and after (branch `fold-journal`). Without that, night 2's story cannot test them.
 
 ## Night 2
@@ -82,6 +85,7 @@ The first story, most likely told by somebody who lives in the house.
 - [ ] **Feeling:** does what lay behind a passage survive the editing? None of the notes attached to a passage may land on the page.
 - [ ] **What a folded journal line holds:** thoughts and feelings, never events, and "they" means the right creature.
 - [ ] **Small things lost with a dropped gesture,** which nobody else mentions, such as the Cat tapping at the monitor.
+- [ ] **TEST. World building:** does each creature live in its own version of the place, in what it does and notices, and in the Narrator's words too? Does the first description still show through? Are two creatures' versions of one place truly different? How much longer did the night take?
 - [ ] **From one night to the next:** does what lingered come back? Does anybody contradict the night before?
 
 ## Night 3
@@ -93,6 +97,7 @@ The first time a second creature tells moments readers may already know.
 
 ## Nights 4 and 5
 - [ ] **A first Jellyfish story.** None has ever been told. If its turn does not come, tell one with `--resident`.
+- [ ] **World building over time:** do a creature's places and things grow from night to night, and does a change feel like a change to it? What the owner has in mind for that is in [after-pilot-7.md](after-pilot-7.md).
 - [ ] **Sameness:** do nights, places and images begin to repeat? If the happenings keep choosing the day's loudest currents, or images sit too near the day's work, see the two switches in [after-pilot-7.md](after-pilot-7.md).
 - [ ] **The Anglerfish's counts** in the pilot report: how many visions, which answers, how many came across.
 - [ ] **Everything still unticked above.**
