@@ -1321,6 +1321,7 @@ def test_what_one_part_is_at_reads_as_a_sentence():
     assert say("the left middle arm", "curled loosely near my mantle") == "The left middle arm is curled loosely near my mantle."
     assert say("the left tip", "still on the brass.") == "The left tip, still on the brass."
     assert say("the left tip", "The left tip rests.") == "The left tip rests." and say("the left tip", "I rest it.") == "I rest it."
+    assert say("the left tip", "my arm has the lid off.") == "My arm has the lid off."
 
 
 def test_a_wondering_stays_with_what_raised_it_unless_the_arranger_lets_it_go():
