@@ -140,9 +140,17 @@ def test_choosing_and_arranging_see_only_what_the_moment_does_not_show():
     assert text.count("What was stirring under Moment 2") == 1 and HABIT in text and NOTES[0] in text and "A prickle" not in text and "A dry hum" not in text
 
 
-def test_every_prompt_that_shows_it_says_it_is_not_for_the_page():
-    for role in ("polish", "weave", "weave-gathers", "arrange", "choose", "paragraphs", "paragraphs-revisit"):
-        assert "stirring under" in Path(f"prompts/roles/storyteller-{role}.md").read_text(encoding="utf-8")
+def test_every_prompt_that_shows_it_says_what_it_is():
+    """Found by pattern, so that a second form of a prompt can't be forgotten, as the arranger's was for a journal woven in."""
+    roles = Path("prompts/roles")
+    for kind in ("choose", "arrange", "weave", "polish", "paragraphs"):
+        found = sorted(roles.glob(f"storyteller-{kind}*.md"))
+        assert found
+        for role in found:
+            text = role.read_text(encoding="utf-8")
+            assert "stirring under" in text, role.name
+            if kind in ("choose", "arrange"):   # what _under_a_moment can show: a habit, something taken for what it was not, notes
+                assert all(x in text for x in ("a small habit", "took for what it was not", "meant to be told")), role.name
 
 
 def test_each_sheets_own_ways_reach_the_mending_step():
