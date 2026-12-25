@@ -47,7 +47,7 @@ def turn_of(who, moment, **state):
     turn = dict(context_name=f"resident.{moment['turn']}", **common, conditions=moment["conditions"], card=moment["card"], memory_result=turn_moments._memories(who),
                 **{f"{moment['turn']}_data": moment["data"]})
     return steps.begin({"name": CAST[who]["name"], "standing": vctx.assemble_context("resident.system", **common).blocks, "messages": copy.deepcopy(HEARD),
-                        "situations": [None, "EARLIER THE REEDS STOOD STILL."], "feels_now": "THE FEELING IT ARRIVES WITH.", **state}, c, turn,
+                        "situations": [None, steps.Given("EARLIER THE REEDS STOOD STILL.")], "feels_now": "THE FEELING IT ARRIVES WITH.", **state}, c, turn,
                        vvoice.boxes(c, moment["turn"], moment["card"]), moment["schema"])
 
 
@@ -168,7 +168,8 @@ def told(text):
     """A line of today's turn without the box it is for, and with the few words changed that spoke of a box there is not. Of how
     feeling moves its sentences, only the creature's own part is kept, for the novelist."""
     text = re.sub(r"^- `\w+`: ", "", text)
-    for was, now in (("in every box below.", "in everything you write here."), (" (`notices` should be `[]`)", ""), (" in `what_this_place_is_to_me`", "")):
+    text = re.sub(r" Answer it for yourself in `what_this_place_is_to_me`, saying .*", "", text)   # asked with its question instead: test_how_a_place_is_answered
+    for was, now in (("in every box below.", "in everything you write here."), (" (`notices` should be `[]`)", "")):
         text = text.replace(was, now)
     return text.partition(" let the sentences turn with it. ")[2] or text
 
@@ -194,6 +195,9 @@ def test_every_line_of_the_one_form_reaches_a_step_or_is_on_the_written_list(who
                 continue
         lost.append(text)
     assert not lost
+
+
+STAYING = "round-staying"
 
 
 def moment_of(who, name):
@@ -247,6 +251,78 @@ def test_only_the_novelist_hears_how_feeling_moves_the_sentences_and_only_the_wr
     assert [s for s, text in shown.items() if "- note 0\n- note 1" in text] == ["2", "3", "4", "5"]
 
 
+def headed(prompt, start, end):
+    return prompt.partition(line(f"writing_steps.{start}"))[2].partition(line(f"writing_steps.{end}"))[0]
+
+
+def test_how_a_place_is_answered_is_said_where_it_is_asked_and_nowhere_else():
+    for who in IN_STEPS:
+        gemma = Gemma()
+        turn = turn_of(who, moment_of(who, "round-a-place-just-written"))
+        turn.write(gemma, "x")
+        said = [step for step, m in gemma.prompts().items() if "Answer it for yourself" in m[1]["content"]]
+        assert said == ["2"] and "Answer it for yourself" not in turn.opening() and "so \"" in turn.opening()
+        assert "what this place is to you. Answer it for yourself; your answer may differ from what is above, and it is the one that stays." in gemma.prompts()["2"][1]["content"]
+
+
+def test_the_places_are_named_in_one_line_and_only_those_with_something_written_are_drawn_out(monkeypatch):
+    moment, all_named = moment_of("cat", STAYING), "**Places you know of:** " + "; ".join(vctx.resident_map.names(CHARACTERS["cat"])) + "."
+    def shown(moment):
+        gemma = Gemma()
+        turn = turn_of("cat", moment)
+        turn.write(gemma, "x")
+        return turn, {step: "\n\n".join(m["content"] for m in messages) for step, messages in gemma.prompts().items()}
+    turn, prompts = shown(moment)
+    assert [step for step, text in prompts.items() if all_named in text] == ["5", "6"] and not any(f"### {place}\n" in text for text in prompts.values() for place in vctx.resident_map.names(CHARACTERS["cat"]))
+    act = prompts["5"]
+    assert act.partition(all_named)[0].rstrip().endswith(turn.opening()) and act.partition(all_named)[2].lstrip().startswith(line("writing_steps.written")), "just above what it has written so far"
+    assert all(act.index(turn.card[x]) > act.index(line("writing_steps.written")) for x in ("attitude", "habit") if turn.card.get(x))
+
+    entries = vctx.resident_map.entries(CHARACTERS["cat"], "cat")
+    entries[1]["knowledge"] = [{"description": "The boards here hold the day's warmth."}]
+    monkeypatch.setitem(CHARACTERS["cat"]["world"], "known_places", entries)
+    read = vctx.load_characters
+    monkeypatch.setattr(vctx, "load_characters", lambda wb: (lambda shared, them: (shared, {**them, "cat": {**them["cat"], "world": {**them["cat"]["world"], "known_places": entries}}}))(*read(wb)))
+    act = shown(moment)[1]["5"]
+    assert all_named in act and sum(f"### {x['place']}\n" in act for x in entries) == 1 and f"### {entries[1]['place']}\n- The boards here hold the day's warmth." in act
+    for x in entries:
+        x["knowledge"] = [{"description": f"Damp, at {x['place']}."}]
+    act = shown(moment)[1]["5"]
+    assert "Places you know of" not in act and all(f"### {x['place']}\n- Damp" in act for x in entries)
+    met = shown(moment_of("cat", "exchange-first"))[1]
+    assert not any("Places you know of" in text or "Damp, at" in text for text in met.values()), "a meeting never asks where to go"
+
+
+@pytest.mark.parametrize("who, moment", every_moment(CHARACTERS))
+def test_a_question_that_may_be_left_empty_says_so_in_the_one_word_that_is_taken_for_it(who, moment):
+    """And no other question of a step offers an empty answer it could not then read. The marks of a sheet never show."""
+    c = CHARACTERS[who]
+    own = vvoice.boxes(c, moment["turn"], moment["card"])
+    assert "[[" not in "".join(vvoice.ask_lines(lambda key, **v: "", own, place, moment["card"]) for place in (*sheets.PLACES, vvoice.FIRST))
+    if who not in IN_STEPS:
+        return
+    turn = turn_of(who, moment)
+    for q in turn.asked:
+        if q.step not in SMALL:
+            words = turn._word(q)
+            assert ("write only: nothing." in words) == q.may_be_empty and "nothing at all" not in words and "null" not in words, q.box
+
+
+def test_a_part_may_have_nothing_to_tell_when_its_question_says_so():
+    moment = copy.deepcopy(moment_of("octopus", STAYING))
+    turn = turn_of("octopus", moment)
+    whose = next(q for q in turn.own if q.get("per") == "part")
+    own = [{**q, "ask": q["ask"] + "[[nothing: If it holds still, write only: nothing.]]"} if q is whose else q for q in turn.own]
+    turn.asked = steps.questions(turn.schema, own, next(b.parts["asks"] for b in turn.given if "asks" in b.parts), turn.where.parts.get("catches") or [], turn.say)
+    asked = [n for n, q in enumerate((q for q in turn.asked if q.step == "3"), 1) if q.part]
+    assert asked
+    gemma = Gemma(lambda label, reply: re.sub(rf"^({'|'.join(map(str, asked))})\. .*", r"\1. Nothing.", reply, flags=re.M) if label.endswith("step3") else reply)
+    got = turn.write(gemma, "x")["parsed"]
+    assert "write only: nothing." in gemma.prompts()["3"][1]["content"] and not turn.trouble
+    assert [x[whose["key"]] for x in got[steps.AWAKE]] == [""] * len(got[steps.AWAKE]) and not vgrowth.validate_schema(got, moment["schema"])
+    assert not any(b.get("part") for b in vvoice.settle(got, own, moment["card"]).get("own_boxes") or [])
+
+
 # ---- when a step can't be read ----
 
 def test_how_numbered_answers_are_read():
@@ -258,9 +334,6 @@ def test_how_numbered_answers_are_read():
         assert read(wrong, 2) is None, wrong
     assert read("Only this.", 1) == ["Only this."] == read("1. Only this.", 1) and read("3.5 rings on the water.", 1) == ["3.5 rings on the water."]
     assert steps.is_nothing(" *Nothing.* ") and not steps.is_nothing("Nothing here but rain.")
-
-
-STAYING = "round-staying"
 
 
 def test_a_misnumbered_step_is_asked_again_then_question_by_question():
@@ -318,14 +391,27 @@ def test_a_lost_connection_is_left_to_the_engine():
 
 def test_the_night_is_told_from_the_conversation_and_leaves_out_what_was_for_code():
     say = lambda key, **v: line(f"writing_steps.{key}", **v)
-    small = {"role": "user", "content": "THE WHOLE OF A SMALL CALL"}
+    turn, small = steps.Given, {"role": "user", "content": "A SMALL CALL, WITH ITS ASKING"}
     held = {"role": "assistant", "content": json.dumps({"inquire": ["LOOK"], "what_i_make_of_it": "Damp, and a little sweet.", "awake_parts": [{"part": "left arm", "what_it_is_at": "Turning a cap."}],
                                                          "notices": [{"notice": 1, "how_i_read_it": "Only rain."}], "gathering": "HOW", "do_i_follow": "FOLLOW", "mine": "OFF THE PAGE", "pulling_away": True})}
-    told = steps.night([*HEARD, small, held], [None, "THE SITUATION"], say, frozenset({"mine"}))
-    assert told == ("THE SITUATION\n\n**What you did and thought:** My tail lay quiet. A small gladness.\n\nTHE WHOLE OF A SMALL CALL\n\n"
+    told = steps.night([*HEARD, small, held], [None, turn("THE SITUATION"), None, turn("WHAT IT MET", steps.SMALL)], say, frozenset({"mine"}))
+    assert told == ("THE SITUATION\n\n**What you did and thought:** My tail lay quiet. A small gladness.\n\nWHAT IT MET\n\n"
                     "**What you did and thought:** Damp, and a little sweet. Left arm: Turning a cap. Only rain.")
-    two = steps.night([*HEARD, *HEARD[1:], *HEARD[1:]], [None, "FIRST", None, "SECOND", None, "THIRD"], say, last=2)
-    assert "FIRST" not in two and two.startswith("SECOND") and "THIRD" in two
+    whole = steps.night([*HEARD, small, held], [None, turn("THE SITUATION"), None, turn("WHAT IT MET", steps.SMALL)], say, says_whose=frozenset({"what_it_is_at"}))
+    assert "a little sweet. Turning a cap. Only rain." in whole and "Left arm" not in whole
+
+
+def test_the_last_turns_begin_where_a_turn_does_and_an_instant_belongs_to_the_turn_it_leads_into():
+    say, turn = lambda key, **v: line(f"writing_steps.{key}", **v), steps.Given
+    quick = [{"role": "user", "content": "WITH ITS ASKING"}, {"role": "assistant", "content": json.dumps({"my_body_did": "MY FUR ROSE."})}]
+    messages = [*HEARD, *quick, *HEARD[1:], *HEARD[1:], *HEARD[1:]]
+    given = [None, turn("FIRST"), None, turn("THE INSTANT", steps.LEADS), None, turn("SECOND"), None, turn("A SMALL THING", steps.SMALL), None, turn("THIRD")]
+    two = steps.night(messages, given, say, last=2)
+    assert two.startswith("THE INSTANT\n\nSECOND") and "A SMALL THING" in two and "THIRD" in two
+    assert "MY FUR ROSE." not in steps.night(messages, given, say), "the turn it leads into tells it"
+    # The instant just before a turn that is still being written is there too.
+    now = steps.night([*HEARD, *quick], given[:4], say, last=1)
+    assert now.startswith("FIRST") and now.endswith("THE INSTANT")
 
 
 @pytest.mark.parametrize("who", list(CHARACTERS))
@@ -345,7 +431,7 @@ def test_every_box_that_is_a_choice_or_only_for_code_stays_out_of_the_prose(who)
 WHO = ["cat", "octopus", "inkblob"]
 
 
-def an_evening(tmp_path, monkeypatch, on=True, spoil=lambda label, reply: reply, who=WHO, seed=7, sheets_say=True):
+def an_evening(tmp_path, monkeypatch, on=True, spoil=lambda label, reply: reply, who=WHO, seed=7, sheets_say=True, place="The Dock"):
     """A whole stand-in evening. Every prompt that was sent, and what came of it."""
     monkeypatch.setattr(config, "writing_loop_settings", lambda: {"on": on})
     if not sheets_say:
@@ -374,7 +460,7 @@ def an_evening(tmp_path, monkeypatch, on=True, spoil=lambda label, reply: reply,
         if ".step" in label:
             return gemma(label, messages, schema)
         if label.startswith("narrator.navigation"):
-            return {"parsed": evening.navigation_reply(schema, "The Dock"), "raw": {}, "seconds": 0}
+            return {"parsed": evening.navigation_reply(schema, place), "raw": {}, "seconds": 0}
         if label.startswith("narrator.first_contact"):
             return {"raw": {}, "seconds": 0, **evening.first_contact_stub(messages)}
         got = fill(schema)
@@ -383,9 +469,9 @@ def an_evening(tmp_path, monkeypatch, on=True, spoil=lambda label, reply: reply,
         if "move_to" in got:
             got["move_to"] = None
         if label.startswith("narrator.judge"):
-            got.update(exchanges=[{"participants": who[:2], "place": "The Dock", "focus": "each other", "why": "one turns toward the other"}], holding_checks=[], contests=[])
+            got.update(exchanges=[{"participants": who[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}], holding_checks=[], contests=[])
         for o in got.get("outcomes") or []:
-            o.update(new_place="The Dock", conditions_add=[], conditions_clear=[])
+            o.update(new_place=place, conditions_add=[], conditions_clear=[])
         return {"parsed": got, "raw": {}, "seconds": 0}
 
     story = tmp_path / "story"
@@ -416,6 +502,37 @@ def test_an_evening_in_steps_leaves_the_same_kind_of_night_behind(tmp_path, monk
     # The feeling it left the last turn with is the one it brings to the next.
     second = next(m for label, m in asked if label == "cat.round2.step2")[1]["content"]
     assert "**The feeling you come into it with:** Said at 4, number" in second and "The feeling you come into it with:** Said" not in next(m for label, m in asked if label == "cat.round1.step2")[1]["content"]
+
+
+def test_the_night_never_asks_again_what_a_small_call_asked(tmp_path, monkeypatch):
+    """A lost part, a body's first answer, sharing a vision: each stays in the conversation as it was sent, and stands in the night
+    without its asking."""
+    monkeypatch.setattr(vnarr.vmis, "choose", lambda dice, roll, chars, speaker, who, earlier, answered=False: {"mechanic": "body_first", "speaker": speaker, "listener": who, "sure_it_landed": False})
+    pick, reaches = vnarr.vdice.Dice._pick, vnarr.vdice.Dice.venus_reaches
+    monkeypatch.setattr(vnarr.vdice.Dice, "_pick", lambda self, kind, *a, **k: "1" if kind == "whose gesture is rolled" else pick(self, kind, *a, **k))
+    def rolled(self, resident, **k):
+        roll = reaches(self, resident, **k)
+        roll.outcome = "reached"
+        return roll
+    monkeypatch.setattr(vnarr.vdice.Dice, "venus_reaches", rolled)
+    share = CHARACTERS["anglerfish"]["mysteries"]["share"]
+    spoil = lambda label, reply: {**reply, vvoice.MEANS: share} if isinstance(reply, dict) and vvoice.MEANS in reply else reply
+    told_without = {"inquire": "**What it has been doing without you:**", "first": "Your body is already moving.", "mystery": "went out to them in your light."}
+    seen = set()
+    for seed in range(7, 13):
+        asked, _, _ = an_evening(tmp_path / str(seed), monkeypatch, spoil=spoil, who=["anglerfish", "octopus"], seed=seed, place="The Deep")
+        small = {label.split(".")[0] + "." + label.rpartition(".")[2] for label, _ in asked}
+        for label, messages in asked:
+            if ".step" not in label:
+                continue
+            who, words = label.split(".")[0], messages[-1]["content"]
+            night = headed(words, "just_before_heading", "moment_heading") if label.endswith(".step1") else headed(words, "night_heading", "how_heading")
+            assert "JSON" not in night and not re.search(r"`\w+`", night), (label, re.findall(r".*`\w+`.*", night))
+            assert words.count("<my_body_did>") == words.count("**Your body had already answered:** <my_body_did>"), label
+            seen |= {kind for kind, text in told_without.items() if f"{who}.{kind}" in small and text in night}
+        if seen == set(told_without):
+            break
+    assert seen == set(told_without)
 
 
 def test_with_the_switch_off_the_sheets_change_nothing(tmp_path, monkeypatch):
@@ -451,9 +568,9 @@ def test_a_thing_clean_forgotten_is_in_no_later_prompt_of_the_loop():
                 {"role": "assistant", "content": json.dumps({"meanwhile": "I hold still.", "awake_parts": [{"part": "left arm", "what_it_is_at": "Turning the bent spoon."}, {"part": "right arm", "what_it_is_at": "Rolling the cork."}],
                                                              "how_it_feels_in_me": "The spoon sits cold in me. The dark is kind."})}]
     after = vvoice.forget(messages, [{"input": messages[1]["content"], "card": {"body": body}}], "left arm", "a bent spoon", say)
-    assert after and len(after) == len(messages) and "spoon" in steps.night(messages, [None, "It is dim here."], lambda k, **v: line(f"writing_steps.{k}", **v))
+    assert after and len(after) == len(messages) and "spoon" in steps.night(messages, [None, steps.Given("It is dim here.")], lambda k, **v: line(f"writing_steps.{k}", **v))
     gemma = Gemma()
-    turn_of("octopus", moment_of("octopus", "round-staying"), messages=after, situations=[None, "It is dim here."], feels_now=vvoice._without("The spoon sits cold in me. The dark is kind.", "a bent spoon")).write(gemma, "x")
+    turn_of("octopus", moment_of("octopus", "round-staying"), messages=after, situations=[None, steps.Given("It is dim here.")], feels_now=vvoice._without("The spoon sits cold in me. The dark is kind.", "a bent spoon")).write(gemma, "x")
     shown = "\n".join(m["content"] for _, messages, *_ in gemma.asked for m in messages)
     assert "spoon" not in shown and "Rolling the cork." in shown and "The dark is kind." in shown
 
@@ -468,7 +585,8 @@ def test_two_parts_at_two_things_each_keep_their_own_answer():
     said = [q.answer for q in turn.asked if q.part]
     assert [x["part"] for x in got] == arms and len(set(said)) == 2 and [x["what_this_arm_is_at"] for x in got] == said
     prompts = gemma.prompts()
-    assert all(f"{arm[0].upper()}{arm[1:]}: " in prompts["3"][1]["content"] and f"{arm[0].upper()}{arm[1:]}: {words}" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
+    assert all(f"{arm[0].upper()}{arm[1:]}: " in prompts["3"][1]["content"] and f"\n\n{words}\n" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
+    assert not any(f"{arm[0].upper()}{arm[1:]}: Said" in prompts["4"][1]["content"] for arm in arms), "a whole sentence says itself whose it is"
 
 
 def test_a_step_is_split_by_changing_the_table_alone(monkeypatch):

@@ -840,9 +840,10 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
             or any(x.get("description") for x in [*(e.get("knowledge") or []), *(e.get("spatial_relationships") or [])]))]
         if not known:
             return "", f"{resident_id}.toml [world.known_places]: nothing for this scene", {"places": []}
-    lines = [_t(ctx, "places_for_resident.places_intro")]
+    intro, under = _t(ctx, "places_for_resident.places_intro"), []
     for entry in known:
-        lines.append(f"\n### {entry['place']}")
+        lines: list[str] = []   # what is written under it
+        under.append((entry["place"], lines))
         if entry.get("source") == resident_map.WANDERED_SOURCE and not entry.get("knowledge"):
             lines.append(f"- {_t(ctx, 'places_for_resident.wandered_unmapped_note')}")
         version = entry.get(resident_map.VERSION_KEY) if ctx.get("perspective_mode") == "multinatural" else None
@@ -855,13 +856,14 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
         for item in entry.get("spatial_relationships") or []:
             if item.get("description"):
                 lines.append(f"- {item['description']}")
-    if not known:
-        lines.append("\nNo places are recorded here yet.")
+    def drawn(some: list[tuple[str, list[str]]]) -> str:
+        return "\n".join([intro, *(line for place, lines in some for line in (f"\n### {place}", *lines))])
     char_dir = ctx["worldbuilding"] / "characters"
     return (
-        "\n".join(lines),
+        drawn(under) if under else f"{intro}\n\nNo places are recorded here yet.",
         f"{resident_id}.toml [world.known_places] (resident's own map)",
         {
+            "parts": {"names": [place for place, _ in under], "drawn": drawn(some) if (some := [x for x in under if x[1]]) else "", "all_drawn": all(lines for _, lines in under)},
             "places": [entry["place"] for entry in known],
             "links": [_link_spec(f"{resident_id}.toml", char_dir / f"{resident_id}.toml")],
         },
@@ -1562,9 +1564,9 @@ def _holding_line(ctx: dict, holding: dict) -> str:
     return line
 
 
-def block_text_line(key: str, prompts_dir: Path | None = None, **values: Any) -> str:
+def block_text_line(key: str, prompts_dir: Path | None = None, *, steps: bool = False, **values: Any) -> str:
     """One filled line from prompts/block-text.toml, for wording code places outside an assembled context."""
-    return _t({"block_text": load_block_text(prompts_dir), "block_text_used": set()}, key, **values)
+    return _t({"block_text": load_block_text(prompts_dir, **({"steps": True} if steps else {})), "block_text_used": set()}, key, **values)
 
 
 def place_label(character: dict, place: str | None, prompts_dir: Path | None = None) -> str | None:

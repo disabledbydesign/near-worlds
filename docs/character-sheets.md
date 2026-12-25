@@ -24,9 +24,9 @@ writes_in_steps = true           # rounds and meetings in small steps of prose, 
 
 [[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.opening, and questions.arrival (asked in the first round at a new place)
 key = "what_holds_my_watch"
-kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it
+kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it. A thread, written in steps, is told without its part's name in front, so ask for whole sentences
 place = "before_action"          # before_notices | before_action | after_action
-ask = "..."
+ask = "..."                      # to let it come to nothing: "...[[form:, or nothing at all]].[[nothing: If nothing does, write only: nothing.]]" (docs/writing-loop.md, The wording)
 instead_of = "notices"           # optional: a shared box, or a list of them, that this one stands in for
 per = "part"                     # optional: asked once for each part that is awake
 when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
@@ -93,7 +93,7 @@ knows = ["...", "..."]           # what it has always known
 ask = "... {choices} ..."        # asked in a meeting, only after a vision and until it has shared some of it that night: what its gesture is for
 plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
 share = "some of what ..."       # the answer that means sharing some of the vision. Code sets it among the others, last but one
-tell = "..."                     # asked only once it has chosen that: which piece went out, returned as `what_i_know`. The gesture then takes the ordinary roll. A strong one carries all it said of its vision, not only this piece
+tell = "..."                     # asked only once it has chosen that: which piece went out, returned as `what_i_know`. The gesture then takes the ordinary roll. A strong one carries all it said of its vision, not only this piece. Put [[form: ]] around the asking, so that a night told in prose keeps only what happened
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story

@@ -354,8 +354,8 @@ others_find = "- **What others find up close, which {name} has never worked out:
 
 [body_first]
 # A body that answers before it knows (tools/venus_misreading.py): one short turn on the first instant, then the whole gesture.
-ask = "**All at once, before you can tell what it is:** {instant}\n\nYour body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing your body did by itself, in the instant before you knew, told as it is happening. One short sentence."
-ask_gathers = "**All at once, before anything can be told apart:** {instant}\n\nThe body is already moving. Return JSON with:\n\n- `my_body_did`: the one quick thing the touched part did by itself, in that instant, told as it is happening. One short sentence."
+ask = "**All at once, before you can tell what it is:** {instant}\n\nYour body is already moving.[[form: Return JSON with:\n\n- `my_body_did`: the one quick thing your body did by itself, in the instant before you knew, told as it is happening. One short sentence.]]"
+ask_gathers = "**All at once, before anything can be told apart:** {instant}\n\nThe body is already moving.[[form: Return JSON with:\n\n- `my_body_did`: the one quick thing the touched part did by itself, in that instant, told as it is happening. One short sentence.]]"
 then = "**Your body had already answered:** {did}\n\nNow you can make out the whole of it."
 then_gathers = "**One part had already answered:** {did}\n\nNow the whole of it arrives."
 
@@ -844,10 +844,10 @@ known_place = "- This place is already familiar to {name}, though no particular 
 
 # ---- Shown to the resident in their round, once, when it has just been written. {text}: it, told about them by name. ----
 resident_heading = "### How this place meets you as you arrive"
-resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you. Answer it for yourself[[form: in `what_this_place_is_to_me`]], saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays."
+resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you.[[form: Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays.]]"
 
 # First under "Return JSON with" in that round only (resident_intro's own words).
-answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."
+answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you.[[steps: Answer it for yourself; your answer may differ from what is above, and it is the one that stays.]]"
 
 # ---- Shown to the Narrator under that resident's own map. {name}: "the Cat"; {place}: their own name for the place. ----
 narrator_here_heading = "#### What {place} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."

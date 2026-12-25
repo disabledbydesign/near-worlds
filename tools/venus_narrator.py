@@ -1448,14 +1448,15 @@ def run_episode(
         before, name = len(messages), cast[res_id]["name"]
         say = lambda key, **v: vctx.block_text_line(f"own_part.{key}", ctx_paths.get("prompts_dir"), **v)
 
-        def ask(text: str, schema: dict, stage: str) -> Any:
-            messages.append({"role": "user", "content": text})
+        def ask(met: str, asked: str, schema: dict, stage: str) -> Any:
+            messages.append({"role": "user", "content": "\n\n".join(x for x in (met, asked) if x)})
+            keep_situation(res_id, vsteps.Given(met, vsteps.SMALL), len(messages) - 1)
             got = caller(f"{label}.{stage}", messages, schema)["parsed"]
             got = vreach.withhold_topside(got, topside_cues) if vcast.knows_only_the_deep(res_id) else got
             messages.append({"role": "assistant", "content": json.dumps(got, ensure_ascii=False, indent=1)})
             return got
 
-        ways = vown.chosen(ask(vown.noticed_text(say, arm, tug), vown.INQUIRE_REPLY, "inquire"))
+        ways = vown.chosen(ask(vown.noticed_text(say, arm, tug), say("inquire"), vown.INQUIRE_REPLY, "inquire"))
         if ways is None:
             del messages[before:]
             return None
@@ -1478,14 +1479,14 @@ def run_episode(
             out["known_by_touch"] = known
         asked, schema = vown.then_asked(say, looked=looked or known, tug=tug)
         found = vown.found_text(say, arm["held"], ways, out["met"], known)
-        answer = ask("\n\n".join(x for x in (found, asked) if x), schema, "then")
+        answer = ask(found, asked, schema, "then")
         if not _usable_text(answer, vown.DOES):
             del messages[before:]
             return None
         out["answers"].append(answer)
         if not (looked or known) and answer.get(vown.SEES) is True:   # it lifted the thing to its eyes after all, so it sees it
             asked, schema = vown.then_asked(say, looked=True, tug=tug)
-            seen = ask(vown.found_text(say, arm["held"], [vown.LOOK], {}) + "\n\n" + asked, schema, "seen")
+            seen = ask(vown.found_text(say, arm["held"], [vown.LOOK], {}), asked, schema, "seen")
             if _usable_text(seen, vown.DOES):
                 out["answers"].append(seen)
             else:
@@ -1594,8 +1595,9 @@ def run_episode(
 
     def what_it_knows(res_id: str, stage: str) -> str | None:
         """The piece of its vision a creature has just chosen to share, in its own words. Both stay in its conversation."""
-        messages = resident_state[res_id]["messages"]
-        messages.append({"role": "user", "content": characters[res_id]["mysteries"]["tell"].strip()})
+        messages, tell = resident_state[res_id]["messages"], characters[res_id]["mysteries"]["tell"].strip()
+        messages.append({"role": "user", "content": vvoice.in_this_way(tell)})
+        keep_situation(res_id, vsteps.Given(vvoice.in_this_way(tell, steps=True), vsteps.SMALL), len(messages) - 1)
         got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
         if not _usable_text(got, "what_i_know"):
             messages.pop()
@@ -1605,8 +1607,9 @@ def run_episode(
 
     def body_answers(res_id: str, instant: str, stage: str) -> str | None:
         """A body answers one bare instant, before it is told what it met. Both stay in its conversation."""
-        messages = resident_state[res_id]["messages"]
-        messages.append({"role": "user", "content": vctx.block_text_line("body_first.ask_gathers" if vctx._gathers(characters[res_id]) else "body_first.ask", instant=instant.strip())})
+        messages, key = resident_state[res_id]["messages"], "body_first.ask_gathers" if vctx._gathers(characters[res_id]) else "body_first.ask"
+        messages.append({"role": "user", "content": vctx.block_text_line(key, instant=instant.strip())})
+        keep_situation(res_id, vsteps.Given(vctx.block_text_line(key, steps=True, instant=instant.strip()), vsteps.LEADS), len(messages) - 1)
         quick = caller(f"{res_id}.{stage}", messages,
                        {"type": "object", "properties": {"my_body_did": {"type": "string"}}, "required": ["my_body_did"]})["parsed"]
         if not _usable_text(quick, "my_body_did"):
@@ -1621,10 +1624,12 @@ def run_episode(
         st = resident_state[res_id]
         return f"feels: {st['feels_now'].rstrip('.')}" if st.get("feels_now") else f"began the evening {st['mood']}"
 
-    def keep_situation(res_id: str, blocks: list[vctx.RenderedBlock], at: int) -> None:
-        """What a turn was given, kept beside the conversation at the same position, for the night as prose (venus_steps.night)."""
-        kept = resident_state[res_id].setdefault("situations", [])
-        kept += [None] * (at - len(kept)) + [vsteps.situation(blocks)]
+    def keep_situation(res_id: str, given: vsteps.Given, at: int) -> None:
+        """What a turn or a small call was given, kept beside the conversation at the same position, for the night as prose
+        (venus_steps.night). Whatever was kept there for a call that came to nothing goes."""
+        if writing_loop:
+            kept = resident_state[res_id].setdefault("situations", [])
+            kept[at:] = [None] * (at - len(kept)) + [given]
 
     def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict) -> dict:
         """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
@@ -1634,7 +1639,7 @@ def run_episode(
             return caller(f"{res_id}.{stage}", st["messages"], schema)
         steps = vsteps.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema, lambda value: let_through(res_id, value))
         res = steps.write(caller, f"{res_id}.{stage}")
-        keep_situation(res_id, steps.given, len(st["messages"]) - 1)
+        keep_situation(res_id, vsteps.Given(vsteps.situation(steps.given)), len(st["messages"]) - 1)
         if steps.notes:
             card["director_notes"] = steps.notes
         turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in steps.trouble.items() if n},
@@ -2080,8 +2085,7 @@ def run_episode(
                              system_input=sys_p.verbatim.strip())
         msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
         st["messages"], st["standing"] = msgs, sys_p.blocks
-        if writing_loop:
-            keep_situation(res_id, open_p.blocks, 1)
+        keep_situation(res_id, vsteps.Given(vsteps.situation(open_p.blocks)), 1)
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]

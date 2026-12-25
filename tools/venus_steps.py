@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 import venus_context as vctx
@@ -56,8 +56,11 @@ HOMES: tuple[tuple[str, dict[str, Any]], ...] = (
 )
 ACT = "what_i_do"
 AWAKE = "awake_parts"   # the one box that holds several: a question for each part that is awake
+# What a part is at by itself is told in whole sentences that say themselves which part they mean, so no name goes before them.
+SAYS_WHOSE = ("thread",)
 
 # ---- which steps see each piece of the standing prompt, by its block's name in context-map.toml ----
+MAPS = ("places_for_resident", "places_for_anglerfish")
 WRITING = "writing"   # every step of prose, in what they all open with
 WHO = (NOVELIST, WRITING, "3b", "6")
 BLOCKS: dict[str, tuple[str, ...]] = {
@@ -65,8 +68,8 @@ BLOCKS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("seed_vibe_tone", "seed_tone_guardrails"), (NOVELIST, WRITING)),
     **dict.fromkeys(("resident_part", "resident_mode_multinatural", "resident_mode_situated_knowledge", "seed_lakeside_environment",
                      "seed_sky_deep_conversation", "character_world_knowledge", "character_known_others", "resident_story_so_far"), (WRITING,)),
-    # Only the act needs its map, so it comes there last of all, where it costs the other steps nothing.
-    **dict.fromkeys(("places_for_resident", "places_for_anglerfish"), (ACT, "6")),
+    # Only the act needs its map, so it comes there after all that the steps share, where it costs the others nothing.
+    **dict.fromkeys(MAPS, (ACT, "6")),
     # Not for the writing: how the dice, the sheets and the evening work. The opening mood is told once, as the feeling it comes in with.
     **dict.fromkeys(("world_opening", "roles_overview", "explain_character_sheets", "character_stats", "character_tonight",
                      "explain_dice_resident", "resident_how_night_goes"), ()),
@@ -116,7 +119,7 @@ def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list
     for name, value in schema["properties"].items():
         if name == AWAKE:
             fields = value["items"]["properties"]
-            out += [Question(key, home(box_of(key, fields[key], mine)), mine[key]["ask"], part=part)
+            out += [Question(key, home(box_of(key, fields[key], mine)), mine[key]["ask"], _may_be_empty(fields[key], mine[key]["ask"]), part)
                     for part in fields["part"]["enum"] for key in fields if key != "part"]
             continue
         step, q = home(box_of(name, value, mine)), mine.get(name)
@@ -125,10 +128,13 @@ def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list
                 raise ValueError(f"{len(catches)} things were caught, and the reply has room for {value.get('minItems', 0)}")
             out += [Question(name, step, say("of_a_catch", caught=text, ask=_capital(asks["how_i_read_it"])), number=n) for n, text in enumerate(catches, 1)]
             continue
-        # One of its own in place of what it wonders may come to nothing, as wondering may.
-        empty = "null" in value["type"] if isinstance(value.get("type"), list) else bool(q) and q["kind"] == "wondering" and "what_i_wonder" in vvoice.stands_for(q)
-        out.append(Question(name, step, q["ask"] if q else asks[name], may_be_empty=empty))
+        ask = q["ask"] if q else asks[name]
+        out.append(Question(name, step, ask, _may_be_empty(value, ask)))
     return out
+
+
+def _may_be_empty(shape: dict, ask: str) -> bool:
+    return "null" in shape["type"] if isinstance(shape.get("type"), list) else vvoice.may_come_to_nothing(ask)
 
 
 def _capital(text: str) -> str:
@@ -166,8 +172,19 @@ def _fits(value: Any, shape: dict) -> bool:
 
 # ---- what the night has been, as prose ----
 
-def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset()) -> str:
-    """A saved reply in the creature's own words, in order, with what was only for code left out."""
+@dataclass(frozen=True)
+class Given:
+    """What one message of the conversation gave a creature to go on, without what it was then asked."""
+    text: str
+    kind: str = "turn"
+
+
+TURN, SMALL, LEADS = "turn", "small", "leads"   # LEADS: a small call just before its turn, and the turn itself tells what was answered
+
+
+def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset(), says_whose: frozenset[str] = frozenset()) -> str:
+    """A saved reply in the creature's own words, in order, with what was only for code left out. `says_whose`: its boxes whose
+    answers need no part's name before them."""
     out: list[str] = []
     def gather(value: Any) -> None:
         if isinstance(value, str) and value.strip():
@@ -176,8 +193,9 @@ def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset()) -> s
             for x in value:
                 gather(x)
         elif isinstance(value, dict) and isinstance(value.get("part"), str) and "place" not in value:
-            if words := said({k: v for k, v in value.items() if k != "part"}, say, off_page):
+            if words := said({k: v for k, v in value.items() if k != "part" and k not in says_whose}, say, off_page):
                 out.append(say("of_a_part", Part=_capital(value["part"]), ask=words))
+            gather({k: v for k, v in value.items() if k in says_whose})
         elif isinstance(value, dict):
             for key, x in value.items():
                 if key == "own_boxes":   # a reply kept as it was settled: only what is not already there under a shared name
@@ -188,20 +206,30 @@ def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset()) -> s
     return " ".join(out)
 
 
-def night(messages: list[dict], situations: list[str | None], say: Callable, off_page: frozenset[str] = frozenset(), last: int | None = None) -> str:
+def night(messages: list[dict], situations: list[Given | None], say: Callable, off_page: frozenset[str] = frozenset(),
+          says_whose: frozenset[str] = frozenset(), last: int | None = None) -> str:
     """The conversation so far as prose, made afresh from the messages every time and never kept in their place. `situations` holds
-    what each turn was given, at the same positions; a small call has none, and stands there whole. `last`: only that many turns."""
-    began = [i for i, text in enumerate(situations[:len(messages)]) if text]
+    what each turn and each small call was given, at the same positions. `last`: only that many turns."""
+    situations = [*situations[:len(messages)], *[None] * (len(messages) - len(situations))]
+    began, led = [], None
+    for i, given in enumerate(situations):
+        if given and given.kind == LEADS:
+            led = i
+        elif given and given.kind == TURN:   # it begins with the small call that led into it
+            began.append(i if led is None else led)
+            led = None
     start = began[-last] if last and len(began) >= last else 0
     out = []
     for i, m in enumerate(messages):
         if i < start or m["role"] == "system":
             continue
         if m["role"] == "user":
-            out.append((situations[i] if i < len(situations) else None) or m["content"])
+            out.append(situations[i].text if situations[i] else m["content"])
+            continue
+        if situations[i - 1] and situations[i - 1].kind == LEADS:
             continue
         try:
-            words = said(json.loads(m["content"]), say, off_page)
+            words = said(json.loads(m["content"]), say, off_page, says_whose)
         except ValueError:
             words = m["content"].strip()
         if words:
@@ -230,12 +258,13 @@ class Turn:
     standing: list[Any]
     given: list[Any]
     messages: list[dict]              # the conversation before this turn
-    situations: list[str | None]      # what each of its turns was given, at the same positions
+    situations: list[Given | None]    # what each of those was given, at the same positions
     schema: dict
     own: list[dict]
     feeling: str
     say: Callable
     off_page: frozenset[str] = frozenset()
+    says_whose: frozenset[str] = frozenset()
     let_through: Callable = lambda value: value
     asked: list[Question] = field(default_factory=list)
     formed: dict[str, Any] = field(default_factory=dict)   # what was chosen, and what the last form came to, by box
@@ -258,7 +287,7 @@ class Turn:
                      busy and self.card.get("busy"), self.where.parts["body"])
 
     def _before(self, heading: str, last: int | None = None) -> str:
-        before = night(self.messages, self.situations, self.say, self.off_page, last)
+        before = night(self.messages, self.situations, self.say, self.off_page, self.says_whose, last)
         return before and _join(self.say(heading), before)
 
     def opening(self) -> str:
@@ -271,15 +300,13 @@ class Turn:
 
     def written(self) -> str:
         """What it has written so far this turn."""
-        texts = [self.say("of_a_part", Part=_capital(q.part), ask=q.answer) if q.part else q.answer for q in self.asked if q.answer]
+        texts = [self.say("of_a_part", Part=_capital(q.part), ask=q.answer) if q.part and q.box not in self.says_whose else q.answer for q in self.asked if q.answer]
         return _join(self.say("written"), *texts) if texts else ""
 
-    def _just_above(self, asked: list[Question]) -> list[str | None]:
-        """What only the act needs, close above the question and after everything the steps share."""
-        if not any(q.box == ACT for q in asked):
-            return []
+    def _just_above(self) -> list[str | None]:
+        """What leans on the act, close above the question."""
         means = self.formed.get(vvoice.MEANS)
-        return [who_it_is(self.standing, ACT), self.card.get("attitude"), self.card.get("habit"), means and self.say("meaning", meaning=means)]
+        return [self.card.get("attitude"), self.card.get("habit"), means and self.say("meaning", meaning=means)]
 
     def _word(self, q: Question) -> str:
         """The question as this moment asks it: with the way out when it may be left empty, and with what has been chosen."""
@@ -288,7 +315,9 @@ class Turn:
 
     def writing(self, asked: list[Question]) -> list[dict]:
         ask = [self.say("several"), "\n".join(f"{n}. {self._word(q)}" for n, q in enumerate(asked, 1))] if len(asked) > 1 else [self.say("one"), self._word(asked[0])]
-        return _messages(who_it_is(self.standing, WRITING), _join(self.opening(), self.written(), *self._just_above(asked), *ask))
+        acts = any(q.box == ACT for q in asked)   # what only the act needs comes after everything the steps share
+        return _messages(who_it_is(self.standing, WRITING), _join(
+            self.opening(), acts and who_it_is(self.standing, ACT), self.written(), *(self._just_above() if acts else ()), *ask))
 
     def novelist(self) -> list[dict]:
         voice, moves = self.card.get("own_voice"), self.card.get("moves")
@@ -401,11 +430,23 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
     name = vctx.display_name(state["name"])
     # Before it has said how it feels, what it feels is how the evening found it. A thing clean forgotten is gone from the feeling too.
     felt = state.get("feels_now") or next(b.parts["starts_as"] for b in state["standing"] if b.block_id == "character_tonight")
+    say = lambda key, **v: vctx._t(ctx, key if "." in key else f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v})
+    standing = [replace(b, text=_map(b, say) if turn.get("round_data") else "") if b.block_id in MAPS else b for b in state["standing"]]
     return Turn(
-        standing=state["standing"], given=vctx.assemble_context(**turn, steps=True).blocks, messages=state["messages"], situations=state["situations"], schema=schema,
-        own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"])} if q["key"] == vvoice.HABIT else q for q in own],
-        feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character),
-        say=lambda key, **v: vctx._t(ctx, f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v}))
+        standing=standing, given=vctx.assemble_context(**turn, steps=True).blocks, messages=state["messages"], situations=state["situations"], schema=schema,
+        own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"]) if q["key"] == vvoice.HABIT else vvoice.in_this_way(q["ask"], steps=True)} for q in own],
+        feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say)
+
+
+def _map(block: Any, say: Callable) -> str:
+    """The places it knows, for a turn that can end somewhere else: all by name in one line, then only those it has something written of."""
+    names, drawn = block.parts["names"], block.parts["drawn"]
+    return drawn if block.parts["all_drawn"] else _join(say("evening.places", places="; ".join(names)), drawn)
+
+
+def own_of(character: dict) -> list[dict]:
+    """Every question on its sheet."""
+    return [q for asked in (character.get("questions") or {}).values() for q in asked]
 
 
 def writes_in_steps(character: dict) -> bool:
@@ -414,7 +455,7 @@ def writes_in_steps(character: dict) -> bool:
 
 def check(resident_id: str, character: dict) -> None:
     """Every question on a sheet has a home, found out before the evening begins and not halfway through it."""
-    own = {q["key"]: q for asked in (character.get("questions") or {}).values() for q in asked}
+    own = {q["key"]: q for q in own_of(character)}
     for key, q in own.items():
         try:
             home(box_of(key, {"enum": q["choices"]} if q.get("choices") else {}, own))
@@ -424,7 +465,12 @@ def check(resident_id: str, character: dict) -> None:
 
 def off_page(character: dict) -> frozenset[str]:
     """A creature's own boxes that are for code and never for the page."""
-    return frozenset(q["key"] for asked in (character.get("questions") or {}).values() for q in asked if q.get("on_page") is False)
+    return frozenset(q["key"] for q in own_of(character) if q.get("on_page") is False)
+
+
+def says_whose(character: dict) -> frozenset[str]:
+    """A creature's own boxes whose answers need no part's name before them."""
+    return frozenset(q["key"] for q in own_of(character) if q["kind"] in SAYS_WHOSE)
 
 
 def _join(*pieces: str | None) -> str:

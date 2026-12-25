@@ -35,9 +35,10 @@ def chosen(reply: Any) -> list[str] | None:
 
 
 def noticed_text(t: Callable, arm: dict, tug: bool) -> str:
+    """What it comes to notice, without what it is then asked (own_part.inquire)."""
     key = "tug" if tug else "in_the_beak" if arm.get("in_the_beak") else "has_hold" if arm.get("fast") else "in_its_grip"
     part = arm["part"]
-    return "\n\n".join([t(key, part=part, Part=part[:1].upper() + part[1:]), t("so_far", part=part, feels=arm["feels"], did=arm["did"]), t("inquire")])
+    return "\n\n".join([t(key, part=part, Part=part[:1].upper() + part[1:]), t("so_far", part=part, feels=arm["feels"], did=arm["did"])])
 
 
 def found_text(t: Callable, thing: str, ways: list[str], met: dict[str, str], known: bool = False) -> str:

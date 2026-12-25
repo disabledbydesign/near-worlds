@@ -35,7 +35,13 @@ A step with nothing to ask is skipped. Every call goes through the caller it is 
 
 **The conversation is kept as ever:** the whole turn as the form words it, then one reply under today's box names. So forgetting, withholding, the journal, the Narrator, the Chronicler and the Storyteller all work on what they always have. The night as prose is made afresh from it for each prompt.
 
+**Each small call stands in the night without its asking.** Where a small call is made, `venus_narrator.py` keeps what the creature was given beside the message, apart from what it was asked (`keep_situation`, `venus_steps.Given`). Nothing is ever cut out of a prompt to find it. A body's first answer is told once, by the turn it leads into. **A new small call must keep its situation too,** or it stands in the night whole, with its asking.
+
 **Steps 2 to 5 open with the same text to the letter,** up to the end of the moment, so the model reads it once. What differs comes last. A test holds it to that.
+
+**The map comes only where a turn can end somewhere else:** in step 5 of a round, between the moment and what has been written so far, and in step 6. The places are named in one line, as the opening names them, and only those with something written under them are drawn out below it. When all of them have something, the line is left out. A meeting has no map.
+
+**A part's name stands before its answer** in what is written so far and in the night, unless the question's `kind` is in `SAYS_WHOSE`: a `thread` is told in whole sentences that say themselves whose they are.
 
 ## Where things go: two tables
 
@@ -58,9 +64,11 @@ Each question comes from the same line the form uses (`prompts/roles/resident-ro
 |---|---|
 | `[[form:…]]` | in the one form |
 | `[[steps:…]]` | in the steps |
-| `[[nothing:…]]` | in a step, when this box may be left empty |
+| `[[nothing:…]]` | in a step, when this box may be left empty. On a box that has no `null` in the form, the mark itself says that it may |
 | `[[follow:…]]`, `[[stay:…]]`, `[[continue:…]]`, `[[linger:…]]`, `[[turn_aside:…]]` | in a step, once that has been chosen |
 | `[[journey:…]]`, `[[elsewhere:…]]` | in either, only on a turn that has one |
+
+A sheet's own questions, and its `[mysteries] tell`, can hold the first three. In the words of a small call, `[[form:…]]` goes around the asking.
 
 Everything else the steps say is in `prompts/block-text.toml` `[writing_steps]`.
 
@@ -74,6 +82,8 @@ Everything else the steps say is in `prompts/block-text.toml` `[writing_steps]`.
 | "Where things stand: …" | the moment says it in full |
 | "How this evening finds your body: …" | told once, as the feeling it comes in with |
 | "As a feeling moves through you, let it move your sentences: how long they run…" | only the creature's own part of it is kept, for the novelist |
+| "Answer it for yourself in `what_this_place_is_to_me`…", among what the place does | said with the question itself, in step 2 |
+| the map, in a meeting | a meeting never asks where to go |
 | the descriptions of `notices` and `awake_parts` as lists | code numbers what was caught, and asks each part by name |
 | the dice, the character sheets, the stats, the roles, "how the night goes" | how the evening is run, not something to write from |
 

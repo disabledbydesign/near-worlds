@@ -480,6 +480,7 @@ def _properties(own: list[dict], card: dict) -> dict[str, Any]:
 
 def ask_lines(t: Callable, own: list[dict], place: str, card: dict) -> str:
     """The lines that explain those boxes, for the instructions above the reply."""
+    own = [{**q, "ask": in_this_way(q["ask"])} for q in own]
     mine = [q for q in own if q.get("place", "before_action") == place]
     each = [q for q in mine if q.get("per") == "part"] if (card.get("body") or {}).get("awake") else []
     lines = []
@@ -567,6 +568,11 @@ def only_where(text: str, **holds: bool) -> str:
 def in_this_way(text: str, steps: bool = False) -> str:
     """Wording for a turn answered in this way. The form never shows words kept for a step."""
     return only_where(text, form=False, steps=True) if steps else only_where(text, form=True, **dict.fromkeys((STEPS, NOTHING, *CHOSEN), False))
+
+
+def may_come_to_nothing(ask: str) -> bool:
+    """Whether a question offers a way to leave it empty: only then is the one word taken for no answer."""
+    return only_where(ask, **{NOTHING: True}) != only_where(ask, **{NOTHING: False})
 
 
 def only_what_is_asked(text: str, without: tuple[str, ...], steps: bool = False) -> str:
