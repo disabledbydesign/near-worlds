@@ -469,11 +469,23 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
                     "required": ["who_or_what", "place", "from_where", "to_where", "how", "now_beside"],
                 },
             },
+            "went_against": {   # for the Chronicler: where one thing did not lead to the next, tagged by the one who saw it
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "place": {"type": "string", "enum": list(valid_places)},
+                        "ordinarily": {"type": "string"},
+                        "instead": {"type": "string"},
+                    },
+                    "required": ["place", "ordinarily", "instead"],
+                },
+            },
             "scene_summary": {"type": "string"},
             "episode_settled": {"type": "boolean"},
             "settled_reason": {"type": "string"},
         },
-        "required": ["outcomes", "happening_updates", "room_events", "movements", "scene_summary", "episode_settled", "settled_reason"],
+        "required": ["outcomes", "happening_updates", "room_events", "movements", "went_against", "scene_summary", "episode_settled", "settled_reason"],
     }
     if perspective_mode == "multinatural":
         eligible = eligible_residents if eligible_residents is not None else res_enum
@@ -1560,10 +1572,9 @@ def run_episode(
     def what_it_knows(res_id: str, stage: str) -> str | None:
         """The mystery a creature has just chosen to share, in its own words. Both stay in its conversation."""
         messages, has = resident_state[res_id]["messages"], characters[res_id]["mysteries"]
-        first, more, question = vmys.to_choose_from(dice, res_id, has["knows"], vmys.left_open_in_the_water(vchron.load_ledger(story_dir), places_toml), cards_used.setdefault(res_id, {}))
-        known = [x for x in (first, more, question and as_it_reached(res_id, question, stage)) if x]
-        dice.rng.shuffle(known)   # the last one read is the likeliest to be taken, so no kind always comes last
-        messages.append({"role": "user", "content": has["tell"].format(known="\n".join(f"- {x}" for x in known))})
+        known, question = vmys.one_to_share(dice, res_id, has["knows"], vmys.left_open_in_the_water(vchron.load_ledger(story_dir), places_toml), cards_used.setdefault(res_id, {}))
+        known = question and as_it_reached(res_id, question, stage) or known
+        messages.append({"role": "user", "content": has["tell"].format(known=known)})
         got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
         if not _usable_text(got, "what_i_know"):
             messages.pop()

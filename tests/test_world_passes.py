@@ -151,7 +151,7 @@ def test_applied_carry_chain_and_archive_rewind(sandbox, tmp_path, monkeypatch):
 
 DOCK_ENTRY = {"gone_in": "until_changed", "text": "A swirl of silt still hangs under the dock post.", "where": [{"type": "place", "id": "The Dock"}],
               "experiences": source()}
-MYSTERY = {"question": "Why does the lantern glass answer the mist?", "experiences": source()}
+MYSTERY = {"ordinarily": "A drip falls into the pool.", "instead": "It hung in the air.", "question": "Why does the lantern glass answer the mist?", "experiences": source()}
 
 
 def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
@@ -203,7 +203,7 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     world_md = (story / "state" / "world.md").read_text(encoding="utf-8")
     assert DOCK_ENTRY["text"] in world_md and MYSTERY["question"] in world_md
     archive = json.loads((story / "archive" / "episode-001" / "chronicler-summary.json").read_text(encoding="utf-8"))
-    assert archive["world_reply"]["open_mysteries"]["append"] == [mystery_text]
+    assert archive["world_reply"]["open_mysteries"]["append"] == [{**mystery_text, "ordinarily": MYSTERY["ordinarily"], "instead": MYSTERY["instead"]}]
 
     chron = ep_dir / "chronicler"
     for stem in ("chronicler-record-world", "chronicler-growth-world"):
@@ -217,7 +217,7 @@ def test_two_pass_run_stages_previews_confirms_and_applies(sandbox):
     assert json.loads((chron / "chronicler-record-world-call-01-reply.json").read_text(encoding="utf-8")) == fill_links(
         copy.deepcopy(record), json.loads((chron / "chronicler-record-world-schema.json").read_text(encoding="utf-8")))
     assert json.loads((chron / "chronicler-growth-world-call-01-reply.json").read_text(encoding="utf-8")) == growth
-    assert json.loads((chron / "chronicler-growth-world-reply.json").read_text(encoding="utf-8"))["open_mysteries"]["append"] == [mystery_text]
+    assert json.loads((chron / "chronicler-growth-world-reply.json").read_text(encoding="utf-8"))["open_mysteries"]["append"] == archive["world_reply"]["open_mysteries"]["append"]
     calls_index = json.loads((chron / "chronicler-growth-world-calls.json").read_text(encoding="utf-8"))
     assert [c["label"] for c in calls_index] == ["chronicler.growth.world", "chronicler.growth.world.verify"]
     assert not (chron / "chronicler-world-prompt-verbatim.txt").exists()
@@ -519,12 +519,12 @@ def test_mystery_fade_keeps_the_item_inactive():
     assert "1. What taps the boathouse." in system and "Why the dock hums." not in system
     schema = vworld.growth_schema(has_mysteries=True, has_themes=False)["properties"]["open_mysteries"]
     assert schema["required"] == ["append", "revise", "fade"]
-    for operation, required in (("append", ["question", "experiences"]),
-                                ("revise", ["replace", "question", "experiences"])):
+    for operation, required in (("append", ["ordinarily", "instead", "question", "experiences"]),
+                                ("revise", ["ordinarily", "instead", "replace", "question", "experiences"])):
         item = schema["properties"][operation]["items"]
         assert item["required"] == required
         assert set(item["properties"]) == set(required)
-        assert next(iter(item["properties"])) == "question"
+        assert list(item["properties"])[:3] == ["ordinarily", "instead", "question"]   # the gap is written before the wondering
         assert item["properties"]["question"] == {"type": "string"}
     assert schema["properties"]["fade"]["items"]["required"] == ["index", "experiences"]
     assert vworld.growth_schema(has_mysteries=False, has_themes=False)["properties"]["open_mysteries"]["properties"]["fade"]["maxItems"] == 0
@@ -542,7 +542,7 @@ def test_mystery_revise_single_target_in_draft_and_verify(tmp_path, phase, repla
 
     question = "Where does the hum go when moonlight breaks into threads beneath the dock?"
     bad = empty_growth()
-    bad["open_mysteries"]["revise"] = [{"replace": replace, "question": question, "experiences": source("episode-003")}]
+    bad["open_mysteries"]["revise"] = [{"ordinarily": "A drip falls into the pool.", "instead": "It hung in the air.", "replace": replace, "question": question, "experiences": source("episode-003")}]
     good = copy.deepcopy(bad)
     good["open_mysteries"]["revise"][0]["replace"] = [1]
     expected = passes.labels["mystery_revise_single_target"].format(text=question, replace=replace)
@@ -559,13 +559,22 @@ def test_mystery_revise_single_target_in_draft_and_verify(tmp_path, phase, repla
     assert [item["text"] for item in revised] == [question, mysteries[1]["text"]]
 
 
+@pytest.mark.parametrize("blank", ["ordinarily", "instead"])
+def test_a_mystery_needs_what_would_follow_and_what_came_instead(blank):
+    passes, reply = make_passes(episode=1), empty_growth()
+    reply["open_mysteries"]["append"] = [MYSTERY]
+    assert passes.check_growth(reply, set(passes.authorized)) == []
+    reply["open_mysteries"]["append"] = [{**MYSTERY, blank: " "}]
+    assert passes.check_growth(reply, set(passes.authorized)) == [passes.labels["mystery_needs_both"].replace("{text}", MYSTERY["question"])]
+
+
 @pytest.mark.parametrize("operation", ["append", "revise"])
 def test_mystery_retry_asks_what_remains_unknown(tmp_path, operation):
     old = {"text": "Why does the dock hum?", "experiences": source()}
     passes = make_passes(episode=2, world_state={"open_mysteries": [old]})
     bad = empty_growth()
     statement = "The dock hummed after dusk."
-    item = {"question": statement, "experiences": source()}
+    item = {"ordinarily": "A drip falls into the pool.", "instead": "It hung in the air.", "question": statement, "experiences": source()}
     if operation == "revise":
         item["replace"] = [1]
     bad["open_mysteries"][operation] = [item]
@@ -1248,11 +1257,11 @@ def test_world_prompts_use_sections_22_1_and_24_verbatim(sandbox):
     assert (prompts_dir / "roles" / "chronicler-presence-world.md").read_text(encoding="utf-8") == expected_job
     growth_job = (prompts_dir / "roles" / "chronicler-growth-world.md").read_text(encoding="utf-8").splitlines()
     [example] = blocks(revision, "markdown", 3)
-    bullet = next(line.strip() for line in plan.splitlines() if line.strip().startswith("- **`open_mysteries`**"))
-    # Briefs 24 and 34 add what was left open on the lakeside to the end of this bullet.
-    assert any(line.startswith(bullet) for line in growth_job)
+    # June, 2026-12-25: a mystery is a moment that went against cause and effect. This replaced the pilot 6 bullet.
+    assert any(line.startswith("- **`open_mysteries`** (`append`, `revise`, `fade`): Moments that went against how one thing ordinarily leads to another") for line in growth_job)
+    assert not any("walking home" in line for line in growth_job)
     promotion = next(i for i, line in enumerate(growth_job) if line.startswith("- Promoting an eligible world note after review"))
-    assert growth_job[promotion + 1] == example
+    assert re.sub(r'"ordinarily":".*?","instead":".*?",', "", growth_job[promotion + 1]) == example
 
     labels = vctx.load_block_text()
     new_labels = set()

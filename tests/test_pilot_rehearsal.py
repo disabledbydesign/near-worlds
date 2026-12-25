@@ -263,7 +263,7 @@ class RehearsalModel:
                       "pending_reply_for_away_anglerfish": ANSWER if n >= 2 and "anglerfish" not in self.positions else None}
             reply = empty_growth(signal)
             if n == 1 and not verify:
-                reply["open_mysteries"]["append"] = [{"question": MYSTERY, "experiences": evidence("A loose thread slid away.")}]
+                reply["open_mysteries"]["append"] = [{"ordinarily": "A thread stays where it was tied.", "instead": "It slid away by itself.", "question": MYSTERY, "experiences": evidence("A loose thread slid away.")}]
             return "world.growth.verify" if verify else "world.growth", reply
         if "developing_notes" in props:
             reply = empty_reply()

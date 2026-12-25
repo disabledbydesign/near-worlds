@@ -292,6 +292,28 @@ def test_later_readers_get_the_mystery_only(tmp_path, monkeypatch):
     assert fill("diviner_item", episode=2, open_mystery=MYSTERY) in shown
 
 
+def test_the_chronicler_is_shown_where_one_thing_did_not_lead_to_the_next(tmp_path, monkeypatch):
+    ep, _, _, _ = night(tmp_path, monkeypatch, openings={"octopus": "SEALED " + NOWHERE_WORDS})
+    paths, _, _ = _standin()
+    cast = vctx.extract_cast_entries((paths["worldbuilding"] / "seed.md").read_text(encoding="utf-8"))
+
+    def shown():
+        world = chronicler.build_world_chronicler_slice(ep, DIVINATION, cast, set(), chronicler.default_ledger())
+        return vctx._gen_chronicler_world_episode(
+            {"chronicler_data": world, "block_text": vctx.load_block_text(), "block_text_used": set(), "withheld": [],
+             "places_toml": {}, "prompts_dir": vctx.PROMPTS, "perspective_mode": "situated_knowledge"})[0]
+    first = ep["rounds"][0]
+    first["happening_turn_effects"] = {"A hum": {"turn": "answers", "origin": "The Dock", "target_places": ["The Porch"], "crosses_lake": False}}
+    assert LABEL["against_heading"] not in shown()   # an ordinary evening shows no such heading, so nothing asks to be filled
+    seen = {"place": "The Grotto", "ordinarily": "A drip falls.", "instead": "It hung there."}
+    first["resolved"]["went_against"] = [seen, {**seen, "instead": " "}, "not a row"]
+    first["happening_turn_effects"]["A hum"].update(target_places=["The Deep"], crosses_lake=True)
+    text = shown()
+    assert text.count("On any other evening") == 2 and LABEL["against_heading"] in text
+    assert fill("against_note", round=first["round"], **seen) in text
+    assert fill("across_note", round=first["round"], place="The Deep", origin="The Dock", name="A hum") in text
+
+
 def test_the_next_evening_remembers_where_they_were(tmp_path, monkeypatch):
     ledger = {"residents": {"octopus": {"last_physical_place": None, tu.AFTER_KEY: SOMEWHERE}}}
     _, _, prompts, _ = night(tmp_path, monkeypatch, ledger=ledger)

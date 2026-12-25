@@ -129,6 +129,9 @@ def item_text(item: Any) -> str:
     return str(item.get("text") or "") if isinstance(item, dict) else str(item)
 
 
+AGAINST = ("ordinarily", "instead")
+
+
 def _mystery_text_ops(ops: dict) -> dict:
     """Map reply questions to text for the resulting preview, confirmed reply and ledger."""
     mapped = dict(ops)
@@ -362,6 +365,11 @@ def validate_growth_reply(reply: dict, mysteries: list, themes: list, authorized
                         if labels is None:
                             labels = vctx.load_block_text()["world_passes"]
                         errors.append(labels["mystery_needs_question"].replace("{text}", text))
+                    # The schema asks for both; replies saved before they were asked for hold neither.
+                    if is_mystery and any(k in item and not str(item[k] or "").strip() for k in AGAINST):
+                        if labels is None:
+                            labels = vctx.load_block_text()["world_passes"]
+                        errors.append(labels["mystery_needs_both"].replace("{text}", str(text)))
                 if operation == "revise":
                     replace = item.get("replace")
                     if is_mystery and isinstance(replace, list) and len(replace) != 1:
@@ -559,6 +567,11 @@ def notes_schema(note_ids: list[str]) -> dict:
 
 def growth_schema(*, has_mysteries: bool, has_themes: bool, note_ids: list[str] | None = None) -> dict:
     mysteries = vgrowth.numbered_schema(removable=True, single_revision=True, text_key="question")
+    # What would ordinarily follow, and what happened instead, come before the question: a mystery is the gap between them.
+    for operation in ("append", "revise"):
+        item = mysteries["properties"][operation]["items"]
+        item["properties"] = {**{k: {"type": "string"} for k in AGAINST}, **item["properties"]}
+        item["required"] = [*AGAINST, *item["required"]]
     mysteries["properties"]["fade"] = mysteries["properties"].pop("remove")
     # Nothing pins a night onto a standing mystery; only append, revise and fade are offered.
     mysteries["properties"].pop("attach_experience")

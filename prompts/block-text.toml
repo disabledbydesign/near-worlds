@@ -296,6 +296,11 @@ evening_after = "**After last night:** Last night left you somewhere off your us
 world_heading = "### Left open on the lakeside tonight"
 world_note = "- **{name}:** {open_mystery}"
 
+# Shown to the world Chroniclers: where the Narrator saw one thing not lead to the next, and what code knows was answered across the lake.
+against_heading = "### Where one thing did not lead to the next tonight"
+against_note = "- **Round {round}, {place}:** On any other evening: {ordinarily} Tonight: {instead}"
+across_note = "- **Round {round}, {place}:** On any other evening, what stirs in one part of the lake is over where it began. Tonight what began at {origin} ({name}) was answered at {place}, and nothing was seen to go between them."
+
 # Shown to the Diviner for the last two nights' open mysteries, to echo lightly or leave alone.
 diviner_heading = "### Open strangeness still lingering from recent nights"
 diviner_intro = "On a recent night, something strange happened and left a quiet opening on the lakeside. Only if it sits naturally beside tonight's currents and rolled places, you may let a light echo of it surface in the dusk—without explaining or closing it—or leave it quietly alone:"
@@ -566,6 +571,7 @@ fresh_item_no_place = "- **{label} (at an open corner of the map where nothing f
 record_request = "Tend `world_entries` for Episode {episode} and return JSON."
 growth_request = "Tend the world's open mysteries, developing notes, emerging themes, signals, and proposals for Episode {episode} and return JSON."
 mystery_needs_question = "This reads like a summary of what happened ({text}) rather than something left unanswered. If something here truly remains unexplained, ask what is still unknown as a direct question; if it is simply a trace already held in `world_entries`, drop it instead."
+mystery_needs_both = "This one ({text}) has nothing written in `ordinarily` or `instead`. Say what follows from such a thing on any other evening, and what happened tonight instead; if nothing went against the ordinary, drop it."
 mystery_revise_single_target = "Your `open_mysteries.revise` entry ({text}) needs exactly one number in `replace` (you sent {replace}). Each `open_mysteries.revise` tends one mystery at a time from `## Current numbered open_mysteries`: put a single number in `replace` (such as `[1]`) for the mystery tonight deepened, let the other questions stay open as they are, and use `open_mysteries.fade` on its own only if another mystery has genuinely spent itself."
 carried_happenings_heading = "### Still lingering from earlier nights (already in your numbered list)"
 carried_happenings_intro = "Each happening below is the same lakeside thing continuing from an earlier dusk, already resting in `## What the world holds now` under its numbered line. If tonight changed how it sits, looks, or behaves, update that numbered line with `world_entries.revise`—or leave it quietly as it is if it held steady—so the same thing stays on one line:"

@@ -572,7 +572,7 @@ def test_section_10_examples_remain_after_promotion_review_update():
         example = blocks[index].split(": `{", 1)[1]
         assert any(line.endswith(": `{" + example) for line in lines)
     assert any("(`append_experience`, `start`, `promote`, `set_status`)" in line for line in world)
-    first = next(line for line in world if '"open_mysteries":{"append":[{"question":' in line)
+    first = next(line for line in world if '"open_mysteries":{"append":[{"ordinarily":' in line)
     assert '"world_developing_notes":{"promote":[],"append_experience":[' in first and '"start":[],"set_status":[]}' in first
     # 10.4: the Diviner's organic-stillness example no longer offers silt.
     # Pilot 7 §9.5 replaced the whole Diviner job file, this bullet with it; the silt example stays out.
@@ -599,7 +599,9 @@ def test_section_22_2_mystery_retry_and_example_remain_verbatim():
     # Pilot 7 prep: the examples follow the schema, which now writes `promote` first.
     example = re.sub(rb'"world_developing_notes":\{("append_experience":\[.*?\],"start":\[\]),("promote":\[.*?\])(?=,"set_status")',
                      rb'"world_developing_notes":{\2,\1', example)
-    assert prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0] == example
+    # Pilot 7: a mystery says what would ordinarily follow, and what came instead, before it asks (June, 2026-12-25).
+    shown = prompt.split(b"\n```json\n", 1)[1].split(b"\n```", 1)[0]
+    assert re.sub(rb'"ordinarily":".*?","instead":".*?",', b"", shown) == example
 
 
 def test_section_17_promotion_review_is_in_place_verbatim():
