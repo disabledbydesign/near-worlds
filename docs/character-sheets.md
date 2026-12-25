@@ -86,10 +86,10 @@ vision_of_a_moment = "... {ordinarily} ... {instead} ..."   # when nobody has me
 vision_of_what_is_known = "... {known} ..."                 # when there is none of those either: one of `knows`
 showed = "what it was to be ..." # the box for it, `what_venus_showed_me`, first in the reply on that one turn. The Storyteller always keeps it
 knows = ["...", "..."]           # what it has always known
-ask = "... {choices} ..."        # asked with every answer it gives in a meeting: what it means by its gesture
+ask = "... {choices} ..."        # asked in a meeting, only after a vision and until it has shared some of it that night: what its gesture is for
 plain = ["a greeting", "..."]    # everyday answers, so that filling the box in need not make a mystery
-share = "`true` if ..."          # a yes or no asked by itself, only after a vision and until it has shared some of it that night
-tell = "..."                     # asked only after a yes: which piece went out, returned as `what_i_know`. The gesture then takes the ordinary roll. A strong one carries all it said of its vision, not only this piece
+share = "some of what ..."       # the answer that means sharing some of the vision. Code sets it among the others, last but one
+tell = "..."                     # asked only once it has chosen that: which piece went out, returned as `what_i_know`. The gesture then takes the ordinary roll. A strong one carries all it said of its vision, not only this piece
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story

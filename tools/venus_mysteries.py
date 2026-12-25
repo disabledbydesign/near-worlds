@@ -68,3 +68,35 @@ def vision(dice: Any, who: str, has: dict, *, tonight: list[dict], night_before:
             text = text.replace("{%s}" % key, row[key].strip())
         return {"from": MOMENT, "text": text}
     return {"from": KNOWN, "text": has["vision_of_what_is_known"].strip().replace("{known}", _rest(dice, "mystery_known", who, has["knows"], used))}
+
+
+def tally(ep: dict) -> dict[str, dict[str, Any]]:
+    """For the reports: who Venus reached this night, what each gesture was for while there was a vision to share, and whether what
+    was shared came across. Read from the saved night; one with no vision and no such gesture is left out."""
+    out: dict[str, dict[str, Any]] = {}
+    for who, one in (ep.get("residents") or {}).items():
+        cards = [t.get("card") or {} for t in one.get("resident_episode_transcript") or []]
+        came, asked = [c["vision"] for c in cards if c.get("vision")], [c["means"] for c in cards if "share" in (c.get("means") or {})]
+        if not came and not asked:
+            continue
+        chosen: dict[str, int] = {c: 0 for means in asked for c in means["choices"]}
+        for means in asked:
+            answer = means.get("chosen") if means.get("chosen") in chosen else "no answer that could be read"
+            chosen[answer] = chosen.get(answer, 0) + 1
+        given = [b["mystery"]["came_across"] for rd in ep.get("rounds") or [] for ex in rd.get("exchanges") or [] for b in ex.get("beats") or []
+                 if b.get("mystery") and b.get("speaker") == who]
+        out[who] = {"name": one.get("name") or who, "visions": len(came), "chosen": chosen, "given": len(given), "came_across": sum(map(bool, given))}
+    return out
+
+
+def tally_lines(nights: list[dict[str, Any]]) -> list[str]:
+    """One creature's tallies, from one night or several, as lines of a report."""
+    chosen: dict[str, int] = {}
+    for night in nights:
+        for choice, n in night["chosen"].items():
+            chosen[choice] = chosen.get(choice, 0) + n
+    total = {k: sum(night[k] for night in nights) for k in ("visions", "given", "came_across")}
+    lines = [f"- Visions: {total['visions']}. Pieces sent out in a gesture: {total['given']}, of which {total['came_across']} came across."]
+    if not chosen:
+        return [*lines, "- It was never asked what its light was for: it answered nobody while it had a vision to share."]
+    return [*lines, "- What its light was for, each time it was asked:", *(f"  - {choice}: {n}" for choice, n in chosen.items())]

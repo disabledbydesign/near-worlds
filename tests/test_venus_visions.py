@@ -97,7 +97,8 @@ def test_without_a_vision_nothing_is_said_of_one_or_of_sharing(tmp_path, monkeyp
     mine = {label: text for label, text in prompts.items() if label.startswith("cat.")}
     assert len(asked) == sum(".round" in x or ".exchange." in x for x in mine) >= 2   # rolled at each of its turns
     assert not any(x in text for text in mine.values() for x in ("SHARES_IT", "WHAT_IT_WAS", "KNOWN:", "MOMENT:", "OTHERS:", vvoice.VISION, "\0"))
-    assert "`a greeting`, `nothing at all`." in next(text for label, text in mine.items() if ".exchange." in label)
+    assert not any(vvoice.MEANS in text for text in mine.values())   # nor is it asked what its light is for
+    assert vmys.tally(ep) == {}
     assert _facts(ep, "cat")[1] == {}
 
 
@@ -130,7 +131,11 @@ def test_a_vision_comes_once_and_only_then_may_some_of_it_be_shared(tmp_path, mo
     assert block < text.index("WHAT_IT_WAS") and "\0" not in text
     assert text.index("**Where you are:**") < block
     meeting = [text for label, text in prompts.items() if label.startswith("cat.exchange.") and ".mystery" not in label]
-    assert sum("SHARES_IT" in text for text in meeting) == 1   # shared once, it is not asked again
+    assert sum("SHARES_IT" in text for text in meeting) == sum(vvoice.MEANS in text for text in meeting) == 1   # shared once, it is not asked again
+    assert "One of `a greeting`, `SHARES_IT`, `nothing at all`." in " ".join(meeting)
+    assert vmys.tally(ep)["cat"] | {"name": ""} == {"name": "", "visions": 1, "chosen": {"a greeting": 0, "SHARES_IT": 1, "nothing at all": 0}, "given": 1, "came_across": int(met_it)}
+    report = (out_dir / "EPISODE-TRANSCRIPT.md").read_text(encoding="utf-8")
+    assert "### Visions from Venus: The Cat" in report and "  - SHARES_IT: 1\n" in report
     if lands == 2:
         assert text.index("WHAT_IT_WAS") < text.index("- `how_i_read_it`") < text.index("SHARES_IT")
     assert sum(label.endswith(".mystery") and t == "TELL_IT" for label, t in prompts.items()) == 1
@@ -209,3 +214,15 @@ def test_all_it_said_is_given_only_when_nobody_is_named():
     assert vmys.whole({"told": "It scatters, catches."}, ["The Cat"]) == "It scatters, catches."
     for unfit in (None, {}, {"told": None}, {"told": " "}, {"told": "I was the cat."}):
         assert vmys.whole(unfit, ["The Cat", "The Octopus"]) is None
+
+
+def test_the_tally_adds_nights_up_and_says_when_it_was_never_asked():
+    means = {"choices": ["a greeting", "SHARES_IT"], "share": "SHARES_IT"}
+    def ep(*cards):
+        return {"residents": {"ada": {"name": "Ada", "resident_episode_transcript": [{"card": c} for c in cards]}, "bo": {"resident_episode_transcript": [{}]}}, "rounds": []}
+    first = vmys.tally(ep({"vision": {"from": "others"}}, {"means": {**means, "chosen": "a greeting"}}, {"means": {**means, "chosen": None}}))
+    assert first == {"ada": {"name": "Ada", "visions": 1, "chosen": {"a greeting": 1, "SHARES_IT": 0, "no answer that could be read": 1}, "given": 0, "came_across": 0}}
+    quiet = vmys.tally(ep({"vision": {"from": "others"}}))["ada"]
+    assert "never asked" in vmys.tally_lines([quiet])[-1]
+    both = vmys.tally_lines([first["ada"], quiet])
+    assert "Visions: 2." in both[0] and "  - a greeting: 1" in both and "  - SHARES_IT: 0" in both

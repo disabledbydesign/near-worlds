@@ -151,8 +151,7 @@ def _run(tmp_path, monkeypatch, *, residents, judge_extra=None, outcome_reaction
             return {"parsed": {**{k: v for k, v in FIRST.items() if k in schema["properties"]}, "what_they_did": "A wet flop.", "how_it_landed": "Clumsy.",
                                "triggers_holding": triggers_holding, "holding_touched": "a sudden gesture"}, "raw": {}, "seconds": 0.1}
         if ".exchange." in label:
-            means = {k: v["enum"][-1] for k, v in schema["properties"].items() if k == "what_i_mean_by_it"}   # always the last answer
-            means.update({k: True for k in ("i_let_them_have_it",) if k in schema["properties"]})
+            means = {k: v["enum"][-2] for k, v in schema["properties"].items() if k == "what_i_mean_by_it"}   # always to share
             return {"parsed": {"how_i_read_it": "Odd.", "what_i_do": "I blink.", "pulling_away": not stays, **means}, "raw": {}, "seconds": 0.1}
         if label.startswith("narrator.resolve"):
             res_list = schema["properties"]["outcomes"]["items"]["properties"]["resident"]["enum"]

@@ -2730,8 +2730,8 @@ def run_episode(
                 card = new_card(listener, round_num, meeting=True)
                 how_sure(listener, card, mechanic)
                 venus_may_reach(listener, card)
-                if characters[listener].get("mysteries"):   # only a vision gives it something to share, once a night
-                    vvoice.meaning_box(card, characters[listener], may_share=bool(lst.get("vision")) and not lst.get("has_shared"))
+                if lst.get("vision") and not lst.get("has_shared"):   # only a vision gives it something to share, once a night
+                    vvoice.meaning_box(card, characters[listener])
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 ex_p = vctx.assemble_context("resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
@@ -3672,6 +3672,8 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             *action_rows,
             "",
         ]
+    for told in vmys.tally(ep).values():
+        out += [f"### Visions from Venus: {told['name']}", "", *vmys.tally_lines([told]), ""]
     if turn_rows:
         out += [
             "### Happening Turns",
