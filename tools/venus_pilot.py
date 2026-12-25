@@ -120,16 +120,19 @@ LOOK_FOR = "LOOK-FOR.md"
 
 
 def look_for(episode: int, path: Path | None = None) -> list[str]:
-    """The lines still unticked for this night, under a heading such as "## Night 1" or "## Nights 4 and 5"."""
+    """The lines still unticked for this night, under a heading such as "## Night 1" or "## Nights 4 and 5", and then whatever
+    has to be done "## Before night 2", which is said as night 1 ends."""
     path = path or WATCH_LIST
     if not path.is_file():
         return []
-    out, here = [], False
+    out, here, first = [], False, ""
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
-            here = bool(re.match(r"## Nights?\b", line)) and str(episode) in re.findall(r"\d+", line)
+            before = line == f"## Before night {episode + 1}"
+            here = before or bool(re.match(r"## Nights?\b", line)) and str(episode) in re.findall(r"\d+", line)
+            first = f"Before night {episode + 1}: " if before else ""
         elif here and line.startswith("- [ ] "):
-            out.append(line.removeprefix("- [ ] ").replace("**", ""))
+            out.append(first + line.removeprefix("- [ ] ").replace("**", ""))
     return out
 
 

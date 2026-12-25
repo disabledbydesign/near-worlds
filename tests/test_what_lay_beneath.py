@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import venus_storyteller as vs  # noqa: E402
+from test_venus_storyteller import Fake, go, pond  # noqa: E402,F401
 
 HABIT = "Bat at something small, or nudge a tidy piece of clutter off a high edge."
 NOTES = ["Short sentences that stop before they are finished.", "Nothing is explained until the sound has gone."]
@@ -114,10 +116,21 @@ def test_joining_words_lose_only_the_sentence_that_was_copied():
     n = night()
     under = vs.beneath(lines(n, ("Q1", "ep1-r1-do")), {1: n})
     text = f"The boards are cool. {NOTES[1]} A cup tilts.\n\nThe hum goes on."
-    assert vs.without_beneath(text, under, []) == "The boards are cool. A cup tilts.\n\nThe hum goes on."
-    assert vs.without_beneath(NOTES[1], under, []) == ""
+    assert vs.without_beneath(text, under, []) == ("The boards are cool. A cup tilts.\n\nThe hum goes on.", [{"text": NOTES[1], "copied": NOTES[1]}])
+    assert vs.without_beneath(NOTES[1], under, [])[0] == ""
+    assert vs.without_beneath("The boards are cool.\n\nA cup tilts.", under, []) == ("The boards are cool.\n\nA cup tilts.", [])
+    # A note copied across a full stop takes the whole of it, and says so.
+    left, gone = vs.without_beneath("Nothing is explained until. The sound has gone.", under, [])
+    assert left == "" and gone[-1]["copied"] == NOTES[1]
     # What the slot was given to tell, or the creature wrote, may be told in the same words.
-    assert vs.without_beneath("A dry hum comes through the wall.", under, ["A dry hum comes through the wall."]) == "A dry hum comes through the wall."
+    assert vs.without_beneath("A dry hum comes through the wall.", under, ["A dry hum comes through the wall."]) == ("A dry hum comes through the wall.", [])
+
+
+@pytest.mark.parametrize("slot, tells", [({"items": []}, False), ({"items": [{"kind": "outcome"}]}, True), ({"items": [], "introduces": ["inkblob"]}, True),
+                                         ({"items": [], "facts": [{"label": "scene_slot_movement"}]}, True), ({"items": [{"kind": "reading", "facts": [{"label": "scene_slot_moved"}]}]}, True),
+                                         ({"items": [{"kind": "reading", "facts": [{"label": "scene_slot_missed"}]}]}, False)])
+def test_a_place_with_something_to_tell_is_known_by_what_it_was_given(slot, tells):
+    assert vs._tells_something(slot) is tells
 
 
 def test_choosing_and_arranging_see_only_what_the_moment_does_not_show():
@@ -152,3 +165,16 @@ def test_each_sheets_own_ways_reach_the_mending_step():
             vs._polish(Calls(), teller, [{"tense": "present", "segments": [{"kind": "quote", "by": "self", "passage_id": "ep1-r1-do", "text": "I go."}]}], 0.3, "", n["items"], None, {1: n})
             page = vs._show_polish(vs._labels(rid), seen["polish"])
             assert "## Ways that are" in page and f"- {way}" in page, rid
+
+
+@pytest.mark.parametrize("tells", [False, True])
+def test_a_joining_sentence_that_copied_a_note_is_on_the_review_page_and_a_place_with_something_to_tell_keeps_it(pond, monkeypatch, tells):
+    """Taken out in silence, it could take an outcome or a move with it and nobody would know."""
+    monkeypatch.setattr(vs, "beneath", lambda shown, nights, only=(): [{"where": "Q1", "name": "The Cat", "mood": None, "reached": [], "felt": [], "habit": [], "own_way": None, "other": "", "notes": NOTES[:1]}])
+    monkeypatch.setattr(vs, "_tells_something", lambda slot: tells)
+    say = lambda reply, m: {k: v if k == vs.STARTS_ON else f"The sill is cold. {NOTES[0]}" for k, v in reply.items()}
+    folder, _ = go(pond, Fake(weave=say), resident="cat")
+    page, review = ((folder / name).read_text(encoding="utf-8") for name in ("story.md", "reading.md"))
+    assert "The sill is cold." in page and (NOTES[0] in page) is tells
+    told = review.split("## Joining sentences that copied a private note")[1].split("\n## ")[0]
+    assert f"The sentence: {NOTES[0]}" in told and f"The note: {NOTES[0]}" in told and ("still in the story" in told) is tells

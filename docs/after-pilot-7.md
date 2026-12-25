@@ -37,7 +37,12 @@ The owner's idea: when a creature meets something it knew differently, a call of
 - **Known so far:** a resident reads the finished version and acts before the Narrator writes, so the Narrator cannot frame that first moment. Fourteen calls with the Octopus and a Garden Terrace that had become a tide pool tried no frame, one sentence of framing, a line to the Narrator, and the old and new joined by the sentence. None of them showed the change being felt. Wherever the old description was still in view, Gemma wrote flagstones and moss. So the new call should be the only place the old one is told.
 - **Framing sentence, the owner's words:** "This is how it was to you then. It has become something else and you experience it differently since:"
 
+- **The owner's design, 2026-12-25:** the call sits inside the transformation itself. It is given the creature and the world, the episode so far, a few key memories if there are any, how the thing was, and what it has become, and it is told plainly which is which. Its question, in the owner's words: "How do they experience this transformation in the moment?" It needs enough of the world's own logic to follow why things change. After it, the creature is given the whole transformed thing, framed by what the call wrote. Not yet settled: whether it can be ready in time for pilot 7.
+- **What is older always reads as memory,** wherever it appears: in the standing instructions, in the night so far, and in recalled memories.
+
 #### Memories from before a change
+The frame can point to three things by name: what it was then, what it is now, and a short account of how the creature lived the change. If the full old description is no longer given elsewhere, it comes back here, so that the memory makes sense.
+
 A memory of a place as it used to be should come back framed as that. Memories already keep their night and place, and finished versions their night and round, so code can tell which came first. Use the sentence above.
 
 #### Making the six steps shorter
@@ -50,6 +55,10 @@ An early version made the Cat and the Octopus too alike. The first step's list o
 
 #### Things left behind by play
 Only the potted seedling is met as a thing of its own. Things made or left in play have no record of their own yet (see "one record for things" in `docs/world-building-build-plan.md`).
+
+#### A question that turns a creature toward the strange
+Gemma takes whatever it is given in its stride. The owner's idea: try a question for the residents that has them stop and consider what is strange here.
+- **Known so far:** in fourteen calls where a familiar terrace had become a tide pool, the Octopus never once remarked on it. Before adding a box, see "How a mystery is noticed" above: a box for mysteries in the Narrator's round came back empty eight times out of eight.
 
 #### Smaller pieces
 - **The leaning lanterns as a real place.** Decided. Ask the owner first what they pictured.

@@ -308,8 +308,8 @@ def test_only_one_night_runs_at_a_time(setup_pilot, monkeypatch):
 
 def test_each_night_ends_with_what_to_look_for_in_it(setup_pilot, monkeypatch, capsys, tmp_path):
     page = tmp_path / 'watch.md'
-    page.write_text('## Before night 1\n- [ ] NOT_THIS\n## Night 1\nA line.\n- [ ] **Arms:** LOOK\n- [x] SEEN\n## Night 2\n- [ ] STORY\n## Nights 4 and 5\n- [ ] SAME\n', encoding='utf-8')
-    assert pilot.look_for(1, page) == ['Arms: LOOK'] and pilot.look_for(4, page) == pilot.look_for(5, page) == ['SAME']
+    page.write_text('## Before night 1\n- [ ] NOT_THIS\n## Night 1\nA line.\n- [ ] **Arms:** LOOK\n- [x] SEEN\n## Before night 2\n- [ ] MERGE\n## Night 2\n- [ ] STORY\n## Nights 4 and 5\n- [ ] SAME\n', encoding='utf-8')
+    assert pilot.look_for(1, page) == ['Arms: LOOK', 'Before night 2: MERGE'] and pilot.look_for(2, page) == ['STORY'] and pilot.look_for(4, page) == pilot.look_for(5, page) == ['SAME']
     assert pilot.look_for(3, page) == [] == pilot.look_for(1, tmp_path / 'none.md')
     assert all(pilot.look_for(n) for n in (1, 2, 3, 4, 5))   # the real page has something for every night of the pilot
     _, root = setup_pilot
