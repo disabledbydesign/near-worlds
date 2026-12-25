@@ -1412,6 +1412,30 @@ def test_a_line_stays_while_a_reader_still_needs_it():
     assert not told_twice_answer("They have slid up beside me and leaned in.", ["slid up beside me", "leaned in"])[0]   # nobody says who
 
 
+def test_a_whole_telling_lets_a_line_told_twice_go_and_shows_it_for_review(pond):
+    story, runs, out = pond
+    came = turn("exchange-ex1-beat-1", "exchange", {"how_i_read_it": "The Octopus has curled an arm around me.", "what_i_do": "I lean in.", "pulling_away": False})
+    ledger, saved = story / "state/ledger.json", next(runs.glob("episode-001-x/episode/episode.json"))
+    whole, rec = json.loads(ledger.read_text()), json.loads(saved.read_text())
+    whole["continuity"]["residents"]["cat"]["episodes"][0]["details"]["resident_episode_transcript"].insert(2, came)
+    rec["residents"]["cat"]["resident_episode_transcript"].insert(2, came)
+    rec["rounds"][0]["exchanges"] = [{"id": "ex1", "beats": [beat(1, "octopus", "cat", "NARRATORSLINE curls an arm round the Cat.")]}]
+    ledger.write_text(json.dumps(whole)); saved.write_text(json.dumps(rec))
+
+    def place_all(reply, m):
+        for scene in reply["scenes"]:
+            scene["placed_ids"] = [x["id"] for mo in m["moments"] for x in mo["items"] if x["placeable"] and x["tense"] == scene["tense"]]
+        return reply
+
+    quoted = {"things_done": [{"what": "curls an arm round the Cat", "told_again": "has curled an arm around me"}]}
+    fake = Fake(arrange=place_all, told_twice=quoted, choose=lambda r, m: {**r, "moments": [{**x, "keep": "yes"} for x in r["moments"]]})
+    folder, _ = go(pond, fake, resident="cat")
+    assert any(name.startswith("told_twice") for name in fake.names())
+    story_page, review = (folder / "story.md").read_text(), (folder / "reading.md").read_text()
+    assert "The Octopus has curled an arm around me." in story_page and "NARRATORSLINE" not in story_page
+    assert "NARRATORSLINE" in review and "on the page instead: The Octopus has curled an arm around me." in review
+
+
 def test_a_misread_gesture_keeps_the_line_that_shows_what_was_done():
     own = "The Inkblob has slid up beside me and leaned in."
     gone, placed, asked = told_twice_answer(own, ["has slid up beside me", "leaned in"], ["scene_slot_missed"])

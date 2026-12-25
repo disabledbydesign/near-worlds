@@ -2439,7 +2439,7 @@ def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[st
             if entry["issues"] or not tells_it_again(entry["replies"][-1], doer, follows):
                 continue
             scene["placed"].remove(id_)
-            results.append({"id": id_, "original": x["text"], "mark": x["mentions_storyteller"], "mended": None, "result": SHOWN_AFTER})
+            results.append({"id": id_, "original": x["text"], "mark": x["mentions_storyteller"], "mended": None, "result": SHOWN_AFTER, "told_by": next_id})
     return results
 
 
@@ -3030,7 +3030,7 @@ def _tell_one(calls: Calls, teller: Teller, nights: list[dict], older: list[dict
     introduce(items, scenes, plan, _looks(teller, names), met_before)
     know_again(items, scenes, plan, [m["known_again_by"] for m in met.values() if m.get("known_again_by")])
     mended = {x["id"]: x["mended"] for x in lines if x["mended"]}
-    once |= {i: "the words after it" for i in shown_after}
+    once |= {x["id"]: x["told_by"] for x in lines if x["id"] in shown_after}
     gaps = _leave_empty(calls, teller, scenes, plan, by_id, mended, tag)
     _facts_once(plan)
     pages = _weave(calls, teller, scenes, plan, items, by_night, mended, coda, dice, met_before,
