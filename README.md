@@ -84,6 +84,7 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 | [docs/pilot6-tuning-plan.md](docs/pilot6-tuning-plan.md) | Pilot 6 tuning plan: what Pilot 6 showed, the agreed fixes (built on `main`), staged tests and fallbacks |
 | [docs/pilot7-build-plan.md](docs/pilot7-build-plan.md) | Pilot 7 build plan: metaphor in steps, Diviner rolls, navigation/wandering updates, and remaining work |
 | [docs/pilot7-watch-list.md](docs/pilot7-watch-list.md) | What is tested before pilot 7 and what each night tests, what to look for (printed when a night ends), and how to make an evening shorter |
+| [docs/writing-loop.md](docs/writing-loop.md) | Rounds and meetings written in small steps of prose instead of one form: built, off, not yet tried with the model |
 | [docs/after-pilot-7.md](docs/after-pilot-7.md) | What waits until after pilot 7, with what is known so far, and what to watch for in the pilot |
 | [Leak-triage protocol](docs/post-pilot-tuning-plan.md#leak-triage) | Review what the Chroniclers set aside and decide what belongs in continuity |
 | [docs/mechanics-plan.md](docs/mechanics-plan.md) | What is built of the mechanics, the numbers still to decide, and what is left (narrator, chronicler, runner) |

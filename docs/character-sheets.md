@@ -20,6 +20,7 @@ wonders = "..."                  # what its wondering is like; asked once a roun
 habits = ["..."]                 # ways of thinking or telling; one is rolled, never one that restates the attitude
 comparison_sources = ["..."]     # things from its own life to compare with
 comparison_odds = { none = 5, one = 3, two = 1 }   # "none" asks for plain telling
+writes_in_steps = true           # rounds and meetings in small steps of prose, when config.toml [writing_loop] is on (docs/writing-loop.md). Left out: the one form
 
 [[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.opening, and questions.arrival (asked in the first round at a new place)
 key = "what_holds_my_watch"

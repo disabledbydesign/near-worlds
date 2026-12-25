@@ -41,15 +41,14 @@ def line(key, **values):
     return vctx._t({"block_text": WORDS, "block_text_used": set()}, key, **values)
 
 
-def turn_of(who, moment, **more):
-    c = CHARACTERS[who]
-    mood = next(iter(c["moods"]))
-    name = vctx.display_name(CAST[who]["name"])
-    own = [{**q, "ask": line("voice_card.habit_asked", habit=moment["card"]["habit"])} if q["key"] == vvoice.HABIT else q for q in vvoice.boxes(c, moment["turn"], moment["card"])]
-    return steps.Turn(**{**dict(
-        standing=vctx.assemble_context("resident.system", resident_id=who, mood=mood).blocks, given=turn_moments.assembled(who, moment, mood, steps=True).blocks,
-        messages=copy.deepcopy(HEARD), situations=[None, "EARLIER THE REEDS STOOD STILL."], schema=moment["schema"], own=own, feeling="THE FEELING IT ARRIVES WITH.",
-        say=lambda key, **v: line(f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v}), off_page=steps.off_page(c)), **more})
+def turn_of(who, moment, **state):
+    """The moment as the Narrator would begin it (venus_narrator.in_its_own_way)."""
+    c, common = CHARACTERS[who], {"resident_id": who, "mood": next(iter(CHARACTERS[who]["moods"]))}
+    turn = dict(context_name=f"resident.{moment['turn']}", **common, conditions=moment["conditions"], card=moment["card"], memory_result=turn_moments._memories(who),
+                **{f"{moment['turn']}_data": moment["data"]})
+    return steps.begin({"name": CAST[who]["name"], "standing": vctx.assemble_context("resident.system", **common).blocks, "messages": copy.deepcopy(HEARD),
+                        "situations": [None, "EARLIER THE REEDS STOOD STILL."], "feels_now": "THE FEELING IT ARRIVES WITH.", **state}, c, turn,
+                       vvoice.boxes(c, moment["turn"], moment["card"]), moment["schema"])
 
 
 def every_moment(whom=None):
@@ -454,12 +453,48 @@ def test_a_thing_clean_forgotten_is_in_no_later_prompt_of_the_loop():
     after = vvoice.forget(messages, [{"input": messages[1]["content"], "card": {"body": body}}], "left arm", "a bent spoon", say)
     assert after and len(after) == len(messages) and "spoon" in steps.night(messages, [None, "It is dim here."], lambda k, **v: line(f"writing_steps.{k}", **v))
     gemma = Gemma()
-    turn_of("octopus", moment_of("octopus", "round-staying"), messages=after, situations=[None, "It is dim here."], feeling=vvoice._without("The spoon sits cold in me. The dark is kind.", "a bent spoon")).write(gemma, "x")
+    turn_of("octopus", moment_of("octopus", "round-staying"), messages=after, situations=[None, "It is dim here."], feels_now=vvoice._without("The spoon sits cold in me. The dark is kind.", "a bent spoon")).write(gemma, "x")
     shown = "\n".join(m["content"] for _, messages, *_ in gemma.asked for m in messages)
     assert "spoon" not in shown and "Rolling the cork." in shown and "The dark is kind." in shown
 
 
+def test_two_parts_at_two_things_each_keep_their_own_answer():
+    moment = copy.deepcopy(moment_of("octopus", "round-staying"))
+    arms = CHARACTERS["octopus"]["self"]["parts"][:2]
+    moment["card"]["body"].update(awake=arms, teams={}, near={arm: f"a wet pebble {n}" for n, arm in enumerate(arms)})
+    moment["schema"] = vvoice.with_boxes(vn.round_schema(2, []), vvoice.boxes(CHARACTERS["octopus"], "round", moment["card"]), moment["card"])
+    gemma, turn = Gemma(), turn_of("octopus", moment)
+    got = turn.write(gemma, "x")["parsed"][steps.AWAKE]
+    said = [q.answer for q in turn.asked if q.part]
+    assert [x["part"] for x in got] == arms and len(set(said)) == 2 and [x["what_this_arm_is_at"] for x in got] == said
+    prompts = gemma.prompts()
+    assert all(f"{arm[0].upper()}{arm[1:]}: " in prompts["3"][1]["content"] and f"{arm[0].upper()}{arm[1:]}: {words}" in prompts["4"][1]["content"] for arm, words in zip(arms, said))
+
+
+def test_a_step_is_split_by_changing_the_table_alone(monkeypatch):
+    moment = moment_of("cat", STAYING)
+    whole = turn_of("cat", moment).write(Gemma(), "x")["parsed"]
+    felt = {"box": sheets.FELT[:2]}
+    monkeypatch.setattr(steps, "STEPS", tuple(x for step in steps.STEPS for x in ((step, ("4b", steps.PROSE)) if step[0] == "4" else (step,))))
+    monkeypatch.setattr(steps, "HOMES", tuple(("4b", row) if row == felt else (step, row) for step, row in steps.HOMES))
+    gemma, turn = Gemma(), turn_of("cat", moment)
+    got = turn.write(gemma, "x")["parsed"]
+    assert gemma.steps() == ["1", "2", "3", "4", "4b", "5", "6"] and list(got) == list(whole) and got["how_it_feels_in_me"] == "Said at 4b, number 1."
+    assert gemma.prompts()["4b"][1]["content"].startswith(turn.opening())
+
+
 # ---- what is around it ----
+
+def test_a_question_with_no_home_is_found_before_the_evening_begins(tmp_path, monkeypatch):
+    read = vctx.load_characters
+    def strange(worldbuilding):
+        shared, all_of_them = copy.deepcopy(read(worldbuilding))
+        next(q for asked in all_of_them["cat"]["questions"].values() for q in asked)["place"] = "somewhere_new"
+        return shared, all_of_them
+    monkeypatch.setattr(vctx, "load_characters", strange)
+    with pytest.raises(ValueError, match="cat.toml: the box .* at home in 0 steps"):
+        an_evening(tmp_path, monkeypatch)
+
 
 def test_a_body_that_only_sometimes_comes_together_may_not_write_in_steps_yet():
     who, c = next((w, c) for w, c in CHARACTERS.items() if (c.get("self") or {}).get("where_the_i_lives") == sheets.GATHERS)

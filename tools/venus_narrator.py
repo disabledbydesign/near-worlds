@@ -1361,7 +1361,9 @@ def run_episode(
     parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
-    writing_loop, step_words = config.writing_loop_settings()["on"], vctx.load_block_text(ctx_paths.get("prompts_dir"), steps=True)
+    writing_loop = config.writing_loop_settings()["on"]
+    for res_id, character in characters.items() if writing_loop else ():
+        vsteps.check(res_id, character)
     turns_in_steps: list[dict[str, Any]] = []          # each turn written in steps: its calls, and which had to be asked again
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
@@ -1628,19 +1630,11 @@ def run_episode(
         """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
         its sheet says so, small steps of prose that come to the same reply. `turn` is what that prompt was assembled from."""
         st, card = resident_state[res_id], turn["card"]
-        if not (writing_loop and (characters[res_id].get("voice") or {}).get("writes_in_steps")):
+        if not (writing_loop and vsteps.writes_in_steps(characters[res_id])):
             return caller(f"{res_id}.{stage}", st["messages"], schema)
-        words = lambda key, **v: vctx._t({"block_text": step_words, "block_text_used": set()}, key, **v)
-        name = vctx.display_name(st["name"])
-        given = vctx.assemble_context(**turn, steps=True).blocks
-        felt = st.get("feels_now") or next(b.parts["starts_as"] for b in st["standing"] if b.block_id == "character_tonight")
-        steps = vsteps.Turn(
-            standing=st["standing"], given=given, messages=st["messages"][:-1], situations=st["situations"], schema=schema,
-            own=[{**q, "ask": words("voice_card.habit_asked", habit=card["habit"])} if q["key"] == vvoice.HABIT else q for q in own],
-            feeling=let_through(res_id, st.get("felt_without_it", {}).get(felt, felt)), off_page=vsteps.off_page(characters[res_id]),
-            say=lambda key, **v: words(f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v}), let_through=lambda value: let_through(res_id, value))
+        steps = vsteps.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema, lambda value: let_through(res_id, value))
         res = steps.write(caller, f"{res_id}.{stage}")
-        keep_situation(res_id, given, len(st["messages"]) - 1)
+        keep_situation(res_id, steps.given, len(st["messages"]) - 1)
         if steps.notes:
             card["director_notes"] = steps.notes
         turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in steps.trouble.items() if n},

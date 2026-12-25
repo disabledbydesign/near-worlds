@@ -19,6 +19,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import venus_context as vctx
 import venus_own_parts as vown
 import venus_sheets as sheets
 import venus_voice as vvoice
@@ -383,6 +384,34 @@ class Turn:
             elif name in self.formed:
                 out[name] = self.formed[name]
         return out
+
+
+def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value) -> Turn:
+    """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
+    `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
+    ctx = {"block_text": vctx.load_block_text(turn.get("prompts_dir"), steps=True), "block_text_used": set()}
+    name = vctx.display_name(state["name"])
+    # Before it has said how it feels, what it feels is how the evening found it. A thing clean forgotten is gone from the feeling too.
+    felt = state.get("feels_now") or next(b.parts["starts_as"] for b in state["standing"] if b.block_id == "character_tonight")
+    return Turn(
+        standing=state["standing"], given=vctx.assemble_context(**turn, steps=True).blocks, messages=state["messages"], situations=state["situations"], schema=schema,
+        own=[{**q, "ask": vctx._t(ctx, "voice_card.habit_asked", habit=turn["card"]["habit"])} if q["key"] == vvoice.HABIT else q for q in own],
+        feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character),
+        say=lambda key, **v: vctx._t(ctx, f"writing_steps.{key}", **{"name": name, "whose": f"{name}'s", **v}))
+
+
+def writes_in_steps(character: dict) -> bool:
+    return bool((character.get("voice") or {}).get("writes_in_steps"))
+
+
+def check(resident_id: str, character: dict) -> None:
+    """Every question on a sheet has a home, found out before the evening begins and not halfway through it."""
+    own = {q["key"]: q for asked in (character.get("questions") or {}).values() for q in asked}
+    for key, q in own.items():
+        try:
+            home(box_of(key, {"enum": q["choices"]} if q.get("choices") else {}, own))
+        except ValueError as exc:
+            raise ValueError(f"{resident_id}.toml: {exc}") from None
 
 
 def off_page(character: dict) -> frozenset[str]:
