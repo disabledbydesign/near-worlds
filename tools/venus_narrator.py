@@ -1480,8 +1480,8 @@ def run_episode(
         if not arm or not arm.get("fast") or not arm.get("did") or not mv.get("step_target") or mv["step_target"] == arm["place"]:
             return mv
         unnoticed.pop(res_id)
-        if (met := turns_to_it(res_id, arm, round_num, tug=True)) is None:
-            return mv
+        # An answer that can't be read doesn't undo the pull: the part lets go, as it does whenever nothing says otherwise, and it is told.
+        met = turns_to_it(res_id, arm, round_num, tug=True) or {"inquired": [], "met": {}, "answers": [], "hold": vown.LET_GO}
         said = vown.own_words(met["answers"], "after_action")
         for reply in (resident_episode_transcripts[res_id][-1]["response"], round_replies[res_id]):
             reply["own_boxes"] = [*(reply.get("own_boxes") or []), *copy.deepcopy(said)]
