@@ -394,7 +394,7 @@ def _with_an_arm(tmp_path, monkeypatch, arm, *, notices, beak=False, inquires=("
 def test_an_arm_goes_on_with_a_thing_and_nobody_hears_of_it_until_its_creature_notices(tmp_path, monkeypatch):
     ep, sent, turn, rolls = _with_an_arm(tmp_path, monkeypatch, FEATHER, notices=False)
     asked = sent["octopus.lost_part.r1"]
-    assert "**What you have hold of:**" in asked and "doing with it" not in asked and "What your suckers touch and taste" not in asked
+    assert "**What your suckers touch and taste right now:**" in asked and "doing with it" not in asked and "**What your suckers touch and taste:**" not in asked
     assert "only through the suckers of the left back arm" in sent["narrator.first_contact.r1"] and rolls.count("noticing its own part") == 1
     assert not any("THE_ARM" in text for label, text in sent.items()) and "octopus.lost_part.r1.inquire" not in sent
     assert turn["card"]["body"]["unnoticed"]["turns"][0]["did"] == "THE_ARM_DID_THIS." and "the left back arm" not in json.dumps(turn["card"]["body"]["teams"])
