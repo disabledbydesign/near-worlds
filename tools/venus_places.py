@@ -266,18 +266,12 @@ def narrator_text(ctx: dict) -> tuple[str, str, dict]:
             gathered.insert(0, _n(ctx, "place_gathered_label"))
         return ["", *seed_lines(place, descriptions[place]), *gathered]
 
-    def arriving(place: str) -> list[str]:
-        """What coming here is like for a body still on its way: `arriving` in places.toml, for the few places whose name
-        says where a journey ends and not what the body is in when it gets there."""
-        text = ((ctx.get("places_toml") or {}).get(place) or {}).get("arriving") if call == "resolve" and place in toward.values() else None
-        return ["", f"- {text}"] if text else []
-
     standing = list(dict.fromkeys(here.values()))
-    lines = [line for place in standing for line in [*layout(place), *arriving(place)]]
+    lines = [line for place in standing for line in layout(place)]
     for place in dict.fromkeys(toward.values()):
         if place not in standing:
             lines += ["", _n(ctx, "resolve_destination_heading", place=place), "",
-                      _n(ctx, "resolve_destination_intro", place=place), *arriving(place), *layout(place)]
+                      _n(ctx, "resolve_destination_intro", place=place), *layout(place)]
     if lines:
         # An exchange happens in one place, so its heading names it.
         named = {"place": standing[0]} if call == "exchange" else {}

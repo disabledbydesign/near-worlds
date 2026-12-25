@@ -84,26 +84,6 @@ def test_resolve_gets_places_residents_are_in_and_the_one_a_resident_heads_for(w
     assert "axolotl note" not in text and "octopus note" not in text
 
 
-def test_what_arriving_is_like_is_told_only_of_a_place_that_has_it_and_only_to_the_narrator_settling_the_round(world):
-    surface = vctx.load_places(WB)["The Water's Surface"]["arriving"]
-
-    def seen(call="resolve", here=None, toward=None):
-        view = {"call": call, "here": here or {"cat": "The Dock"}, "toward": toward or {}}
-        return places_block(narrator(world, f"narrator.{call}", place_view=view)) or ""
-
-    text = seen(toward={"cat": "The Water's Surface"})
-    after = text.split("### Approaching The Water's Surface")[1]
-    assert surface in after and next(line for line in after.splitlines() if line.lstrip().startswith("-")) == f"- {surface}"
-    # Someone is there already: the place is told once, with what arriving is like beside it.
-    text = seen(here={"cat": "The Dock", "octopus": "The Water's Surface"}, toward={"cat": "The Water's Surface"})
-    assert "### Approaching" not in text and text.count(surface) == 1
-    # Nobody is on the way there, another place, another call.
-    assert surface not in seen(here={"octopus": "The Water's Surface"})
-    assert surface not in seen(toward={"cat": "The Study"}) and "- None" not in seen(toward={"cat": "The Study"})
-    assert surface not in seen(call="judge", toward={"cat": "The Water's Surface"})
-    assert [p for p, v in vctx.load_places(WB).items() if isinstance(v, dict) and v.get("arriving")] == ["The Water's Surface"]
-
-
 def test_a_place_already_shown_is_not_shown_again_as_a_destination(world):
     view = {"call": "resolve", "here": {"cat": "The Dock", "octopus": "The Study"}, "toward": {"cat": "The Study"}}
     text = places_block(narrator(world, "narrator.resolve", place_view=view))
