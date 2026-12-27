@@ -110,6 +110,35 @@ Gemma redescribes whatever literal thing it can see. To get a new form that stil
 - Lists of quoted adjective examples (such as 7 happening-kind labels) become a rotation menu that Gemma cycles through mechanically without changing the underlying event (D1a). Prefer concrete event shapes in prose over quoted label menus.
 - Naming a worn word or negative pattern to ban it can prime it, *but* removing quotes alone does not fix structural pressure (see §2, G3).
 
+### A director's list of banned words made no clear difference (36 saved pages, 2026-12-27; a count, not a trial)
+A director step was asked *"which words would never occur to them?"*, and answered with words to avoid in every one of the 28 replies checked (rounds 7 to 9). Did those words stay off the writer's page?
+
+**What we found**
+- **Most of the banned words were never coming.** 40 of the 47 that could be compared (*"engine"*, *"machinery"*, *"lantern"*) were on no page either way, banned or not.
+- **The few that were likely did not clearly drop.** Going by pages where they were not banned, about 5 of the 47 should have turned up. 3 did. That gap is too small to tell from chance.
+- **What was dropped:** the question, because its answers took up notes in every reply. We have not tested whether pages read better without it.
+
+**How it was counted.** Plain code with no model in it: `trials/count_banned_words.py`, in the private story-machinery folder beside the saved replies (`--list` prints every word). It reads rounds 6 to 9 and changes nothing.
+1. For each page, take its own director's `writing_guidance`. Collect the words in quotation marks that follow *never use*, *avoid*, *never say*, *not use* or *would never*, stopping at *instead*, *, but*, a semicolon or a dash. Bans written without quotation marks are missed.
+2. Look for each word at the start of a word on that page, so *"heavy"* does not count *"heavier"*, and *"engine"* does count *"engines"*.
+3. Find the comparison pages: same creature, same moment, a different director who did not ban that word.
+
+| | Banned word on the page |
+|---|---|
+| All bans, on their own page | 4 of 65 (6.2%) |
+| Bans with a page to compare, on their own page | 3 of 47 (6.4%) |
+| The same words where they were not banned, each ban weighted once | 10.5%, which is 4.9 of 47 expected |
+| The same words where they were not banned, all pages pooled | 42 of 361 (11.6%) |
+
+The expected number is the sum, over the 47 bans, of (comparison pages with the word ÷ comparison pages). Nearly all of it is four words: *"vibration"* (banned 3 times, kept twice, 2.1 expected), *"heavy"* (banned once, kept, 1.0), *"grinding"* (banned once, gone, 0.9) and *"wood"* (banned once, gone, 0.8).
+
+**Read it carefully.** Every comparison is the Axolotl's, and most are one moment. The same page serves as a comparison for many words, so the 361 are not separate pieces of evidence. The pooled row overstates the gap, because words with many comparison pages count for more; use the weighted one. A real test would run the same moments with and without the question.
+
+### Leaning into a favourite word can open the writing up (the Human's observation, 2026-12-27; one page, not a finding)
+- A director step, asked for guidance on one creature's voice, named one of Gemma's favourites among words to reach for (*"'thrum,' 'steady,' or 'heavy'"*). The page that leaned into it was the best of three from the same instructions: short lines, a sound standing on a line by itself, sentences that lengthened as the feeling changed.
+- The range was in sentence shape, breaks and images, not in the number of different words: by count it was in the middle of the three, and it repeats *"thrum"* on purpose. The other two directors also gave *"heavy"* (three and four times), so the word alone does not explain it. In the better one it came with a feeling that moves toward the thing (*"a pulse you want to lean into"*).
+- So a worn word is not always a fault to be stripped out. Look first at whether it is doing something in the moment.
+
 ### Physical duration vs. subjective salience (do not mix them)
 - **Physical duration (`gone_in`) works well for outward world state (`world_entries`)**: Gemma judges *"how long does this physically last?"* (`seconds_or_minutes` / `by_dawn` / `a_few_nights` / `until_changed`) much more reliably than abstract editorial boundaries, letting code route transient events to `set_aside` automatically.
 - **Never apply physical-duration gates to resident sheets or `developing_notes`.** A 3-second flash or sudden kindness vanishes physically in moments, yet can legitimately change a resident's `regard`, spark a `world_hunch` or `relationship_updates` note, form a belief in `world_knowledge`, or add a learned shape to `form_vocabulary`. Resident fields are governed by *subjective salience and recurrence*, kept fluid through belief framing, past tense, and code-side read framing.

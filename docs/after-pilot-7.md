@@ -71,6 +71,14 @@ Gemma takes whatever it is given in its stride. The owner's idea: try a question
 - **Descriptions the owner may want to touch:** the Lichen Stones, the Water's Surface, and whether a pebble drifts in the Deep.
 
 ### How creatures write, and how the Storyteller tells it
+Turn writing is being rebuilt: a director writes notes, then the creature writes the moment whole. See [turn-writing-plan.md](turn-writing-plan.md). It covers openings too, so read the older items below about the loop with that in mind.
+
+#### No comparison, one, or two that come together
+A page reads best when its comparisons work together. In the page the owner liked most, three of them built one idea of what was under the floor. On weaker pages they scattered, often because the director offered two choices joined by "or" and the page used both.
+- **Now:** the director is told "Let the comparisons belong together, each one taking {name} further into the same idea of what is happening."
+- **If that is not good enough, the owner's two ideas:** "telling the director to provide a single organizing image or idea", or "use code to roll for whether or not a comparison should be advised, and if so, whether they should direct a single organizing image or two organizing images that come together to make a coherent whole by the end."
+- **Why it waits:** the owner wants to see first "if the current version isn't good enough as is". So far it has been read on a few single turns, never across a night.
+
 From the design session that planned the Storyteller's rebuild. Numbers in brackets are sections of the private design document (`storyteller-working-document.md`), which holds the longer reasoning.
 
 #### The writing loop for openings and journals
@@ -171,7 +179,7 @@ Turn one on only if the pilot shows it is needed. More of these are in section 7
 - **One question at a time in the writing loop.** Every answer told the whole event over, and things were invented. Grouped steps read better.
 - **Naming a genre, or writing a moment fresh from bare facts.** The first turned to melodrama. The second lost and changed what happened.
 - **Taking out "one sentence" so that mood could set the length.** In today's form it changed almost nothing. In the loop, answers ran two to four times too long.
-- **Asking a director which words to reach for.** The owner ruled it out, because it would start a loop of repeated words.
+- **Asking a director which words to reach for.** The owner ruled it out, because it would start a loop of repeated words. (Since 2026-12-27 the director does say what *kinds* of words the creature's own world gives it, at the owner's request. Watch for words it names landing on the page: "heavy" does.)
 - **A list of moods with a writing style for each.** Replaced by asking how this creature's voice bends in this moment.
 - **Removing overused words by matching them.** Not approved. It fails wherever a word looks the same and does a different job, and "rhythm" suits this world. The owner would rather it came up less often than never.
 - **Lowering how close housemates start,** so that they misread each other more. The owner kept it as it is. Dice and varied kinds of misreading do that job.

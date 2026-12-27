@@ -1,0 +1,97 @@
+# Turn writing: build plan
+
+**Status, 2026-12-27:** the method works in trial scripts. The engine does not use it yet. The next session builds it.
+
+**The idea.** Before a resident writes, a director (a novelist who knows them well) works out how they feel, what drives them, and how their own voice would express this moment. The resident then writes the turn as a piece of prose, with those notes in front of them. Openings work the same way.
+
+## One component, one place to look
+
+Everything about *how a turn is written* lives together. `tools/venus_steps.py` already does most of the job: it is switched on for each resident, keeps what a creature was given apart from what it was asked, retries, logs its calls, and begins with a novelist. Rework it instead of building beside it.
+
+| Part | Where |
+|---|---|
+| The code | `tools/venus_steps.py`, renamed `tools/venus_turn_writing.py`. (`venus_voice.py` stays: it rolls the card and reads the sheet's own questions.) |
+| The shared wording, which names no creature | a new folder, `prompts/turn-writing/`: `director.md`, `writer.md`, `labels.toml` |
+| Each creature's own wording | its sheet |
+| How it works, and where to look | `docs/writing-loop.md`, rewritten as `docs/turn-writing.md` |
+
+**When something is off:**
+
+| What is wrong | Where to look |
+|---|---|
+| A creature sounds like the others, flat, or in the wrong mood | `prompts/turn-writing/`, then its sheet |
+| One creature's metaphors, habits or misreadings | its sheet |
+| It misunderstands where it is, or who it has met | not here: the Narrator (`places.toml` `ground`, `block-text.toml` `[first_meeting]`) |
+| The happening itself is dull or repeats | not here: the Diviner |
+
+Keep that last pair of rows. Good notes cannot rescue a turn that was told the wrong thing.
+
+## The calls
+
+| | Director | Resident |
+|---|---|---|
+| Opening | feels, drives, guidance (JSON) | the opening's own form |
+| Each round or meeting | the same, and sees what the last director said of the feeling | the page, as plain prose |
+
+The page goes to the Narrator as the creature's `what_i_do`, the way its act does today. A few small choices are asked beside it (below). The old steps 2 to 5 go.
+
+**What the director gets:** the world's tone, the creature's sheet, how it sees the world (what it takes for granted, where its metaphors come from), its voice, how it misreads things, memories under their own heading, the episode so far, its mood and what the mood is for, the last notes on the feeling, what is happening now.
+
+**What the resident gets:** the same facts and the notes. It does not get the metaphor wording itself: only the director does (version C in the trials).
+
+## The wording
+
+It is the owner's, tested line by line. **Carry it over word for word.** Change it only with the owner.
+- **Whole example prompts,** one of each kind for each creature: `studies/turn-voicing/example-prompts/` in the world folder.
+- **Each creature's own wording,** to move onto the sheets: `studies/turn-voicing/wording.toml` there.
+- **The script that builds them:** `trials/cleaned_prompts.py` in the private story-machinery folder. The Jellyfish has its own, `cleaned_jellyfish.py`.
+
+**The check that matters:** the engine's prompts for those saved moments must match the example prompts exactly. Then retire the scripts, so that there is one copy.
+
+## Decided
+
+- The director says how long and what shape. No length in the resident's prompt.
+- No dice for comparisons, and no line about them for the resident. The director advises.
+- The director is not asked for words the creature would never use (see the tuning guide).
+- Ask for what is wanted. Leave out what to avoid.
+- The nudges (one habit, one thing it sometimes does) stay, used only if they suit the moment.
+- Shared prompts name no creature.
+- A stranger is known by what they are: a cat is the Cat. A creature may come to have its own name for a friend later.
+
+## To build
+
+1. **Hand the page to the Narrator.** No new step (the owner, 2026-12-27). The Narrator already turns an act into what others can sense, and is already told to leave private thoughts out: `visible_activity` in a round, `what_they_did` in a meeting. Two things to check:
+   - **It has only ever been given a short act.** A page also holds feelings and wondering. Try a few saved pages and see that none of it reaches the others.
+   - **Four other places read `what_i_do` straight, without the Narrator:** the places Chronicler (`venus_places.visible_actions`, which counts everything else as private), the world Chronicler's record (`venus_chronicler.py`, two places), and the crossing step (`venus_doorway.py`). Give them the Narrator's account, or tell them how to read a page.
+   - **Code still needs three small answers** that prose cannot give it: where it is heading (`move_to`), whether it follows what reached it (`do_i_follow`), and whether it pulls away from a meeting (`pulling_away`). The old step 6 form already asks for the first and the last.
+   - Check every reader of the other old boxes before dropping one (`how_i_read_it`, `what_i_wonder`, the feeling boxes, `notices`).
+2. **Sheets:** move the wording above onto them. The Axolotl's sheet still has its older voice line.
+3. **The creature's own question for a quiet turn:** picked by hand in the trials. Code should roll it. The Cat has none.
+4. **What counts as sudden:** picked by hand in the trials.
+5. **Bodies whose parts act for themselves** (`where_the_i_lives = "gathers_and_scatters"`): use the engine's `gathers` wording instead of a separate script. The Jellyfish's page was tried once.
+6. **Awake arms:** the Octopus's arms are listed for it, but they are not asked anything.
+7. **A lost mood:** `venus_context._gen_character_tonight` reuses the name `frame` for each lingering state, so a creature with one loses its mood's sentence. The script works around it.
+8. **Memories:** they have their own heading saying that none of it is happening now. No page has been written with one yet.
+9. **Several turns in a row** have not been tried. Everything so far is an opening and one turn.
+
+**Time:** about 2 to 2½ minutes for an opening and a turn together, on the local model.
+
+## Built in the engine already
+
+- **First meetings.** The first time a gesture reaches a resident from somebody it has never met, the Narrator is told so, given the listener's senses and the other's looks, and asked to describe them on the listener's terms. Later beats and later nights are as before. `[first_meeting]` in `block-text.toml`; `has_met` in `venus_narrator.py`. A gesture that goes astray does not count as the meeting: the next one does. Parting gestures and simply being in the same place are not covered.
+- **Places say what is underfoot,** so a water creature is not put in water on dry land.
+
+## Ideas waiting
+
+- **If comparisons scatter:** see "No comparison, one, or two that come together" in [after-pilot-7.md](after-pilot-7.md).
+- **If the feeling cannot turn within a page:** a step that sets out the feeling, thought and act first, for the director to work from.
+- **If "never" and "avoid" still crowd the notes:** code flags the clause, the director rewords only that clause, and a note that is nothing but a ban is dropped. Every flag, verdict and whole note is logged with its source and shown in the episode report. Count what is left first: the question that asked for most of them is gone. Notes with *never*, *avoid*, *do not* or *don't* went from 72 of 336 (rounds 7 to 9) to 8 of 72 (round 10). The moments differ, so that is only a first look.
+- **Private names** for friends, after some meetings.
+- **First visits:** first contact with a place already has a step in multinatural mode (`venus_meeting.py`). Check that it reads as a first visit.
+- **Reword the Axolotl's "fingertip-by-fingertip" habit.** It was copied onto four pages out of four.
+
+## Watch while building
+
+- **The director's own phrases land on the page.** In the last three pages, *"poorly aimed pounce"* and a texture that has *"forgotten its purpose"* came straight from the notes. The notes are told not to write any of the story. The results read well, so ask the owner before changing it.
+- **"Heavy"** is still on every page.
+- **Three pages in the last round, one try each.** The Cat's was the first with its dry humour in it. The habit it was dealt that turn was the one about grooming a paw after a flinch, so the nudge earned its place there.
