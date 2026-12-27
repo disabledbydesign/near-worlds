@@ -2805,7 +2805,7 @@ def run_episode(
             # One whose sheet says `every_gesture`, or of whom the judge says so for this meeting, is rolled for each time it signals, besides.
             each_time = {p for p in active_participants if (characters[p].get("rolls") or {}).get("every_gesture") or (judged_bears.get(p) or {}).get("every_gesture") is True}
             rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
-            missed: set[str] = set()   # whose gesture was not taken as it was meant, until they have seen what came back
+            missed: dict[str, str] = {}   # whose gesture was not taken as it was meant, and by whom, until that one answers them
             sharing: dict[str, str] = {}   # who has just made a gesture meant to share a mystery, and what it was
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
@@ -2828,7 +2828,7 @@ def run_episode(
                             misread["what_was_meant"] = speaker_action
                     # One left sure that it landed has nothing to wonder about.
                     if comm_roll.natural_1 or misread and not misread["sure_it_landed"]:
-                        missed.add(speaker)
+                        missed[speaker] = listener
                 sits = None   # how a gesture that came across sits with whoever took it in
                 came_across = bool(mystery and not misread and not comm_roll.natural_1)
                 if came_across and comm_roll.outcome in vmys.WHOLE_ON:
@@ -2978,8 +2978,9 @@ def run_episode(
                 if lst.get("vision") and not lst.get("has_shared"):   # only a vision gives it something to share, once a night
                     vvoice.meaning_box(card, characters[listener])
                 # Asked at the first answer it can set beside what it meant. It is never told what the other took it for.
-                amiss = "gesture" if listener in missed else lst.get("went_amiss") if hears_of_it else None
-                missed.discard(listener)
+                amiss = "gesture" if missed.get(listener) == speaker else lst.get("went_amiss") if hears_of_it else None
+                if amiss == "gesture":
+                    missed.pop(listener)
                 if hears_of_it:
                     lst.pop("went_amiss", None)
                 own = vvoice.boxes(characters[listener], "exchange", card)

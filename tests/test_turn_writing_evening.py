@@ -745,7 +745,7 @@ def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None, in
             place, together = (place or "The Dock", list(pair)) if pair else (place, together)
             if together and not met and in_round in (None, label.rpartition(".r")[2]):
                 met.update(pair=together[:2], round=label.rpartition(".r")[2])
-                got["exchanges"] = [{"participants": together[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}]
+                got["exchanges"] = [{"participants": list(pair) if pair else together[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}]
                 got["action_judgments"] = [{"resident": together[0], "what": "hooking the loose rope", "needs_roll": True, "stat": "body", "difficulty": "easy",
                                             "applies": [], "toward": None, "reason": "it is wet"}]
         if seen and isinstance(got, dict) and got.get("outcomes") is not None:
@@ -1137,3 +1137,12 @@ def test_a_newcomer_always_has_something_of_the_place_to_stand_on():
     assert world_places.for_a_newcomer(whole, others, []) == ["Damp planks creak", "moss grows thick", "A lamp swings"]
     assert world_places.for_a_newcomer(whole, others, others) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
     assert world_places.for_a_newcomer("Set back from the porch. Near the dock.", others, []) == ["Set back from the porch."]
+
+
+def test_among_three_nobody_is_asked_about_an_answer_that_was_not_to_them(tmp_path, monkeypatch):
+    _, characters = night.load_characters()
+    three = pages(characters)[:3]
+    monkeypatch.setattr(narrator, "_judge_exchange_group", lambda request, state: (request["participants"], None))   # wherever the evening has put them
+    _, prompts, result, _ = lively(tmp_path, monkeypatch, "works", "details_without_the_whole", pair=three, in_round="1")
+    assert f"{three[0]}.exchange.ex1.b3.director" in prompts   # the third one turned to it, who had missed nothing
+    assert asked_what_went_amiss(result, prompts, three[0]) == {"round2": "gesture"}
