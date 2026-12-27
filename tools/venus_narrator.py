@@ -1680,14 +1680,15 @@ def run_episode(
 
     def arrived_at(res_id: str, here: dict) -> dict:
         """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the general line of the place's description. One it has no name for is not named."""
+        failing that the general line of the place's description. One it has no name for is not named, nor described: that line can name
+        places it has yet to find, and its director has what is around it already."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None
         version = resident_map.version_at(character, place) if place and not here.get("place_version") else None
         named = place if place and any(name.casefold() == place.casefold() for name in resident_map.names(character)) else None
         return {"place": named or vtw.LABELS["arriving"]["unnamed"], "first": bool(here.get("wander_arrival")) or not (named or entry),
                 "own": [*(vmeet.own_words(version) if version else []), *(line for part in vplaces.resident_view(character, place) for line in part)] if entry else [],
-                "like": vplaces.place_clauses(place_descriptions[place])[0] if place_descriptions.get(place) else ""}
+                "like": vplaces.place_clauses(place_descriptions[place])[0] if named and place_descriptions.get(place) else ""}
 
     def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict, *, sudden: bool = False,
                        how_it_comes: list[str] = ()) -> dict:

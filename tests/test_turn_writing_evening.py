@@ -975,6 +975,7 @@ def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path,
         assert ("own map of the world" in director) == (kind != "stayed") and "own map of the world" not in writer
         question = next(q["in_page"] for q in sheet["questions"]["arrival"] if q.get("in_page"))
         assert (question in writer) == (kind != "stayed")
+        assert ("**What this place is like:**" in director) is False   # a place it has no name for is not described to it either
         if kind == "first":   # it has no name for it, so nobody gives it one
             assert "has visited this place." in director and place not in director.partition("# How this episode begins")[2]
     assert seen == {"first", "back", "stayed"}
