@@ -73,11 +73,15 @@ The second and fourth read the most for the little they write.
 ### Night 1: how the creatures write (a director's notes, then the page)
 Two short runs on Venus came first (2026-12-27: 22 pages, single moments, mostly the Cat). The owner chose to let night 1 answer the rest. `docs/turn-writing.md` says how it works. Read each page beside its director's notes, and beside what the others were told.
 - [ ] **TEST. Comparisons:** does each creature make its own, or use one from its director's notes word for word? One line was added against this on 2026-12-27 and has not been seen from Gemma. An example from before it: "a claw catching on a loose thread of shadow", in the notes and then on the page.
+- [ ] **Comparisons that belong together:** do the ones on a page build one idea, or scatter? If they scatter, see "No comparison, one, or two that come together" in [after-pilot-7.md](after-pilot-7.md).
+- [ ] **Voice and feeling:** does one creature's writing change when its feeling changes, or sound the same all night?
 - [ ] **TEST. How it might handle what didn't fit:** the owner's line, also not yet seen from Gemma. Does the creature do something about it that suits who it is?
 - [ ] **A gesture or a try that goes wrong:** does the creature wonder or guess, or state it as fact ("to them, it was a strike")? Do they all start fretting?
+- [ ] **Tries and gestures that miss or half work:** does the Narrator build what happens around the roll? Does it invent an outside cause for a miss? Does the creature hear what came of it before its next turn?
 - [ ] **Arriving somewhere:** does the page let a reader feel where they are, or go straight to the first thing noticed?
 - [ ] **Mysteries in a place:** does a creature find one for itself, get handed one on arriving, or never meet one? If they are handed over, hold them back on a first visit and let a roll bring them later.
 - [ ] **Wanting that becomes doing:** how many pages end in waiting ("I wait")? It was 6 of the last 12.
+- [ ] **Endings chosen by the director:** do its notes say how the page should end? None of the 4 pages written at 10 to 12 notes had one that did. It helps explain a page that ends in waiting.
 - [ ] **Habits that become a tic:** the Cat's arched back, lashing tail, low belly, wide pupils, "cream-rose" eyes, and grooming to save face. Does a calm Cat do them too? Does any other creature have its own set?
 - [ ] **The same sound on a line by itself** (*Thrum. Thrum.*), shared by creatures who should sound different.
 - [ ] **"Heavy" and "weight":** how many come from the director's notes? They were the largest source in the first run.
