@@ -25,7 +25,7 @@ def navigation_payload(messages):
 
 
 def first_contact_stub(messages):
-    chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\n(?:What reaches there: [^\n]*\n)?Happening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
+    chunks = re.findall(r"### (\w+) \([^\n]*\)\nPlace: [^\n]*\n(?:Underfoot there: [^\n]*\n)?(?:What reaches there: [^\n]*\n)?Happening: ([^\n]*)\nStrength: (full|edge)\n", messages[-1]["content"])
     return {"parsed": {"translations": [{"resident": r, "happening": h, "strength": s, "text": f"TRANSLATION_{r.upper()}"} for r, h, s in chunks]}, "raw": {}, "seconds": 0.1}
 
 
@@ -375,6 +375,13 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
                 for other in rnd["notices"]:
                     if other != rid:
                         assert f"TRANSLATION_{other.upper()}" not in prompts_by_label[f"{rid}.round{number}"]
+    described = set()
+    for beat in ((b, ex["id"]) for rnd in ep["rounds"] for ex in rnd["exchanges"] for b in ex["beats"]):
+        (b, ex_id), pair = beat, (beat[0]["listener"], beat[0]["speaker"])
+        stranger = pair[1] not in (characters[pair[0]].get("relationships") or {}) and pair not in described and not b.get("misread")
+        assert ("### A first meeting" in prompts_by_label[f"narrator.exchange.{ex_id}.b{b['beat']}"]) == stranger, pair
+        if stranger:
+            described.add(pair)
     assert ep["perspective_mode"] == mode
     ids = {h["name"]: h["id"] for h in ep["happenings"]}
     assert list(ids.values()) == [f"episode-002/happening-{i}" for i in range(1, len(ids) + 1)]
@@ -665,6 +672,7 @@ def test_first_contact_example_input():
 
 ### cat (The Cat)
 Place: The Study
+Underfoot there: indoors and out of the water, on dry floorboards
 What reaches there: the sky through the window, toward the horizon and the water
 Happening: A ripple
 Strength: edge

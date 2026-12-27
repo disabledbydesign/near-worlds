@@ -1368,7 +1368,7 @@ def run_episode(
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
         state = resident_state.get(res_id) or {}
-        zone = vwand.place_zone(places_toml, tu.on_map(state["place"]) if state.get("place") else None)
+        zone = vwand.zone_for(places_toml, tu.on_map(state["place"]) if state.get("place") else None, vwand.body_zones(characters[res_id], places_toml))
         doing = body_doing(zone, moving=bool(state.get("journey")))
         if (arm := unnoticed.get(res_id)) and arm.get("fast") and arm["place"] != state.get("place"):   # carried off some other way
             unnoticed.pop(res_id)
@@ -2208,6 +2208,13 @@ def run_episode(
     rounds_log: list[dict[str, Any]] = []
     first_contact_fallbacks: list[dict] = []
     exchange_counter = 0
+    met_tonight: set[tuple[str, str]] = set()   # (who, whom): described to them tonight, as a first meeting
+
+    def has_met(who: str, whom: str) -> bool:
+        """Whether `who` knows `whom`: from its sheet, from an earlier night's exchange, or because they were described to it tonight."""
+        return (whom in (characters[who].get("relationships") or {}) or (who, whom) in met_tonight
+                or any(m.get("kind") == "exchange" and m.get("perspective") == who and whom in (m.get("characters") or []) for m in stored_memories))
+
 
     # ---- Phase 2: Rounds ----
     for round_num in range(1, max_rounds + 1):
@@ -2680,7 +2687,10 @@ def run_episode(
                 how = vmis.narrators_line(misread, speaker, opening=rolled_now, outcome=comm_roll.outcome if comm_roll else None)
 
                 brushed = (characters[speaker].get("self") or {}).get("brushed")
+                # A gesture that goes astray is not how a creature first gets described: the next one that comes across is.
+                first_meeting = not misread and not has_met(listener, speaker)
                 ex_med_data = {
+                    "first_meeting": first_meeting,
                     "place": ex_place,
                     "speaker": speaker,
                     "speaker_name": resident_state[speaker]["name"],
@@ -2717,6 +2727,8 @@ def run_episode(
                     med = {**med, "what_they_did": f"{med['what_they_did'].strip()} {misread['what_slipped_out']}"}
                 if mechanic == "details_without_the_whole" and _usable_text(med, "the_plain_main_thing"):
                     misread["what_was_held_back"] = med["the_plain_main_thing"].strip()
+                if first_meeting:
+                    met_tonight.add((listener, speaker))
                 what_happened = med["what_they_did"]
                 if mechanic == "what_is_normal_for_me" and _usable_text(med, "what_catches_them"):
                     # Only the piece it would judge by reaches it. The whole gesture stays with the record and anyone looking on.

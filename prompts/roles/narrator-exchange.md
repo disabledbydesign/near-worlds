@@ -7,7 +7,7 @@ Remember:
 
 Return JSON with:
 
-- `what_they_did`: 1–2 sentences describing strictly what reached the listener's senses, following **How it reaches them** above.
+- `what_they_did`: {how_long} describing strictly what reached the listener's senses, following **How it reaches them** above.
 - `how_it_landed`: a brief private note for the episode log and Storyteller only—never shown to the listener—naming in 3 to 10 plain words how clearly the gesture actually crossed (and what was held back or came through sideways, if anything).
 - `triggers_holding`: `true` only if the physical contact or gesture itself carried a sudden, sharp jolt or pull on the listener (including brushing a creature's loose stinging filaments, and never for a harmless comic mishap), otherwise `false`.
 - `holding_touched`: short phrase naming what on the listener's sheet was touched if `triggers_holding` is `true`, otherwise `null`.

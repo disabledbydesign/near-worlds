@@ -1598,6 +1598,11 @@ def _knows_place(ctx: dict, place: str | None) -> bool:
     return any(name.casefold() == str(place or "").casefold() for name in resident_map.names(ctx["characters"][ctx["resident_id"]]))
 
 
+def place_ground(ctx: dict, place: str | None) -> str:
+    """Land, water or both, and what is underfoot, as places.toml says it; empty where a world has not said."""
+    return ((ctx.get("places_toml") or {}).get(place) or {}).get("ground") or ""
+
+
 def place_around(ctx: dict, place: str | None) -> str:
     """What a place opens onto, as places.toml says it: enough to know air from water, and it names no place."""
     return "; ".join(((ctx.get("places_toml") or {}).get(place) or {}).get("open_to") or [])
@@ -1654,7 +1659,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     lines = [_t(ctx, "round.where", place=_round_place_label(ctx, rd))]
     # A creature that wandered somewhere it has no name for still knows whether it is in the open, under trees or in water.
     if not _knows_place(ctx, place) and (around := place_around(ctx, place)):
-        lines.append(_t(ctx, "round.around", around=around))
+        lines.append(_t(ctx, "round.around", around="; ".join(x for x in (place_ground(ctx, place), around) if x)))
     lines += _vision_lines(ctx)
     journey_line = _on_the_way_line(ctx, rd)
     if journey_line:
@@ -2024,6 +2029,7 @@ def _gen_narrator_first_contact_input(ctx: dict) -> tuple[str, str, dict]:
         perception = (character.get("stats") or {}).get("perception") or {}
         lines += ["", _t(ctx, "first_contact.resident", resident=rid, name=ctx["cast"][rid]["name"]),
                   _t(ctx, "first_contact.place", place=catch["place"]),
+                  *([_t(ctx, "first_contact.place_ground", ground=ground)] if (ground := place_ground(ctx, catch["place"])) else []),
                   *([_t(ctx, "first_contact.place_open", around=around)] if (around := place_around(ctx, catch["place"])) else []),
                   _t(ctx, "first_contact.happening", happening=catch["happening"]),
                   _t(ctx, "first_contact.strength", strength=catch["strength"]),
@@ -2160,6 +2166,18 @@ def _gen_narrator_resolve_input(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"narrator resolve inputs (round {nd.get('round_num', 1)})", {}
 
 
+def _first_meeting_lines(ctx: dict, nd: dict) -> list[str]:
+    """For the Narrator, when a gesture reaches somebody who has never met whoever made it: how the listener senses, and what there is of the speaker to meet."""
+    names = {"speaker": display_name(nd["speaker_name"]), "listener": display_name(nd["listener_name"])}
+    character = ctx["characters"][nd["listener"]]
+    kind = "form_vocabulary" if vcast.nature_of(character)["takes_shapes"] else "physical_vocabulary"
+    perception = (character.get("stats") or {}).get("perception") or {}
+    items = {"senses": first_contact_body_lines(character, kind, True)[0], "good_at": perception.get("good_at"), "poor_at": perception.get("poor_at")}
+    return ["", _t(ctx, "first_meeting.heading"), "", _t(ctx, "first_meeting.ask", Listener=names["listener"][0].upper() + names["listener"][1:], **names), "",
+            *(_t(ctx, f"first_meeting.{key}", items=_bullets(ctx, lines), **names) for key, lines in items.items() if lines),
+            _t(ctx, "first_meeting.look", text=ctx["cast"][nd["speaker"]]["observable_text"], **names)]
+
+
 def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
     nd = ctx.get("narrator_data") or {}
     # A parting gesture (D6) whose setting-out place is unknown has no place line; exchanges always have one.
@@ -2189,6 +2207,7 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
             *([f"**How it reaches them:** {nd['how_it_reaches_them']}"] if nd.get("how_it_reaches_them") else []),
             *([_t(ctx, "misreading.could_be_brushed", speaker=display_name(nd["speaker_name"]), listener=display_name(nd["listener_name"]),
                   parts=", ".join(nd["could_be_brushed"]))] if nd.get("could_be_brushed") else []),
+            *(_first_meeting_lines(ctx, nd) if nd.get("first_meeting") else []),
             "",
             f"**Speaker's outward intention (`what_i_do`):** {nd.get('speaker_action', '')}",
         ]
@@ -2780,6 +2799,7 @@ def assemble_context(
         ),
         **{"{%s}" % key: "" if (narrator_data or {}).get("sender_unknown") else block_text["misreading"][key] + end
            for key, end in (("speaker_grounded", "\n"), ("speaker_recognisable", " "))},
+        "{how_long}": block_text["first_meeting"]["how_long" if (narrator_data or {}).get("first_meeting") else "how_long_known"],
     }
     gathers = bool(resident_id) and role in RESIDENT_ROLES and _gathers(characters.get(resident_id))
     own_wording: dict = (block_text.get("gathers") or {}) if gathers else {}

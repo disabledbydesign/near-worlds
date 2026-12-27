@@ -63,6 +63,20 @@ def test_narrator_exchange_input_parting_label_and_roll_line(parting):
         assert "parting" not in text
 
 
+@pytest.mark.parametrize("mode", ["situated_knowledge", "multinatural"])
+def test_a_first_meeting_is_told_through_the_listeners_senses_and_nothing_changes_for_those_who_know_each_other(mode):
+    data = {"place": "The Dock", "speaker": "inkblob", "speaker_name": "The Inkblob", "listener": "axolotl", "listener_name": "The Axolotl",
+            "focus": "each other", "relationship_summary": "strangers", "speaker_action": "ACTION_MARKER", "how_it_reaches_them": "REACHES_MARKER"}
+    def told(**more):
+        return vctx.assemble_context("narrator.exchange", perspective_mode=mode, active_residents=["inkblob", "axolotl"], narrator_data={**data, **more}).verbatim
+    first, known = told(first_meeting=True), told()
+    assert "The Axolotl has never met this creature before." in first
+    assert "lateral line" in first and "dark-ink creature" in first   # how the listener senses, and what there is of the speaker to meet
+    assert "Three or four sentences" in first and "1–2 sentences" not in first
+    assert "has never met" not in known and "lateral line" not in known and "1–2 sentences describing strictly" in known
+    assert "{" not in first.split("## Translate for the listener")[0]
+
+
 def test_narrator_resolve_input_marks_only_carried_conditions():
     residents = {"cat": {"place": "The Study", "reply": {}, "established": {}, "conditions": [
         {"id": "c-old", "name": "old", "frame": "f", "good_at": None, "poor_at": "x", "future_episodes": 2, "_carried": True},

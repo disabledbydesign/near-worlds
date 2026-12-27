@@ -34,6 +34,7 @@ no_rounds = "No rounds were resolved."
 heading = "## Catches to translate"
 resident = "### {resident} ({name})"
 place = "Place: {place}"
+place_ground = "Underfoot there: {ground}"
 place_open = "What reaches there: {around}"
 happening = "Happening: {happening}"
 strength = "Strength: {strength}"
@@ -304,6 +305,19 @@ across_note = "- **Round {round}, {place}:** On any other evening, what stirs in
 diviner_heading = "### Open strangeness still lingering from recent nights"
 diviner_intro = "On a recent night, something strange happened and left a quiet opening on the lakeside. Only if it sits naturally beside tonight's currents and rolled places, you may let a light echo of it surface in the dusk—without explaining or closing it—or leave it quietly alone:"
 diviner_item = "- **Episode {episode}:** {open_mystery}"
+
+[first_meeting]
+# Told to the Narrator when a gesture reaches a resident who has never met whoever made it (the Human's go-ahead, 2026-12-27).
+# {listener} (or {Listener}, to open a sentence): who is meeting them; {speaker}: who they are meeting. {items}: the listener's own lines, from its sheet. {text}: how the speaker looks, from seed.md.
+heading = "### A first meeting"
+ask = "{Listener} has never met this creature before. Describe them as {listener} meets them: begin with whichever of {listener}'s senses reaches them first, and tell only what those senses can pick up. Let {listener}'s own world shape what stands out about them, and what they seem to be."
+senses = "**How {listener} moves and senses:**\n{items}"
+good_at = "**What {listener} senses well:**\n{items}"
+poor_at = "**What {listener} senses poorly:**\n{items}"
+look = "**What there is of {speaker} to meet:** {text}"
+# How long `what_they_did` runs, in roles/narrator-exchange.md ({how_long}).
+how_long = "Three or four sentences, first meeting the creature and then what it does,"
+how_long_known = "1–2 sentences"
 
 [exchange]
 where = "**Where you are:** {place}."
