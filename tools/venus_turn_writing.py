@@ -18,6 +18,8 @@ import venus_voice as vvoice
 
 
 ROOT = Path(__file__).resolve().parent.parent / 'prompts' / 'turn-writing'
+HOW_MANY_NOTES = (10, 12, 'ten to twelve')   # what a director is asked for, besides the boxes of its own a turn may have
+ITS_OWN_BOX = (2, 3)
 with (ROOT / 'labels.toml').open('rb') as source:
     LABELS = tomllib.load(source)
 # The same, for a body that notices in parts with no single "I" inside it: its own lines stand in for the ones that say "you".
@@ -523,7 +525,8 @@ class Turn:
                                                                                     have='have' if there['read_of'] else 'have not') if there else ''
         pace = join(*(LABELS['pace'][key].format(name=self.name) for key, asked in (('note', self.how_it_unfolds), ('sudden', self.sudden)) if asked and kind == 'turn'))
         amiss = LABELS['amiss'][self.amiss].format(name=self.name, Name=_capital(self.name)) if self.amiss and kind == 'turn' else ''
-        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], arriving=arriving, pace=pace, amiss=amiss, world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if kind != 'turn' else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
+        its_own = [LABELS['its_own_box'][box].format(name=self.name) for box in self.its_own_boxes()] if kind == 'turn' else []
+        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], arriving=arriving, pace=pace, amiss=amiss, how_many=HOW_MANY_NOTES[2], its_own_boxes='\n'.join(its_own), world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if kind != 'turn' else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
         return self._template('director.md', values, LABELS['looking_back'] if self.looking_back else ())
 
     def the_place(self) -> str:
@@ -604,12 +607,22 @@ class Turn:
         self.calls.append({'label': label, 'seconds': got.get('seconds') or 0, 'messages': messages, 'reply': got['parsed']})
         return got['parsed']
 
+    def its_own_boxes(self) -> list[str]:
+        """What this turn asks its director for apart from the rest: a question asked only further up is passed over (the first run on Venus)."""
+        return [box for box, asked in (('setting_the_scene', self.arriving), ('what_did_not_fit', self.amiss)) if asked and not self.looking_back]
+
     def _direct(self, caller: Callable, label: str, opening: bool = False) -> dict:
-        shape = {'type': 'object', 'properties': {'how_they_feel': {'type': 'string'}, 'what_drives_them': {'type': 'string'}, 'writing_guidance': {'type': 'array', 'minItems': 10, 'maxItems': 12, 'items': {'type': 'string'}}}, 'required': ['how_they_feel', 'what_drives_them', 'writing_guidance']}
+        fewest, most, _ = HOW_MANY_NOTES
+        lists = {'writing_guidance': (fewest, most), **{box: ITS_OWN_BOX for box in ([] if opening else self.its_own_boxes())}}
+        shape = {'type': 'object', 'properties': {'how_they_feel': {'type': 'string'}, 'what_drives_them': {'type': 'string'}, **{box: {'type': 'array', 'minItems': low, 'maxItems': high, 'items': {'type': 'string'}} for box, (low, high) in lists.items()}}}
+        shape['required'] = list(shape['properties'])
         for suffix in ('', '.again'):
             got = self._ask(caller, label + '.director' + suffix, self.opening_director() if opening else self.director(), shape)
-            if isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')) and isinstance(got.get('writing_guidance'), list) and 10 <= len(got['writing_guidance']) <= 12 and all(isinstance(x, str) and x.strip() for x in got['writing_guidance']):
-                self.notes = self.let_through(got)
+            if isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')) and all(
+                    isinstance(got.get(box), list) and low <= len(got[box]) <= high and all(isinstance(x, str) and x.strip() for x in got[box]) for box, (low, high) in lists.items()):
+                # Its own boxes are only a way of being sure of an answer. The creature reads one list.
+                self.notes = self.let_through({'how_they_feel': got['how_they_feel'], 'what_drives_them': got['what_drives_them'],
+                                               'writing_guidance': [note for box in lists for note in got[box]]})
                 return self.notes
             self.trouble['written without the director' if suffix else 'director asked again'] += 1
         self.notes = {}

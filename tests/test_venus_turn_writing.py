@@ -200,6 +200,24 @@ def test_guidance_needs_ten_to_twelve_strings(example_turn):
     assert len(caller.asked) == 4
 
 
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_a_question_only_some_turns_ask_has_a_box_of_its_own(example_turn):
+    """Asked only further up the prompt, both were passed over in the first run on Venus."""
+    boxes = {"setting_the_scene": ["What they would look at.", "How a reader is let in."], "what_did_not_fit": ["How they would wonder.", "How a guess would sound."]}
+    for box in boxes:
+        assert f"`{box}`" not in example_turn.director()[-1]["content"] + example_turn.opening_director()[-1]["content"]
+    example_turn.arriving, example_turn.amiss = {"place": "The Dock", "first": True, "episode": 1, "read_of": False}, "try"
+    asked = example_turn.director()[-1]["content"]
+    assert asked.rstrip().endswith("\n".join(writing.LABELS["its_own_box"][box].format(name=example_turn.name) for box in boxes))
+    assert not any(f"`{box}`" in example_turn.opening_director()[-1]["content"] for box in boxes)
+    caller = Caller([GOOD_NOTES, {**GOOD_NOTES, **boxes}], ["A page."])   # left empty, they are asked for again
+    example_turn.write(caller, "turn")
+    assert set(caller.asked[0][2]["required"]) == {*GOOD_NOTES, *boxes}
+    assert example_turn.notes == {**GOOD_NOTES, "writing_guidance": [*GOOD_NOTES["writing_guidance"], *boxes["setting_the_scene"], *boxes["what_did_not_fit"]]}
+    example_turn.looking_back = True
+    assert example_turn.its_own_boxes() == []
+
+
 BEFORE = "8e4f208"   # the last commit before a turn was handed over in pieces
 
 
