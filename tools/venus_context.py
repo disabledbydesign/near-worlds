@@ -2369,6 +2369,7 @@ def _gen_narrator_meeting_who(ctx: dict) -> tuple[str, str, dict]:
 
 def _gen_narrator_meeting_now(ctx: dict) -> tuple[str, str, dict]:
     """The listener's night, then the one act that comes next. `answering`: the speaker is answering what the listener has just done.
+    `saw_them`: all that is known is that it had been shown the listener doing something, so its words may hold that moment again.
     `tried`: what dice were rolled for in this very act, each with `kind`, `what`, `outcome` and perhaps `turn` and `other`."""
     nd = ctx["narrator_data"]
     names = _meeting_names(nd)
@@ -2382,7 +2383,10 @@ def _gen_narrator_meeting_now(ctx: dict) -> tuple[str, str, dict]:
             dice.append(say(label, what=what, **whom))
         dice.append(say("came", line=" ".join(x for x in (say(roll["outcome"], "meeting_outcome", **whom), roll.get("turn"),
                                                           say("own_turn", "meeting_outcome") if roll["outcome"] in ("partway", "missed") else "") if x)))
-    answering = [say("answering_a_stranger" if nd.get("stranger") else "answering"), say("answering_starts")] if nd.get("answering") else []
+    if nd.get("answering"):
+        answering = [say("answering_a_stranger" if nd.get("stranger") else "answering") + " " + say("already_lived"), say("answering_starts")]
+    else:
+        answering = [say("already_lived")] if nd.get("saw_them") else []
     reaches = [say("reaches", line=nd["how_it_reaches_them"]),
                *([_t(ctx, "misreading.could_be_brushed", parts=", ".join(nd["could_be_brushed"]), **{k: names[k] for k in ("speaker", "listener")})] if nd.get("could_be_brushed") else [])]
     whose = "night_whose_gathers" if _gathers((ctx.get("characters") or {}).get(nd["listener"])) else "night_whose"
@@ -2396,9 +2400,9 @@ def _meeting_boxes(block_text: dict, nd: dict, characters: dict) -> dict[str, st
         return {"{how_it_reaches}": "How it reaches them", "{settled_first}": "", "{how_much_of_it}": ""}
     names, ctx = _meeting_names(nd), {"block_text": block_text, "block_text_used": set()}
     say = lambda key: _t(ctx, f"meeting_boxes.{key}", **names)
-    settled = [key for key, asked in (("already_over", nd.get("answering")), ("what_came_of_it_gathers" if _gathers(characters.get(nd["speaker"])) else "what_came_of_it", nd.get("came_of_it"))) if asked]
+    settled = [key for key, asked in (("already_over", nd.get("answering") or nd.get("saw_them")), ("what_came_of_it_gathers" if _gathers(characters.get(nd["speaker"])) else "what_came_of_it", nd.get("came_of_it"))) if asked]
     # A gesture that hides something from the listener is told only as far as it reaches them.
-    then = [say("leaving_out")] if nd.get("answering") else []
+    then = [say("leaving_out")] if nd.get("answering") or nd.get("saw_them") else []
     then += [say("only_so_much")] if nd.get("goes_astray") else [say("same_outcome")] if nd.get("came_of_it") else []
     return {"{how_it_reaches}": f"How it reaches {names['listener']}", "{settled_first}": "".join(say(key) + "\n" for key in settled),
             "{how_much_of_it}": ("" if nd.get("goes_astray") else say("from_the_body")) + (", " + ", and ".join(then) if then else "")}

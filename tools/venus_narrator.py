@@ -2429,6 +2429,9 @@ def run_episode(
                 for o in others_here_ids
             ]
             place_events = list(room_events_by_place.get(place, []))
+            # Whose doings its page may live over again. Nobody has done anything before the first round; after it, what somebody did may
+            # have reached it only as something that happened in the place, which names nobody.
+            st["saw_act"] = {o for o in others_here_ids if round_num > 1 and (resident_state[o]["visible_activity"] or place_events)}
             came = something_from_elsewhere(res_id, round_num, alone=not others_here_ids)
             rd_data = {
                 "place": place,
@@ -2826,13 +2829,14 @@ def run_episode(
                     tried = own_tries.get(speaker, []) if rounds_own_act else []
                     ex_med_data.update(
                         listener_night=vtw.night(resident_state[listener], characters[listener]), stranger=not has_met(listener, speaker),
+                        saw_them=rounds_own_act and listener in resident_state[speaker].get("saw_act", ()),
                         answering=bool(ex_transcript_beats) and ex_transcript_beats[-1]["speaker"] == listener and ex_transcript_beats[-1]["listener"] == speaker,
                         tried=tried, came_of_it=not came_of_it and any(roll["kind"] != "hold" for roll in tried), goes_astray=how in vmis.NARRATED)
                 med_p = vctx.assemble_context("narrator.meeting" if writing_loop else "narrator.exchange", **ctx_paths, active_residents=active_ids, divination=div, narrator_data=ex_med_data)
                 med_res = caller(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
-                    exchange_mediation_schema([*(["already_over"] if ex_med_data.get("answering") else []), *(["what_came_of_it"] if ex_med_data.get("came_of_it") else []),
+                    exchange_mediation_schema([*(["already_over"] if ex_med_data.get("answering") or ex_med_data.get("saw_them") else []), *(["what_came_of_it"] if ex_med_data.get("came_of_it") else []),
                                                *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else [])], brushed),
                 )
                 settled = {key: med_res["parsed"][key].strip() for key in ("already_over", "what_came_of_it") if _usable_text(med_res["parsed"], key)}

@@ -711,7 +711,7 @@ def test_a_miss_comes_from_the_body_after_any_word_on_the_kind_of_moment(outcome
     assert came.endswith("A KIND OF MOMENT. Let the turn come from the Octopus's own body, or from the very thing it was reaching for." if last else "A KIND OF MOMENT.")
 
 
-def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None):
+def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None, in_round=None, seen=None):
     """An evening with one meeting, opened by an act that dice were rolled for."""
     met = {}
 
@@ -726,11 +726,13 @@ def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None):
             place, together = next(((p, g) for p, g in places.items() if len(g) > 1), (None, []))
             got["exchanges"], got["action_judgments"] = [], []
             place, together = (place or "The Dock", list(pair)) if pair else (place, together)
-            if together and not met:
+            if together and not met and in_round in (None, label.rpartition(".r")[2]):
                 met.update(pair=together[:2], round=label.rpartition(".r")[2])
                 got["exchanges"] = [{"participants": together[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}]
                 got["action_judgments"] = [{"resident": together[0], "what": "hooking the loose rope", "needs_roll": True, "stat": "body", "difficulty": "easy",
                                             "applies": [], "toward": None, "reason": "it is wet"}]
+        if seen and isinstance(got, dict) and got.get("outcomes") is not None:
+            seen(got)
         if label.startswith("narrator.exchange"):
             got.update({key: f"{key.upper()}({label})." for key in ("already_over", "what_came_of_it", "what_they_did", "how_it_landed", *narrator.vmis.ANSWERED_FIRST.values()) if key in got}, triggers_holding=False)
         if ".exchange." in label and label.endswith(".small"):
@@ -869,3 +871,19 @@ def test_a_body_that_gathers_is_told_in_parts_and_never_as_you(tmp_path, monkeyp
     if acts:   # and it hears of it before its own next page, under its own label
         came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
         assert f"**What came of the last movement:** {came}" in prompts[f"{many}.exchange.ex1.b2.writer"]
+
+
+@pytest.mark.parametrize("in_round, shown, asked", [("1", "deed", False), ("2", "deed", True), ("2", "event", True), ("2", "nothing", False)])
+def test_a_first_gesture_leaves_out_what_the_listener_had_already_done(tmp_path, monkeypatch, in_round, shown, asked):
+    """The page that opens a meeting may live the listener's last moment over again, once there is one it was shown."""
+    def seen(got):
+        for outcome in got["outcomes"]:
+            outcome["visible_activity"] = "SOMETHING VISIBLE." if shown == "deed" else ""
+        got["room_events"] = [{"place": "The Dock", "event": "A WET SPLUT."}] if shown == "event" else []
+    met, prompts, _, _ = lively(tmp_path, monkeypatch, "works", beats=3, in_round=in_round, seen=seen)
+    assert met["round"] == in_round
+    first, second = prompts["narrator.exchange.ex1.b1"], prompts["narrator.exchange.ex1.b2"]
+    line = "Any shape, sound or spray in "
+    assert (line in first) == asked and ("- `already_over`" in first) == asked and ("in `already_over` wholly out" in first) == asked
+    assert "is answering is" not in first and "living that last moment over again" not in first   # nobody knows what it answers
+    assert line in second and "is answering is" in second and "- `already_over`" in second
