@@ -961,12 +961,12 @@ title = "# {Speaker} and {listener}"
 place = "**Where they are:** {place}."
 night = "# Here is what has happened so far, as {listener} lived it"   # (owner)
 night_whose = "This is {listener}'s own account of the night, so \"you\" and \"I\" in it mean {listener}."
-# The `_gathers` lines here and in [meeting_boxes] are for a body that notices in parts, with no single "I" inside it. Gemini's; not yet approved.
-night_whose_gathers = "This is {listener}'s night so far. Because {listener} notices in parts, each moment is told by whichever part met something, and all those parts belong to {listener}'s body."
+# The `_gathers` lines here and in [meeting_boxes] are for a body that notices in parts, with no single "I" inside it. (owner)
+night_whose_gathers = "This is {listener}'s night so far. Because {listener} notices in parts, each moment is told by whichever part encountered something, and all those parts belong to {listener}'s body."
 pick_up = "# Pick up here\n\n**This is where the action left off.** Next comes what {speaker} did. Tell what happens as {listener} perceives it."   # (owner)
 own_words = "## What {speaker} did, in their own words"
 # `already_lived` whenever {speaker} was shown {listener} doing something before writing this; the others only when what {speaker} is
-# answering is certain, because {listener} made the gesture just before. Drafted: not yet approved by the owner.
+# answering is certain, because {listener} made the gesture just before. (owner)
 answering = "What {speaker} is answering is {listener}."
 answering_a_stranger = "What {speaker} is answering is {listener}, whatever {speaker} takes them for."
 already_lived = "Any shape, sound or spray in {speaker}'s words that came from {listener} is {listener}'s own doing, and {listener} has already lived it."
@@ -983,18 +983,18 @@ reaches = "**How it reaches {listener}:** {line}"
 settled = "What {speaker} tried is settled, and they already know it. Carry their `outcome` on from what came of it: {text}"
 settled_untold = "What {speaker} tried is settled, and the meeting ended before they were told. Tell them what came of it in their `outcome`: {text}"
 
-[meeting_outcome]   # one line for each result of a roll, in place of its number. Drafted: not yet approved by the owner.
+[meeting_outcome]   # one line for each result of a roll, in place of its number. (owner)
 grace = "It works cleanly, and something extra or quietly wonderful comes of it."
 extra = "It works, and something small and lovely comes of it that {speaker} never planned. Show both."
 works = "It works, just as {speaker} meant it to."
 partway = "It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs."
 missed = "It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead."
 mishap = "It turns into a harmless, comic mishap of {speaker}'s body, clumsy or silly or sideways, and leaves everyone fine. Show the try, show it go sideways, and show how {speaker} ends up."
-steady = "{Speaker} keeps steady through it. Show it reaching them, and show their body taking it—a small flicker at most—and holding steady."
-startle = "It hits {speaker} before they can steady themselves. Show their body startling on its own, cutting across what they meant to do, and show how {speaker} ends up."
-ahead = "{Speaker} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {speaker} getting the better of it, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
-behind = "{Other} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {other} getting the better of it, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
-even = "Neither quite comes out ahead, leaving everyone fine. Show {speaker}'s try meeting {other}'s, show the moment settling even between them, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+steady = "{Speaker} keeps steady through it. Show it reaching them, and show their body taking it in while they maintain their composure."
+startle = "It hits {speaker} before they can steady themselves. Show their body startling before they have time to think, cutting across what they meant to do, and show how {speaker} ends up."
+ahead = "{Speaker} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {speaker}'s try working and the other's going differently than planned, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+behind = "{Other} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {other}'s try succeeding and {speaker}'s try going differently than planned, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+even = "Neither quite succeeded, leaving everyone fine. Show {speaker}'s try meeting {other}'s from {speaker}'s perspective, what happened and what went differently than {speaker} intended, and where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
 
 # Told last for `partway` and `missed`, after any line about what kind of moment it is, or that line has the last word and something outside gets the blame.
 own_turn = "Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
@@ -1002,7 +1002,7 @@ own_turn = "Let the turn come from {speaker}'s own body, or from the very thing 
 [meeting_boxes]   # what is settled before `what_they_did`, and how that box is then told
 already_over = "- `already_over`: for the story's record alone, name in a few bare words everything in {speaker}'s words that {listener} did, with its sounds and splashes."
 what_came_of_it = "- `what_came_of_it`: 1–2 sentences told to {speaker} as \"you\", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."   # (owner)
-what_came_of_it_gathers = "- `what_came_of_it`: 1–2 sentences written in third person about the part of {speaker} that did the trying, saying what came of the try and what it did to that part, through {speaker}'s own senses. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
+what_came_of_it_gathers = "- `what_came_of_it`: 1–2 sentences written in third person about the part of {speaker} that tried something, saying what came of the attempt and what it did, through that part of {speaker}'s own senses. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
 from_the_body = " from {speaker}'s own body"
 leaving_out = "leaving what you named in `already_over` wholly out"
 same_outcome = "telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side"
@@ -1200,7 +1200,6 @@ scene_feeling_moves = "**As feeling moves through these lines:** {ways}"
 scene_voice_habit = "A habit for this scene: {habit}"
 scene_voice_comparisons = "If a comparison belongs here, it may come from: {sources}."
 scene_voice_plainly = "Let this scene speak plainly, in direct, concrete sensory words where the small true details carry the moment."
-scene_misreadings_heading = "A difference the reader may glimpse:"
 scene_mysteries_heading = "Something rare passed here, and this scene turns on it:"
 scene_previous_breath = "### Where the scene before came to rest\n{last_paragraph}"
 scene_body_heading = "### The open slots and their neighbouring passages"
@@ -1231,7 +1230,6 @@ arrange_readers_heading = "What readers have met before now:"
 scene_slot_new_to_readers = "- A reader has never met {who}. This is how {who} knows their own body: \"{text}\" In one to three sentences, let them come into view from outside, through {name}'s senses, by a small detail or two. Whatever {name} was at in the passage before, {name} is still at it when the sentences end."
 scene_slot_known_again = "- Readers have met this moment before, from another creature's side, and will know it again by this: {text} Let that one detail come through briefly, the way {name} caught it."
 scene_slot_activity = "- {who}: {text}"
-scene_slot_missed = "- {who} took what {other} did here their own way. What {other} was really doing: {text} Show {other}'s small outward motion clearly enough for a reader to glimpse the real gesture, while {who}'s own reading stays untouched."
 scene_slot_thing_missed = "- {who} met something here and took it their own way. What was really there: {text} Let a reader glimpse it, while {who}'s own reading stays untouched."
 scene_slot_thing_unnoticed = "- While something else held {who}, this went by unmet: {text} Let it pass at the edge of the scene, where a reader may catch it and {who} does not."
 scene_slot_passing = "- {who} felt this: {felt} It was {was} Let a reader glimpse the difference without making {who} understand it."
@@ -1263,7 +1261,7 @@ mend_says_what_lay_beneath = "The mend to `{id}` says aloud what was only stirri
 polish_previous = "## How the scene before ended\n{text}"
 polish_exceptions = "## Ways that are {name}'s own\n{text}"
 polish_meant = "## What {name} met in their own way\n{text}\nThese gaps are meant. A reader may wonder at them, and {name} never finds out here."
-polish_missed = "- {who} took what {other} did their own way. What {other} was really doing: {text}"
+polish_missed = "- {who} took what {other} did their own way."
 polish_vision_of_others = "- A vision from Venus came to {who}, of one happening lived through other bodies. Leave it whole and unexplained."
 polish_vision = "- A vision from Venus came to {who}. Leave it whole and unexplained."
 polish_mystery_given = "- {who} meant a gesture to carry something it knows, and never learned whether {other} had it. Leave that open."
