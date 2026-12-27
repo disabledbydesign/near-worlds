@@ -496,6 +496,7 @@ def resolve_schema(active_residents: list[str], valid_places: list[str], active_
 # How each result of a roll is told where a gesture is described from a whole page (block-text.toml [meeting_outcome]).
 CAME_OF_IT = {"critical success": "grace", "works, with something extra": "extra", "works": "works", "partway, or at a price": "partway",
               "goes differently": "missed", "critical failure": "mishap", "held": "steady", "reaction": "startle"}
+WENT_AMISS = ("goes differently", "critical failure")   # a try that did not go as it was meant to
 
 
 def exchange_mediation_schema(first: list[str] | None = None, brushed: list[str] | None = None, how_it_unfolds: bool = False) -> dict:
@@ -1681,19 +1682,19 @@ def run_episode(
 
     def arrived_at(res_id: str, here: dict) -> dict:
         """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the first line of the place's description, unless that names somewhere the creature has yet to find. One it has no
-        name for is not named. `read_of`: whether readers have been there with this creature in an earlier episode."""
+        failing that the place's description, but for any line that names somewhere it has yet to find. One it has no name for is not named.
+        `read_of`: whether readers have been there with this creature in an earlier episode."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None
         version = resident_map.version_at(character, place) if place and not here.get("place_version") else None
         named = place if place and any(name.casefold() == place.casefold() for name in resident_map.names(character)) else None
         return {"place": named or vtw.LABELS["arriving"]["unnamed"], "first": bool(here.get("wander_arrival")) or not (named or entry),
                 "own": [*(vmeet.own_words(version) if version else []), *(line for part in vplaces.resident_view(character, place) for line in part)] if entry else [],
-                "like": vplaces.names_nowhere_new(vplaces.place_clauses(place_descriptions[place])[0], [p for p in place_descriptions if p != place], resident_map.names(character)) if place_descriptions.get(place) else "",
+                "like": vplaces.for_a_newcomer(place_descriptions[place], [p for p in place_descriptions if p != place], resident_map.names(character)) if place_descriptions.get(place) else [],
                 "episode": episode_num, "read_of": bool(place) and any(m.get("perspective") == res_id and place in (m.get("places") or []) and m.get("episode", episode_num) < episode_num for m in stored_memories)}
 
     def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict, *, sudden: bool = False,
-                       how_it_unfolds: list[str] = ()) -> dict:
+                       how_it_unfolds: list[str] = (), amiss: str | None = None) -> dict:
         """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
         its sheet says so, small steps of prose that come to the same reply. `turn` is what that prompt was assembled from."""
         st, card = resident_state[res_id], turn["card"]
@@ -1717,7 +1718,7 @@ def run_episode(
                 card["own_question"] = question
         writer = vtw.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema,
                            lambda value: let_through(res_id, value), sudden=sudden, question=question, before=st.get("director_before"),
-                           arriving=arriving, how_it_unfolds=how_it_unfolds)
+                           arriving=arriving, how_it_unfolds=how_it_unfolds, amiss=amiss)
         res = writer.write(caller, f"{res_id}.{stage}")
         res["parsed"]["page"] = True
         st["page_input"] = writer.unadvised(lambda: writer.writer()[-1]["content"])
@@ -2518,7 +2519,8 @@ def run_episode(
             res = in_its_own_way(res_id, f"round{round_num}", turn, own, vvoice.with_boxes(
                 vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
                                 place_answer=bool(just_met[res_id])), own, card), sudden=any(n.get("all_at_once") for n in round_notices[res_id]),
-                how_it_unfolds=[n["how_it_unfolds"] for n in round_notices[res_id] if n.get("how_it_unfolds")])
+                how_it_unfolds=[n["how_it_unfolds"] for n in round_notices[res_id] if n.get("how_it_unfolds")],
+                amiss=st.pop("went_amiss", None))
             as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
             tell = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", ctx_paths.get("prompts_dir"), **v)
             for part, at in vvoice.what_parts_are_at(tell, characters[res_id], card, reply.get("own_boxes")).items() if isinstance(reply, dict) else ():
@@ -2722,6 +2724,11 @@ def run_episode(
                 own_rolls.setdefault(party, []).append(roll_lines[-1])
                 own_tries.setdefault(party, []).append({"kind": "contest", "what": ct.get("what"), "other": cast[other]["name"],
                                                         "outcome": {party: "ahead", other: "behind"}.get(cres["winner"], "even")})
+        # Kept until it hears what came of it, in a meeting now or on its next turn: then its director is asked what it makes of that.
+        for r_id in active_ids:
+            if (any(o in WENT_AMISS for o in action_outcomes.get(r_id, []))
+                    or any(t["kind"] == "contest" and t["outcome"] == "behind" for t in own_tries.get(r_id, []))):
+                resident_state[r_id]["went_amiss"] = "try"
 
         # 2e. Piece 4 — Exchanges sub-loop (2+ participants, or group inquiry around a shared focus)
         exchange_summaries: list[str] = []
@@ -2798,6 +2805,7 @@ def run_episode(
             # One whose sheet says `every_gesture`, or of whom the judge says so for this meeting, is rolled for each time it signals, besides.
             each_time = {p for p in active_participants if (characters[p].get("rolls") or {}).get("every_gesture") or (judged_bears.get(p) or {}).get("every_gesture") is True}
             rolled_beat = int(dice._pick("whose gesture is rolled", speaker, {"1": 1, "2": 1})) if max_exchange_beats > 1 else 1
+            missed: set[str] = set()   # whose gesture was not taken as it was meant, until they have seen what came back
             sharing: dict[str, str] = {}   # who has just made a gesture meant to share a mystery, and what it was
             for beat_idx in range(1, max_exchange_beats + 1):
                 if len(active_participants) < 2:
@@ -2818,6 +2826,9 @@ def run_episode(
                     if misread:
                         if not (round_replies[speaker].get("page") if beat_idx == 1 else speaker_page):
                             misread["what_was_meant"] = speaker_action
+                    # One left sure that it landed has nothing to wonder about.
+                    if comm_roll.natural_1 or misread and not misread["sure_it_landed"]:
+                        missed.add(speaker)
                 sits = None   # how a gesture that came across sits with whoever took it in
                 came_across = bool(mystery and not misread and not comm_roll.natural_1)
                 if came_across and comm_roll.outcome in vmys.WHOLE_ON:
@@ -2966,6 +2977,11 @@ def run_episode(
                 venus_may_reach(listener, card)
                 if lst.get("vision") and not lst.get("has_shared"):   # only a vision gives it something to share, once a night
                     vvoice.meaning_box(card, characters[listener])
+                # Asked at the first answer it can set beside what it meant. It is never told what the other took it for.
+                amiss = "gesture" if listener in missed else lst.get("went_amiss") if hears_of_it else None
+                missed.discard(listener)
+                if hears_of_it:
+                    lst.pop("went_amiss", None)
                 own = vvoice.boxes(characters[listener], "exchange", card)
                 turn = dict(context_name="resident.exchange", **common_l, card=card, exchange_data=ex_turn_data, memory_result=mem_ex)
                 ex_p = vctx.assemble_context(**turn)
@@ -2973,7 +2989,8 @@ def run_episode(
                 l_res = in_its_own_way(listener, f"exchange.{ex_id}.b{beat_idx}", turn, own,
                                        vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)),
                                        # An older gesture given in its place came in a way of its own.
-                                       how_it_unfolds=[med["how_it_unfolds"].strip()] if _usable_text(med, "how_it_unfolds") and mechanic != "the_wrong_moment" else [])
+                                       how_it_unfolds=[med["how_it_unfolds"].strip()] if _usable_text(med, "how_it_unfolds") and mechanic != "the_wrong_moment" else [],
+                                       amiss=amiss)
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
                 if isinstance(l_reply, dict) and l_reply.get("page"):
                     private_page_replies.setdefault(listener, []).append(copy.deepcopy(l_reply))
@@ -3058,6 +3075,9 @@ def run_episode(
                         beats=beats_by_resident[participant],
                         words=vctx.load_block_text()["gathers"]["meeting_memory"] if vctx._gathers(characters[participant]) else None,
                     ))
+
+            for who in missed:   # the meeting was over before anything came back, or nobody noticed at all: asked on its next turn
+                resident_state[who]["went_amiss"] = "gesture"
 
             def what_came(beat: dict) -> str:
                 """What came of a try, in its own place among what happened."""

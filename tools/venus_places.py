@@ -166,6 +166,14 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
             lines += [f"- **Round {log['round']}:**", *acts]
     return lines
 
+def for_a_newcomer(description: str, others: Iterable[str], known: Iterable[str]) -> list[str]:
+    """What a creature that has just come somewhere can be told of it: its whole description, but for any line that names a place it
+    has yet to find. Somebody arriving always needs something to stand on, so failing any, the first line as it is."""
+    general, clauses = place_clauses(description)
+    others, known = list(others), list(known)
+    return [line for line in (general, *clauses) if names_nowhere_new(line, others, known)] or [general]
+
+
 def names_nowhere_new(line: str, others: Iterable[str], known: Iterable[str]) -> str:
     """A line of a place's description, or nothing where it speaks of another place that is not among those `known`. A place is
     spoken of by the last word of its name ("the porch"), so a common word can leave out a line that was harmless."""

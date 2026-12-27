@@ -724,7 +724,7 @@ def test_a_miss_comes_from_the_body_after_any_word_on_the_kind_of_moment(outcome
     assert came.endswith("A KIND OF MOMENT. Let the turn come from the Octopus's own body, or from the very thing it was reaching for." if last else "A KIND OF MOMENT.")
 
 
-def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None, in_round=None, seen=None):
+def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None, in_round=None, seen=None, sure=False):
     """An evening with one meeting, opened by an act that dice were rolled for."""
     met = {}
 
@@ -757,7 +757,7 @@ def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None, in
 
     monkeypatch.setattr(narrator.vdice.Dice, "attempt", attempt)
     monkeypatch.setattr(narrator.vmis, "choose", lambda dice, roll, characters, speaker, listener, earlier, answered=False: mechanic and roll and not answered and {
-        "mechanic": mechanic, "speaker": speaker, "listener": listener, "sure_it_landed": False, "given_instead": "AN EARLIER GESTURE.", "normal_for_me": "A NORMAL THING."})
+        "mechanic": mechanic, "speaker": speaker, "listener": listener, "sure_it_landed": sure, "given_instead": "AN EARLIER GESTURE.", "normal_for_me": "A NORMAL THING."})
     monkeypatch.setattr(narrator.vdice.Dice, "_pick", (lambda pick: lambda self, kind, who, weights, *a, **k:
                         "1" if kind == "whose gesture is rolled" else pick(self, kind, who, weights, *a, **k))(narrator.vdice.Dice._pick))
     characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
@@ -962,7 +962,7 @@ def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written
             quick = who not in ("axolotl", "inkblob") and any(n["caught"] == "full" for n in notices)
             director, writer = (prompts[f"{who}.round{number}.{step}"] for step in ("director", "writer"))
             assert "**How it unfolds:**" in director and "**How it unfolds:**" not in writer
-            assert "to guide the pace of the page" in director and ("Because this hits all at once" in director) == quick, (who, number)
+            assert "to guide the pace of the page" in director and ("Show {name} how their writing can carry that process".format(name=context.display_name(result["residents"][who]["name"])) in director) == quick, (who, number)
             assert (narrator.vtw.LABELS["phrases"]["fast"] in writer or narrator.vtw.LABELS["gathers"]["phrases"]["fast"] in writer) == quick
             seen.add(quick)
     assert seen == {True, False}
@@ -1081,3 +1081,55 @@ def test_a_gesture_comes_to_its_listeners_director_with_how_it_unfolds(tmp_path,
     assert answered and all(unfolds in prompts[label] and "to guide the pace of the page" in prompts[label] for label in answered)
     assert all("`how_it_unfolds`: a few plain words on the pacing" in text for label, text in prompts.items() if label.startswith("narrator.exchange."))
     assert not [label for label, text in prompts.items() if "<how_it_unfolds>" in text and not label.endswith(".director")]
+
+
+def asked_what_went_amiss(result, prompts, who):
+    """Which turns of a creature's had its director asked what it makes of something that did not go as it meant, and which way."""
+    name = context.display_name(result["residents"][who]["name"])
+    asks = {kind: narrator.vtw.LABELS["amiss"][kind].format(name=name, Name=name[0].upper() + name[1:]) for kind in ("gesture", "try")}
+    return {label.removeprefix(who + ".").removesuffix(".director"): kind for label, text in prompts.items() for kind, ask in asks.items()
+            if label.startswith(who + ".") and label.endswith(".director") and ask in text}
+
+
+@pytest.mark.parametrize("mechanic, sure, when", [("details_without_the_whole", False, "now"), ("details_without_the_whole", True, None), ("busy_so_it_is_missed", False, "next round"), (None, False, None)])
+def test_one_whose_gesture_went_astray_is_asked_what_it_makes_of_the_answer(tmp_path, monkeypatch, mechanic, sure, when):
+    met, prompts, result, _ = lively(tmp_path, monkeypatch, "works", mechanic, sure=sure, in_round="1")
+    speaker, listener = met["pair"]
+    # One who was too busy never answers, so there is only the next turn to wonder on.
+    assert asked_what_went_amiss(result, prompts, speaker) == {None: {}, "now": {"exchange.ex1.b2": "gesture"}, "next round": {"round2": "gesture"}}[when]
+    assert not asked_what_went_amiss(result, prompts, listener)
+    # Nobody but its own director is asked, and the asking never says what the other took it for.
+    assert not [label for label in prompts if not label.endswith(".director") and any(ask.partition("{")[0].strip() and ask.partition("{")[0] in prompts[label] for ask in narrator.vtw.LABELS["amiss"].values())]
+
+
+@pytest.mark.parametrize("outcome, expected", [("goes differently", "try"), ("critical failure", "try"), ("partway, or at a price", None), ("works", None)])
+def test_one_whose_try_went_wrong_is_asked_about_it_once_when_it_hears(tmp_path, monkeypatch, outcome, expected):
+    met, prompts, result, _ = lively(tmp_path, monkeypatch, outcome)
+    assert asked_what_went_amiss(result, prompts, met["pair"][0]) == ({"exchange.ex1.b2": expected} if expected else {})
+
+
+def test_a_try_that_went_wrong_with_nobody_to_meet_is_asked_about_next_round(tmp_path, monkeypatch):
+    tried = {}
+
+    def change(label, messages, schema, got, standing_at):
+        got = ordinary(label, messages, schema, got, standing_at)
+        if label.startswith("narrator.judge"):
+            got["exchanges"], got["action_judgments"] = [], []
+            if not tried:
+                tried.update(who=sorted(standing_at)[0], round=int(label.rpartition(".r")[2]))
+                got["action_judgments"] = [{"resident": tried["who"], "what": "hooking the loose rope", "needs_roll": True, "stat": "body", "difficulty": "easy",
+                                            "applies": [], "toward": None, "reason": "it is wet"}]
+        return got
+    monkeypatch.setattr(narrator.vdice.Dice, "attempt", lambda self, who, stat, difficulty, *, what="", **options: narrator.vdice.Roll(
+        kind="attempting", who=who, stat=stat, natural=3, total=3, target=10, outcome="goes differently", inputs={"what": what}))
+    _, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    prompts = {label: messages[-1]["content"] for label, messages, _ in calls}
+    assert asked_what_went_amiss(result, prompts, tried["who"]) == {f"round{tried['round'] + 1}": "try"}
+
+
+def test_a_newcomer_always_has_something_of_the_place_to_stand_on():
+    others = ["The Porch", "The Dock"]
+    whole = "Set back from the porch. Damp planks creak; moss grows thick. A lamp swings."
+    assert world_places.for_a_newcomer(whole, others, []) == ["Damp planks creak", "moss grows thick", "A lamp swings"]
+    assert world_places.for_a_newcomer(whole, others, others) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
+    assert world_places.for_a_newcomer("Set back from the porch. Near the dock.", others, []) == ["Set back from the porch."]

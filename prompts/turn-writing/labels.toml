@@ -26,17 +26,21 @@ journal_mood = "the emotional trajectory of their mood across the evening"   # (
 [arriving]   # only for the director, when a creature has just come into a place
 # (owner, all but `unnamed`)
 first = "This is the first time {name} has visited {place}. What kinds of things would {name} notice, and how would they express their encounter with this new place in their writing and unique voicing?"
-back = "{Name} has just arrived at {place}. This is episode {episode} and readers {have} been introduced to this place through {name}'s eyes in prior episodes. How should {name} set the scene at this point in the story, through what they describe and notice, and what kinds of things they turn their attention to or consider probing deeper into? How should they express this through their writing and unique voicing?"
+back = "{Name} has just arrived at {place}. This is episode {episode} and readers {have} been introduced to this place through {name}'s eyes in prior episodes. How should {name} set the scene at this point in the story, through what they describe and notice? What kinds of things do they turn their attention to or consider probing deeper into? How should they express this through their writing and unique voicing?"
 unnamed = "this place"
 own = "This is {name}'s impression of this place, although it may be incomplete or misinterpreted: {lines}"
-like = "This is the canonical description of the place, although {name}'s writing should narrate their experience through their own body, senses, and unique voicing: {lines}"
+like = "This is the canonical description of the place: {name}'s writing should narrate their experience of it through their own body, senses, and unique voicing: {lines}"
 
 [how_it_unfolds]   # only for the director: the Narrator's own words on how a thing reached the creature
 label = "**How it unfolds:** {text}"   # (drafted)
 
 [pace]   # asked of the director whenever that note is there, and `sudden` only when something hits all at once
 note = "Use the **How it unfolds** note above to guide the pace of the page, whether the moment lingers or arrives all at once. Show {name} how their writing can let a reader feel how slowly or quickly they notice, think, and act."   # (drafted)
-sudden = "Because this hits all at once, {name}'s body reacts first. Only after that do they wonder briefly what is going on, and then act on what they think. Show {name} how their writing can carry that order while keeping the wondering short enough for a sudden moment."   # (drafted)
+sudden = "This hits {name} quickly and their body reacts before they can think. Only after reacting would they wonder what is going on, and then act on what they think. Show {name} how their writing can carry that process in a way that fits the emotion and pacing of this moment."   # (owner)
+
+[amiss]   # asked of the director once, when a creature first sees what came of something that did not go as it meant. Never what the other one took it for.
+gesture = "{Name}'s gesture did not come across as intended, so set what they meant beside what came back and notice what does not fit. From only what {name} saw, heard, and felt, work out what they would wonder or assume about it, even if they guess wrong. Let who {name} is decide how much they notice and mind, and shape your guidance around both what they make of it and how that shows on the page."   # (drafted)
+try = "{Name}'s try did not go as they hoped, so set what they meant to do beside what came of it and notice what does not fit. From only what {name} saw, heard, and felt, work out what they would wonder or assume about it, even if they guess wrong. Let who {name} is decide how much they notice and mind, and shape your guidance around both what they make of it and how that shows on the page."   # (drafted)
 
 [journal]   # at the end of an evening. Mostly the owner's own words to the creatures (roles/resident-journal.md), turned to the director.
 about_to = "The evening has just settled. {Name} is about to write their private journal entry: their own reflection and account of the episode, for the self who will wake into the story again. Only {name} has lived it this way, with their own senses, misreadings, quiet routines, and odd fixations. Their journal entry will be given to {name} at the beginning of the next few episodes to orient them to where things stand."

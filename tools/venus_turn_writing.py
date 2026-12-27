@@ -310,7 +310,7 @@ def situation_of(blocks: list) -> Given:
 
 
 def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None,
-          arriving: dict | None = None, how_it_unfolds: list[str] = ()) -> Turn:
+          arriving: dict | None = None, how_it_unfolds: list[str] = (), amiss: str | None = None) -> Turn:
     """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
     `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
     text = vctx.load_block_text(turn.get("prompts_dir"), steps=True)
@@ -327,7 +327,7 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
               **({"ask_for_all": vvoice.in_this_way(q["ask_for_all"], steps=True)} if q.get("ask_for_all") else {})} for q in own],
         feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say,
         together=frozenset(p for p in (turn["card"].get("body") or {}).get("awake") or [] if len(vvoice.members(turn["card"], p)) > 1),
-        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before, arriving=arriving, how_it_unfolds=list(how_it_unfolds))
+        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before, arriving=arriving, how_it_unfolds=list(how_it_unfolds), amiss=amiss)
 
 
 def _map(block: Any, say: Callable) -> str:
@@ -398,6 +398,8 @@ class Turn:
     before: str | None = None
     arriving: dict | None = None      # it has only just come into a place: `place`, `first`, and what is known of it (`own` or `like`)
     how_it_unfolds: list[str] = field(default_factory=list)   # how what reached it came, in the Narrator's words. For the director alone.
+
+    amiss: str | None = None          # what it now sees the answer to did not go as it meant: a `gesture`, or a `try`. For the director alone.
 
     def __post_init__(self) -> None:
         blocks = {b.block_id: b for b in self.given}
@@ -520,7 +522,8 @@ class Turn:
         arriving = LABELS['arriving']['first' if there['first'] else 'back'].format(name=self.name, Name=_capital(self.name), place=there['place'], episode=there['episode'],
                                                                                     have='have' if there['read_of'] else 'have not') if there else ''
         pace = join(*(LABELS['pace'][key].format(name=self.name) for key, asked in (('note', self.how_it_unfolds), ('sudden', self.sudden)) if asked and kind == 'turn'))
-        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], arriving=arriving, pace=pace, world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if kind != 'turn' else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
+        amiss = LABELS['amiss'][self.amiss].format(name=self.name, Name=_capital(self.name)) if self.amiss and kind == 'turn' else ''
+        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], arriving=arriving, pace=pace, amiss=amiss, world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if kind != 'turn' else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
         return self._template('director.md', values, LABELS['looking_back'] if self.looking_back else ())
 
     def the_place(self) -> str:
@@ -529,7 +532,7 @@ class Turn:
             return ''
         words, whose = LABELS['arriving'], dict(name=self.name)
         own = self.arriving.get('own') or []
-        lines = own or [x for x in [self.arriving.get('like')] if x]
+        lines = own or self.arriving.get('like') or []
         body = lines[0] if len(lines) == 1 else '\n' + '\n'.join('- ' + line for line in lines)
         known = words['own' if own else 'like'].format(lines=body, **whose) if lines else ''
         return self.let_through(known)
