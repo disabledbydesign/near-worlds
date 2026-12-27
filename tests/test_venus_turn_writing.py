@@ -185,13 +185,19 @@ def test_guidance_needs_ten_to_twelve_strings(example_turn):
     assert len(caller.asked) == 3
 
 
-def test_existing_prompts_match_head():
-    """Compare today's system and turn prompts to the committed implementation, without the new mode."""
+BEFORE = "8e4f208"   # the last commit before a turn was handed over in pieces
+
+
+def test_existing_prompts_match_those_from_before():
+    """Today's system and turn prompts, without the new mode, against the code as it was then."""
     import subprocess
     import types
 
-    source = subprocess.check_output(["git", "show", "HEAD:tools/venus_context.py"], cwd=ROOT, text=True)
-    baseline = types.ModuleType("venus_context_at_head")
+    got = subprocess.run(["git", "show", f"{BEFORE}:tools/venus_context.py"], cwd=ROOT, text=True, capture_output=True)
+    if got.returncode:
+        pytest.skip(f"{BEFORE} is not in this copy of the repository")
+    source = got.stdout
+    baseline = types.ModuleType("venus_context_before")
     baseline.__file__ = str(ROOT / "tools" / "venus_context.py")
     sys.modules[baseline.__name__] = baseline
     try:
@@ -222,3 +228,37 @@ def test_what_is_withheld_from_a_creature_is_withheld_from_its_notes(example_tur
     notes = {"how_they_feel": "Moonlit.", "what_drives_them": "Still.", "writing_guidance": ["Short."] * 10}
     example_turn.direct_opening(lambda label, messages, schema: {"parsed": notes}, "someone.opening")
     assert example_turn.notes["how_they_feel"] == "Let through."
+
+
+@pytest.mark.parametrize("stage", ["opening", "round1", "exchange.ex1.b1"])
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_a_director_nobody_can_read_never_stops_the_evening(example_turn, stage, monkeypatch):
+    """Through the engine's own caller, which has its own way with a reply that broke off: two asks, and then on without notes."""
+    import venus_narrator
+    asked = []
+    def broke_off(*args, **kwargs):
+        asked.append(args)
+        return {"message": {"content": '{"how_they_feel": "The C'}, "done_reason": "length"}
+    monkeypatch.setattr(venus_narrator.vc, "call_ollama", broke_off)
+    caller = venus_narrator._default_ollama_caller("a model", 1024, 0.8, False)
+    assert example_turn._direct(caller, f"someone.{stage}", opening=stage == "opening") == {}
+    assert len(asked) == 2 and example_turn.trouble["written without the director"] == 1
+
+
+@pytest.mark.parametrize("example_turn", ["cat-9-drowsy"], indirect=True)
+def test_only_turns_are_counted(example_turn):
+    """A small call that leads into a turn shares its heading, and one that stands alone has none."""
+    situations, messages = example_turn.situations, example_turn.messages
+    situations[-1:] = [None, writing.Given([["round.last_action", "An arm came back."]], [], writing.SMALL), None]
+    messages += [{"role": "user", "content": ""}, {"role": "assistant", "content": '{"what_i_know": "Alone."}'}]
+    headings = [line for line in example_turn.sofar().split("\n") if line.startswith("## ")]
+    turns = sum(g is not None and g.kind == writing.TURN for g in situations)
+    assert headings == ["## Your opening", *(f"## Turn {n}" for n in range(1, turns))]
+    assert "Alone." in example_turn.sofar()
+
+
+@pytest.mark.parametrize("example_turn", ["cat-second-night"], indirect=True)
+def test_a_small_reply_after_the_opening_is_not_the_opening(example_turn):
+    example_turn.situations[-1:] = [None, writing.Given([["round.last_action", "An arm came back."]], [], writing.SMALL), None]
+    example_turn.messages += [{"role": "user", "content": ""}, {"role": "assistant", "content": '{"what_i_know": "Alone."}'}]
+    assert example_turn.sofar().endswith("**What you wrote then:** Alone.")

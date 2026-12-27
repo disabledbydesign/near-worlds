@@ -142,10 +142,12 @@ class Turn:
                 given = self.situations[i]
                 if given is None:
                     raise ValueError('A conversation message has no saved pieces')
+                # A small call that leads into its turn stands under that turn's heading. One that stands alone has none, and is no turn.
                 led = i >= 2 and self.situations[i - 2] and self.situations[i - 2].kind == LEADS
-                head = '' if led else LABELS['so_far']['opening'] if n == 0 else LABELS['so_far']['turn'].format(n=n)
-                mood = LABELS['so_far']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']) if n == 0 else ''
-                n += 1
+                begins = n == 0 and given.kind == TURN
+                head = '' if led or given.kind == SMALL else LABELS['so_far']['opening'] if n == 0 else LABELS['so_far']['turn'].format(n=n)
+                mood = LABELS['so_far']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']) if begins else ''
+                n += given.kind == TURN
                 lead = ''
                 if given.kind == LEADS and any(key == 'body_first.ask' for key, _ in given.pieces):
                     lead = vctx.load_block_text(steps=True)['body_first']['ask'].partition('\n\n')[2].strip()
@@ -162,7 +164,7 @@ class Turn:
                 except ValueError:
                     reply = message['content']
                 text = steps.said(reply, self.old.say, self.old.off_page, self.old.says_whose)
-                words.append(LABELS['so_far']['wrote_opening' if n == 1 else 'wrote'].format(words=text))
+                words.append(LABELS['so_far']['wrote_opening' if n == 1 and self.situations[i - 1].kind == TURN else 'wrote'].format(words=text))
         return join(LABELS['so_far']['heading'], *words)
 
     def now(self, places: bool = False) -> str:

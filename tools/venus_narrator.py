@@ -810,7 +810,7 @@ def _takes_unreadable(label: str) -> bool:
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
     return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "narrator.sensing.", doorway.LABEL, doorway.AFTER, "continuity_check."))
-            or who != "narrator" and (stage == "opening" or stage.startswith(("round", "exchange.", "lost_part."))))
+            or who != "narrator" and (stage == "opening" or stage.startswith(("opening.", "round", "exchange.", "lost_part."))))
 
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
@@ -822,8 +822,8 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
             return {"parsed": text, "raw": resp, "seconds": round((resp.get("total_duration") or 0) / 1e9, 1)}
         sec, tolerant = 0.0, keep_invalid or _takes_unreadable(label)
         # A reply that broke off or came garbled is simply asked for once more. (The private Narrator calls that
-        # take an unreadable reply have their own retry, in their own words, and a turn written in steps counts its own.)
-        asks = 1 if tolerant and (keep_invalid or ".step" in label or label.startswith(("narrator.", "continuity_check."))) else 2
+        # take an unreadable reply have their own retry, in their own words, and so do a turn's steps and its director.)
+        asks = 1 if tolerant and (keep_invalid or ".step" in label or ".director" in label or label.startswith(("narrator.", "continuity_check."))) else 2
         for ask in range(asks):
             vc.about_to_ask(label)
             resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
