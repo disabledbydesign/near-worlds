@@ -20,7 +20,7 @@ When a creature has just come into a place, its director is told whether the cre
 
 The Narrator says of each thing that reaches a creature in a round how it comes, in a few words for the director, and whether it hits all at once. Only then is the page written fast: the body first, then the wondering, then what it does about it. Something caught only at the edge is never sudden, and neither is a gesture in a meeting.
 
-The world's record is told a misread gesture both ways: what was done, what reached the other creature, and what they took it for. No creature reads that record. A place's own record is told only what was done. This changes evenings with whole pages switched off too.
+The world's record is told a misread gesture both ways: what was done, what reached the other creature, and what they took it for. No creature is shown that record, with one way round it: a mystery the world's Chronicler has written down can come to a creature that has visions, word for word, so one made from a misread gesture could carry the hidden half with it. A place's own record is told only what was done. This changes evenings with whole pages switched off too.
 
 The Storyteller is not told what a misread gesture really was. It learns only that the teller's own reading is meant.
 

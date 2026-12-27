@@ -362,7 +362,7 @@ heading = "### What each mood lends a body"
 line = "- **`{mood}`** — {mods}"
 
 [misread_in_the_record]
-# Only for the world's record: a gesture that was misread, told both ways. No creature reads that record.
+# Only for the world's record: a gesture that was misread, told both ways. No creature is shown that record, though a mystery made from it can come to one in a vision.
 reached = "what reached {listener}: {text}"
 took_it_for = "what {listener} took it for: {text}"
 missed = "{listener} was busy elsewhere and missed it"

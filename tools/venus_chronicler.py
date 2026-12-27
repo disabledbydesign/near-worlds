@@ -1154,7 +1154,7 @@ def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str], pl
 
 def _misread_both_ways(beat: dict, listener: str) -> tuple[str, str]:
     """A gesture for the record of what happened: what was really done, and the same with how it was taken. The two are the same when it
-    came across. Only the world's record is told how it was taken, and no creature reads that."""
+    came across. Only the world's record is told how it was taken. No creature is shown that, but a mystery made from it can come to one in a vision."""
     reached, miss = str(beat.get("what_they_did") or "").strip(), beat.get("misread") or {}
     # Two ways of going astray leave the act itself out of what the Narrator tells the other one, so it is kept apart.
     done = miss.get("what_was_held_back") or (miss.get("what_was_meant") if miss.get("mechanic") == "effect_without_a_cause" else None) or beat.get("what_happened") or reached
