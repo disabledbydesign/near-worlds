@@ -730,13 +730,26 @@ def validate_first_contact(reply: Any, catches: list[dict]) -> tuple[bool, dict[
     return not errors and set(valid) == set(expected), valid
 
 
+def _shared_words(text):
+    return re.findall(r"[^\W_]+", str(text).casefold(), flags=re.UNICODE)
+
+
+def _shared_spans(text):
+    words = _shared_words(text)
+    return {tuple(words[i:i+8]) for i in range(max(0, len(words)-7))}
+
+
+def _copies_private(text, established, notices, replies) -> bool:
+    """Whether a line others will be given repeats a creature's private words (`_withhold_private_shared_cues`)."""
+    return bool(_withhold_private_shared_cues({"room_events": [{"event": text}]}, established, notices, replies))
+
+
 def _withhold_private_shared_cues(resolved, established, notices, replies, public=()):
     """Remove shared text containing an eight-word private span before delivery.
 
     Spans that also occur in public material (the happenings' own outward text, which a
     translation may repeat) are not private and never cause a cue to be withheld."""
-    def words(text):
-        return re.findall(r"[^\W_]+", str(text).casefold(), flags=re.UNICODE)
+    words = _shared_words
     def strings(value):
         if isinstance(value, str):
             yield value
@@ -750,8 +763,12 @@ def _withhold_private_shared_cues(resolved, established, notices, replies, publi
     private = {}
     for resident, records in established.items():
         texts = list(strings(records)) + [n.get("text", "") for n in notices.get(resident, [])]
-        texts += [n.get("how_i_read_it", "") for n in replies.get(resident, {}).get("notices", []) if isinstance(n, dict)]
-        outward = set(tuple(words(replies.get(resident, {}).get("what_i_do", ""))[i:i+8]) for i in range(max(0, len(words(replies.get(resident, {}).get("what_i_do", ""))) - 7)))
+        reply = replies.get(resident, {})
+        texts += [n.get("how_i_read_it", "") for n in reply.get("notices", []) if isinstance(n, dict)]
+        if reply.get("page"):
+            texts += list(strings(reply))
+        action = "" if reply.get("page") else reply.get("what_i_do", "")
+        outward = set(tuple(words(action)[i:i+8]) for i in range(max(0, len(words(action)) - 7)))
         private[resident] = {tuple(w[i:i+8]) for text in texts for w in [words(text)] for i in range(max(0, len(w)-7))} - outward - public_spans
     withheld = []
     def allowed(text, kind, cue):
@@ -1349,6 +1366,8 @@ def run_episode(
         if vcast.knows_only_the_deep(res_id):
             memories = vreach.withhold_topside(memories, topside_cues)
         turn.update({"input": prompt, "memories_presented": memories, "response": copy.deepcopy(reply)})
+        if reply.get("page"):
+            turn["page"] = True
         if card:
             turn["card"] = copy.deepcopy(card)
         if felt:
@@ -1362,6 +1381,7 @@ def run_episode(
 
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
     writing_loop = config.turn_writing_settings()["on"]
+    feeling_visible_overlaps: list[dict[str, Any]] = []
     turns_in_steps: list[dict[str, Any]] = []          # each turn written in steps: its calls, and which had to be asked again
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
@@ -1386,7 +1406,9 @@ def run_episode(
                 doing_now, small = parts_doing.setdefault(res_id, {}), lambda p: (places_toml.get(p) or {}).get("small_things") or []
                 # What it could clean forget, each with the conversation as it would then stand.
                 say = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", ctx_paths.get("prompts_dir"), **v)
-                clean = {n: c for n, d in doing_now.items() if d.get("small") and
+                # A memory shown beside the conversation keeps a thing known, just as the conversation does.
+                recalled = json.dumps([g.memories for g in state.get("situations") or [] if g], ensure_ascii=False, default=str)
+                clean = {n: c for n, d in doing_now.items() if d.get("small") and not vvoice._speaks_of(d["small"], recalled) and
                          (c := vvoice.forget(state["messages"], resident_episode_transcripts.get(res_id) or [], n, d["small"], say))} if (characters[res_id]["self"].get("comes_back")) else {}
                 finds = [x for p, since in met["places"].items() if since < round_num for x in small(p) if not any(n.startswith(x) for n in met["near"])]
                 fast = [] if state.get("journey") else [x for x in here.get("holds_fast") or [] if x not in met["near"] and x not in (body.get("near") or {}).values()]
@@ -1398,6 +1420,8 @@ def run_episode(
                         # The feeling it comes in with may speak of the thing too. The Narrator goes on knowing it.
                         if felt := state.get("feels_now"):
                             state["felt_without_it"] = {felt: vvoice._without(felt, back["held"])}
+                        if notes := state.get("director_before"):   # and so may the last director's
+                            state["director_before"] = vvoice._without(notes, back["held"])
                     if back.get("held"):
                         unnoticed[res_id] = {**back, "place": state.get("place"), "since": round_num, "turns": []}
                     else:
@@ -1578,7 +1602,7 @@ def run_episode(
         if verbose:
             print(f"  [Venus] reaches {st['name']} with a vision ({shown['from']})")
 
-    def let_through(res_id: str, value: Any) -> Any:
+    def let_through(res_id: str, value: Any, vision: bool = False) -> Any:
         """A creature that knows only the deep hears nothing plainly from above it, except in what it says of a vision."""
         if not vcast.knows_only_the_deep(res_id):
             return value
@@ -1586,6 +1610,8 @@ def run_episode(
         if isinstance(value, dict) and kept is not value:
             if vvoice.VISION in value:
                 kept[vvoice.VISION] = value[vvoice.VISION]
+            if vision and value.get("page") and "what_i_do" in value:
+                kept["what_i_do"] = value["what_i_do"]
             for was, now in zip(value.get("own_boxes") or [], kept.get("own_boxes") or []):
                 if was["key"] == vvoice.VISION:
                     now["text"] = was["text"]
@@ -1649,16 +1675,17 @@ def run_episode(
                 question = vvoice._rest(dice, "own question", res_id, [*choices, ""], cards_used.setdefault(res_id, {})) or None
                 card["own_question"] = question
         writer = vtw.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema,
-                           lambda value: let_through(res_id, value), sudden=sudden, question=question, before=st.get("director_before"),
-                           director_feeling=bool(st.get("director_before")))
+                           lambda value: let_through(res_id, value), sudden=sudden, question=question, before=st.get("director_before"))
         res = writer.write(caller, f"{res_id}.{stage}")
+        res["parsed"]["page"] = True
+        st["page_input"] = next((c["messages"][-1]["content"] for c in writer.calls if c["label"].endswith(".writer")), "")
         pieces = [piece for block in writer.given for piece in block.parts.get("pieces", []) if block.block_id in ("round_situation", "exchange_situation")]
         memories = [memory for block in writer.given if block.block_id == "recalled_memories" for memory in block.parts.get("memories", [])]
         keep_situation(res_id, vtw.Given(pieces, memories), len(st["messages"]) - 1)
         st["messages"][-1]["content"] = vtw.told(pieces)
         if writer.notes:
             card["director_notes"] = writer.notes
-            st["director_before"] = st["feels_now"] = writer.notes["how_they_feel"]
+            st["director_before"] = writer.notes["how_they_feel"]
         turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in writer.trouble.items() if n},
                                "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in writer.calls]})
         if out_dir:
@@ -1670,11 +1697,11 @@ def run_episode(
                     vc.model_input_text([*c["messages"], {"role": "reply", "content": reply}]), encoding="utf-8")
         return res
 
-    def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
+    def own_words_message(res_id: str, sent: Any, settled: Any, vision: bool = False) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
-        own = let_through(res_id, sent)
+        own = let_through(res_id, sent, vision=vision)
         if writing_loop and not vctx._gathers(characters[res_id]) and isinstance(own, dict) and "what_i_do" in own:
-            own = {"what_i_do": own["what_i_do"]}
+            own = {**({"awake_parts": own["awake_parts"]} if "awake_parts" in own else {}), "what_i_do": own["what_i_do"]}
         return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
@@ -1825,13 +1852,16 @@ def run_episode(
         t = tu.take_up(
             caller, label=f"narrator.taken_up.{stage}.{res_id}", words=vctx.load_block_text()["taken_up"], resident_id=res_id,
             resident_name=st["name"], character=character, places=places_toml, current_place=here, somewhere=st.get("somewhere"),
-            what_they_sent=sent, earlier_readings=list(earlier), candidates=near, others=others_for(res_id), round_num=round_num)
+            what_they_sent={k: v for k, v in sent.items() if k != "page"} if isinstance(sent, dict) else sent, earlier_readings=list(earlier), candidates=near, others=others_for(res_id), round_num=round_num)
         if vcast.knows_only_the_deep(res_id):
             t.update(vreach.withhold_topside({k: t[k] for k in ("what_comes_of_it", "somewhere")}, topside_cues))
         taken_up.append(t)
         if t["place"] not in (here, landed):
             st["journey"] = None
         st["place"], st["somewhere"] = t["place"], t["somewhere"]
+        if isinstance(sent, dict) and sent.get("page") and t.get("open_mystery"):
+            if _copies_private(t["open_mystery"], {res_id: {}}, {}, {res_id: sent}):
+                t["open_mystery"] = None
         if (isinstance(words, str) and words.strip() and t["place"] != here
                 and navigation.is_new_to(character, places_toml, t["place"], here, st["opening_origin"])):
             keep_wandered_place(res_id, words)
@@ -1875,7 +1905,7 @@ def run_episode(
                 return {"kind": "stay"}
             nav = _navigate_move(resident_id=res_id, resident_name=st["name"], character=character, places=places_toml,
                                  descriptions=place_descriptions, current_place=here, move_to=words,
-                                 what_i_do=reply.get("what_i_do"), round_num=round_num, others=others_for(res_id),
+                                 what_i_do=None if reply.get("page") else reply.get("what_i_do"), round_num=round_num, others=others_for(res_id),
                                  hint=elsewhere.for_navigation(st.get("from_elsewhere"), here),
                                  caller=caller, dice=dice)
             if nav.get("impasse"):
@@ -2079,8 +2109,7 @@ def run_episode(
             opening_writer.direct_opening(caller, f"{res_id}.opening")
             msgs = vtw.opening_form(opening_writer, sys_p.verbatim.strip(), open_p.blocks, own, card, ctx_paths.get("prompts_dir"))
             if opening_writer.notes:
-                st["feels_now"] = opening_writer.notes["how_they_feel"]
-                st["director_before"] = st["feels_now"]
+                st["director_before"] = opening_writer.notes["how_they_feel"]
                 card["director_notes"] = opening_writer.notes
             turns_in_steps.append({"resident": res_id, "turn": "opening", "trouble": dict(opening_writer.trouble),
                                    "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in opening_writer.calls]})
@@ -2369,6 +2398,7 @@ def run_episode(
         # 2b. Sealed Resident Round turns
         round_replies: dict[str, dict] = {}
         established_by_resident: dict[str, dict] = {}
+        private_page_replies: dict[str, list] = {}
         taken_this_round: dict[str, dict] = {}
         for res_id in active_ids:
             st = resident_state[res_id]
@@ -2455,9 +2485,10 @@ def run_episode(
                                             "journey_before": None, "notes": taken_up_note(res_id, t)}
                 kept = reply if isinstance(reply, dict) else {}
                 reply = {"notices": kept.get("notices") if isinstance(kept.get("notices"), list) else [], "what_i_do": "",
-                         "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else ""}
+                         "move_to": None, "meanwhile": kept["meanwhile"] if _usable_text(kept, "meanwhile") else "",
+                         **({"page": True} if kept.get("page") else {})}
             if vcast.knows_only_the_deep(res_id):
-                reply = let_through(res_id, reply)
+                reply = let_through(res_id, reply, vision=bool(card.get("vision")))
                 said = vreach.withhold_topside(said, topside_cues) if isinstance(said, str) else said
             if isinstance(said, str) and said.strip():
                 just_met[res_id][vmeet.ANSWER] = said.strip()  # their own answer stays, on their own map
@@ -2466,11 +2497,13 @@ def run_episode(
                                       *(reply.get("own_boxes") or [])]
             if found and found["answers"]:
                 reply["own_boxes"] = [*vown.own_words(found["answers"], "before_notices"), *(reply.get("own_boxes") or [])]
-            st["last_doing"] = reply["what_i_do"]
-            st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
-            record_resident_turn(res_id, f"round-{round_num}", "round", rnd_p.verbatim.strip(), reply, mem_rnd, card=card, felt=vvoice.felt_parts(as_sent) if reply.get("why") else None)
+            if not reply.get("page"):
+                st["last_doing"] = reply["what_i_do"]
+            if not reply.get("page") or all(isinstance(as_sent.get(k), str) and as_sent[k].strip() for k in ("how_it_feels_in_me", "how_my_body_shows_it")):
+                st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
+            record_resident_turn(res_id, f"round-{round_num}", "round", (st.get("page_input") if reply.get("page") else rnd_p.verbatim.strip()), reply, mem_rnd, card=card, felt=vvoice.felt_parts(as_sent) if reply.get("why") else None)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
-            st["messages"].append(own_words_message(res_id, as_sent, reply))
+            st["messages"].append(own_words_message(res_id, as_sent, reply, vision=bool(card.get("vision"))))
             st["holding_reaction"] = None  # consumed this round
             round_replies[res_id] = reply
             if lesson := vvoice.pass_on(dice, res_id, characters[res_id], card, [*stored_memories, *candidate_memories]):
@@ -2556,7 +2589,7 @@ def run_episode(
                     "place": narrator_place(r),
                     "mood": how_it_is(r),
                     "conditions": resident_state[r]["conditions"],
-                    "reply": round_replies[r],
+                    "reply": {k: v for k, v in round_replies[r].items() if k != "page"},
                     "movement": movements[r]["narrator_line"],
                     "taken_up": taken_notes[r],
                 }
@@ -2663,6 +2696,9 @@ def run_episode(
             seen_groups.add(group_key)
 
             focus = (ex_req.get("focus") or "each other").strip()
+            if any(reply.get("page") for reply in round_replies.values()):
+                if _copies_private(focus, established_by_resident, round_notices, round_replies):
+                    focus = "each other"
             engaged.setdefault(focus, set()).update(participants)
             exchanges.append((ex_req, participants, ex_place, focus))
 
@@ -2686,9 +2722,17 @@ def run_episode(
             active_participants = list(participants)
             speaker_idx = 0
             speaker = active_participants[0]
+            speaker_page = bool(round_replies[speaker].get("page"))
             speaker_action = round_replies[speaker].get("what_i_do") or ex_req.get("why", "")
             # Record initiator's opening action once (no duplicate "I responded:" lines!)
-            beats_by_resident[speaker].append({"i_began": speaker_action})
+            if speaker_page:
+                round_turn = next((t for t in reversed(resident_episode_transcripts.get(speaker, []))
+                                   if t.get("turn_id") == f"round-{round_num}"), {})
+                body = (round_turn.get("felt") or {}).get("how_my_body_shows_it")
+                if body:
+                    beats_by_resident[speaker].append({"i_began": body})
+            else:
+                beats_by_resident[speaker].append({"i_began": speaker_action})
 
             misread = None
             judged_bears = {b.get("resident"): b for b in ex_req.get("what_bears") or [] if isinstance(b, dict)}
@@ -2718,7 +2762,8 @@ def run_episode(
                     misread = vmis.choose(dice, comm_roll, characters, speaker, listener, (resident_state[listener].get("seen_doing") or {}).get(speaker),
                                           answered=beat_idx > 1)
                     if misread:
-                        misread["what_was_meant"] = speaker_action
+                        if not (round_replies[speaker].get("page") if beat_idx == 1 else speaker_page):
+                            misread["what_was_meant"] = speaker_action
                 sits = None   # how a gesture that came across sits with whoever took it in
                 came_across = bool(mystery and not misread and not comm_roll.natural_1)
                 if came_across and comm_roll.outcome in vmys.WHOLE_ON:
@@ -2763,7 +2808,6 @@ def run_episode(
                 med = resting.fields(med_res["parsed"], "what_they_did")
                 if vcast.knows_only_the_deep(listener):
                     med = vreach.withhold_topside(med, topside_cues)
-
                 mechanic = misread["mechanic"] if misread and rolled_now else None
                 if mechanic == "the_body_says_something_extra" and _usable_text(med, "what_slips_out"):
                     # The listener sees it with the rest. Whoever let it slip is never told; the record keeps it.
@@ -2779,6 +2823,12 @@ def run_episode(
                     med = {**med, "what_they_did": med["what_catches_them"].strip()}
                 if mechanic == "the_wrong_moment":
                     med = {**med, "what_they_did": misread["given_instead"], "triggers_holding": False}
+                if speaker_page:
+                    previous_turn = next((t for t in reversed(resident_episode_transcripts.get(speaker, []))
+                                          if t.get("page")), {})
+                    feeling = (previous_turn.get("felt") or {}).get("how_it_feels_in_me", "")
+                    if _shared_spans(feeling) & _shared_spans(med.get("what_they_did", "")):
+                        feeling_visible_overlaps.append({"round": round_num, "resident": speaker, "kind": "what_they_did", "text": med["what_they_did"], "feeling": feeling})
                 if mechanic == "busy_so_it_is_missed":
                     # It really happened, and nobody who was busy is told. The record and the Storyteller keep it.
                     ex_transcript_beats.append({
@@ -2849,6 +2899,8 @@ def run_episode(
                 l_res = in_its_own_way(listener, f"exchange.{ex_id}.b{beat_idx}", turn, own,
                                        vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
+                if isinstance(l_reply, dict) and l_reply.get("page"):
+                    private_page_replies.setdefault(listener, []).append(copy.deepcopy(l_reply))
                 means_to_share = vvoice.shares_a_mystery(card, l_sent)
                 taken = None
                 if not (_usable_text(l_reply, "what_i_do") and isinstance(l_reply.get("pulling_away"), bool)):
@@ -2858,14 +2910,15 @@ def run_episode(
                     taken_notes[listener] = taken_notes[listener] + taken_up_note(listener, taken)
                     kept = l_reply if isinstance(l_reply, dict) else {}
                     l_reply = {"how_i_read_it": kept["how_i_read_it"] if _usable_text(kept, "how_i_read_it") else "",
-                               "what_i_do": "", "pulling_away": True}
+                               "what_i_do": "", "pulling_away": True, **({"page": True} if kept.get("page") else {})}
                 if body_did:   # its own words, for its story
                     l_reply["own_boxes"] = [{"key": "my_body_did", "kind": "action", "text": body_did, "place": "before_notices", "on_page": True},
                                             *(l_reply.get("own_boxes") or [])]
-                l_reply = let_through(listener, l_reply)
-                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", ex_p.verbatim.strip(), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
-                lst["messages"].append(own_words_message(listener, l_sent, l_reply))
-                lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
+                l_reply = let_through(listener, l_reply, vision=bool(card.get("vision")))
+                record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", (lst.get("page_input") if l_reply.get("page") else ex_p.verbatim.strip()), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
+                lst["messages"].append(own_words_message(listener, l_sent, l_reply, vision=bool(card.get("vision"))))
+                if not l_reply.get("page") or all(isinstance(l_sent.get(k), str) and l_sent[k].strip() for k in ("how_it_feels_in_me", "how_my_body_shows_it")):
+                    lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
                 # Asked only once it has chosen to share one, and only when somebody is still there to meet the gesture.
                 if means_to_share and beat_idx < max_exchange_beats and not l_reply.get("pulling_away"):
                     if told := what_it_knows(listener, f"exchange.{ex_id}.b{beat_idx}.mystery"):
@@ -2875,7 +2928,7 @@ def run_episode(
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
                     "i_read": l_reply.get("how_i_read_it", ""),
-                    "i_did": " ".join(x for x in (body_did, l_reply["what_i_do"]) if x),
+                    "i_did": (l_sent.get("how_my_body_shows_it", "") if l_reply.get("page") else " ".join(x for x in (body_did, l_reply["what_i_do"]) if x)),
                 })
                 for obs in also_present_ids:
                     observed = {
@@ -2914,6 +2967,7 @@ def run_episode(
                     speaker_idx = active_participants.index(speaker)
                 else:
                     speaker = listener
+                    speaker_page = bool(l_reply.get("page"))
                     speaker_idx = listener_idx
                     speaker_action = " ".join(x for x in (body_did, l_reply["what_i_do"]) if x)
 
@@ -2971,7 +3025,7 @@ def run_episode(
                 r: {
                     "place": narrator_place(r),
                     "conditions": resident_state[r]["conditions"],
-                    "reply": round_replies[r],
+                    "reply": {k: v for k, v in round_replies[r].items() if k != "page"},
                     "movement": movements[r]["narrator_line"],
                     "taken_up": taken_notes[r],
                     "established": established_by_resident[r],
@@ -3013,7 +3067,18 @@ def run_episode(
                                        else item for item in resolved["room_events"] or []]
         public_texts = [[h.get("what_begins"), h.get("how_it_can_be_sensed")] for h in active_happenings]
         public_texts += [n.get("source_text") for ns in round_notices.values() for n in ns if isinstance(n, dict)]
-        withheld_shared_cues = _withhold_private_shared_cues(resolved, established_by_resident, round_notices, round_replies, public=public_texts)
+        if any(reply.get("page") for reply in round_replies.values()):
+            public_texts += [o.get("visible_activity") for o in resolved.get("outcomes") or []]
+            public_texts += [b.get("what_they_did") for ex in round_exchanges_log for b in ex.get("beats") or []]
+        if writing_loop:
+            for outcome in resolved.get("outcomes") or []:
+                resident = outcome.get("resident")
+                turn = next((t for t in reversed(resident_episode_transcripts.get(resident, []))
+                             if t.get("turn_id") == f"round-{round_num}" and t.get("page")), {})
+                feeling = (turn.get("felt") or {}).get("how_it_feels_in_me", "")
+                if _shared_spans(feeling) & _shared_spans(outcome.get("visible_activity", "")):
+                    feeling_visible_overlaps.append({"round": round_num, "resident": resident, "kind": "visible_activity", "text": outcome["visible_activity"], "feeling": feeling})
+        withheld_shared_cues = _withhold_private_shared_cues(resolved, {r: {**record, "page_replies": private_page_replies.get(r, [])} for r, record in established_by_resident.items()} if private_page_replies else established_by_resident, round_notices, round_replies, public=public_texts)
         if verbose:
             print(f"  [Narrator Resolve] ({res_call['seconds']}s): settled={resolved['episode_settled']} — {resolved['settled_reason']}")
 
@@ -3161,6 +3226,8 @@ def run_episode(
             st["last_outcome"] = out["outcome"]
             st.pop("wander_direction", None)
             st["visible_activity"] = out.get("visible_activity") or ""
+            if round_replies[r_id].get("page"):
+                st["last_doing"] = st["visible_activity"]
             st["holding_reaction"] = out.get("holding_reaction")
             resident_episode_transcripts.setdefault(r_id, []).append({
                 "turn_id": f"round-{round_num}-outcome", "kind": "outcome",
@@ -3251,6 +3318,7 @@ def run_episode(
             "happening_turn_effects": happening_effects,
             "happening_turn_ids": {name: happening_ids[name] for name in happening_turns},
             "withheld_shared_cues": withheld_shared_cues,
+            **({"feeling_visible_overlap_count": sum(x["round"] == round_num for x in feeling_visible_overlaps)} if writing_loop else {}),
             "duplicate_happening_updates": duplicate_updates,
             "rejected_outcome_items": rejected_outcome_items,
             "movements": movements,
@@ -3400,6 +3468,7 @@ def run_episode(
         **({"places_not_met": meetings_missed} if meetings_missed else {}),
         "from_elsewhere": from_elsewhere,
         "taken_up": taken_up,
+        **({"feeling_visible_overlaps": feeling_visible_overlaps} if writing_loop else {}),
         **({"writing_steps": turns_in_steps} if turns_in_steps else {}),
         "rejected_judge_exchanges": [
             {"round": rlog["round"], **rejection}
@@ -3414,6 +3483,9 @@ def run_episode(
         "memory_record_count": len(candidate_memories),
         "continuity_checks": {"diviner": diviner_check, "narrator": narrator_check},
     }
+
+    if verbose and writing_loop:
+        print(f"  [Shared cues] withheld={sum(len(r.get('withheld_shared_cues') or []) for r in rounds_log)}; feeling overlaps={len(feeling_visible_overlaps)}")
 
     if verbose:
         print(f"\n  [Taken up] {tu.summary(taken_up)}")
@@ -3623,7 +3695,8 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             if n.get("happening") == base_h:
                 rn = rep_notices.get(n.get("number")) or {}
                 if rn.get("how_i_read_it"):
-                    return rn["how_i_read_it"]
+                    reply = ((rl.get("resident_replies") or {}).get(who) or {})
+                    return " ".join(x for x in (rn["how_i_read_it"], reply.get("why") if reply.get("page") else None) if x)
                 return n.get("text", "")
         return "Delivered to resident."
 
@@ -3734,7 +3807,7 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
             for b in all_beats:
                 if b.get("listener") == who:
                     lr = b.get("listener_reply") or {}
-                    impact = lr.get("what_i_do") or lr.get("how_i_read_it") or ""
+                    impact = " ".join(x for x in (lr.get("how_i_read_it"), lr.get("why")) if x) if lr.get("page") else lr.get("what_i_do") or lr.get("how_i_read_it") or ""
                     break
             if not impact:
                 impact = _resident_holding_impact(cur_round, who)
@@ -4074,6 +4147,9 @@ def render_transcript(
         f"**Source divination:** `{ep['source']}` · **Dice seed:** `{ep['dice_seed']}` · **Model:** `{ep.get('model', model_name)}`  ",
         f"**Active cast:** {', '.join(ep['residents'][r]['name'] for r in ep['active_residents'])}  ",
     ]
+    if "feeling_visible_overlaps" in ep:
+        withheld = sum(len(r.get("withheld_shared_cues") or []) for r in ep.get("rounds") or [])
+        lines.append(f"**Shared cues withheld:** {withheld} · **Feeling overlaps logged:** {len(ep['feeling_visible_overlaps'])}  ")
     if ep.get("away_residents"):
         lines.append(f"**Sitting this episode out (away):** {', '.join(ep['away_residents'])}  ")
     lines += [

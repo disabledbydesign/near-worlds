@@ -63,13 +63,13 @@ STORY, BACKGROUND, IGNORED = "story", "background", "ignored"
 FELT_PARTS = {"how_it_feels_in_me": "", "how_my_body_shows_it": "-body", "what_it_makes_me_want": "-want"}
 TURN_FIELDS = {"turn_id": IGNORED, "kind": IGNORED, "response": STORY, "notices": STORY, "outcome": STORY,
                "system_input": IGNORED, "input": IGNORED, "card": IGNORED, "memories_presented": IGNORED, "felt": STORY,
-               "held_back": IGNORED}   # a tug from its own arm: its story is in the creature's own words about it
+               "page": IGNORED, "held_back": IGNORED}   # a tug from its own arm: its story is in the creature's own words about it
 REPLY_FIELDS: dict[str, dict[str, str]] = {
     "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
-    "round": {"notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
+    "round": {"page": IGNORED, "notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
               "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY,
               "what_crosses_my_mind": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY},
-    "exchange": {"how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
+    "exchange": {"page": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
     "outcome": {},
     "journal": {"entry": STORY, "thoughts_on_others": STORY, "what_lingers": STORY, "deep_signal": STORY},
 }
@@ -314,7 +314,7 @@ class _Night:
             id_ = f"{base}-{count}"
         self.ids.add(id_)
         item = {"id": id_, "episode": self.n, "round": None if kind == "journal" else self.round or None, "by": by, "kind": kind, "text": text, "tense": tense,
-                "answers": f"ep{self.n}-{answers}" if answers else None, "place": self.place(after=after),
+                "answers": [f"ep{self.n}-{a}" for a in answers] if isinstance(answers, list) else f"ep{self.n}-{answers}" if answers else None, "place": self.place(after=after),
                 "happening_id": happening_id, "exchange_id": f"ep{self.n}-{exchange}" if exchange else None, **more}
         item["nearby"] = self.nearby(more)
         if by == "self" and self.turn:
@@ -388,11 +388,12 @@ class _Night:
         self.turn, happenings, reached = r, {}, []
         # Written first since 2026-12-24, and last before then: each stays where it was written.
         body_first = "meanwhile" in reply and "what_i_do" in reply and list(reply).index("meanwhile") < list(reply).index("what_i_do")
-        self.own(r, reply, "first")   # a vision, before anything else the round holds
-        self.own(r, reply, "before_notices", jolt=True)   # it came before the body it leaves behind
+        own_reply = self.before_page(reply) if turn.get("page") else reply
+        self.own(r, own_reply, "first")   # a vision, before anything else the round holds
+        self.own(r, own_reply, "before_notices", jolt=True)   # it came before the body it leaves behind
         if body_first:
             self.add(f"{r}-body", "self", "body", self.shared(reply, "meanwhile"))
-        self.own(r, reply, "before_notices")
+        self.own(r, own_reply, "before_notices")
         for n in self.rows(turn_id, "notice", turn.get("notices"), NOTICE_FIELDS):
             happenings[n.get("number")] = n.get("happening_id")
             if n.get("happening_id") and n.get("happening"):
@@ -403,6 +404,16 @@ class _Night:
             else:
                 self.add(notice, "narrator", "notice", n.get("text"), happening_id=n.get("happening_id"))
                 reached.append(n.get("text"))
+        if turn.get("page"):
+            self.elsewhere(turn_id, r, {})   # what came to it from beyond its place: the page holds how it took that
+            self.own(r, own_reply, "before_action", "after_action")
+            met_it = {f"ep{self.n}-{r}-came"} & {x["id"] for x in self.out["items"]}
+            self.page(r, turn, reply, [*(f"{r}-notice-{n.get('number')}" for n in turn.get("notices") or [] if n.get("number") is not None),
+                                       *([f"{r}-came"] if met_it else [])], went_another_way=False)
+            card = turn.get("card") or {}
+            astray = (card.get("thing_astray") or {}).get("mechanic") not in (None, "busy_so_it_is_missed")
+            self.under(turn, reply, reached=reached, own_way="behind_own_way" if astray or (card.get("passing") or {}).get("normal_for_me") else None)
+            return
         for n in self.rows(turn_id, "reading", reply.get("notices"), READING_FIELDS):
             number = n["notice"] if n.get("notice") is not None else n.get("number")
             self.add(f"{r}-read-{number}", "self", "reading", n.get("how_i_read_it"),
@@ -423,6 +434,19 @@ class _Night:
         astray = (card.get("thing_astray") or {}).get("mechanic") not in (None, "busy_so_it_is_missed")   # one it never met is under none of its words
         self.under(turn, reply, reached=reached, own_way="behind_own_way" if astray or (card.get("passing") or {}).get("normal_for_me") else None)
 
+    @staticmethod
+    def before_page(reply: dict) -> dict:
+        """What was asked of a creature or its parts by itself, before it wrote its page. What Venus showed it is on the page."""
+        return {"own_boxes": [box for box in reply.get("own_boxes") or [] if box.get("key") != vvoice.VISION]}
+
+    def page(self, base: str, turn: dict, reply: dict, answers: list[str], **more: Any) -> None:
+        """A whole turn as one passage. The small answers given after it only say over again what it holds."""
+        card = turn.get("card") or {}
+        gathering = reply.get("gathering") or (card.get("body") or {}).get("gathering")
+        self.add(f"{base}-do", "self", "action", reply.get("what_i_do"), answers=answers, **more,
+                 **({"vision_of": card["vision"].get("from")} if card.get("vision") else {}), **({"gathering": gathering} if gathering else {}),
+                 **({"must_keep": True} if card.get("vision") or gathering else {}))
+
     def under(self, turn: dict, reply: dict, *, mood: str | None = None, reached: Iterable[str | None] = (), own_way: str | None = None, other: str = "") -> None:
         """What lay under this turn's words: what had just reached the creature, what it felt, the habit on its card, whether it
         took something its own way, and any notes on how the moment was to be told (the card's `director_notes`)."""
@@ -433,8 +457,8 @@ class _Night:
         asked = card.get("habit_box") and card["habit_box"] in str(turn.get("input") or "")
         used = any(box["key"] == vvoice.HABIT for box in reply.get("own_boxes") or [])
         said = lambda rows: [" ".join(x.split()) for x in rows if isinstance(x, str) and x.strip()]
-        under = {"mood": said([mood]), "reached": said(reached), "felt": said(x["text"] for x in felt),
-                 "habit": said([card.get("habit")]) if used or not asked else [], "own_way": own_way, "other": other, "notes": said(card.get("director_notes") or [])}
+        under = {"mood": said([mood]), "reached": said(reached), "felt": said((turn.get("felt") or {}).values()) if turn.get("page") else said(x["text"] for x in felt),
+                 "habit": said([card.get("habit")]) if used or not asked else [], "own_way": own_way, "other": other, "notes": said((card.get("director_notes") or {}).get("writing_guidance", []) if turn.get("page") and isinstance(card.get("director_notes"), dict) else card.get("director_notes") or [])}
         if any(under[k] for k in ("mood", "reached", "felt", "habit", "own_way", "notes")):
             self.out["meant"][key] = under
 
@@ -515,6 +539,14 @@ class _Night:
         hidden = any((b.get("misread") or {}).get("mechanic") == "effect_without_a_cause" and b.get("listener") == self.resident for b in ex.get("beats") or [])
         self.turn = f"{base}"
         met = [] if hidden else [x for x in ex.get("participants") or [] if x != self.resident]   # nobody it never knew was there
+        if turn.get("page"):
+            self.own(base, self.before_page(reply), "first", "before_notices", "before_action", "after_action")
+            self.page(base, turn, reply, [f"{base}-seen"], exchange=ex_id, met=met)
+            this = next((b for b in ex.get("beats") or [] if str(b.get("beat")) == beat and b.get("listener") == self.resident), {})
+            astray, speaker = (this.get("misread") or {}).get("mechanic"), this.get("speaker")
+            self.under(turn, reply, reached=[this.get("what_they_did")], other=self.out["names"].get(speaker, speaker or ""),
+                       own_way="behind_own_way" if hidden else "behind_own_way_other" if astray and this["misread"].get("listener") == self.resident else None)
+            return
         self.own(base, reply, "first")
         self.add(f"{base}-read", "self", "reading", reply.get("how_i_read_it"), answers=f"{base}-seen", exchange=ex_id, met=met)
         self.add(f"{base}-wonder", "self", "wondering", self.shared(reply, "what_i_wonder"), exchange=ex_id, met=met)
@@ -645,7 +677,7 @@ class _Night:
                                   "who": self.out["names"].get(self.resident, self.resident), "text": there})
                 for ex in rd.get("exchanges") or []:
                     for beat in ex.get("beats") or []:
-                        if (miss := beat.get("misread")) and self.resident == miss["listener"]:
+                        if (miss := beat.get("misread")) and self.resident == miss["listener"] and miss.get("what_was_meant"):
                             facts.append({"label": "scene_slot_missed", "who": self.out["names"].get(miss["listener"], miss["listener"]),
                                           "other": self.out["names"].get(miss["speaker"], miss["speaker"]), "text": miss["what_was_meant"]})
                         if (gave := beat.get("mystery")) and self.resident in (beat["speaker"], beat["listener"]):
@@ -764,7 +796,7 @@ def open_slots(items: list[dict], placed: list[str], *, left_out: Iterable[str] 
         return [{"slot": "lead_in", "items": _with_attempts(found, items), "around": [], "night_changes": lead[0], "place_changes": lead[1]}]
     order = _placed(items, placed)
     end = next((i for i, x in enumerate(items) if x["id"] == until), len(items))
-    answered = {items[i]["answers"] for i in order}
+    answered = {a for i in order for a in _answers(items[i])}
     first, last = items[order[0]], items[order[-1]]
 
     def missing(stretch: Iterable[dict]) -> list[dict]:
@@ -820,11 +852,16 @@ def _crossing(here: dict, there: dict) -> tuple[bool, bool]:
     return here["episode"] != there["episode"], None not in (here["place"], there["place"]) and here["place"] != there["place"]
 
 
+def _answers(item: dict) -> list[str]:
+    value = item.get("answers")
+    return value if isinstance(value, list) else [value] if value else []
+
+
 def plan_slots(items: list[dict], scenes: list[dict], left_out: Iterable[str]) -> list[list[dict]]:
     """The open slots of every scene (each with `placed` and `folded` ids), nothing told twice."""
     on_page = [p for s in scenes for p in s["placed"]]
     folded_anywhere = {f for s in scenes for f in s["folded"]}
-    answered = {x["answers"] for x in items if x["id"] in set(on_page)}
+    answered = {a for x in items if x["id"] in set(on_page) for a in _answers(x)}
     by_id = {x["id"]: x for x in items}
     used, before, plan = {*on_page, *answered} - folded_anywhere, None, []
     for i, scene in enumerate(scenes):
@@ -2529,8 +2566,8 @@ def _keep_wondering(items: list[dict], scenes: list[dict]) -> dict[str, str]:
                 placed.add(x["id"])
         # What a companion did stands before the reaction to it, or a reader meets the reaction to nothing.
         for x in items:
-            if x["id"] in placed and x.get("exchange_id") and x.get("answers") and any(y["id"] == x["answers"] and _placeable(y) for y in items):
-                placed.add(x["answers"])
+            if x["id"] in placed and x.get("exchange_id"):
+                placed.update(a for a in _answers(x) if any(y["id"] == a and _placeable(y) for y in items))
         placed -= {i for other in scenes if other is not scene for i in other["placed"]}
         scene["placed"] = [x["id"] for x in items if x["id"] in placed]
         scene["folded"] = [i for i in scene["folded"] if i not in placed]
@@ -2614,7 +2651,7 @@ def told_already(items: list[dict], scene: dict) -> dict[str, str]:
     last action is on the page. The resident's words stay; the Narrator's would tell the same beat again."""
     placed = set(scene["placed"])
     # A reading of a sound says the sound again. A reaction to what a companion did does not show what they did.
-    out = {x["answers"]: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and x["answers"] and not x.get("exchange_id")}
+    out = {a: x["id"] for x in items if x["id"] in placed and x["by"] == "self" and not x.get("exchange_id") for a in _answers(x)}
     opened = {x["episode"]: x["id"] for x in items if x["id"] in placed and _sets_out(x)}
     out |= {x["id"]: opened[x["episode"]] for x in items if x["kind"] == "parting" and x["episode"] in opened}
     for x in items:
@@ -2651,7 +2688,7 @@ def _told_twice(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[st
     for scene in scenes:
         for id_, next_id in list(zip(scene["placed"], scene["placed"][1:])):
             x, own = by_id[id_], by_id[next_id]
-            if x["by"] != "narrator" or not x.get("exchange_id") or x.get("must_keep") or own["by"] != "self" or own.get("answers") != id_:
+            if x["by"] != "narrator" or not x.get("exchange_id") or x.get("must_keep") or own["by"] != "self" or id_ not in _answers(own):
                 continue
             did = own.get("met") or x["nearby"] or []
             if len(did) != 1 or any(f["label"] == "scene_slot_missed" for f in x.get("facts") or []):
@@ -2682,7 +2719,7 @@ def _fit_lines(calls: Calls, teller: Teller, scenes: list[dict], by_id: dict[str
                 asked.append((scene, id_))
                 gone_astray = ("scene_slot_missed",) if x.get("exchange_id") else ("scene_slot_thing_missed", "scene_slot_passing")   # a gesture, or a thing
                 crooked = any(f["label"] in gone_astray for f in x.get("facts") or [])
-                reaction = next((by_id[j] for j in scene["placed"] if by_id[j].get("answers") == id_), {})
+                reaction = next((by_id[j] for j in scene["placed"] if id_ in _answers(by_id[j])), {})
                 did = [vctx.display_name(names.get(r, r)) for r in reaction and (reaction.get("met") or x["nearby"]) or []]
                 lines.append({"line": len(lines) + 1, "hour": _hour(((nights or {}).get(x["episode"]) or {}).get("sky")), "doer": did[0] if len(did) == 1 and not crooked else None,
                               "follows": next((by_id[j]["text"].strip() for j in scene["placed"][i + 1:] if by_id[j]["by"] == "self"), None), "text": x["text"].strip(), "marked": x["mentions_storyteller"], "by_glow": bool(vctx._gathers(teller.character)),

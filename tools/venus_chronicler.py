@@ -984,10 +984,14 @@ def build_resident_chronicler_slice(
                     continue   # it never knew, so its own notes cannot
                 if ls == res_id:
                     lr = b.get("listener_reply") or {}
-                    beat_bits.append(
-                        f"{sp_nm} -> you: {b.get('what_they_did', '')}; "
-                        f"you took it as '{lr.get('how_i_read_it', '')}' and did '{lr.get('what_i_do', '')}'"
-                    )
+                    if lr.get("page"):
+                        reading = f"you took it as '{lr['how_i_read_it']}' and " if lr.get("how_i_read_it") else "you "
+                        beat_bits.append(f"{sp_nm} -> you: {b.get('what_they_did', '')}; {reading}did '{lr.get('what_i_do', '')}'")
+                    else:
+                        beat_bits.append(
+                            f"{sp_nm} -> you: {b.get('what_they_did', '')}; "
+                            f"you took it as '{lr.get('how_i_read_it', '')}' and did '{lr.get('what_i_do', '')}'"
+                        )
                 elif sp == res_id:
                     # The narrator's outward rendering was given to the listener,
                     # not necessarily to the speaker; do not attribute it to them.
@@ -1110,7 +1114,7 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     """Render the captured resident-only call sequence, preserving legacy uncertainty."""
     def without_source_text(value):
         if isinstance(value, dict):
-            return {k: without_source_text(v) for k, v in value.items() if k != "source_text"}
+            return {k: without_source_text(v) for k, v in value.items() if k not in ("source_text", "page")}
         if isinstance(value, list):
             return [without_source_text(v) for v in value]
         return value
@@ -1347,6 +1351,7 @@ def build_story_chronicler_slice(
             resident_turns.append({
                 "id": r,
                 "name": nm,
+                **({"page": True} if rep.get("page") else {}),
                 "place": places_at_round_start.get(r, "?"),
                 "caught_and_read": caught_and_read,
                 "why": str(rep.get("why") or "").strip(),
@@ -1365,6 +1370,7 @@ def build_story_chronicler_slice(
                 beats_out.append({
                     "speaker": cast[sp]["name"] if sp in cast else str(sp),
                     "listener": cast[ls]["name"] if ls in cast else str(ls),
+                    **({"page": True} if lr.get("page") else {}),
                     "what_they_did": str(b.get("what_they_did") or "").strip(),
                     "how_it_landed": str(b.get("how_it_landed") or "").strip(),
                     "how_i_read_it": str(lr.get("how_i_read_it") or "").strip(),

@@ -2475,7 +2475,7 @@ def _gen_chronicler_resident_episode(ctx: dict) -> tuple[str, str, dict]:
         else:
             lines.append("- **What reached their senses:** nothing unusual.")
         lines.append("- **Their round reply:**")
-        lines.append("  ```json\n  " + json.dumps(r_slice.get("reply") or {}, ensure_ascii=False) + "\n  ```")
+        lines.append("  ```json\n  " + json.dumps({k: v for k, v in (r_slice.get("reply") or {}).items() if k != "page"}, ensure_ascii=False) + "\n  ```")
         if r_slice.get("exchanges"):
             lines.append("- **Exchanges participated in:**")
             for ex_line in r_slice["exchanges"]:
@@ -2705,7 +2705,12 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
             for t in turns:
                 lines.append(f"- **{t['name']}**:")
                 for notice in t.get("caught_and_read") or []:
-                    lines.append(f"  - Sensed ({notice.get('happening', '?')}): {notice.get('text', '')} | Read: {notice.get('how_i_read_it', '')} | Felt: {notice.get('why', '')}")
+                    if t.get("page"):
+                        fields = [f"Sensed ({notice.get('happening', '?')}): {notice.get('text', '')}"]
+                        fields += [f"{label}: {notice[key]}" for key, label in (("how_i_read_it", "Read"), ("why", "Felt")) if notice.get(key)]
+                        lines.append("  - " + " | ".join(fields))
+                    else:
+                        lines.append(f"  - Sensed ({notice.get('happening', '?')}): {notice.get('text', '')} | Read: {notice.get('how_i_read_it', '')} | Felt: {notice.get('why', '')}")
                 if t.get("why"):
                     lines.append(f"  - Felt: {t['why']}")
                 if t.get("what_i_do"):
@@ -2720,7 +2725,11 @@ def _gen_chronicler_story_episode(ctx: dict) -> tuple[str, str, dict]:
             for ex in exchanges:
                 lines.append(f"- **Exchange** ({', '.join(ex['participants'])}; focus: {ex['focus']}):")
                 for beat in ex.get("beats") or []:
-                    lines.append(f"  - {beat['speaker']} → {beat['listener']}: {beat['what_they_did']} | Landed: {beat['how_it_landed']} | Read: {beat['how_i_read_it']} | Answered: {beat['what_i_do']} | Pulled away: {beat['pulling_away']}")
+                    if beat.get("page"):
+                        reading = f" | Read: {beat['how_i_read_it']}" if beat.get("how_i_read_it") else ""
+                        lines.append(f"  - {beat['speaker']} → {beat['listener']}: {beat['what_they_did']} | Landed: {beat['how_it_landed']}{reading} | Answered: {beat['what_i_do']} | Pulled away: {beat['pulling_away']}")
+                    else:
+                        lines.append(f"  - {beat['speaker']} → {beat['listener']}: {beat['what_they_did']} | Landed: {beat['how_it_landed']} | Read: {beat['how_i_read_it']} | Answered: {beat['what_i_do']} | Pulled away: {beat['pulling_away']}")
             for ev in events:
                 lines.append(f"- Visible event: {ev['event']}")
         for j_arc in cd.get("journals") or []:

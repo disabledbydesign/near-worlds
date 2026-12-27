@@ -200,6 +200,9 @@ def reference(scene, records, resident):
         said = next((t.get("response") or {} for t in (record.get("residents", {}).get(resident) or {}).get("resident_episode_transcript") or []
                      if t.get("turn_id") == f"round-{number}"), {})
         own = [labels(key, name=names.get(resident, resident), said=said[k]) for k, key in (("why", "compare_own"), ("move_to", "compare_headed")) if isinstance(said.get(k), str) and said[k].strip()]
+        if said.get("page"):
+            own += [labels("compare_own", name=names.get(resident, resident), said=n["how_i_read_it"])
+                    for n in said.get("notices") or [] if isinstance(n, dict) and n.get("how_i_read_it")]
         rounds.append({"episode": ep, "round": number, "place": place, "own": own,
                        "companions": list(dict.fromkeys(people)), "narrator_lines": lines})
     companions = scene.get("companions") or list(dict.fromkeys(person for r in rounds for person in r["companions"]))

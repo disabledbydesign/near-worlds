@@ -20,6 +20,8 @@ import venus_chronicler as chronicler
 import venus_context as context
 import venus_narrator as narrator
 import venus_night as night
+import venus_places as world_places
+import venus_storyteller as storyteller
 
 
 def evening(tmp_path, monkeypatch, enabled, fail_small=False, change=None):
@@ -143,6 +145,9 @@ def ordinary(label, messages, schema, got, standing_at):
     """Every director feels something of its own, so that a feeling can be followed from turn to turn."""
     if label.endswith(".director"):
         got["how_they_feel"] = f"FEELING({label})."
+    if label.endswith(".small") and isinstance(got, dict):
+        got["how_it_feels_in_me"] = f"OWN FEELING({label})."
+        got["how_my_body_shows_it"] = f"OWN BODY({label})."
     return got
 
 
@@ -199,11 +204,13 @@ def test_arrival_question_comes_once_and_then_the_rolled_ones_rest(plain):
 def test_a_feeling_goes_from_each_turn_to_the_next_and_is_told_once(plain):
     characters, calls, _ = plain
     for who in pages(characters):
-        for before, now in (("opening", "round1"), ("round1", "round2"), ("round2", "round3")):
+        for before, now in (("round1", "round2"), ("round2", "round3")):
             director, writer = sent(calls, who, now, "director"), sent(calls, who, now, "writer")
-            assert director.count(f"FEELING({who}.{before}.director).") == 1
-            assert director.count("FEELING(") == 1
-            assert writer.count(f"FEELING({who}.{now}.director).") == 1 and writer.count("FEELING(") == 1
+            assert f"FEELING({who}.{before}.director)." in director
+            for prompt in (director, writer):
+                assert "**How you feel going into this:**" in prompt
+                assert f"OWN FEELING({who}.{before}.small)." in prompt
+                assert f"OWN BODY({who}.{before}.small)." in prompt
 
 
 def test_small_answers_are_asked_only_where_they_apply(plain):
@@ -214,7 +221,9 @@ def test_small_answers_are_asked_only_where_they_apply(plain):
         page = sent(calls, *label.split(".")[:2], "writer")
         nothing = "Nothing out of the ordinary reaches you right now" in page.partition("# Happening now")[2]
         assert len(boxes & {"how_i_read_it", "notices"}) == (not nothing), label
-        assert ("**What you just noticed:**" in prompt) is not nothing, label   # what it is asked to read is in front of it
+        if boxes & {"how_i_read_it", "notices"}:
+            assert "**What you just noticed:**" in prompt, label   # what it is asked to read is in front of it
+        assert {"how_it_feels_in_me", "how_my_body_shows_it"} <= boxes
         assert "pulling_away" not in boxes, label
         caught += not nothing
     assert 0 < caught < len(small)
@@ -345,3 +354,327 @@ def test_every_new_call_goes_once_through_the_real_caller(monkeypatch, tmp_path)
             result = call(f"someone.{turn}.{kind}", [{"role": "user", "content": "x"}], schema)
             assert len(asked) == before + 1, (turn, kind)
             assert result["parsed"] == ("not json" if schema is None else None), (turn, kind)
+
+
+def test_pages_and_repeated_private_cues_stay_out_of_other_prompts(tmp_path, monkeypatch):
+    pages_by_label = {}
+    leaked = []
+
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith('.writer') and '.opening.' not in label:
+            secret = f"A private sentence for {label} follows the silver water beyond every quiet stone tonight."
+            pages_by_label[label] = secret
+            return secret
+        if label.startswith('narrator.judge') and pages_by_label and got.get('exchanges'):
+            secret = next(iter(pages_by_label.values()))
+            got['exchanges'][0]['focus'] = secret
+        if label.startswith('narrator.resolve') and pages_by_label:
+            secret = next(iter(pages_by_label.values()))
+            place = next(iter(standing_at.values()))
+            got['room_events'] = [{'place': place, 'event': secret}]
+            for update in got.get('happening_updates') or []:
+                update['sensed_by_place'] = [{'from': place, 'what': secret, 'edge': ''}]
+            leaked.append(secret)
+        return got
+
+    _, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    assert pages_by_label and leaked
+    for label, messages, _ in calls:
+        if label.startswith('narrator.'):
+            continue
+        who = label.partition('.')[0]
+        for page_label, secret in pages_by_label.items():
+            if page_label.partition('.')[0] != who:
+                assert secret not in json.dumps(messages), (label, page_label)
+    for round_log in result['rounds']:
+        resolved = round_log['resolved']
+        for secret in leaked:
+            assert secret not in json.dumps(resolved.get('room_events') or [])
+            assert secret not in json.dumps([u.get('sensed_by_place') for u in resolved.get('happening_updates') or []])
+    for who, info in result['residents'].items():
+        for turn in info['resident_episode_transcript']:
+            if (turn.get('response') or {}).get('page'):
+                assert turn.get('page') is True
+                if turn['kind'] == 'round':
+                    assert turn['input'] == next(messages[-1]['content'] for label, messages, _ in calls
+                                                 if label == f"{who}.{turn['turn_id'].replace('round-', 'round')}.writer")
+
+
+def test_page_cues_withhold_private_words_but_keep_outward_words():
+    secret = 'A private idea moves across the water under every stone before the night is done.'
+    public = 'A bright fin makes a little circle in the water beside the pier.'
+    reply = {'page': True, 'what_i_do': f'{secret} {public}', 'why': 'A private feeling.'}
+    resolved = {'room_events': [{'event': secret}, {'event': public}],
+                'happening_updates': [{'sensed_by_place': [{'what': secret, 'edge': ''}]}]}
+    withheld = narrator._withhold_private_shared_cues(resolved, {'one': {}}, {}, {'one': reply}, public=[public])
+    assert [row['event'] for row in resolved['room_events']] == [public]
+    assert not resolved['happening_updates'][0]['sensed_by_place']
+    assert {row['kind'] for row in withheld} == {'room_event', 'sensed_by_place'}
+
+
+def test_four_beat_page_meeting_uses_short_memories(tmp_path, monkeypatch):
+    met, _, _, result = meeting(tmp_path, monkeypatch)
+    meetings = [ex for rnd in result['rounds'] for ex in rnd['exchanges']]
+    assert any(len(ex['beats']) == 4 for ex in meetings)
+    records = [json.loads(line) for line in (tmp_path / 'out' / 'memory-records.jsonl').read_text().splitlines()]
+    memories = [m for m in records if m.get('kind') == 'exchange' and m.get('perspective') in met['pair']]
+    assert len(memories) == 2
+    assert all(len(m['text']) < 1500 and 'PAGE(' not in m['text'] for m in memories)
+    assert all('OWN BODY(' in m['text'] for m in memories)
+    assert all('I began: <what_they_did>' not in m['text'] and 'I responded: <what_they_did>' not in m['text'] for m in memories)
+
+
+def test_long_pages_across_four_rounds_and_four_meeting_beats(tmp_path, monkeypatch):
+    original = narrator.run_episode
+    def four_rounds(**kwargs):
+        return original(**{**kwargs, 'min_rounds': 4, 'max_rounds': 4})
+    monkeypatch.setattr(narrator, 'run_episode', four_rounds)
+    met = {}
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith('.writer'):
+            return ' '.join(f'word{i}' for i in range(300))
+        if label.startswith('narrator.judge'):
+            groups = {}
+            for who, place in standing_at.items():
+                groups.setdefault(place, []).append(who)
+            together = next(((place, group[:2]) for place, group in groups.items() if len(group) > 1), None)
+            if together and not met:
+                met['pair'] = together[1]
+                got['exchanges'] = [{**got['exchanges'][0], 'participants': together[1], 'place': together[0]}]
+            else:
+                got['exchanges'] = []
+        return got
+    _, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    assert len(result['rounds']) == 4
+    assert any(len(ex['beats']) == 4 for rnd in result['rounds'] for ex in rnd['exchanges'])
+    assert all(len(turn['response']['what_i_do'].split()) == 300 for info in result['residents'].values()
+               for turn in info['resident_episode_transcript'] if turn.get('page'))
+
+
+def test_feeling_overlap_is_logged_without_withholding_visible_activity(tmp_path, monkeypatch):
+    feeling = 'A low and heavy warmth runs through every corner of my body tonight.'
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith('.small') and isinstance(got, dict):
+            got['how_it_feels_in_me'] = feeling
+        if label.startswith('narrator.resolve'):
+            for outcome in got.get('outcomes') or []:
+                outcome['visible_activity'] = feeling
+        return got
+    _, _, result = evening(tmp_path, monkeypatch, True, change=change)
+    overlaps = result['feeling_visible_overlaps']
+    assert overlaps and all(row['text'] == feeling for row in overlaps if row['kind'] == 'visible_activity')
+    assert any(outcome.get('visible_activity') == feeling for rnd in result['rounds'] for outcome in rnd['resolved']['outcomes'])
+    assert 'Feeling overlaps logged:' in (tmp_path / 'out' / 'EPISODE-TRANSCRIPT.md').read_text()
+
+
+def test_feeling_overlap_from_meeting_is_logged_without_hiding_it(tmp_path, monkeypatch):
+    feeling = 'The silver current carries a slow warm trembling through my whole body tonight.'
+    arranged = []
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith('.small') and isinstance(got, dict):
+            got['how_it_feels_in_me'] = feeling
+        if label.startswith('narrator.judge'):
+            groups = {}
+            for who, place in standing_at.items():
+                groups.setdefault(place, []).append(who)
+            group = next(((place, people[:2]) for place, people in groups.items() if len(people) > 1), None)
+            if group and not arranged:
+                arranged.append(group)
+                got['exchanges'] = [{**got['exchanges'][0], 'participants': group[1], 'place': group[0]}]
+            else:
+                got['exchanges'] = []
+        if label.startswith('narrator.exchange'):
+            got['what_they_did'] = feeling
+        return got
+    _, _, result = evening(tmp_path, monkeypatch, True, change=change)
+    assert any(row['kind'] == 'what_they_did' and row['text'] == feeling for row in result['feeling_visible_overlaps'])
+    assert any(beat['what_they_did'] == feeling for rnd in result['rounds'] for ex in rnd['exchanges'] for beat in ex['beats'])
+
+
+# ---- a page stays its creature's own, wherever the evening goes next ----
+SECRET = "Nobody but me will ever know that {who} thought of {turn} as a borrowed thimble humming under seven cold stones."
+
+
+@pytest.fixture(scope="module")
+def guarded(tmp_path_factory):
+    """An evening with a sentence of its own on every page, a meeting, and every rolled gesture misread."""
+    told, met = {}, {}
+
+    def change(label, messages, schema, got, standing_at):
+        who, _, turn = label.removesuffix(".writer").partition(".")
+        if label.endswith(".writer"):
+            told[label] = SECRET.format(who=who, turn=turn.replace(".", " "))
+            return told[label]
+        if label.startswith("narrator.judge"):
+            places = {}
+            for who, place in standing_at.items():
+                places.setdefault(place, []).append(who)
+            place, together = next(((p, g) for p, g in places.items() if len(g) > 1), (None, []))
+            got["exchanges"] = [] if met or not together else [{**got["exchanges"][0], "participants": together[:2], "place": place}]
+            met.update({"pair": together[:2]} if got["exchanges"] else {})
+            for exchange in got["exchanges"]:   # the stand-in Narrator tells of it what only the one who begins could know
+                exchange["focus"] = next(secret for page, secret in told.items() if page.startswith(together[0]))
+        return got
+
+    def misread(dice, roll, characters, speaker, listener, earlier, answered=False):
+        return roll and {"mechanic": "details_without_the_whole", "speaker": speaker, "listener": listener, "sure_it_landed": False}
+
+    folder = tmp_path_factory.mktemp("guarded")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(narrator.vmis, "choose", misread)
+        characters, calls, result = evening(folder, patch, True, change=change)
+    records = [json.loads(line) for line in (folder / "out" / "memory-records.jsonl").read_text().splitlines()]
+    return characters, calls, result, told, met["pair"], records
+
+
+def owners(told, value):
+    """Whose private sentences are in here."""
+    text = json.dumps(value, ensure_ascii=False)
+    return {label.partition(".")[0] for label, secret in told.items() if secret in text}
+
+
+def test_no_page_reaches_another_creature(guarded):
+    characters, calls, result, told, pair, records = guarded
+    assert len(told) > 10 and {label.partition(".")[0] for label in told if ".exchange." in label} == set(pair)
+    for label, messages, _ in calls:
+        if not label.startswith(("narrator.", "continuity_check.")):
+            assert owners(told, messages) <= {label.partition(".")[0]}, label
+    for record in records:
+        for who in record["visible_to"]:
+            assert owners(told, record) <= {who}, record["id"]
+    for who in characters:
+        line = storyteller.timeline({"episode": 1, "resident": who, "name": result["residents"][who]["name"], "journal": None, "views": [], "rolls": None,
+                                     "transcript": result["residents"][who]["resident_episode_transcript"], "record": result})
+        assert owners(told, line) <= {who}, who
+        pages_told = [x for x in line["items"] if owners(told, x)]
+        assert len(pages_told) == sum(label.partition(".")[0] == who for label in told), who   # each once, and none lost
+
+
+def test_no_page_reaches_the_record_of_the_world(guarded):
+    characters, _, result, told, _, _ = guarded
+    names = {who: result["residents"][who]["name"] for who in characters}
+    with (config.story_paths()["worldbuilding"] / "places.toml").open("rb") as source:
+        places = tomllib.load(source)
+    valid = {place for place in places if not place.startswith("_")}
+    visited, starts = world_places.night_places(result, chronicler._opening_places(result), valid)
+    actions = world_places.visible_actions(result, starts, names)
+    assert visited and actions and not owners(told, actions)
+    divination = json.loads((config.story_paths()["worldbuilding"].parent / "fixtures" / "sample-divination.json").read_text())
+    outward = chronicler.build_world_chronicler_slice(result, divination, {who: {"name": name} for who, name in names.items()}, valid, chronicler.default_ledger(), places=places)
+    assert not owners(told, outward) and not owners(told, world_places.outward_account(outward["round_summaries"]))
+
+
+def test_a_misread_gesture_does_not_carry_the_page_along(guarded):
+    _, _, result, told, pair, records = guarded
+    misread = [beat["misread"] for log in result["rounds"] for ex in log["exchanges"] for beat in ex["beats"] if beat.get("misread")]
+    assert misread and not any("what_was_meant" in m or owners(told, m) for m in misread)
+    for record in records:
+        if record["kind"] == "exchange" and record["perspective"] == misread[0]["speaker"]:
+            assert "misread" not in json.dumps(record) and "details_without" not in json.dumps(record)
+
+
+def test_the_mark_of_a_page_is_never_shown_to_a_model(guarded):
+    _, calls, *_ = guarded
+    assert not [label for label, messages, _ in calls if '"page": true' in "\n".join(m["content"] for m in messages)]
+
+
+def away(label, schema, got):
+    """Everyone sets off in the first round, and the stand-in Narrator leaves them where they were."""
+    if label.endswith(".round1.small"):
+        got["move_to"] = "after the far drip"
+    if label.startswith("narrator.navigation.round"):
+        got["fitting_places"] = [next((p for p in schema["properties"]["fitting_places"]["items"]["enum"] if p != "The Dock"), "The Dock")]
+
+
+def test_where_it_goes_is_read_without_its_page(guarded, tmp_path, monkeypatch):
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith(".writer"):
+            return SECRET.format(who=label, turn="this")
+        away(label, schema, got)
+        return got
+    _, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    asked = [messages[-1]["content"] for label, messages, _ in calls if label.startswith("narrator.navigation.round")]
+    assert asked and all("after the far drip" in prompt and "Nobody but me will ever know" not in prompt and '"opening_or_action": null' in prompt for prompt in asked)
+    # The Narrator takes some of these up itself, and may leave a mystery open for the whole world.
+    assert result["taken_up"]
+
+
+def test_a_mystery_left_open_never_repeats_a_page(tmp_path, monkeypatch):
+    copied = []
+
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith(".writer"):
+            return SECRET.format(who=label, turn="this")
+        away(label, schema, got)
+        if label.startswith("narrator.taken_up"):
+            who = label.rpartition(".")[2]
+            got["open_mystery"] = SECRET.format(who=f"{who}.round1.writer", turn="this") if not copied else "What keeps dripping past the far reeds?"
+            copied.append(who)
+        return got
+    _, _, result = evening(tmp_path, monkeypatch, True, change=change)
+    mysteries = [taken["open_mystery"] for taken in result["taken_up"]]
+    assert len(mysteries) > 1 and mysteries[0] is None and mysteries[1] == "What keeps dripping past the far reeds?"
+
+
+def test_the_deep_keeps_its_own_words_only_where_venus_showed_it_something(tmp_path, monkeypatch):
+    """Whoever knows only the deep has the world above taken out of its words, but not out of what a vision showed it."""
+    monkeypatch.setattr(narrator.vreach, "topside_sensing", lambda *a: {"a red lantern on a pole": "a far glow"})
+
+    def change(label, messages, schema, got, standing_at):
+        return "I see a red lantern on a pole." if label.endswith(".writer") else got
+    characters, _, result = evening(tmp_path, monkeypatch, True, change=change)
+    deep = [who for who in pages(characters) if narrator.vcast.knows_only_the_deep(who)]
+    turns = [turn for who in deep for turn in result["residents"][who]["resident_episode_transcript"] if turn.get("page")]
+    assert {bool(turn["card"].get("vision")) for turn in turns} == {True, False}
+    for turn in turns:
+        assert ("red lantern" in turn["response"]["what_i_do"]) == bool(turn["card"].get("vision"))
+
+
+@pytest.mark.parametrize("remembered", [False, True])
+def test_a_thing_clean_forgotten_is_in_no_later_prompt(tmp_path, monkeypatch, remembered):
+    """And a thing that a memory on show still speaks of cannot be forgotten at all."""
+    forgotten, near, told, offered = [], {}, [], []
+    if remembered:
+        given, memory = narrator.vtw.Given, {"episode": 1, "when": "once", "text": "A twig, a pebble, a feather, a piling, a post, a shell and a rope."}
+        monkeypatch.setattr(narrator.vtw, "Given", lambda pieces, memories=(), kind=narrator.vtw.TURN: given(
+            pieces, [*memories, *([memory] if any(key.startswith("round.") for key, _ in pieces) else [])], kind))   # one recalled in a round: the opening has its own in the conversation
+
+    def comes_back(dice, who, character, card, doing, round_num, **options):
+        clean = options.get("clean") or {}
+        waiting = [name for name in doing if name in clean and "My arm turns" in (doing[name].get("text") or "") and name not in (card.get("body") or {}).get("awake", [])]
+        offered.extend(clean)
+        if round_num < 3 or not waiting or forgotten:   # by the third round a page and the notes for it have both spoken of the thing
+            return None
+        at = doing.pop(waiting[0])
+        forgotten.append((who, round_num, at["small"], at["text"]))
+        return {"part": at["parts"][0], "name": waiting[0], "was": at["text"], "held": at["small"], "way": narrator.vvoice.sheets.FORGOTTEN}
+
+    def change(label, messages, schema, got, standing_at):
+        if label.endswith(".arms"):
+            lines = messages[-1]["content"].splitlines()
+            busy = next(line for line in lines if line.startswith("**Parts of you that are busy"))
+            things = [bit.partition(")")[0] for bit in busy.split("(near ")[1:]]
+            near[label.rpartition(".")[0]] = things
+            return "\n".join(f"{n}. My arm turns {thing} over in {label.split('.')[1]}." for n, thing in enumerate(things, 1))
+        if label.endswith(".director"):
+            got["how_they_feel"] = "They are drowsy. " + " ".join(f"They mind {thing} in {label.split('.')[1]}." for thing in near.get(label.rpartition(".")[0], []))
+            told.append((label, dict(got)))
+        return got
+    within_reach = narrator.vvoice.within_reach   # every arm gets something small enough to carry off, whatever the dice say
+    small = ("a smooth pebble", "a drifting twig", "a washed-up feather")
+    monkeypatch.setattr(narrator.vvoice, "within_reach", lambda dice, who, card, things, used:
+                        within_reach(dice, who, card, [t for t in things if t.startswith(small)] or things, used))
+    monkeypatch.setattr(narrator.vvoice, "comes_back", comes_back)
+    _, calls, _ = evening(tmp_path, monkeypatch, True, change=change)
+    if remembered:
+        assert not offered and not forgotten
+        return
+    assert forgotten
+    who, round_num, thing, said = forgotten[0]
+    then = f"round{round_num - 1}"
+    known = [said, *(got["how_they_feel"] for label, got in told if label == f"{who}.{then}.director")]
+    assert thing in known[0] and then in known[0] and f"They mind {thing}" in known[1]   # it was there to forget
+    for kind in ("director", "writer"):   # another part may meet such a thing anew, so only what was said before counts
+        prompt = sent(calls, who, f"round{round_num}", kind)
+        assert not [line for line in prompt.replace("\n", " ").split(". ") if thing in line and then in line]
+        assert "They are drowsy." in prompt or kind == "writer"

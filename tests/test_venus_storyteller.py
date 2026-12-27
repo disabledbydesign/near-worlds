@@ -1594,3 +1594,75 @@ def test_a_crossing_told_just_above_the_gap_is_handed_over_as_already_told():
     slot = next(p for p in seen[0]["parts"] if p.get("slot") == "after_Q2")
     labels = [(m["label"], m.get("text")) for stretch in slot["stretches"] for m in stretch["material"]]
     assert ("scene_slot_already_told", did["text"].strip()) in labels
+
+
+def test_page_is_one_passage_linked_to_every_notice_and_gesture():
+    data = night()
+    rd = data['transcript'][1]
+    rd.update(page=True, felt={'how_it_feels_in_me': 'Feeling.', 'how_my_body_shows_it': 'Body.'},
+              card={'director_notes': {'writing_guidance': ['A note.']}})
+    rd['notices'].append(notice(2, 'Another sound.'))
+    rd['response'] = {'page': True, 'what_i_do': 'A whole private page.', 'why': 'Feeling. Body.',
+                      'notices': [reading(1, 'First reading.', ''), reading(2, 'Second reading.', '')], 'move_to': None}
+    ex = data['transcript'][2]
+    ex.update(page=True, felt={'how_it_feels_in_me': 'Quiet.', 'how_my_body_shows_it': 'Still.'})
+    ex['response'] = {'page': True, 'what_i_do': 'A meeting page.', 'how_i_read_it': 'A reading.', 'why': 'Quiet. Still.', 'pulling_away': False}
+    line = vs.timeline(data, strict=True)
+    page = item(line, 'ep1-r1-do')
+    assert page['answers'] == ['ep1-r1-notice-1', 'ep1-r1-notice-2']
+    assert not page.get('went_another_way')
+    assert item(line, 'ep1-r1-ex1-b2-do')['answers'] == ['ep1-r1-ex1-b2-seen']
+    assert not [x for x in line['items'] if x['id'] in ('ep1-r1-read-1', 'ep1-r1-read-2', 'ep1-r1-felt', 'ep1-r1-ex1-b2-read')]
+    assert line['meant']['ep1-r1']['felt'] == ['Feeling.', 'Body.']
+    assert line['meant']['ep1-r1']['notes'] == ['A note.']
+
+
+def test_arrangement_and_tally_with_no_wondering_items():
+    page = {'id': 'p', 'text': 'Page.', 'by': 'self', 'tense': 'present', 'placeable': True, 'kind': 'action', 'episode': 1, 'round': 1}
+    material = {'most_scenes': 1, 'moments': [{'moment': 1, 'items': [page]}]}
+    assert 'wonderings_let_go' not in vs._shape_arrange(material)['properties']
+    answer = {'scenes': [{'tense': 'present', 'shape': 'full_scene', 'placed_ids': ['p'], 'fold_in_ids': []}]}
+    assert vs._check_arrange(answer, material) == []
+    scenes = [{'placed': ['p'], 'folded': []}]
+    assert vs._keep_wondering([page], scenes) == {}
+    tally = vs._tally([{'episode': 1, 'items': [page]}], [page], {'p'}, [])
+    assert tally['wondering']['available'] == tally['wondering']['kept'] == 0
+
+
+def test_page_keeps_words_from_separate_body_calls_before_it():
+    data = night()
+    rd = data['transcript'][1]
+    rd['page'] = True
+    rd['response'] = {'page': True, 'what_i_do': 'A page.', 'own_boxes': [
+        {'key': 'my_body_did', 'kind': 'action', 'text': 'Body first.', 'place': 'before_notices', 'on_page': True},
+        {'key': 'arm_words', 'kind': 'thread', 'text': 'An arm moves.', 'part': 'arm', 'place': 'before_action', 'on_page': True}]}
+    line = vs.timeline(data, strict=True)
+    ids = [x['id'] for x in line['items']]
+    assert ids.index('ep1-r1-own-1') < ids.index('ep1-r1-own-2') < ids.index('ep1-r1-do')
+
+
+def test_a_page_stays_whole_through_a_failed_roll_a_vision_and_a_gathering(monkeypatch):
+    data = night()
+    rd = data['transcript'][1]
+    rd.update(page=True, input='**A small habit of yours:** Bat at something small.',
+              card={'habit': 'Bat at something small.', 'habit_box': 'A question from the form.', 'vision': {'from': 'the_far_one'}, 'body': {'gathering': 'whole'}})
+    rd['response'] = {'page': True, 'what_i_do': 'A page.', 'own_boxes': [
+        {'key': vs.vvoice.VISION, 'kind': 'reading', 'text': 'What it showed me.', 'place': 'first', 'on_page': True, 'vision_of': 'the_far_one'}]}
+    monkeypatch.setattr(vs, 'landed_as_written', lambda *a, **k: {1: False})
+    line = vs.timeline(data, strict=True)
+    page = item(line, 'ep1-r1-do')
+    assert vs._placeable(page) and not page.get('went_another_way')
+    assert page['must_keep'] and page['vision_of'] == 'the_far_one' and page['gathering'] == 'whole'
+    assert not [x for x in line['items'] if x['text'] == 'What it showed me.']   # it is on the page already
+    assert line['meant']['ep1-r1']['habit'] == ['Bat at something small.']
+
+
+def test_a_sign_from_elsewhere_is_told_before_the_page_that_answers_it():
+    data = night()
+    rd = data['transcript'][1]
+    rd['page'], rd['response'] = True, {'page': True, 'what_i_do': 'A page.', 'do_i_follow': 'stay'}
+    data['record']['from_elsewhere'] = [{'resident': data['resident'], 'round': 1, 'came': True, 'text': 'A far bell.'}]
+    line = vs.timeline(data, strict=True)
+    ids = [x['id'] for x in line['items']]
+    assert ids.index('ep1-r1-came') < ids.index('ep1-r1-do')
+    assert 'ep1-r1-came' in item(line, 'ep1-r1-do')['answers']

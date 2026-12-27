@@ -139,20 +139,31 @@ def night_places(ep: dict, opening_places: dict[str, str], valid_places: set[str
 
 
 def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str, str]) -> list[str]:
-    """Only `what_i_do`, from round replies and exchanges. Every other field of a reply is private."""
+    """Actions shared by the Narrator, or the outward form answer on older turns."""
     lines = []
     for log in ep.get("rounds") or []:
-        done = [(resident, starts[log["round"]].get(resident), reply)
-                for resident, reply in (log.get("resident_replies") or {}).items()]
-        done += [(beat["listener"], exchange.get("place"), beat.get("listener_reply"))
-                 for exchange in log.get("exchanges") or [] for beat in exchange.get("beats") or []]
-        acts = [f"  - {names.get(resident, resident)} ({place}): {reply['what_i_do'].strip()}"
-                for resident, place, reply in done
-                if place and isinstance(reply, dict) and str(reply.get("what_i_do") or "").strip()]
+        done = []
+        outcomes = {o.get("resident"): o for o in (log.get("resolved") or {}).get("outcomes") or []}
+        for resident, reply in (log.get("resident_replies") or {}).items():
+            if not isinstance(reply, dict):
+                continue
+            text = (outcomes.get(resident) or {}).get("visible_activity") if reply.get("page") else reply.get("what_i_do")
+            done.append((resident, starts[log["round"]].get(resident), text))
+        for exchange in log.get("exchanges") or []:
+            page_writer = {resident: bool((reply or {}).get("page"))
+                           for resident, reply in (log.get("resident_replies") or {}).items()}
+            for beat in exchange.get("beats") or []:
+                reply = beat.get("listener_reply") or {}
+                if page_writer.get(beat.get("speaker")):
+                    done.append((beat.get("speaker"), exchange.get("place"), beat.get("what_they_did")))
+                if not reply.get("page"):
+                    done.append((beat.get("listener"), exchange.get("place"), reply.get("what_i_do")))
+                page_writer[beat.get("listener")] = bool(reply.get("page"))
+        acts = [f"  - {names.get(resident, resident)} ({place}): {text.strip()}"
+                for resident, place, text in done if place and isinstance(text, str) and text.strip()]
         if acts:
             lines += [f"- **Round {log['round']}:**", *acts]
     return lines
-
 
 def outward_account(round_summaries: list[dict]) -> list[str]:
     """The Narrator's outward account, as the world Chronicler reads it (`build_world_chronicler_slice`)."""

@@ -134,7 +134,9 @@ def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list
             elif catches:   # each thing is read for itself, or it would be remembered by a reading made of another
                 out.append(Question("notices", "\n  ".join([asks["notices"], *(f"- `{key}`: {asks[key]}" for key in ("notice", "how_i_read_it"))])))
             continue
-        if name not in {"how_i_read_it", "move_to", "do_i_follow", "journey_choice", "pulling_away", "what_i_mean_by_it", "what_this_place_is_to_me", "what_venus_showed_me"}:
+        if name not in {"how_i_read_it", "move_to", "do_i_follow", "journey_choice", "pulling_away", "what_i_mean_by_it", "what_this_place_is_to_me", "what_venus_showed_me", "how_it_feels_in_me", "how_my_body_shows_it"}:
+            continue
+        if not q and name not in asks:
             continue
         ask = q["ask"] if q else asks[name]
         out.append(Question(name, ask, _may_be_empty(value, ask)))
@@ -232,7 +234,7 @@ def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset(), says
 
 
 
-def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None, director_feeling: bool = False) -> Turn:
+def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None) -> Turn:
     """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
     `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
     ctx = {"block_text": vctx.load_block_text(turn.get("prompts_dir"), steps=True), "block_text_used": set()}
@@ -248,7 +250,7 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
               **({"ask_for_all": vvoice.in_this_way(q["ask_for_all"], steps=True)} if q.get("ask_for_all") else {})} for q in own],
         feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say,
         together=frozenset(p for p in (turn["card"].get("body") or {}).get("awake") or [] if len(vvoice.members(turn["card"], p)) > 1),
-        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before, director_feeling=director_feeling)
+        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before)
 
 
 def _map(block: Any, say: Callable) -> str:
@@ -317,7 +319,6 @@ class Turn:
     sudden: bool = False
     question: str | None = None
     before: str | None = None
-    director_feeling: bool = False
 
     def __post_init__(self) -> None:
         blocks = {b.block_id: b for b in self.given}
@@ -431,10 +432,10 @@ class Turn:
     def noticed(self, numbered: bool = False) -> str:
         return self._told_now(True, numbered)
 
-    def now(self, places: bool = False, feeling_told: bool = False) -> str:
-        """This moment. `feeling_told`: the prompt already says how it feels, in a director's words."""
+    def now(self, places: bool = False) -> str:
+        """This moment, including the creature's own last feeling."""
         before, after = self._told_now(False), self.noticed()
-        feeling = LABELS['now']['feeling'].format(feeling=self.feeling) if not (self.director_feeling and feeling_told) and self.plain(self.feeling) != self.plain(self.mood) else ''
+        feeling = LABELS['now']['feeling'].format(feeling=self.feeling) if self.plain(self.feeling) != self.plain(self.mood) else ''
         maps = next((b.text for b in self.standing if b.block_id.startswith('places_for_')), '') if places else ''
         if maps:
             maps = maps.replace(vctx.load_block_text()['evening']['places'].split('{places}')[0].strip(), LABELS['now']['places'])
@@ -459,7 +460,7 @@ class Turn:
             before_this = join(self.earlier(True), LABELS['begins']['heading'], told(first.pieces, opening=True), LABELS['begins']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']), LABELS['begins']['about_to'].format(Name=self.name[0].upper() + self.name[1:]))
         else:
             last = LABELS['so_far']['last_notes'].format(name=self.name, feels=self.before) if self.before else ''
-            before_this = join(self.earlier(), self.sofar(), last, self.now(feeling_told=True), self.written())
+            before_this = join(self.earlier(), self.sofar(), last, self.now(), self.written())
         phrases, what = LABELS['phrases'], LABELS['what']
         values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if opening else phrases['misread_ask'].format(name=self.name))
         return self._template('director.md', values)
@@ -472,7 +473,7 @@ class Turn:
 
     def writer(self) -> list[dict]:
         phrases = LABELS['phrases']
-        now = self.now(places=True, feeling_told=bool(self.notes))
+        now = self.now(places=True)
         unseen = phrases['or'].join(f'**{label}**' for label in LABELS['unseen']['labels'] if f'**{label}:**' in now)
         personality = self.block('character_personality').partition('\n')[2]
         lens = join(personality, self.sees(False), phrases['understands'])
@@ -510,10 +511,19 @@ class Turn:
     def small_questions(self, caller: Callable, label: str, page: str) -> dict:
         """Ask only the small answers that the current form makes available."""
         wanted = {'notices', 'how_i_read_it', 'move_to', 'do_i_follow', 'journey_choice',
-                  'pulling_away', 'what_i_mean_by_it', 'what_this_place_is_to_me', 'what_venus_showed_me'}
+                  'pulling_away', 'what_i_mean_by_it', 'what_this_place_is_to_me', 'what_venus_showed_me',
+                  'how_it_feels_in_me', 'how_my_body_shows_it'}
         asked = [q for q in self.asked if q.box in wanted and not q.part]
         if not asked:
             return {}
+        # The creature's sheet can replace these form boxes. Their shared instructions
+        # still provide the two small answers requested after every page.
+        role = 'resident-exchange.md' if self.meeting else 'resident-round.md'
+        instructions = (ROOT.parent / 'roles' / role).read_text()
+        for key in ('how_it_feels_in_me', 'how_my_body_shows_it'):
+            if not any(q.box == key for q in asked):
+                line = next(line for line in instructions.splitlines() if f'- `{key}`:' in line)
+                asked.append(Question(key, line.split(':', 1)[1].strip()))
         properties = self.schema['properties']
         shapes = {q.box: properties.get(q.box, {'type': 'string'}) for q in asked}
         messages = self.form(asked, page)
