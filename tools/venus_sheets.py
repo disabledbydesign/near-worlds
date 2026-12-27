@@ -122,7 +122,7 @@ def _questions(where: str, value: Any) -> None:
         if not isinstance(q, dict):
             raise ValueError(f"{where} {n} must be a table")
         _keys(f"{where} {n}", q, {"key": _line, "kind": _one_of(*KINDS), "place": _one_of(*PLACES), "ask": _line,
-                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no, "may_be_empty": _yes_no, "ask_for_all": _line})
+                                  "instead_of": _some_of(*SHARED_BOXES), "per": _one_of("part"), "when": _one_of("whole", "returns"), "on_page": _yes_no, "may_be_empty": _yes_no, "ask_for_all": _line, "in_page": _line})
         for needed in ("key", "kind", "ask"):
             if needed not in q:
                 raise ValueError(f"{where} {n} has no {needed!r}")
@@ -148,8 +148,7 @@ OPENINGS = ("body", "surface", "companion", "glint", "shift", "room", "watched")
 
 
 SETTINGS: dict[str, dict[str, Any]] = {
-    "voice": {"attitudes": _lines, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines,
-              "writes_in_steps": _yes_no},
+    "voice": {"attitudes": _lines, "feeling_moves": _lines, "wonders": _line, "comparison_sources": _lines, "comparison_odds": _odds("none", "one", "two"), "habits": _lines},
     "questions": {"round": _questions, "exchange": _questions, "arrival": _questions, "opening": _questions},
     "misreading": {"root": _line, "normal_for_me": _lines, "leans": _odds(*MECHANICS)},
     "self": {"where_the_i_lives": _one_of(*WHERE_THE_I_LIVES), "parts": _lines, **{key: _odds(none=key != "awake") for key in AWAKE_KEYS}, "separate_things": _odds(), "brushed": _lines,
@@ -183,8 +182,6 @@ def check(resident_id: str, character: dict) -> None:
     me = character.get("self") or {}
     if me.get("where_the_i_lives", ONE_CENTRE) != ONE_CENTRE and not me.get("parts"):
         raise ValueError(f"{resident_id}.toml [self]: {me['where_the_i_lives']!r} needs `parts`, the named parts that act for themselves")
-    if me.get("where_the_i_lives") == GATHERS and (character.get("voice") or {}).get("writes_in_steps"):
-        raise ValueError(f"{resident_id}.toml [voice] writes_in_steps: the steps speak to a \"you\", and have no words yet for a body that only sometimes comes together")
     if unknown := set(me.get("brushed") or []) - set(me.get("parts") or []):
         raise ValueError(f"{resident_id}.toml [self] brushed names {', '.join(sorted(unknown))}, which `parts` does not")
     if ("lost_part_feels" in me) != ("lost_part_asked" in me):

@@ -1084,7 +1084,7 @@ def _legacy_resident_episode(resident_slice: dict[str, Any]) -> dict[str, Any]:
 
 
 def _without_the_novelist(turn: dict[str, Any]) -> dict[str, Any]:
-    """A saved turn without the notes on how it was to be written (venus_steps.py): they are the Storyteller's, and nothing that happened."""
+    """A saved turn without the notes on how it was to be written (venus_turn_writing.py): they are the Storyteller's, and nothing that happened."""
     card = turn.get("card")
     return {**turn, "card": {k: v for k, v in card.items() if k != "director_notes"}} if isinstance(card, dict) and "director_notes" in card else turn
 

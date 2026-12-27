@@ -27,9 +27,8 @@ exclude_paths = []      # path fragments to skip in every source
 max_message_chars = 2000
 handle = "the person at the keyboard"   # what models call the user; set your own in config.local.toml
 
-# Rounds and meetings written in small steps of prose, the feeling first, instead of one form (tools/venus_steps.py;
-# docs/writing-loop.md). Off, every prompt is the one form's. On, it is each creature whose sheet has [voice] writes_in_steps = true.
-[writing_loop]
+# Write openings and turns with director notes and a page of prose.
+[turn_writing]
 on = false
 
 # Contextual memory recall (RAG) for residents: visibility-gated hybrid retrieval.

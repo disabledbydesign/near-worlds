@@ -560,8 +560,7 @@ def unasked(exchange: dict | None, round_data: dict | None = None) -> tuple[str,
 
 
 ONLY_WHEN = {"elsewhere": "from_elsewhere", "journey": "journey_choice"}   # words about a box, gone when the box is
-# The two ways a turn can be answered: every box at once, or in small steps of prose (tools/venus_steps.py). A line can hold
-# words for one of them only, so that both ways ask the same question from the same place and cannot drift apart.
+# A question can hold different wording for the form and for turn writing. Both come from the same line.
 FORM, STEPS = "form", "steps"
 # Known only once a step is asked: whether its box may be left empty, whether several parts are at one thing, and what the creature
 # has just chosen.

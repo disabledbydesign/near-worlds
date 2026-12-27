@@ -12,6 +12,7 @@ import venus_context as vctx  # noqa: E402
 import venus_dice as vdice  # noqa: E402
 import venus_navigation as navigation  # noqa: E402
 import venus_resident_map as resident_map  # noqa: E402
+import venus_voice as voice  # noqa: E402
 import venus_wandering as wandering  # noqa: E402
 
 DIVINATION = {"sky_and_weather": "Mist over the water.", "venus_message": "", "happenings": []}
@@ -267,6 +268,7 @@ def test_resident_evening_prompt_is_the_one_the_opening_loads():
     _, characters, _ = _standin()
     text = (Path(__file__).resolve().parent.parent / "prompts" / "roles" / "resident-evening.md").read_text(encoding="utf-8")
     assert "wander past the edge of what you know" in text
+    text = voice.in_this_way(text)
     shown = _opening(characters, None).verbatim
     assert all(re.sub(r"\{\w+_fields\}", "", line) in shown for line in text.strip().splitlines())   # a sheet's own boxes stand between
 

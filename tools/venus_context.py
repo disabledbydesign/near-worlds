@@ -456,7 +456,7 @@ class RenderedBlock:
     source_links: list[dict[str, str]] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
     # Its text without the heading (`body`), and any lines a generator or a question list gives a name of their own, for a
-    # turn written in steps (tools/venus_steps.py).
+    # turn writing (tools/venus_turn_writing.py).
     parts: dict[str, Any] = field(default_factory=dict)
 
 
@@ -2862,7 +2862,7 @@ def assemble_context(
     steps: bool = False,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement. With `steps`, a turn's blocks hold
-    the wording for a turn written in steps, and are read by name (venus_steps.py): together they are not a prompt."""
+    the wording used by turn writing and are read by name (venus_turn_writing.py): together they are not a prompt."""
     paths = config.story_paths()
     wb = worldbuilding or paths["worldbuilding"]
     sdir = story_dir or paths["story"]

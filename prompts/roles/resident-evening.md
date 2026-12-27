@@ -3,5 +3,5 @@ Choose where you want to go as this episode begins from what you know and sense,
 Return JSON with:
 
 - `where_i_go`: where you want to go, in your own words—either a place you already know, or a wandering direction past the edge naming only the border you slip past and the sensation, draft, sound, or mood you are following.
-{before_notices_fields}{before_action_fields}- `my_opening`: what you are doing there as this episode begins and why there—or which way you set off wandering and what draws your nose, ears, arms, or edges—in first-person voice. A paragraph.
+{before_notices_fields}{before_action_fields}- `my_opening`: what you are doing there as this episode begins and why there—or which way you set off wandering and what draws your nose, ears, arms, or edges—in first-person voice.[[form: A paragraph.]]
 {after_action_fields}- `parting_gesture`: optional (`null` if you stay put where you are or slip off quietly without showing anyone anything). When you head out to a different place—or wander past the edge—and leave a brief visible gesture, sound, posture, or shift of body for anyone nearby, write one short sentence describing strictly what they could visibly see or hear—non-verbal and grounded in your body, without explaining what it means.

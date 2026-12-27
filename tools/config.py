@@ -94,11 +94,11 @@ def narrator_settings() -> dict:
     return settings
 
 
-def writing_loop_settings() -> dict:
-    """Merged [writing_loop] config: whether a creature whose sheet says so writes its rounds and meetings in small steps."""
-    settings = {"on": False, **_merged_section("writing_loop")}
+def turn_writing_settings() -> dict:
+    """Whether openings and turns use director notes and a page of prose."""
+    settings = {"on": False, **_merged_section("turn_writing")}
     if not isinstance(settings["on"], bool):
-        raise ValueError("[writing_loop].on must be true or false")
+        raise ValueError("[turn_writing].on must be true or false")
     return settings
 
 

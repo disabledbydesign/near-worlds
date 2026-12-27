@@ -1,7 +1,7 @@
 """Every kind of round and meeting a creature can be given, one moment each, for any creature with a sheet.
 
 A stand-in evening only meets what its dice bring. These are laid out by hand instead, so that each box a creature can be asked
-to fill, and each line a turn can hold, is there at least once. Used by tests/test_venus_steps.py, and by anyone who wants to
+to fill, and each line a turn can hold, is there at least once. Used by tests/test_venus_turn_writing.py, and by anyone who wants to
 compare every prompt of two builds. Nothing is sent anywhere."""
 from __future__ import annotations
 

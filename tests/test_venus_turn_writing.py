@@ -104,6 +104,8 @@ class Caller:
 
     def __call__(self, label, messages, schema):
         self.asked.append((label, copy.deepcopy(messages), schema))
+        if label.endswith(".small"):
+            return {"parsed": {"move_to": None, "how_i_read_it": "Read."}, "raw": {}, "seconds": 0}
         return {"parsed": next(self.notes if schema is not None else self.pages), "raw": {}, "seconds": 0}
 
 
@@ -113,7 +115,7 @@ def test_director_is_asked_once_more_when_reply_is_unusable(example_turn):
     reply = example_turn.write(caller, "turn")
     assert reply["parsed"]["what_i_do"] == "A page."
     assert example_turn.notes == GOOD_NOTES
-    assert len(caller.asked) == 3
+    assert len(caller.asked) == 4
     assert caller.asked[0][2] is not None and caller.asked[1][2] is not None and caller.asked[2][2] is None
     assert example_turn.trouble
 
@@ -123,8 +125,8 @@ def test_director_failing_twice_leaves_notes_out(example_turn):
     caller = Caller([None, {}], ["A page."])
     reply = example_turn.write(caller, "turn")
     assert reply["parsed"]["what_i_do"] == "A page."
-    assert len(caller.asked) == 3 and example_turn.trouble
-    prompt = caller.asked[-1][1][-1]["content"]
+    assert len(caller.asked) == 4 and example_turn.trouble
+    prompt = caller.asked[-2][1][-1]["content"]
     assert "A novelist who knows you well has thought" not in prompt
 
 
@@ -132,8 +134,8 @@ def test_director_failing_twice_leaves_notes_out(example_turn):
 def test_an_empty_page_is_asked_for_again(example_turn):
     caller = Caller([GOOD_NOTES], ["  ", "A page."])
     assert example_turn.write(caller, "turn")["parsed"]["what_i_do"] == "A page."
-    assert len(caller.asked) == 3 and example_turn.trouble
-    assert caller.asked[-1][2] is None
+    assert len(caller.asked) == 4 and example_turn.trouble
+    assert caller.asked[-2][2] is None
 
 
 def test_situation_piece_keys_have_labels():
@@ -182,7 +184,7 @@ def test_guidance_needs_ten_to_twelve_strings(example_turn):
     caller = Caller([too_short, GOOD_NOTES], ["A page."])
     assert example_turn.write(caller, "turn")["parsed"]["what_i_do"] == "A page."
     assert example_turn.notes == GOOD_NOTES
-    assert len(caller.asked) == 3
+    assert len(caller.asked) == 4
 
 
 BEFORE = "8e4f208"   # the last commit before a turn was handed over in pieces
@@ -224,7 +226,7 @@ def test_existing_prompts_match_those_from_before():
 @pytest.mark.parametrize("example_turn", ["anglerfish-thud"], indirect=True)
 def test_what_is_withheld_from_a_creature_is_withheld_from_its_notes(example_turn):
     """The director reads the whole world's tone, so its notes pass the same gate as everything else a creature is given."""
-    example_turn.old.let_through = lambda value: {**value, "how_they_feel": "Let through."}
+    example_turn.let_through = lambda value: {**value, "how_they_feel": "Let through."}
     notes = {"how_they_feel": "Moonlit.", "what_drives_them": "Still.", "writing_guidance": ["Short."] * 10}
     example_turn.direct_opening(lambda label, messages, schema: {"parsed": notes}, "someone.opening")
     assert example_turn.notes["how_they_feel"] == "Let through."
@@ -262,3 +264,60 @@ def test_a_small_reply_after_the_opening_is_not_the_opening(example_turn):
     example_turn.situations[-1:] = [None, writing.Given([["round.last_action", "An arm came back."]], [], writing.SMALL), None]
     example_turn.messages += [{"role": "user", "content": ""}, {"role": "assistant", "content": '{"what_i_know": "Alone."}'}]
     assert example_turn.sofar().endswith("**What you wrote then:** Alone.")
+
+
+@pytest.mark.parametrize("stage", ["opening", "round1", "exchange.ex1.b1"])
+@pytest.mark.parametrize("kind", ["arms", "director", "writer", "small"])
+@pytest.mark.parametrize("again", [False, True])
+def test_engine_caller_returns_each_unreadable_writing_attempt_once(stage, kind, again, monkeypatch):
+    """The component owns retries; the actual engine caller must not retry or raise first."""
+    import venus_narrator
+
+    calls = []
+
+    def unreadable(*args, **kwargs):
+        calls.append(kwargs.get("schema"))
+        return {"message": {"content": "{unreadable"}, "done_reason": "length"}
+
+    monkeypatch.setattr(venus_narrator.vc, "call_ollama", unreadable)
+    caller = venus_narrator._default_ollama_caller("stand-in", 1024, 0.8, False)
+    shape = None if kind in ("arms", "writer") else {"type": "object", "properties": {}}
+    label = f"someone.{stage}.{kind}" + (".again" if again else "")
+    assert caller(label, [{"role": "user", "content": "Something happened."}], shape)["parsed"] is None
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("text,count,expected", [
+    ("One answer.", 1, ["One answer."]),
+    ("1. First.\n2. Second.", 2, ["First.", "Second."]),
+    ("1. First.\n3. Third.", 2, None),
+    ("2. Second.\n1. First.", 2, None),
+    ("First.\nSecond.", 2, None),
+    ("Preface\n1. First.\n2. Second.", 2, None),
+    ("1. About 2.5 units.\n2. Second.", 2, ["About 2.5 units.", "Second."]),
+])
+def test_numbered_answers_are_read_only_in_order(text, count, expected):
+    assert writing.answers_in(text, count) == expected
+
+
+@pytest.mark.parametrize("example_turn", [MOMENTS[0]], indirect=True)
+@pytest.mark.parametrize("keys", [
+    ["move_to", "do_i_follow", "journey_choice"],
+    ["pulling_away", "what_i_mean_by_it"],
+    ["how_i_read_it", "what_this_place_is_to_me", "what_venus_showed_me"],
+])
+def test_small_call_asks_only_supplied_questions_and_keeps_page(example_turn, keys):
+    source = example_turn.asked[0].ask
+    example_turn.asked[:] = [writing.Question(key, source) for key in keys]
+    example_turn.schema["properties"] = {key: {"type": "string"} for key in keys}
+    calls = []
+    def unreadable(label, messages, schema):
+        calls.append((label, messages, schema))
+        return {"parsed": None, "raw": {}, "seconds": 0}
+    got = example_turn.small_questions(unreadable, "someone.round1", "The finished page.")
+    assert [label for label, _, _ in calls] == ["someone.round1.small", "someone.round1.small.again"]
+    assert set(calls[0][2]["properties"]) == set(keys)
+    assert "The finished page." in calls[0][1][-1]["content"]
+    assert got.get("move_to") is None
+    if "pulling_away" in keys:
+        assert got["pulling_away"] is False

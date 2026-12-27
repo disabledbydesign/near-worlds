@@ -49,7 +49,7 @@ import venus_moments as vmom  # noqa: E402
 import venus_own_parts as vown
 import venus_voice as vvoice
 import venus_sheets as vsheets  # noqa: E402
-import venus_steps as vsteps  # noqa: E402
+import venus_turn_writing as vtw  # noqa: E402
 import venus_wandering as vwand  # noqa: E402
 import venus_words as vwords  # noqa: E402
 import venus_memory as vm  # noqa: E402
@@ -823,7 +823,7 @@ def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: 
         sec, tolerant = 0.0, keep_invalid or _takes_unreadable(label)
         # A reply that broke off or came garbled is simply asked for once more. (The private Narrator calls that
         # take an unreadable reply have their own retry, in their own words, and so do a turn's steps and its director.)
-        asks = 1 if tolerant and (keep_invalid or ".step" in label or ".director" in label or label.startswith(("narrator.", "continuity_check."))) else 2
+        asks = 1 if tolerant and (keep_invalid or any(part in label for part in (".step", ".director", ".arms", ".small")) or label.startswith(("narrator.", "continuity_check."))) else 2
         for ask in range(asks):
             vc.about_to_ask(label)
             resp = vc.call_ollama(model, messages, num_ctx, temperature, think, schema=schema)
@@ -1361,9 +1361,7 @@ def run_episode(
     parts_met: dict[str, dict[str, Any]] = {}          # which parts have been awake tonight, what they were near, and where the body has been
 
     unnoticed: dict[str, dict[str, Any]] = {}          # a part at something its creature has not noticed, kept from round to round
-    writing_loop = config.writing_loop_settings()["on"]
-    for res_id, character in characters.items() if writing_loop else ():
-        vsteps.check(res_id, character)
+    writing_loop = config.turn_writing_settings()["on"]
     turns_in_steps: list[dict[str, Any]] = []          # each turn written in steps: its calls, and which had to be asked again
 
     def new_card(res_id: str, round_num: int | None = None, meeting: bool = False) -> dict[str, Any]:
@@ -1450,7 +1448,7 @@ def run_episode(
 
         def ask(met: str, asked: str, schema: dict, stage: str) -> Any:
             messages.append({"role": "user", "content": "\n\n".join(x for x in (met, asked) if x)})
-            keep_situation(res_id, vsteps.Given(met, vsteps.SMALL), len(messages) - 1)
+            keep_situation(res_id, vtw.Given([('round.caught', met)] if met else [], kind=vtw.SMALL), len(messages) - 1)
             got = caller(f"{label}.{stage}", messages, schema)["parsed"]
             got = vreach.withhold_topside(got, topside_cues) if vcast.knows_only_the_deep(res_id) else got
             messages.append({"role": "assistant", "content": json.dumps(got, ensure_ascii=False, indent=1)})
@@ -1597,7 +1595,7 @@ def run_episode(
         """The piece of its vision a creature has just chosen to share, in its own words. Both stay in its conversation."""
         messages, tell = resident_state[res_id]["messages"], characters[res_id]["mysteries"]["tell"].strip()
         messages.append({"role": "user", "content": vvoice.in_this_way(tell)})
-        keep_situation(res_id, vsteps.Given(vvoice.in_this_way(tell, steps=True), vsteps.SMALL), len(messages) - 1)
+        keep_situation(res_id, vtw.Given([], kind=vtw.SMALL), len(messages) - 1)
         got = caller(f"{res_id}.{stage}", messages, {"type": "object", "properties": {"what_i_know": {"type": "string"}}, "required": ["what_i_know"]})["parsed"]
         if not _usable_text(got, "what_i_know"):
             messages.pop()
@@ -1609,7 +1607,7 @@ def run_episode(
         """A body answers one bare instant, before it is told what it met. Both stay in its conversation."""
         messages, key = resident_state[res_id]["messages"], "body_first.ask_gathers" if vctx._gathers(characters[res_id]) else "body_first.ask"
         messages.append({"role": "user", "content": vctx.block_text_line(key, instant=instant.strip())})
-        keep_situation(res_id, vsteps.Given(vctx.block_text_line(key, steps=True, instant=instant.strip()), vsteps.LEADS), len(messages) - 1)
+        keep_situation(res_id, vtw.Given([('body_first.ask', instant.strip())], kind=vtw.LEADS), len(messages) - 1)
         quick = caller(f"{res_id}.{stage}", messages,
                        {"type": "object", "properties": {"my_body_did": {"type": "string"}}, "required": ["my_body_did"]})["parsed"]
         if not _usable_text(quick, "my_body_did"):
@@ -1624,29 +1622,48 @@ def run_episode(
         st = resident_state[res_id]
         return f"feels: {st['feels_now'].rstrip('.')}" if st.get("feels_now") else f"began the evening {st['mood']}"
 
-    def keep_situation(res_id: str, given: vsteps.Given, at: int) -> None:
+    def keep_situation(res_id: str, given: vtw.Given, at: int) -> None:
         """What a turn or a small call was given, kept beside the conversation at the same position, for the night as prose
-        (venus_steps.night). Whatever was kept there for a call that came to nothing goes."""
+        from named pieces. Whatever was kept there for a call that came to nothing goes."""
         if writing_loop:
             kept = resident_state[res_id].setdefault("situations", [])
             kept[at:] = [None] * (at - len(kept)) + [given]
 
-    def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict) -> dict:
+    def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict, *, sudden: bool = False) -> dict:
         """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
         its sheet says so, small steps of prose that come to the same reply. `turn` is what that prompt was assembled from."""
         st, card = resident_state[res_id], turn["card"]
-        if not (writing_loop and vsteps.writes_in_steps(characters[res_id])):
+        if not (writing_loop and (characters[res_id].get("self") or {}).get("where_the_i_lives") != "gathers_and_scatters"):
             return caller(f"{res_id}.{stage}", st["messages"], schema)
-        steps = vsteps.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema, lambda value: let_through(res_id, value))
-        res = steps.write(caller, f"{res_id}.{stage}")
-        keep_situation(res_id, vsteps.Given(vsteps.situation(steps.given)), len(st["messages"]) - 1)
-        if steps.notes:
-            card["director_notes"] = steps.notes
-        turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in steps.trouble.items() if n},
-                               "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in steps.calls]})
+        arrival = (characters[res_id].get("questions") or {}).get("arrival") or []
+        question = None
+        if stage.startswith("round"):
+            if card.get("just_arrived"):
+                st["page_arrival_pending"] = True
+        if stage.startswith("round") and not sudden:
+            if st.get("page_arrival_pending"):
+                question = next((q.get("in_page") for q in arrival if q.get("in_page")), None)
+                st["page_arrival_pending"] = False
+            elif choices := (characters[res_id].get("turn_writing") or {}).get("own_questions"):
+                # A turn with none is one of the choices, so that a creature with a single question is not asked it every time.
+                question = vvoice._rest(dice, "own question", res_id, [*choices, ""], cards_used.setdefault(res_id, {})) or None
+                card["own_question"] = question
+        writer = vtw.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema,
+                           lambda value: let_through(res_id, value), sudden=sudden, question=question, before=st.get("director_before"),
+                           director_feeling=bool(st.get("director_before")))
+        res = writer.write(caller, f"{res_id}.{stage}")
+        pieces = [piece for block in writer.given for piece in block.parts.get("pieces", []) if block.block_id in ("round_situation", "exchange_situation")]
+        memories = [memory for block in writer.given if block.block_id == "recalled_memories" for memory in block.parts.get("memories", [])]
+        keep_situation(res_id, vtw.Given(pieces, memories), len(st["messages"]) - 1)
+        st["messages"][-1]["content"] = vtw.told(pieces)
+        if writer.notes:
+            card["director_notes"] = writer.notes
+            st["director_before"] = st["feels_now"] = writer.notes["how_they_feel"]
+        turns_in_steps.append({"resident": res_id, "turn": stage, "trouble": {k: n for k, n in writer.trouble.items() if n},
+                               "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in writer.calls]})
         if out_dir:
             (out_dir / "steps").mkdir(exist_ok=True)
-            for c in steps.calls:
+            for c in writer.calls:
                 reply = c["reply"] if isinstance(c["reply"], str) else json.dumps(c["reply"], ensure_ascii=False, indent=1)
                 number = len(list((out_dir / "steps").glob("*.txt"))) + 1
                 (out_dir / "steps" / f"{number:03d}-{c['label']}.txt").write_text(
@@ -1656,6 +1673,8 @@ def run_episode(
     def own_words_message(res_id: str, sent: Any, settled: Any) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
         own = let_through(res_id, sent)
+        if writing_loop and not vctx._gathers(characters[res_id]) and isinstance(own, dict) and "what_i_do" in own:
+            own = {"what_i_do": own["what_i_do"]}
         return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
@@ -2053,6 +2072,25 @@ def run_episode(
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
             return None
         own = vvoice.boxes(characters[res_id], "opening", card)
+        opening_writer = None
+        if writing_loop and not vctx._gathers(characters[res_id]):
+            opening_writer = vtw.opening_turn(st, characters[res_id], sys_p.blocks, open_p.blocks, card,
+                                              lambda value: let_through(res_id, value))
+            opening_writer.direct_opening(caller, f"{res_id}.opening")
+            msgs = vtw.opening_form(opening_writer, sys_p.verbatim.strip(), open_p.blocks, own, card, ctx_paths.get("prompts_dir"))
+            if opening_writer.notes:
+                st["feels_now"] = opening_writer.notes["how_they_feel"]
+                st["director_before"] = st["feels_now"]
+                card["director_notes"] = opening_writer.notes
+            turns_in_steps.append({"resident": res_id, "turn": "opening", "trouble": dict(opening_writer.trouble),
+                                   "calls": [{"label": c["label"], "seconds": c["seconds"]} for c in opening_writer.calls]})
+            if out_dir:
+                (out_dir / "steps").mkdir(exist_ok=True)
+                for call in opening_writer.calls:
+                    text = call["reply"] if isinstance(call["reply"], str) else json.dumps(call["reply"], ensure_ascii=False, indent=1)
+                    number = len(list((out_dir / "steps").glob("*.txt"))) + 1
+                    (out_dir / "steps" / f"{number:03d}-{call['label']}.txt").write_text(
+                        vc.model_input_text([*call["messages"], {"role": "reply", "content": text}]), encoding="utf-8")
         res = caller(f"{res_id}.opening", msgs, vvoice.with_boxes(vn.evening_schema(eligible), own, card, action="my_opening"))
         res = {**res, "as_sent": res["parsed"], "parsed": vvoice.settle(res["parsed"], own, card)}
         reply = res["parsed"]
@@ -2081,11 +2119,15 @@ def run_episode(
                 nav["resolved_place"] = t["place"]
         st["opening"] = reply
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
-        record_resident_turn(res_id, "opening", "opening", open_p.verbatim.strip(), continued, mem_open,
-                             system_input=sys_p.verbatim.strip())
+        record_resident_turn(res_id, "opening", "opening", msgs[1]["content"], continued, mem_open,
+                             system_input=msgs[0]["content"], card=card if opening_writer else None)
+        if opening_writer:
+            msgs[1]["content"] = vtw.join(vtw.told(opening_writer.situations[0].pieces, opening=True), opening_writer.earlier(True))
         msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
         st["messages"], st["standing"] = msgs, sys_p.blocks
-        keep_situation(res_id, vsteps.Given(vsteps.situation(open_p.blocks)), 1)
+        keep_situation(res_id, opening_writer.situations[0] if opening_writer else vtw.Given(
+            [piece for block in open_p.blocks for piece in block.parts.get("pieces", []) if block.block_id == "evening_situation"],
+            [memory for block in open_p.blocks if block.block_id == "recalled_memories" for memory in block.parts.get("memories", [])]), 1)
         st["place"] = nav["resolved_place"]
         st["opening_navigation"] = nav
         st["opening_resolved_place"] = st["place"]
@@ -2102,6 +2144,7 @@ def run_episode(
             elif st["wander_arrival"]:
                 st["last_outcome"] = vctx.block_text_line(
                     "round.wander_arrival", direction=reply["where_i_go"].strip().rstrip("."))
+                st["wander_direction"] = reply["where_i_go"].strip().rstrip(".")
             else:
                 st["last_outcome"] = f"You settled in at {_subjective_place(characters[res_id], st['place'])}."
             st["visible_activity"] = "Settling in."
@@ -2347,6 +2390,7 @@ def run_episode(
                 "others_here": others_here,
                 "previous_outcome": st["last_outcome"],
                 "wander_arrival": st.get("wander_arrival_round") == round_num,
+                "wander_direction": st.get("wander_direction") if st.get("wander_arrival_round") == round_num else None,
                 "room_events": place_events,
                 "holding_reaction": st["holding_reaction"],
                 "notices": [{"number": n["number"], "text": n["text"]} for n in round_notices[res_id]],
@@ -3115,6 +3159,7 @@ def run_episode(
                 out["outcome"] = once["outcome"]
             out.update(resting.fields(out, "outcome", "visible_activity", "holding_reaction"))
             st["last_outcome"] = out["outcome"]
+            st.pop("wander_direction", None)
             st["visible_activity"] = out.get("visible_activity") or ""
             st["holding_reaction"] = out.get("holding_reaction")
             resident_episode_transcripts.setdefault(r_id, []).append({
@@ -3373,7 +3418,7 @@ def run_episode(
     if verbose:
         print(f"\n  [Taken up] {tu.summary(taken_up)}")
         if turns_in_steps:
-            print(f"  [Written in steps] {vsteps.summary(turns_in_steps)}")
+            print(f"  [Written in steps] {vtw.summary(turns_in_steps)}")
 
     if out_dir:
         (out_dir / "narrator-system.md").write_text(narr_sys.render_annotated(base_dir=out_dir), encoding="utf-8")
@@ -4034,7 +4079,7 @@ def render_transcript(
     lines += [
         f"**Housemate opening order:** {' → '.join(ep['opening_order'])}  ",
         f"**Taken up by the Narrator:** {tu.summary(ep.get('taken_up') or [])}",
-        *([f"**Written in steps:** {vsteps.summary(ep['writing_steps'])}"] if ep.get("writing_steps") else []),
+        *([f"**Written in steps:** {vtw.summary(ep['writing_steps'])}"] if ep.get("writing_steps") else []),
         "",
         *_render_taken_up(ep.get("taken_up"), ep["residents"], "## Taken Up by the Narrator"),
         "> [!quote] How to read this transcript",

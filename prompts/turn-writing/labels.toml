@@ -36,6 +36,7 @@ mood = "**Your mood as it begins:** {mood} {tone}"
 about_to = "{Name} is about to choose where to go, or to stay, and write the opening."
 
 [now]
+lens = "# Who you are, and how you see the world"
 heading = "# Happening now"
 feeling = "**How you feel going into this:** {feeling}"
 places = "**Places you know, if you want to go somewhere:**"
@@ -105,7 +106,7 @@ label = "How something earlier is still affecting you"
 
 [[piece]]
 from = ["taken_up.evening_after"]
-label = "Where last night left you"
+label = "Where you ended up last time"
 drafted = true
 
 [[piece]]
@@ -140,7 +141,7 @@ label = "What is around you"
 
 [[piece]]
 from = ["place_meeting.resident"]
-label = "What this place is to you tonight"
+label = "What this place is to you"
 drafted = true
 
 [[piece]]

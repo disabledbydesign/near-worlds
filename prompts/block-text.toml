@@ -417,7 +417,7 @@ passed_on = "At {place}, a pulse came round to {part} and left something there t
 heading = "**Writing as {name} right now**"
 heading_gathers = "**How things stand with {name} right now**"
 and = " and "
-voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in [[form:every box below]][[steps:everything you write here]]."
+voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
 voice_gathers = "**Voice and cadence:** {voice}"
 feeling_moves = "**As a feeling moves through you, let it move your sentences:** how long they run, how they join, where they break. Go by the feeling in the very thing you are telling, and when it turns partway through, let the sentences turn with it. {ways}"
 feeling_moves_gathers = "**As feeling moves through the body, the lines move with it:** how long they run, how they join, where they break. When it turns partway through, the lines turn too. {ways}"
@@ -479,34 +479,11 @@ checklist = "- Lead with {name}'s real body, senses and creature habits, and ans
 journal_checklist = "- Write in {name}'s own voice and cadence, grounded in their body and senses.\n- Keep to what you lived and saw as you understood it; others' inner thoughts stay their own.\n- Let the evening's moods, choices and small moments come through.\n- Return only valid JSON matching the fields below."
 
 [writing_steps]
-# A round or a meeting written in small steps of prose, the feeling first (tools/venus_steps.py; docs/writing-loop.md). The questions
-# themselves are never here: each comes from the same line of roles/resident-round.md, roles/resident-exchange.md or the sheet that
-# the whole form uses. {name}: "the Cat"; {whose}: "the Cat's".
-# ---- What every writing step opens with, the same in each, so that it is read only once. ----
-night_heading = "# The night so far"
-said = "**What you did and thought:**"
-how_heading = "# How to write it"
-you_are = "You are {name}, in the middle of this moment. Write it in your own words, as it would stand on the page of your story."
-notes = "**How that voice bends in this moment:**\n{notes}\nLet these show in how the sentences go, and keep them out of what you say."
-moment_heading = "# This moment"
-feeling = "**The feeling you come into it with:** {feeling}"
-# ---- Then what is different from step to step. ----
-written = "**What you have written so far:**"
 several = "**Answer these in turn.** Begin each answer with its number, on a new line. Write nothing but the answers."
 one = "**Answer this.** Write nothing but the answer."
 of_a_catch = "\"{caught}\" {ask}"
 of_a_part = "{Part}: {ask}"
 a_part = "{Part}."   # after a question asked once for every part (`ask_for_all` on a sheet)
-of_parts_together = "{Part}, at one thing together as if they were one: {ask}"   # so that the question can go on to say "this arm" of two or three
-meaning = "**What you mean by it:** {meaning}"
-# ---- The novelist, who only says how the moment might be written. The part about sentences is left out for a sheet that has no such lines. ----
-just_before_heading = "# What has happened just before"
-novelist = "A novelist is writing this moment from inside {name}. Above are who {name} is, what has happened just before, the feeling {name} comes into this moment with, and what has just reached them."
-novelist_voice = "**How {name} always sounds:** {voice}"
-novelist_moves = "**How feeling usually moves through {whose} sentences:** {moves}"
-novelist_ask = "A reader who knows {name} should know them at once here, and feel what this moment does to them. How does {whose} own voice bend under it? Think about what {name} would notice now and what would fall away, how much they would explain, how close they would stand to things, how their sentences would be built and joined, what would go unsaid, and what stays wholly {name} even now.\n\nReturn JSON with:\n\n- `what_changes`: six to eight things the novelist would do in the writing here. Begin with what stays {whose} own, then how it bends. Say each in plain words, without writing any of the story."
-# ---- A choice, and where the turn leaves the body: small forms, in the whole form's own words. ----
-choose = "Return JSON with:"
 form = "Here is what {name} has just done, in their own words. It began at {place}."
 form_box = "`{box}`: {text}"
 form_ask = "Go by the words themselves. Return JSON with:"
@@ -864,7 +841,7 @@ resident_heading = "### How this place meets you as you arrive"
 resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you.[[form: Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays.]]"
 
 # First under "Return JSON with" in that round only (resident_intro's own words).
-answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you.[[steps: Answer it for yourself; your answer may differ from what is above, and it is the one that stays.]]"
+answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."
 
 # ---- Shown to the Narrator under that resident's own map. {name}: "the Cat"; {place}: their own name for the place. ----
 narrator_here_heading = "#### What {place} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."

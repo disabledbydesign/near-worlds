@@ -23,7 +23,7 @@ import venus_narrator as narrator
 import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
 import venus_context as vctx
-import venus_steps as vsteps
+import venus_turn_writing
 import venus_taken_up as tu
 
 PILOTS = config.REPO / "private" / "pilot"
@@ -443,12 +443,12 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
             data.setdefault("taken_up", []).append({"day": day, "episode": episode, "count": len(night_taken),
                                                      "summary": tu.summary(night_taken)})
         if night_steps:   # if a step often has to be asked again, its prompt is wrong
-            data.setdefault("writing_steps", []).append({"day": day, "episode": episode, "summary": vsteps.summary(night_steps)})
+            data.setdefault("writing_steps", []).append({"day": day, "episode": episode, "summary": venus_turn_writing.summary(night_steps)})
         _night_over(root, data)
         report(name, diagnostics_root=diagnostics_root)
         print(f"Taken up by the Narrator: {tu.summary(night_taken)}")
         if night_steps:
-            print(f"Written in steps: {vsteps.summary(night_steps)}")
+            print(f"Written in steps: {venus_turn_writing.summary(night_steps)}")
         print(f"Completed episode {episode} for {day}: {out}")
         if times := call_times.report(out / "calls"):
             (out / call_times.REPORT).write_text(times, encoding="utf-8")
