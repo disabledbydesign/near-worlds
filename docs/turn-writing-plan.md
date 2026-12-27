@@ -62,7 +62,8 @@ It is the owner's, tested line by line. **Carry it over word for word.** Change 
 
 1. **Hand the page to the Narrator.** No new step (the owner, 2026-12-27). The Narrator already turns an act into what others can sense, and is already told to leave private thoughts out: `visible_activity` in a round, `what_they_did` in a meeting. What to know:
    - **In a round it already gets the whole reply, private thoughts and all.** Only a meeting hands it the act alone.
-   - **Tried on saved pages, one try each** (`trials/narrator_gets_a_page.py`). At the end of a round with four pages in it, `visible_activity` held only what could be seen. In three meetings it kept every feeling and thought out of `what_they_did`. **But it told the *splut* all over again, as if the one answering had made it:** a page retells the moment it answers, and the Narrator cannot tell that part from the act. Give it what the creature was answering, marked as already told, and ask for only what the creature then does. A draft the owner has not approved yet: "**What {speaker} was answering:** {what} {Listener} has already lived this, so leave it out. Tell only what {speaker} does because of it."
+   - **At the end of a round, a page works as it is.** Tried once with four pages in it: `visible_activity` held only what could be seen.
+   - **In a meeting the prompt has to change.** See "The meeting prompt" below. Private thoughts stayed out from the start, but the old prompt told the moment being answered all over again, as if the one answering had made it.
    - **Only the places Chronicler must not read a page.** It keeps the shared record of what each place is made of, and is promised that it never sees private thoughts. Give `venus_places.visible_actions` the Narrator's outward account instead. A resident's own Chronicler and the story Chronicler should have the whole page: they already get private thoughts. The crossing step reads the creature's own words for its own story, so check only that a page is not too long for it.
    - **Three small answers for code:** where it is heading (`move_to`), whether it follows what reached it (`do_i_follow`), whether it pulls away from a meeting (`pulling_away`). Keep the old last step for this. It hands the finished words back with "Go by the words themselves", and took about 4 seconds a turn. Asked afterwards, the choice comes out of the writing instead of steering it. `do_i_follow` moves there from step 3b. A journey already under way (`journey_choice`) can go with it.
    - Check every reader of the other old boxes before dropping one (`how_i_read_it`, `what_i_wonder`, the feeling boxes, `notices`).
@@ -76,6 +77,61 @@ It is the owner's, tested line by line. **Carry it over word for word.** Change 
 9. **Several turns in a row** have not been tried. Everything so far is an opening and one turn.
 
 **Time:** about 2 to 2½ minutes for an opening and a turn together, on the local model.
+
+## The meeting prompt (`narrator.exchange`)
+
+Agreed with the owner on 2026-12-27 and tried on three saved pages (`trials/narrator_gets_a_page_12.py` is the last version). A whole one is in the world repository, `studies/turn-voicing/example-prompts/meeting-*.txt`. **(owner)** marks the owner's own wording: keep it word for word. The rest is a draft that tested well.
+
+In this order:
+
+1. **`# {Speaker} and {the listener}`**: the place, who is who, how they know each other, the ways they have learned, who else is there, and the first-meeting part if it is one.
+2. **`# Here is what has happened so far`**: the whole night from the *listener's* side (owner). `venus_steps.night` already tells a creature's night that way. Say that "you" and "I" in it mean the listener.
+3. **`# Pick up here`** (owner): "**This is where the action left off.** Next comes what {speaker} did. Tell what happens as {listener} perceives it."
+4. **`## What {speaker} did, in their own words`**: the two lines about what is already over (below), then the page.
+5. **`## What really happens`**, only when something was rolled (owner): "{Speaker}'s words say what they meant to do. The dice have decided the outcome, and that is your story to tell. Build the moment around it: tell {listener} what happened. Where {speaker}'s words say one thing and the dice another, tell the story based on what the dice say."
+   - "**What {speaker} tried:**" the judge's own short phrase for the roll (`what` in `action_judgments`).
+   - "**What came of it:**" one line for each outcome, in place of the raw roll:
+
+   | Outcome | Line |
+   |---|---|
+   | works, with something extra | It works, and something small and lovely comes of it that {speaker} never planned. Show both. |
+   | works | It works, just as {speaker} meant it to. |
+   | partway, or at a price | It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs. |
+   | goes differently | It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead. |
+   | a comic mishap | It turns into a harmless, comic mishap of {speaker}'s body, clumsy or silly or sideways, and leaves everyone fine. Show the try, show it go sideways, and show how {speaker} ends up. |
+
+   A natural 20 has wording in `venus_dice.py` already. Holding rolls and contests also reach this prompt today, and have no line yet.
+6. **How it reaches {listener}**, then the instructions the prompt already has, unchanged.
+
+**Answer boxes, in this order.** The order matters: each one is settled before the next is written.
+
+- `already_over`: "for the story's record alone, name in a few bare words everything in {speaker}'s words that {listener} did, with its sounds and splashes."
+- `what_came_of_it`, only when something was rolled (owner): "1–2 sentences told to {speaker} as "you", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
+- `what_they_did`: as now, with "from {speaker}'s own body, leaving what you named in `already_over` wholly out, and telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side" added.
+- then the boxes there are today.
+
+**What is already over.** Code decides when, with no text matching: show these lines and the `already_over` box only when the listener is the one who acted just before, so that the speaker is answering them. Never on a meeting's first gesture, which may answer something else. "Whatever {speaker} takes them for" is for strangers, so show that part only on a first meeting.
+
+- "What {speaker} is answering is {listener}, whatever {speaker} takes them for. Any shape, sound or spray in {speaker}'s words that came from {listener} is {listener}'s own doing, and {listener} has already lived it."
+- "{Speaker} starts by living that last moment over again. Your story starts after it, with the first thing {speaker} does because of it."
+
+**Tell the one who acted what came of it (owner).** Today a creature hears its outcome only at the end of the round. Give it `what_came_of_it` at the start of its next turn in the meeting, before what the other one did. If the meeting ends first, it goes to the end-of-round step. Its memory of the meeting should keep it too: `beats_by_resident` now saves only what it meant to do (`i_began`). A gesture that was misread stays hidden from the one who made it.
+
+**A bug to fix with this (owner agrees): old rolls are handed over again.** `own_rolls` goes in with every gesture a creature makes in a meeting. On a saved night a failed try at counting a light's pulses was handed over with two later gestures that had nothing to do with counting. Give a roll only with the act it was made for: the round's own act, when that is what opens the meeting.
+
+**What the trials showed.** One to three tries each, all on the same *splut*, so check it on other nights:
+
+- The dice were ignored in 2 misses of 2 when the prompt only said "It doesn't come off". With a line saying what to do, all 6 misses and both partway results became part of the story.
+- For the Axolotl's page, laying the prompt out in order was not enough, and neither were the two lines: the *splut* came back every time. Its page has the old moment in the middle of what it does, not at the start. With `already_over`, it stayed out in 2 of 2.
+- With `what_came_of_it` answered last, the Cat was told it stumbled and the Inkblob was told of calm grooming. Answered first, the two agreed.
+
+**Not tried yet:**
+
+- A long night in part 2. The trial's was one opening and one act. Check the length and the time late in an evening.
+- A gesture that goes astray on purpose (`[misreading]`). Some of those hide things from the listener, and "telling the same outcome" could undo that.
+- A first gesture that answers something only the speaker noticed. It may need a line: "Just before this, {speaker} had met: …"
+- Whether the listener's guesses about others start coming true. If they do, add: "What {listener} supposed about others is only its guess. Go by what {speaker} does."
+- More room than "1–2 sentences" in `what_they_did`, if outcomes feel squeezed.
 
 ## Built in the engine already
 
