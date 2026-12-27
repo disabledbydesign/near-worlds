@@ -1682,7 +1682,7 @@ def run_episode(
 
     def arrived_at(res_id: str, here: dict) -> dict:
         """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the place's description, but for any line that names somewhere it has yet to find. One it has no name for is not named.
+        failing that the place's description, but for any later line that names somewhere it has yet to find. One it has no name for is not named.
         `read_of`: whether readers have been there with this creature in an earlier episode."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None

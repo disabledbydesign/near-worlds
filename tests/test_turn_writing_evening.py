@@ -1134,7 +1134,7 @@ def test_a_try_that_went_wrong_with_nobody_to_meet_is_asked_about_next_round(tmp
 def test_a_newcomer_always_has_something_of_the_place_to_stand_on():
     others = ["The Porch", "The Dock"]
     whole = "Set back from the porch. Damp planks creak; moss grows thick. A lamp swings."
-    assert world_places.for_a_newcomer(whole, others, []) == ["Damp planks creak", "moss grows thick", "A lamp swings"]
+    assert world_places.for_a_newcomer(whole, others, []) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
     assert world_places.for_a_newcomer(whole, others, others) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
     assert world_places.for_a_newcomer("Set back from the porch. Near the dock.", others, []) == ["Set back from the porch."]
 

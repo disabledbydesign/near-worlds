@@ -168,10 +168,10 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
 
 def for_a_newcomer(description: str, others: Iterable[str], known: Iterable[str]) -> list[str]:
     """What a creature that has just come somewhere can be told of it: its whole description, but for any line that names a place it
-    has yet to find. Somebody arriving always needs something to stand on, so failing any, the first line as it is."""
+    has yet to find. The first line always stays, whatever it names, since it says what the place is."""
     general, clauses = place_clauses(description)
     others, known = list(others), list(known)
-    return [line for line in (general, *clauses) if names_nowhere_new(line, others, known)] or [general]
+    return [general, *(line for line in clauses if names_nowhere_new(line, others, known))]
 
 
 def names_nowhere_new(line: str, others: Iterable[str], known: Iterable[str]) -> str:
