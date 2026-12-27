@@ -326,10 +326,12 @@ def test_full_episode_with_mock_caller_runs_supporting_cast_exchanges_holding_an
     cast_names = {r: ep["residents"][r]["name"] for r in ep["active_residents"]}
     for beat in ep["rounds"][0]["exchanges"][0]["beats"]:
         prompt = prompts_by_label[f"narrator.exchange.ex1.b{beat['beat']}"]
-        expected = cat_rolls if beat["speaker"] == "cat" else contest
+        # Only the round's own act, which opens the meeting, was rolled for: no later gesture has a result to be told with.
+        opens = beat["beat"] == 1
+        expected = (cat_rolls if beat["speaker"] == "cat" else contest) if opens else []
         assert [line for line in rolled if line in prompt] == expected
-        assert f"### {cast_names[beat['speaker']]}'s roll results this round" in prompt
-        assert "## What The Study holds" in prompt and "\n\n" + expected[0] in prompt
+        assert (f"### {cast_names[beat['speaker']]}'s roll results this round" in prompt) == opens
+        assert "## What The Study holds" in prompt and all("\n\n" + line in prompt for line in expected[:1])
     for rnd in (1, 2):
         assert "## What each place holds" in prompts_by_label[f"narrator.resolve.r{rnd}"]
         assert "## What these places hold" not in prompts_by_label[f"narrator.judge.r{rnd}"]

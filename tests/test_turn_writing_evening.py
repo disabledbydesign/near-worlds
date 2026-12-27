@@ -678,3 +678,168 @@ def test_a_thing_clean_forgotten_is_in_no_later_prompt(tmp_path, monkeypatch, re
         prompt = sent(calls, who, f"round{round_num}", kind)
         assert not [line for line in prompt.replace("\n", " ").split(". ") if thing in line and then in line]
         assert "They are drowsy." in prompt or kind == "writer"
+
+
+# ---- one gesture of a meeting, told by the Narrator from a whole page (docs/turn-writing-plan.md, "The meeting prompt") ----
+EXAMPLES = config.story_paths()["worldbuilding"].parent / "studies" / "turn-voicing" / "example-prompts"
+REACHING = {"kind": "attempt", "what": "reaching out one arm-tip to touch the bead of spilled ink-water", "outcome": "missed"}
+MEETINGS = {"axolotl-clear": ("axolotl", "clear", []), "octopus-missed": ("octopus", "clear", [REACHING]),
+            "cat-mishap": ("cat", "clear", [{**REACHING, "what": "grooming a front paw as if nothing had happened", "outcome": "mishap"}]),
+            "octopus-missed-and-misread": ("octopus", "effect_without_a_cause", [REACHING])}
+
+
+@pytest.mark.parametrize("example", MEETINGS)
+def test_a_meeting_is_told_as_in_the_owners_examples(example):
+    who, how, tried = MEETINGS[example]
+    want = (EXAMPLES / f"meeting-{example}.txt").read_text(encoding="utf-8").partition("===== user =====\n")[2].strip()
+    night_so_far = want.partition("in it mean the Inkblob.\n\n")[2].partition("\n\n# Pick up here")[0]
+    act = want.partition("because of it.\n\n")[2].partition("\n\n## What really happens")[0].partition("\n\n**How it reaches")[0]
+    name, stranger = f"The {who.capitalize()}", who == "axolotl"
+    data = dict(place="The Dock", speaker=who, speaker_name=name, listener="inkblob", listener_name="The Inkblob", focus="each other", speaker_action=act,
+                relationship_summary="strangers (unfamiliar species)" if stranger else "housemates", first_meeting=stranger, stranger=stranger,
+                how_it_reaches_them=context.block_text_line(f"misreading.{how}", speaker=context.display_name(name), listener="the Inkblob"),
+                sender_unknown=how != "clear", goes_astray=how != "clear", listener_night=night_so_far, answering=True, tried=tried, came_of_it=bool(tried))
+    got = context.assemble_context("narrator.meeting", perspective_mode="multinatural", active_residents=[who, "inkblob"], narrator_data=data).verbatim
+    if not stranger:   # decided after the examples were made: only a stranger could take them for something else
+        want = want.replace(f"is the Inkblob, whatever the {who.capitalize()} takes them for.", "is the Inkblob.")
+    assert got.strip().splitlines() == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
+
+
+def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4):
+    """An evening with one meeting, opened by an act that dice were rolled for."""
+    met = {}
+
+    def change(label, messages, schema, got, standing_at):
+        got = ordinary(label, messages, schema, got, standing_at)
+        if label.endswith(".writer"):
+            return f"PAGE({label.removesuffix('.writer')})."
+        if label.startswith("narrator.judge"):
+            places = {}
+            for who, place in standing_at.items():
+                places.setdefault(place, []).append(who)
+            place, together = next(((p, g) for p, g in places.items() if len(g) > 1), (None, []))
+            got["exchanges"], got["action_judgments"] = [], []
+            if together and not met:
+                met.update(pair=together[:2], round=label.rpartition(".r")[2])
+                got["exchanges"] = [{"participants": together[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}]
+                got["action_judgments"] = [{"resident": together[0], "what": "hooking the loose rope", "needs_roll": True, "stat": "body", "difficulty": "easy",
+                                            "applies": [], "toward": None, "reason": "it is wet"}]
+        if label.startswith("narrator.exchange"):
+            got.update({key: f"{key.upper()}({label})." for key in ("already_over", "what_came_of_it", "what_they_did", "how_it_landed", *narrator.vmis.ANSWERED_FIRST.values()) if key in got}, triggers_holding=False)
+        if ".exchange." in label and label.endswith(".small"):
+            got["pulling_away"] = f".b{beats}." in label
+        return got
+
+    def attempt(self, who, stat, difficulty, *, what="", **options):
+        return narrator.vdice.Roll(kind="attempting", who=who, stat=stat, natural=9, total=9, target=10, outcome=outcome, inputs={"what": what})
+
+    monkeypatch.setattr(narrator.vdice.Dice, "attempt", attempt)
+    monkeypatch.setattr(narrator.vmis, "choose", lambda dice, roll, characters, speaker, listener, earlier, answered=False: mechanic and roll and not answered and {
+        "mechanic": mechanic, "speaker": speaker, "listener": listener, "sure_it_landed": False, "given_instead": "AN EARLIER GESTURE.", "normal_for_me": "A NORMAL THING."})
+    monkeypatch.setattr(narrator.vdice.Dice, "_pick", (lambda pick: lambda self, kind, who, weights, *a, **k:
+                        "1" if kind == "whose gesture is rolled" else pick(self, kind, who, weights, *a, **k))(narrator.vdice.Dice._pick))
+    characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    return met, {label: messages[-1]["content"] for label, messages, _ in calls}, result, characters
+
+
+def test_the_listeners_night_comes_before_the_act_and_ends_where_it_left_off(tmp_path, monkeypatch):
+    met, prompts, _, characters = lively(tmp_path, monkeypatch, "works")
+    speaker, listener = met["pair"]
+    first, second = prompts["narrator.exchange.ex1.b1"], prompts["narrator.exchange.ex1.b2"]
+    night_so_far, _, after = first.partition("# Pick up here")
+    assert f"PAGE({listener}.round{met['round']})." in night_so_far and f"PAGE({speaker}.round{met['round']})" not in night_so_far
+    assert f"PAGE({speaker}.round{met['round']})." in after
+    # Nobody has acted before the first gesture. The second answers it, so what is over is named and left out.
+    assert "already lived it" not in first and "`already_over`" not in first
+    assert "already lived it" in second and "`already_over`" in second
+    night_so_far, _, after = second.partition("# Pick up here")
+    assert f"PAGE({speaker}.round{met['round']})." in night_so_far and f"PAGE({listener}.exchange.ex1.b1)." in after
+
+
+@pytest.mark.parametrize("outcome, line", narrator.CAME_OF_IT.items())
+def test_every_result_of_a_roll_has_its_line(outcome, line):
+    filled = {"speaker": "S", "Speaker": "S", "other": "O", "Other": "O"}
+    assert context.block_text_line(f"meeting_outcome.{line}", **filled)
+
+
+def test_every_outcome_the_dice_can_give_an_attempt_is_known():
+    assert set(storyteller.LANDED["attempting"]) | set(storyteller.LANDED["holding"]) == set(narrator.CAME_OF_IT)
+
+
+@pytest.mark.parametrize("outcome", ["goes differently", "partway, or at a price"])
+def test_dice_are_told_with_their_own_act_and_what_came_of_it_reaches_only_the_one_who_tried(tmp_path, monkeypatch, outcome):
+    met, prompts, result, _ = lively(tmp_path, monkeypatch, outcome)
+    speaker, listener = met["pair"]
+    came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
+    line = context.block_text_line(f"meeting_outcome.{narrator.CAME_OF_IT[outcome]}", speaker=context.display_name(result["residents"][speaker]["name"]))
+    first = prompts["narrator.exchange.ex1.b1"]
+    assert "tried:** hooking the loose rope." in first and line in first and "`what_came_of_it`" in first
+    assert "telling the same outcome you gave in `what_came_of_it`" in first and "total 9" not in first
+    for beat in (2, 3, 4):   # the third gesture is the same creature's again, and has no roll of its own
+        later = prompts[f"narrator.exchange.ex1.b{beat}"]
+        assert "hooking the loose rope" not in later.partition("# Pick up here")[2] and "`what_came_of_it`" not in later
+    # Told once, at the start of its next turn, before what the other one did.
+    turn = prompts[f"{speaker}.exchange.ex1.b2.writer"].partition("# Happening now")[2]
+    assert turn.index(f"**What happened because of what you did:** {came}") < turn.index("WHAT_THEY_DID(narrator.exchange.ex1.b2).")
+    assert came not in prompts[f"{speaker}.exchange.ex1.b4.writer"].partition("# Happening now")[2]
+    assert not [label for label, text in prompts.items() if came in text and not label.startswith(("narrator.", f"{speaker}."))]
+    # The end of the round goes on from it, and its memory keeps it.
+    assert f"is settled, and they already know it. Carry their `outcome` on from what came of it: {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    records = [json.loads(row) for row in (tmp_path / "out" / "memory-records.jsonl").read_text().splitlines()]
+    mine = {m["perspective"]: m["text"] for m in records if m["kind"] == "exchange"}
+    assert f"What came of it: {came}" in mine[speaker] and came not in mine[listener]
+    # Its story has it once, ahead of the turn that answers.
+    data = lambda who: {"episode": 1, "resident": who, "name": result["residents"][who]["name"], "journal": None, "views": [], "rolls": None,
+                        "transcript": result["residents"][who]["resident_episode_transcript"], "record": result}
+    items = storyteller.timeline(data(speaker))["items"]
+    texts = [x["text"] for x in items]
+    assert texts.count(came) == 1 and texts.index(came) < texts.index("WHAT_THEY_DID(narrator.exchange.ex1.b2).")
+    assert came not in json.dumps(storyteller.timeline(data(listener)))
+
+
+def test_a_meeting_that_ends_at_once_leaves_what_came_of_it_to_the_end_of_the_round(tmp_path, monkeypatch):
+    met, prompts, _, _ = lively(tmp_path, monkeypatch, "goes differently", beats=1)
+    speaker = met["pair"][0]
+    came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
+    assert "narrator.exchange.ex1.b2" not in prompts
+    assert f"the meeting ended before they were told. Tell them what came of it in their `outcome`: {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    assert not [label for label, text in prompts.items() if came in text and label.startswith(f"{speaker}.exchange")]
+
+
+@pytest.mark.parametrize("mechanic", ["the_wrong_moment", "busy_so_it_is_missed", *narrator.vmis.NARRATED])
+def test_whoever_was_misread_hears_what_its_body_did_and_never_that_it_was_misread(tmp_path, monkeypatch, mechanic):
+    met, prompts, result, _ = lively(tmp_path, monkeypatch, "goes differently", mechanic)
+    speaker, listener = met["pair"]
+    first = prompts["narrator.exchange.ex1.b1"]
+    hides = mechanic in narrator.vmis.NARRATED
+    assert ("lets through, following" in first) == hides == ("telling the same outcome" not in first)
+    assert "`what_came_of_it`" in first
+    beat = result["rounds"][int(met["round"]) - 1]["exchanges"][0]["beats"][0]
+    assert beat["what_came_of_it"] == "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)." and "already_over" not in beat
+    hidden = [mechanic, "AN EARLIER GESTURE", "A NORMAL THING", *(f"{key.upper()}(narrator.exchange.ex1.b1)" for key in ("how_it_landed", *narrator.vmis.ANSWERED_FIRST.values()))]
+    for label, text in prompts.items():
+        if label.startswith(f"{speaker}."):
+            assert not [words for words in hidden if words in text], label
+    boxes = [f"`{narrator.vmis.ANSWERED_FIRST[mechanic]}`"] if mechanic in narrator.vmis.ANSWERED_FIRST else []
+    assert all(box in first for box in boxes)
+
+
+def test_a_body_that_gathers_and_scatters_has_a_night_the_narrator_can_be_told(plain):
+    characters, *_ = plain
+    form_writer = next(who for who in characters if who not in pages(characters))
+    nights = []
+    real = narrator.vtw.night
+    with pytest.MonkeyPatch.context() as patch:
+        import tempfile, pathlib
+        patch.setattr(narrator.vtw, "night", lambda state, sheet: nights.append((state["name"], real(state, sheet))) or nights[-1][1])
+
+        def change(label, messages, schema, got, standing_at):
+            if label.startswith("narrator.judge"):
+                others = [who for who, place in standing_at.items() if place == "The Dock" and who != form_writer]
+                got["exchanges"] = [{"participants": [others[0], form_writer], "place": "The Dock", "focus": "each other", "why": "one turns"}] if others else []
+            return got
+        _, _, result = evening(pathlib.Path(tempfile.mkdtemp()), patch, True, change=change)
+    name = result["residents"][form_writer]["name"]
+    told = [text for who, text in nights if who == name]
+    assert told and all("## Your opening" in text and "What you wrote then" in text and "Return JSON" not in text for text in told)
+

@@ -1816,6 +1816,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
 def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     ex = ctx["exchange_data"]
     lines = [
+        *([_t(ctx, "round.last_action", outcome=ex["came_of_it"])] if ex.get("came_of_it") else []),
         _t(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"])),
         *_vision_lines(ctx),
         _t(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _t(ctx, "exchange.who_unknown"),
@@ -1851,7 +1852,8 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     if ex.get("holding_reaction"):
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
-    pieces = [["exchange.where", _piece(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"]))]]
+    pieces = [["round.last_action", ex["came_of_it"]]] if ex.get("came_of_it") else []
+    pieces.append(["exchange.where", _piece(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"]))])
     if (ctx.get("card") or {}).get("vision"):
         pieces.append(["vision", THE_VISION])
     pieces.append(["exchange.who", _piece(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _piece(ctx, "exchange.who_unknown")])
@@ -2320,6 +2322,62 @@ def _gen_narrator_exchange_input(ctx: dict) -> tuple[str, str, dict]:
                          listener=display_name(nd["listener_name"])), "",
                       *(f"- {line}" for line in nd["speaker_rolls"])]
     return "\n".join(lines), f"exchange beat ({nd.get('speaker')} -> {nd.get('listener')})", {}
+
+
+def _meeting_names(nd: dict) -> dict[str, str]:
+    speaker, listener = display_name(nd["speaker_name"]), display_name(nd["listener_name"])
+    return {"speaker": speaker, "Speaker": speaker[0].upper() + speaker[1:], "listener": listener}
+
+
+def _gen_narrator_meeting_who(ctx: dict) -> tuple[str, str, dict]:
+    nd = ctx["narrator_data"]
+    names, focus = _meeting_names(nd), str(nd.get("focus") or "").strip()
+    about = [
+        f"**Speaker:** `{nd['speaker']}` ({nd['speaker_name']})",
+        f"**Listener:** `{nd['listener']}` ({nd['listener_name']})",
+        *([f"**Also present in this exchange:** {', '.join(nd['also_present'])}"] if nd.get("also_present") else []),
+        *([f"**Shared focus (happening / object):** {focus}"] if focus and focus.lower() != "each other" else []),
+        f"**Relationship:** {nd.get('relationship_summary', 'strangers')}",
+        *(["**Shared signals / ways learned together:** " + "; ".join(nd["learned_ways"])] if nd.get("learned_ways") else []),
+    ]
+    first = "\n".join(_first_meeting_lines(ctx, nd)).strip() if nd.get("first_meeting") else ""
+    text = "\n\n".join(x for x in (_t(ctx, "meeting.title", **names), _t(ctx, "meeting.place", place=nd["place"]), "\n".join(about), first) if x)
+    return text, f"meeting ({nd['speaker']} -> {nd['listener']})", {}
+
+
+def _gen_narrator_meeting_now(ctx: dict) -> tuple[str, str, dict]:
+    """The listener's night, then the one act that comes next. `answering`: the speaker is answering what the listener has just done.
+    `tried`: what dice were rolled for in this very act, each with `kind`, `what`, `outcome` and perhaps `turn` and `other`."""
+    nd = ctx["narrator_data"]
+    names = _meeting_names(nd)
+    say = lambda key, section="meeting", **v: _t(ctx, f"{section}.{key}", **{**names, **v})
+    dice = [say("dice")] if nd.get("tried") else []
+    for roll in nd.get("tried") or []:
+        other = display_name(roll["other"]) if roll.get("other") else ""
+        whom = {"other": other, "Other": other[:1].upper() + other[1:]}
+        label = {"attempt": "tried", "hold": "startled", "contest": "contested"}[roll["kind"]]
+        if what := str(roll.get("what") or "").strip().rstrip("."):
+            dice.append(say(label, what=what, **whom))
+        dice.append(say("came", line=" ".join(x for x in (say(roll["outcome"], "meeting_outcome", **whom), roll.get("turn")) if x)))
+    answering = [say("answering_a_stranger" if nd.get("stranger") else "answering"), say("answering_starts")] if nd.get("answering") else []
+    reaches = [say("reaches", line=nd["how_it_reaches_them"]),
+               *([_t(ctx, "misreading.could_be_brushed", parts=", ".join(nd["could_be_brushed"]), **{k: names[k] for k in ("speaker", "listener")})] if nd.get("could_be_brushed") else [])]
+    return "\n\n".join([say("night"), say("night_whose"), nd["listener_night"], say("pick_up"), say("own_words"), *answering, nd["speaker_action"].strip(), *dice, *reaches]), (
+        f"one gesture ({nd['speaker']} -> {nd['listener']})"), {}
+
+
+def _meeting_boxes(block_text: dict, nd: dict) -> dict[str, str]:
+    """What the shared instructions say of the boxes that come first, and of how `what_they_did` is then told."""
+    if "listener_night" not in nd:
+        return {"{how_it_reaches}": "How it reaches them", "{settled_first}": "", "{how_much_of_it}": ""}
+    names, ctx = _meeting_names(nd), {"block_text": block_text, "block_text_used": set()}
+    say = lambda key: _t(ctx, f"meeting_boxes.{key}", **names)
+    settled = [key for key, asked in (("already_over", nd.get("answering")), ("what_came_of_it", nd.get("came_of_it"))) if asked]
+    # A gesture that hides something from the listener is told only as far as it reaches them.
+    then = [say("leaving_out")] if nd.get("answering") else []
+    then += [say("only_so_much")] if nd.get("goes_astray") else [say("same_outcome")] if nd.get("came_of_it") else []
+    return {"{how_it_reaches}": f"How it reaches {names['listener']}", "{settled_first}": "".join(say(key) + "\n" for key in settled),
+            "{how_much_of_it}": ("" if nd.get("goes_astray") else say("from_the_body")) + (", " + ", and ".join(then) if then else "")}
 
 
 def _gen_seed_cast_overview(ctx: dict) -> tuple[str, str, dict]:
@@ -2798,6 +2856,8 @@ GENERATORS = {
     "narrator_round_input": _gen_narrator_round_input,
     "narrator_resolve_input": _gen_narrator_resolve_input,
     "narrator_exchange_input": _gen_narrator_exchange_input,
+    "narrator_meeting_who": _gen_narrator_meeting_who,
+    "narrator_meeting_now": _gen_narrator_meeting_now,
     "seed_cast_overview": _gen_seed_cast_overview,
     "chronicler_resident_dossier": _gen_chronicler_resident_dossier,
     "chronicler_resident_episode": _gen_chronicler_resident_episode,
@@ -2911,6 +2971,7 @@ def assemble_context(
         **{"{%s}" % key: "" if (narrator_data or {}).get("sender_unknown") else block_text["misreading"][key] + end
            for key, end in (("speaker_grounded", "\n"), ("speaker_recognisable", " "))},
         "{how_long}": block_text["first_meeting"]["how_long" if (narrator_data or {}).get("first_meeting") else "how_long_known"],
+        **_meeting_boxes(block_text, narrator_data or {}),
     }
     gathers = bool(resident_id) and role in RESIDENT_ROLES and _gathers(characters.get(resident_id))
     own_wording: dict = (block_text.get("gathers") or {}) if gathers else {}

@@ -477,6 +477,18 @@ heading = "## Exchange beat to mediate"
 visibility = ["narrator"]
 description = "Speaker, listener, place, relationship/housemate status, speaker's outward action, and rolled communication result"
 
+[blocks.narrator_meeting_who]
+kind = "generator"
+source = "narrator_meeting_who"
+visibility = ["narrator"]
+description = "One gesture of a meeting, when turns are written whole: who is there, and how they know each other"
+
+[blocks.narrator_meeting_now]
+kind = "generator"
+source = "narrator_meeting_now"
+visibility = ["narrator"]
+description = "The listener's own night so far, then where to pick up: the speaker's own words, what the dice decided, and how it reaches the listener"
+
 [blocks.narrator_exchange_multinatural]
 kind = "file"
 source = "roles/narrator-exchange-multinatural.md"
@@ -803,6 +815,17 @@ description = "Narrator Exchange mediation: translate one resident's non-verbal 
 blocks = [
   { id = "narrator_exchange_input" },
   { id = "narrator_places" },
+  { id = "narrator_exchange_multinatural", mode = "multinatural" },
+  { id = "turn_narrator_exchange" },
+]
+
+[contexts."narrator.meeting"]
+role = "narrator"
+description = "The same as narrator.exchange, for an evening whose turns are written whole (config.toml [turn_writing])"
+blocks = [
+  { id = "narrator_meeting_who" },
+  { id = "narrator_places" },
+  { id = "narrator_meeting_now" },
   { id = "narrator_exchange_multinatural", mode = "multinatural" },
   { id = "turn_narrator_exchange" },
 ]

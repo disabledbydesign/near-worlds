@@ -507,6 +507,8 @@ def exchange_record(
         parts = []
         if beat.get("i_began"):
             parts.append(f"I began: {str(beat['i_began']).strip()}")
+        if beat.get("came_of_it"):
+            parts.append(f"What came of it: {str(beat['came_of_it']).strip()}")
         if beat.get("other_did"):
             part = str(beat["other_did"]).strip()
             if beat.get("landed") and not beat.get("i_read"):

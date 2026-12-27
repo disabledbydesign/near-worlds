@@ -115,7 +115,7 @@ def test_wandered_places_go_by_the_residents_own_words(world):
 def test_first_contact_and_navigation_have_no_place_block():
     contexts = vctx.load_context_map()["contexts"]
     holders = {name for name, spec in contexts.items() if any(b["id"] == "narrator_places" for b in spec["blocks"])}
-    assert holders == {"narrator.judge", "narrator.exchange", "narrator.resolve"}
+    assert holders == {"narrator.judge", "narrator.exchange", "narrator.meeting", "narrator.resolve"}
 
 
 # ---- Diviner ----

@@ -954,6 +954,52 @@ updated_line_item = "- **{place}:** {as_met}"
 heading = "### {speaker}'s roll results this round"
 intro = "How {speaker}'s own actions and steadiness turned out this round. Keep {speaker}'s visible movement faithful to what the dice let land—never showing a touch, reach, or steady footing that missed or was jolted sideways—while describing only what {listener} can visibly perceive."
 
+# The Narrator's prompt for one gesture in a meeting when turns are written whole (docs/turn-writing-plan.md, "The meeting prompt").
+# {speaker} made the gesture, {listener} meets it; with a capital, to open a sentence. (owner): the owner's own words, kept word for word.
+[meeting]
+title = "# {Speaker} and {listener}"
+place = "**Where they are:** {place}."
+night = "# Here is what has happened so far, as {listener} lived it"   # (owner)
+night_whose = "This is {listener}'s own account of the night, so \"you\" and \"I\" in it mean {listener}."
+pick_up = "# Pick up here\n\n**This is where the action left off.** Next comes what {speaker} did. Tell what happens as {listener} perceives it."   # (owner)
+own_words = "## What {speaker} did, in their own words"
+# Only when {speaker} is answering what {listener} has just done. Drafted: not yet approved by the owner.
+answering = "What {speaker} is answering is {listener}. Any shape, sound or spray in {speaker}'s words that came from {listener} is {listener}'s own doing, and {listener} has already lived it."
+answering_a_stranger = "What {speaker} is answering is {listener}, whatever {speaker} takes them for. Any shape, sound or spray in {speaker}'s words that came from {listener} is {listener}'s own doing, and {listener} has already lived it."
+answering_starts = "{Speaker} starts by living that last moment over again. Your story starts after it, with the first thing {speaker} does because of it."
+# Only when dice were rolled for this very act. (owner)
+dice = "## What really happens\n\n{Speaker}'s words say what they meant to do. The dice have decided the outcome, and that is your story to tell. Build the moment around it: tell {listener} what happened. Where {speaker}'s words say one thing and the dice another, tell the story based on what the dice say."
+tried = "**What {speaker} tried:** {what}."   # (owner)
+came = "**What came of it:** {line}"   # (owner)
+startled = "**What caught {speaker} off guard:** {what}."
+contested = "**What {speaker} and {other} tried against each other:** {what}."
+reaches = "**How it reaches {listener}:** {line}"
+
+# Beside the meeting, for the Narrator at the end of the round. {text}: what the one who acted was told, or still has to be. Gemini's; not yet approved.
+settled = "What {speaker} tried is settled, and they already know it. Carry their `outcome` on from what came of it: {text}"
+settled_untold = "What {speaker} tried is settled, and the meeting ended before they were told. Tell them what came of it in their `outcome`: {text}"
+
+[meeting_outcome]   # one line for each result of a roll, in place of its number. Drafted: not yet approved by the owner.
+grace = "It works cleanly, and something extra or quietly wonderful comes of it."
+extra = "It works, and something small and lovely comes of it that {speaker} never planned. Show both."
+works = "It works, just as {speaker} meant it to."
+partway = "It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
+missed = "It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
+mishap = "It turns into a harmless, comic mishap of {speaker}'s body, clumsy or silly or sideways, and leaves everyone fine. Show the try, show it go sideways, and show how {speaker} ends up."
+steady = "{Speaker} keeps steady through it. Show it reaching them, and show their body taking it—a small flicker at most—and holding steady."
+startle = "It hits {speaker} before they can steady themselves. Show their body startling on its own, cutting across what they meant to do, and show how {speaker} ends up."
+ahead = "{Speaker} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {speaker} getting the better of it, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+behind = "{Other} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {other} getting the better of it, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+even = "Neither quite comes out ahead, leaving everyone fine. Show {speaker}'s try meeting {other}'s, show the moment settling even between them, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
+
+[meeting_boxes]   # what is settled before `what_they_did`, and how that box is then told
+already_over = "- `already_over`: for the story's record alone, name in a few bare words everything in {speaker}'s words that {listener} did, with its sounds and splashes."
+what_came_of_it = "- `what_came_of_it`: 1–2 sentences told to {speaker} as \"you\", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."   # (owner)
+from_the_body = " from {speaker}'s own body"
+leaving_out = "leaving what you named in `already_over` wholly out"
+same_outcome = "telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side"
+only_so_much = "giving only as much of what really happened as **How it reaches {listener}** lets through"
+
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
 continuity_intro = "Set these nights side by side."

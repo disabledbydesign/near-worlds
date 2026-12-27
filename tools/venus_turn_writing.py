@@ -234,6 +234,64 @@ def said(reply: Any, say: Callable, off_page: frozenset[str] = frozenset(), says
 
 
 
+def plain(text: str) -> str:
+    for row in LABELS['phrase']:
+        text = text.replace(row['engine'], row['plain'])
+    return text
+
+
+def lived(messages: list[dict], situations: list[Any], mood: str, say: Callable, off: frozenset[str] = frozenset(), whose: frozenset[str] = frozenset()) -> list[str]:
+    """A creature's evening as it met it: what it was given each time, in the plain labels, and what it wrote. `situations`: the pieces
+    kept for each message, at the same positions. `off` and `whose`: `off_page` and `says_whose` of its sheet."""
+    words, n = [], 0
+    for i, message in enumerate(messages):
+        if message['role'] == 'system':
+            continue
+        if message['role'] == 'user':
+            given = situations[i]
+            if given is None:
+                raise ValueError('A conversation message has no saved pieces')
+            # A small call that leads into its turn stands under that turn's heading. One that stands alone has none, and is no turn.
+            led = i >= 2 and situations[i - 2] and situations[i - 2].kind == LEADS
+            begins = n == 0 and given.kind == TURN
+            head = '' if led or given.kind == SMALL else LABELS['so_far']['opening'] if n == 0 else LABELS['so_far']['turn'].format(n=n)
+            began = LABELS['so_far']['mood'].format(mood=plain(mood), tone=LABELS['so_far']['tone']) if begins else ''
+            n += given.kind == TURN
+            lead = ''
+            if given.kind == LEADS and any(key == 'body_first.ask' for key, _ in given.pieces):
+                lead = vctx.load_block_text(steps=True)['body_first']['ask'].partition('\n\n')[2].strip()
+            pieces = [list(piece) for piece in given.pieces]
+            for piece in pieces:
+                if piece[0] == 'body_first.then':
+                    ending = vctx.load_block_text()['body_first']['then'].partition('\n\n')[2]
+                    if ending and not piece[1].endswith(ending):
+                        piece[1] += '\n\n' + ending
+            words.append(join(head, told(pieces), lead, began))
+        elif i and situations[i - 1] and situations[i - 1].kind != LEADS:
+            try:
+                reply = json.loads(message['content'])
+            except ValueError:
+                reply = message['content']
+            text = said(reply, say, off, whose)
+            if text:   # a choice from a list says nothing on the page: what came of it is told next
+                words.append(LABELS['so_far']['wrote_opening' if n == 1 and situations[i - 1].kind == TURN else 'wrote'].format(words=text))
+    return words
+
+
+def night(state: dict, character: dict) -> str:
+    """A creature's evening so far from its own side, for the Narrator. `state` as for `begin`."""
+    name = vctx.display_name(state['name'])
+    say = lambda key, **v: vctx.block_text_line(f'writing_steps.{key}', name=name, whose=f"{name}'s", **v)
+    mood = next(b.parts['starts_as'] for b in state['standing'] if b.block_id == 'character_tonight')
+    return join(*lived(state['messages'], state['situations'], mood, say, off_page(character), says_whose(character)))
+
+
+def situation_of(blocks: list) -> Given:
+    """What a turn was given, from the blocks its prompt was assembled from."""
+    return Given([piece for b in blocks for piece in b.parts.get('pieces', []) if b.block_id in ('round_situation', 'exchange_situation')],
+                 [memory for b in blocks if b.block_id == 'recalled_memories' for memory in b.parts.get('memories', [])])
+
+
 def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None) -> Turn:
     """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
     `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
@@ -362,9 +420,7 @@ class Turn:
         return text.replace(original, LABELS['words']['world_knowledge.intro'])
 
     def plain(self, text: str) -> str:
-        for row in LABELS['phrase']:
-            text = text.replace(row['engine'], row['plain'])
-        return text
+        return plain(text)
 
     def earlier(self, opening: bool = False) -> str:
         sources = [g.memories for g in self.situations if g]
@@ -382,39 +438,7 @@ class Turn:
         return join(LABELS['memories']['heading'], LABELS['memories']['intro'], '\n'.join(lines)) if lines else ''
 
     def sofar(self) -> str:
-        words, n = [], 0
-        for i, message in enumerate(self.messages):
-            if message['role'] == 'system':
-                continue
-            if message['role'] == 'user':
-                given = self.situations[i]
-                if given is None:
-                    raise ValueError('A conversation message has no saved pieces')
-                # A small call that leads into its turn stands under that turn's heading. One that stands alone has none, and is no turn.
-                led = i >= 2 and self.situations[i - 2] and self.situations[i - 2].kind == LEADS
-                begins = n == 0 and given.kind == TURN
-                head = '' if led or given.kind == SMALL else LABELS['so_far']['opening'] if n == 0 else LABELS['so_far']['turn'].format(n=n)
-                mood = LABELS['so_far']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']) if begins else ''
-                n += given.kind == TURN
-                lead = ''
-                if given.kind == LEADS and any(key == 'body_first.ask' for key, _ in given.pieces):
-                    lead = vctx.load_block_text(steps=True)['body_first']['ask'].partition('\n\n')[2].strip()
-                pieces = [list(piece) for piece in given.pieces]
-                for piece in pieces:
-                    if piece[0] == 'body_first.then':
-                        ending = vctx.load_block_text()['body_first']['then'].partition('\n\n')[2]
-                        if ending and not piece[1].endswith(ending):
-                            piece[1] += '\n\n' + ending
-                words.append(join(head, told(pieces), lead, mood))
-            elif i and self.situations[i - 1] and self.situations[i - 1].kind != LEADS:
-                try:
-                    reply = json.loads(message['content'])
-                except ValueError:
-                    reply = message['content']
-                text = said(reply, self.say, self.off_page, self.says_whose)
-                if text:   # a choice from a list says nothing on the page: what came of it is told next
-                    words.append(LABELS['so_far']['wrote_opening' if n == 1 and self.situations[i - 1].kind == TURN else 'wrote'].format(words=text))
-        return join(LABELS['so_far']['heading'], *words)
+        return join(LABELS['so_far']['heading'], *lived(self.messages, self.situations, self.mood, self.say, self.off_page, self.says_whose))
 
     def _told_now(self, unseen: bool, numbered: bool = False) -> str:
         """This moment's pieces: the ones a reader has not seen yet, or all the others."""

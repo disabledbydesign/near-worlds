@@ -83,7 +83,8 @@ THOUGHT_FIELDS = {"who": IGNORED, "impression": STORY}
 BEAT_FIELDS = {"what_they_did": STORY, "beat": IGNORED, "speaker": IGNORED, "listener": IGNORED,
                "also_present": IGNORED, "comm": IGNORED, "how_it_landed": IGNORED, "triggers_holding": IGNORED,
                "holding_ignored": IGNORED, "listener_reply": IGNORED,
-               "misread": STORY, "mystery": STORY, "what_happened": IGNORED}   # what somebody was not given: a fact for whoever writes the joins
+               "misread": STORY, "mystery": STORY, "what_happened": IGNORED,
+               "already_over": IGNORED, "what_came_of_it": IGNORED, "told_first": STORY}   # what somebody was not given: a fact for whoever writes the joins
 
 # Background a slot may show beside its own items, but which opens none and is never placed.
 NEVER_OPENS_A_SLOT = frozenset(("witnessed", "room"))
@@ -530,19 +531,21 @@ class _Night:
         turn_id = str(turn.get("turn_id"))
         ex_id, _, beat = turn_id.removeprefix("exchange-").partition("-beat-")   # venus_narrator.py's own id
         base = f"r{self.round}-{ex_id}-b{beat}"
+        rounds = (self.record or {}).get("rounds") or []
+        ex = next((x for x in (rounds[self.round - 1].get("exchanges") or [] if 0 < self.round <= len(rounds) else []) if str(x["id"]) == ex_id), {})
+        this = next((b for b in ex.get("beats") or [] if str(b.get("beat")) == beat and b.get("listener") == self.resident), {})
+        # Before the other one answers, it is told what came of its own try.
+        self.add(f"{base}-came-of-it", "narrator", "outcome", this.get("told_first"), exchange=ex_id)
         if any(turn_id == f"exchange-{ex['id']}-beat-{b['beat']}" for ex, b in self.waiting):
             self.witness(until=turn_id)
         else:
             self.unknown(f"{base}-seen")
-        rounds = (self.record or {}).get("rounds") or []
-        ex = next((x for x in (rounds[self.round - 1].get("exchanges") or [] if 0 < self.round <= len(rounds) else []) if str(x["id"]) == ex_id), {})
         hidden = any((b.get("misread") or {}).get("mechanic") == "effect_without_a_cause" and b.get("listener") == self.resident for b in ex.get("beats") or [])
         self.turn = f"{base}"
         met = [] if hidden else [x for x in ex.get("participants") or [] if x != self.resident]   # nobody it never knew was there
         if turn.get("page"):
             self.own(base, self.before_page(reply), "first", "before_notices", "before_action", "after_action")
-            self.page(base, turn, reply, [f"{base}-seen"], exchange=ex_id, met=met)
-            this = next((b for b in ex.get("beats") or [] if str(b.get("beat")) == beat and b.get("listener") == self.resident), {})
+            self.page(base, turn, reply, [*([f"{base}-came-of-it"] if this.get("told_first") else []), f"{base}-seen"], exchange=ex_id, met=met)
             astray, speaker = (this.get("misread") or {}).get("mechanic"), this.get("speaker")
             self.under(turn, reply, reached=[this.get("what_they_did")], other=self.out["names"].get(speaker, speaker or ""),
                        own_way="behind_own_way" if hidden else "behind_own_way_other" if astray and this["misread"].get("listener") == self.resident else None)
@@ -554,7 +557,6 @@ class _Night:
         self.own(base, reply, "before_notices", "before_action")
         self.add(f"{base}-do", "self", "action", self.shared(reply, "what_i_do"), exchange=ex_id, met=met)
         self.own(base, reply, "after_action")
-        this = next((b for b in ex.get("beats") or [] if str(b.get("beat")) == beat and b.get("listener") == self.resident), {})
         astray, speaker = (this.get("misread") or {}).get("mechanic"), this.get("speaker")
         self.under(turn, reply, reached=[this.get("what_they_did")], other=self.out["names"].get(speaker, speaker or ""),
                    own_way="behind_own_way" if hidden else "behind_own_way_other" if astray and this["misread"].get("listener") == self.resident else None)
@@ -2590,7 +2592,7 @@ def _place_outcomes(calls: Calls, teller: Teller, scenes: list[dict], items: lis
         items[at:at] = together
 
     for x in list(items):
-        if x["kind"] != "outcome" or x["id"] in told_already_by:
+        if x["kind"] != "outcome" or x.get("exchange_id") or x["id"] in told_already_by:   # one told in the middle of a meeting is in its place
             continue
         did = [y for y in items if y["kind"] == "action" and not y.get("own_box") and (y["episode"], y["round"]) == (x["episode"], x["round"])]
         later = [y for y in did if y.get("exchange_id") and y["id"] in placed]

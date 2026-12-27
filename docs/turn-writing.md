@@ -8,4 +8,6 @@ The code is in `tools/venus_turn_writing.py`; shared wording is in `prompts/turn
 
 If a creature sounds wrong, look at the shared wording and then its sheet. If it misunderstands where it is or whom it has met, look at the Narrator. If the happening itself is dull or repeats, look at the Diviner.
 
-A page writer’s meeting memory uses its own words for how its body showed a feeling. Those words may leave out the deed itself—what was pushed, given, or touched—until a later meeting prompt brings what came of it. A final beat may have no such account at all. If a round's small call fails and that creature then begins a meeting that ends after one beat, it has no memory of that meeting.
+When one creature turns to another, the Narrator is given the listener's whole night, then the speaker's page, and tells what reaches the listener (`narrator.meeting` in `prompts/context-map.toml`; its wording is in `prompts/block-text.toml` under `[meeting]`). If dice were rolled for that act, it first settles what came of it. Only the one who acted is told that, at the start of its next turn, or at the end of the round if the meeting is over by then. It is never told that a gesture was misread.
+
+A page writer’s meeting memory uses its own words for how its body showed a feeling, and what came of anything it tried. A deed that needed no dice—something given or touched—may still be missing from it. A final beat may have no such account at all. If a round's small call fails and that creature then begins a meeting that ends after one beat, it has no memory of that meeting.
