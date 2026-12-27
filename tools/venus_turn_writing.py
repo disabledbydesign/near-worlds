@@ -616,14 +616,18 @@ class Turn:
         lists = {'writing_guidance': (fewest, most), **{box: ITS_OWN_BOX for box in ([] if opening else self.its_own_boxes())}}
         shape = {'type': 'object', 'properties': {'how_they_feel': {'type': 'string'}, 'what_drives_them': {'type': 'string'}, **{box: {'type': 'array', 'minItems': low, 'maxItems': high, 'items': {'type': 'string'}} for box, (low, high) in lists.items()}}}
         shape['required'] = list(shape['properties'])
+        good = lambda got, box: isinstance(got.get(box), list) and lists[box][0] <= len(got[box]) <= lists[box][1] and all(isinstance(x, str) and x.strip() for x in got[box])
         for suffix in ('', '.again'):
             got = self._ask(caller, label + '.director' + suffix, self.opening_director() if opening else self.director(), shape)
-            if isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')) and all(
-                    isinstance(got.get(box), list) and low <= len(got[box]) <= high and all(isinstance(x, str) and x.strip() for x in got[box]) for box, (low, high) in lists.items()):
-                # Its own boxes are only a way of being sure of an answer. The creature reads one list.
-                self.notes = self.let_through({'how_they_feel': got['how_they_feel'], 'what_drives_them': got['what_drives_them'],
-                                               'writing_guidance': [note for box in lists for note in got[box]]})
-                return self.notes
+            if isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')) and good(got, 'writing_guidance'):
+                usable = [box for box in lists if good(got, box)]
+                if len(usable) == len(lists) or suffix:   # asked twice, a box of its own that is still no use is left out, and the rest kept
+                    if len(usable) < len(lists):
+                        self.trouble['box of its own left out'] += 1
+                    # Its own boxes are only a way of being sure of an answer. The creature reads one list.
+                    self.notes = self.let_through({'how_they_feel': got['how_they_feel'], 'what_drives_them': got['what_drives_them'],
+                                                   'writing_guidance': [note for box in usable for note in got[box]]})
+                    return self.notes
             self.trouble['written without the director' if suffix else 'director asked again'] += 1
         self.notes = {}
         return self.notes

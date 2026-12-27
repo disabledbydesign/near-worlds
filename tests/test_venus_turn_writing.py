@@ -214,6 +214,10 @@ def test_a_question_only_some_turns_ask_has_a_box_of_its_own(example_turn):
     example_turn.write(caller, "turn")
     assert set(caller.asked[0][2]["required"]) == {*GOOD_NOTES, *boxes}
     assert example_turn.notes == {**GOOD_NOTES, "writing_guidance": [*GOOD_NOTES["writing_guidance"], *boxes["setting_the_scene"], *boxes["what_did_not_fit"]]}
+    # One that is no use twice is left out. The rest is kept.
+    half = {**GOOD_NOTES, **boxes, "what_did_not_fit": []}
+    example_turn.write(Caller([half, half], ["A page."]), "turn")
+    assert example_turn.notes == {**GOOD_NOTES, "writing_guidance": [*GOOD_NOTES["writing_guidance"], *boxes["setting_the_scene"]]}
     example_turn.looking_back = True
     assert example_turn.its_own_boxes() == []
 
