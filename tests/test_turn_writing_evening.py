@@ -394,8 +394,12 @@ def test_pages_and_repeated_private_cues_stay_out_of_other_prompts(tmp_path, mon
             if (turn.get('response') or {}).get('page'):
                 assert turn.get('page') is True
                 if turn['kind'] == 'round':
-                    assert turn['input'] == next(messages[-1]['content'] for label, messages, _ in calls
-                                                 if label == f"{who}.{turn['turn_id'].replace('round-', 'round')}.writer")
+                    sent_whole = next(messages[-1]['content'] for label, messages, _ in calls
+                                      if label == f"{who}.{turn['turn_id'].replace('round-', 'round')}.writer").split('\n\n')
+                    kept = turn['input'].split('\n\n')
+                    left_out = [x for x in sent_whole if x not in kept]
+                    assert left_out and kept == [x for x in sent_whole if x in kept]   # what it was sent, but for the director's notes
+                    assert left_out[0].startswith('A novelist who knows') and '<how_they_feel>' in left_out[1]
 
 
 def test_page_cues_withhold_private_words_but_keep_outward_words():
