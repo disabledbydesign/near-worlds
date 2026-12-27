@@ -76,7 +76,7 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
 # Rows inside those fields.
 NOTICE_FIELDS = {"number": IGNORED, "text": STORY, "happening_id": STORY,
                  "happening": IGNORED,   # the Diviner's name: only in `happening_names`
-                 "source_text": IGNORED, "caught": IGNORED, "place": IGNORED, "how_it_comes": IGNORED, "all_at_once": IGNORED}
+                 "source_text": IGNORED, "caught": IGNORED, "place": IGNORED, "how_it_unfolds": IGNORED, "all_at_once": IGNORED}
 READING_FIELDS = {"notice": IGNORED, "number": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY}
 THOUGHT_FIELDS = {"who": IGNORED, "impression": STORY}
 # A companion's part of an exchange, from episode.json. `how_it_landed` words the result of a roll.

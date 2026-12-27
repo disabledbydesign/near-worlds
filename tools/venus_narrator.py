@@ -498,7 +498,7 @@ CAME_OF_IT = {"critical success": "grace", "works, with something extra": "extra
               "goes differently": "missed", "critical failure": "mishap", "held": "steady", "reaction": "startle"}
 
 
-def exchange_mediation_schema(first: list[str] | None = None, brushed: list[str] | None = None) -> dict:
+def exchange_mediation_schema(first: list[str] | None = None, brushed: list[str] | None = None, how_it_unfolds: bool = False) -> dict:
     """`first`: boxes settled before the rest, such as the one for a gesture that goes astray (venus_misreading.ANSWERED_FIRST).
     `brushed`: the parts of the speaker that others can come up against, so that a touch is recorded only where one happened."""
     return {
@@ -506,12 +506,13 @@ def exchange_mediation_schema(first: list[str] | None = None, brushed: list[str]
         "properties": {
             **{key: {"type": "string"} for key in first or ()},
             "what_they_did": {"type": "string"},
+            **({"how_it_unfolds": {"type": "string"}} if how_it_unfolds else {}),
             "how_it_landed": {"type": "string"},
             "triggers_holding": {"type": "boolean"},
             "holding_touched": {"type": ["string", "null"]},
             **({"what_was_brushed": {"type": ["string", "null"], "enum": [*brushed, None]}} if brushed else {}),
         },
-        "required": [*(first or ()), "what_they_did", "how_it_landed", "triggers_holding", "holding_touched", *(["what_was_brushed"] if brushed else [])],
+        "required": [*(first or ()), "what_they_did", *(["how_it_unfolds"] if how_it_unfolds else []), "how_it_landed", "triggers_holding", "holding_touched", *(["what_was_brushed"] if brushed else [])],
     }
 
 
@@ -690,13 +691,13 @@ def roll_supporting_cast(
 ModelCaller = Callable[[str, list[dict], dict], dict]
 
 
-def first_contact_schema(catches: list[dict], how_it_comes: bool = False) -> dict:
+def first_contact_schema(catches: list[dict], how_it_unfolds: bool = False) -> dict:
     fields = {"resident": {"type": "string", "enum": sorted({c["resident"] for c in catches})},
               "happening": {"type": "string", "enum": sorted({c["happening"] for c in catches})},
               "strength": {"type": "string", "enum": ["full", "edge"]},
               # Answered first, for the one catch whose line asks for it: named here, it stays out of `text`.
               **{vmis.ANSWERED_FIRST[c["astray"]]: {"type": ["string", "null"]} for c in catches if c.get("astray") in vmis.ANSWERED_FIRST},
-              **({"how_it_comes": {"type": "string"}, "hits_all_at_once": {"type": "string", "enum": ["yes", "no"]}} if how_it_comes else {}),
+              **({"how_it_unfolds": {"type": "string"}, "hits_all_at_once": {"type": "string", "enum": ["yes", "no"]}} if how_it_unfolds else {}),
               "text": {"type": "string"}}
     return {"type": "object", "properties": {"translations": {"type": "array", "items": {
         "type": "object", "properties": fields, "required": list(fields)}}}, "required": ["translations"]}
@@ -792,12 +793,12 @@ def _withhold_private_shared_cues(resolved, established, notices, replies, publi
 
 
 def translate_first_contact(catches: list[dict], *, round_num: int, caller: ModelCaller,
-                            system: dict, ctx_paths: dict, out_dir: Path | None, views: dict | None = None, how_it_comes: bool = False) -> tuple[dict, list[dict]]:
-    """`how_it_comes`: also ask how each thing came, for those who write whole pages. It is kept with its catch."""
+                            system: dict, ctx_paths: dict, out_dir: Path | None, views: dict | None = None, how_it_unfolds: bool = False) -> tuple[dict, list[dict]]:
+    """`how_it_unfolds`: also ask how each thing came, for those who write whole pages. It is kept with its catch."""
     prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches, "views": views or {}})
     intro = vctx.assemble_context("narrator.first_contact_system", **ctx_paths)
     messages = [{"role": "system", "content": intro.verbatim.strip()}, {"role": "user", "content": "\n\n".join([
-        prompt.verbatim.strip(), *([vctx.block_text_line("first_contact.how_it_comes", ctx_paths.get("prompts_dir"))] if how_it_comes else [])])}]
+        prompt.verbatim.strip(), *([vctx.block_text_line("first_contact.how_it_unfolds", ctx_paths.get("prompts_dir"))] if how_it_unfolds else [])])}]
     valid = {}
     for attempt in (1, 2):
         stem = f"narrator-first-contact-r{round_num}" + ("-retry" if attempt == 2 else "")
@@ -806,7 +807,7 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
             (out_dir / f"{stem}-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
         started = time.monotonic()
         try:
-            result = caller(f"narrator.first_contact.r{round_num}", messages, first_contact_schema(catches, how_it_comes))
+            result = caller(f"narrator.first_contact.r{round_num}", messages, first_contact_schema(catches, how_it_unfolds))
             reply = result.get("parsed")
             seconds = result.get("seconds", time.monotonic() - started)
             raw_content = (result.get("raw") or {}).get("message", {}).get("content")
@@ -824,8 +825,8 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
         row = next((r for r in rows or [] if isinstance(r, dict) and (r.get("resident"), r.get("happening")) == (catch["resident"], catch["happening"])), {})
         if box and _usable_text(row, box):
             catch["said_first"] = row[box].strip()
-        if how_it_comes and _usable_text(row, "how_it_comes"):
-            catch["how_it_comes"] = row["how_it_comes"].strip()
+        if how_it_unfolds and _usable_text(row, "how_it_unfolds"):
+            catch["how_it_unfolds"] = row["how_it_unfolds"].strip()
             # What it only caught the edge of has left it room, whatever the answer.
             catch["all_at_once"] = row.get("hits_all_at_once") == "yes" and catch["strength"] == "full"
     fallbacks = [{"round": round_num, "resident": c["resident"], "happening": c["happening"],
@@ -1680,18 +1681,19 @@ def run_episode(
 
     def arrived_at(res_id: str, here: dict) -> dict:
         """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the general line of the place's description. One it has no name for is not named, nor described: that line can name
-        places it has yet to find, and its director has what is around it already."""
+        failing that the first line of the place's description, unless that names somewhere the creature has yet to find. One it has no
+        name for is not named. `read_of`: whether readers have been there with this creature in an earlier episode."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None
         version = resident_map.version_at(character, place) if place and not here.get("place_version") else None
         named = place if place and any(name.casefold() == place.casefold() for name in resident_map.names(character)) else None
         return {"place": named or vtw.LABELS["arriving"]["unnamed"], "first": bool(here.get("wander_arrival")) or not (named or entry),
                 "own": [*(vmeet.own_words(version) if version else []), *(line for part in vplaces.resident_view(character, place) for line in part)] if entry else [],
-                "like": vplaces.place_clauses(place_descriptions[place])[0] if named and place_descriptions.get(place) else ""}
+                "like": vplaces.names_nowhere_new(vplaces.place_clauses(place_descriptions[place])[0], [p for p in place_descriptions if p != place], resident_map.names(character)) if place_descriptions.get(place) else "",
+                "episode": episode_num, "read_of": bool(place) and any(m.get("perspective") == res_id and place in (m.get("places") or []) and m.get("episode", episode_num) < episode_num for m in stored_memories)}
 
     def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict, *, sudden: bool = False,
-                       how_it_comes: list[str] = ()) -> dict:
+                       how_it_unfolds: list[str] = ()) -> dict:
         """A creature's reply to a round or a meeting, its prompt already last in its conversation: the one form filled in at once, or, where
         its sheet says so, small steps of prose that come to the same reply. `turn` is what that prompt was assembled from."""
         st, card = resident_state[res_id], turn["card"]
@@ -1715,7 +1717,7 @@ def run_episode(
                 card["own_question"] = question
         writer = vtw.begin({**st, "messages": st["messages"][:-1]}, characters[res_id], turn, own, schema,
                            lambda value: let_through(res_id, value), sudden=sudden, question=question, before=st.get("director_before"),
-                           arriving=arriving, how_it_comes=how_it_comes)
+                           arriving=arriving, how_it_unfolds=how_it_unfolds)
         res = writer.write(caller, f"{res_id}.{stage}")
         res["parsed"]["page"] = True
         st["page_input"] = writer.unadvised(lambda: writer.writer()[-1]["content"])
@@ -2406,7 +2408,7 @@ def run_episode(
             translations, fallbacks = translate_first_contact(catches, round_num=round_num, caller=caller,
                                                               system=narrator_base_msg, ctx_paths=ctx_paths, out_dir=out_dir,
                                                               views={r: _active_continuing_views_at_contact(r, continuing_views) for r in active_ids},
-                                                              how_it_comes=writing_loop)
+                                                              how_it_unfolds=writing_loop)
             first_contact_fallbacks.extend(fallbacks)
             for rid, c in lost.items():
                 # When the Narrator's words for it could not be read, a thing nobody has noticed is still not named.
@@ -2424,9 +2426,9 @@ def run_episode(
                     # Its own truest glimpse of the thing, never an old one handed back, so the same words can't come round for good.
                     resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
                     astray = things_astray[rid]
-                    came_as = next((c for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"]) and "how_it_comes" in c), None)
+                    came_as = next((c for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"]) and "how_it_unfolds" in c), None)
                     if came_as and not (astray and astray["happening_id"] == notice["happening_id"] and astray["mechanic"] == "the_wrong_moment"):
-                        notice.update(how_it_comes=let_through(rid, came_as["how_it_comes"]), all_at_once=came_as["all_at_once"])
+                        notice.update(how_it_unfolds=let_through(rid, came_as["how_it_unfolds"]), all_at_once=came_as["all_at_once"])
                     if astray and astray["happening_id"] == notice["happening_id"]:
                         astray["said_first"] = next((c.get("said_first") for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"])), None)
                         if astray["mechanic"] == "the_wrong_moment":
@@ -2516,7 +2518,7 @@ def run_episode(
             res = in_its_own_way(res_id, f"round{round_num}", turn, own, vvoice.with_boxes(
                 vn.round_schema(len(round_notices[res_id]), neighbours, journey=bool(st.get("journey")), elsewhere=bool(came),
                                 place_answer=bool(just_met[res_id])), own, card), sudden=any(n.get("all_at_once") for n in round_notices[res_id]),
-                how_it_comes=[n["how_it_comes"] for n in round_notices[res_id] if n.get("how_it_comes")])
+                how_it_unfolds=[n["how_it_unfolds"] for n in round_notices[res_id] if n.get("how_it_unfolds")])
             as_sent, reply = res["parsed"], vvoice.settle(res["parsed"], own, card)
             tell = lambda key, **v: vctx.block_text_line(f"voice_card.{key}", ctx_paths.get("prompts_dir"), **v)
             for part, at in vvoice.what_parts_are_at(tell, characters[res_id], card, reply.get("own_boxes")).items() if isinstance(reply, dict) else ():
@@ -2865,7 +2867,7 @@ def run_episode(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
                     exchange_mediation_schema([*(["already_over"] if ex_med_data.get("answering") or ex_med_data.get("saw_them") else []), *(["what_came_of_it"] if ex_med_data.get("came_of_it") else []),
-                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else []), *([vmis.ANSWERED_FIRST["details_without_the_whole"]] if keeps_the_act else [])], brushed),
+                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else []), *([vmis.ANSWERED_FIRST["details_without_the_whole"]] if keeps_the_act else [])], brushed, writing_loop),
                 )
                 settled = {key: med_res["parsed"][key].strip() for key in ("already_over", "what_came_of_it") if _usable_text(med_res["parsed"], key)}
                 if "what_came_of_it" in settled:   # only ever told to the one whose act it was
@@ -2969,7 +2971,9 @@ def run_episode(
                 ex_p = vctx.assemble_context(**turn)
                 lst["messages"].append({"role": "user", "content": ex_p.verbatim.strip()})
                 l_res = in_its_own_way(listener, f"exchange.{ex_id}.b{beat_idx}", turn, own,
-                                       vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)))
+                                       vvoice.with_boxes(vn.exchange_schema(), own, card, without=vvoice.unasked(ex_turn_data)),
+                                       # An older gesture given in its place came in a way of its own.
+                                       how_it_unfolds=[med["how_it_unfolds"].strip()] if _usable_text(med, "how_it_unfolds") and mechanic != "the_wrong_moment" else [])
                 l_sent, l_reply = l_res["parsed"], vvoice.settle(l_res["parsed"], own, card)
                 if isinstance(l_reply, dict) and l_reply.get("page"):
                     private_page_replies.setdefault(listener, []).append(copy.deepcopy(l_reply))
@@ -3054,21 +3058,28 @@ def run_episode(
                         beats=beats_by_resident[participant],
                         words=vctx.load_block_text()["gathers"]["meeting_memory"] if vctx._gathers(characters[participant]) else None,
                     ))
+
+            def what_came(beat: dict) -> str:
+                """What came of a try, in its own place among what happened."""
+                if not beat.get("what_came_of_it"):
+                    return ""
+                say = lambda key, **v: vctx.block_text_line(f"meeting.{key}", ctx_paths.get("prompts_dir"), **v)
+                untold = "" if came_of_it["told"] else say("settled_untold", speaker=vctx.display_name(resident_state[beat["speaker"]]["name"])) + " "
+                return say("settled", text=beat["what_came_of_it"]) + " " + untold
+
             beat_notes = []
             for b in ex_transcript_beats:
                 lr = b["listener_reply"]
                 end_tag = " [pulled away / left the exchange — describe their visible retreat in room_events for anyone still here]" if lr.get("pulling_away") else ""
                 beat_notes.append(
                     f"beat {b['beat']}: {b['speaker']}->{b['listener']}, as it met {b['listener']} (any \"you\" in it is {b['listener']}'s body): "
-                    f"({b.get('what_happened', b['what_they_did'])}) "
+                    f"({b.get('what_happened', b['what_they_did'])}) {what_came(b)}"
                     f"=> {b['listener']} responded: {lr.get('what_i_do', '')}{end_tag}"
                 )
             focus_tag = f" [focus: {focus}]" if focus and focus.lower() != "each other" else ""
             exchange_summaries.append(
                 f"{ex_id} at {ex_place} among {', '.join(participants)}{focus_tag} ({len(ex_transcript_beats)} beat(s)): "
                 + "; ".join(beat_notes)
-                + (" " + vctx.block_text_line("meeting.settled" if came_of_it["told"] else "meeting.settled_untold", ctx_paths.get("prompts_dir"),
-                                              speaker=vctx.display_name(resident_state[came_of_it["who"]]["name"]), text=came_of_it["text"]) if came_of_it else "")
             )
             round_exchanges_log.append({
                 "id": ex_id,

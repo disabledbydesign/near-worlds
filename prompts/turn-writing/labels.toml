@@ -5,7 +5,7 @@
 sees_a_round = "what you think is going on here, in your own world"
 sees_a_meeting = "what you reckon they are up to, after, or making of you right now, through your own habits and way of noticing"
 # Only when something came all at once.
-fast = "Write it as fast as it happens to you. Whatever you had no time to notice is left out. Your body reacts first. Only after that do you think about what is happening and wonder what is going on—quickly, to fit how sudden it is—and then act on what you think."   # (drafted, from the third sentence on)
+fast = "Write it as fast as it happens to you. Whatever you had no time to notice is left out."   # what its director says of the order things come in goes with this
 misread_ask = "What would {name} take this for, going by how they tend to misread things? "
 takes_for_granted = "**What you take for granted:**\n{items}"
 metaphors = "**Where your metaphors come from:** {metaphors}"
@@ -24,16 +24,19 @@ journal_met = "what happened over the evening"   # (drafted)
 journal_mood = "the emotional trajectory of their mood across the evening"   # (drafted)
 
 [arriving]   # only for the director, when a creature has just come into a place
-first = "This is the first time {name} has visited {place}. How should {name} express their encounter in their writing and voice?"   # (owner)
-back = "{Name} has just come back to {place}, a place they already know. How should {name} express returning there in their writing and voice?"   # (drafted)
+# (owner, all but `unnamed`)
+first = "This is the first time {name} has visited {place}. What kinds of things would {name} notice, and how would they express their encounter with this new place in their writing and unique voicing?"
+back = "{Name} has just arrived at {place}. This is episode {episode} and readers {have} been introduced to this place through {name}'s eyes in prior episodes. How should {name} set the scene at this point in the story, through what they describe and notice, and what kinds of things they turn their attention to or consider probing deeper into? How should they express this through their writing and unique voicing?"
 unnamed = "this place"
-own = "**{Name}'s own impression of {place}:** {lines}"   # (drafted)
-like = "**What {place} is like:** {lines}"   # (drafted)
-map = "**{Name}'s own map of the world** (how {name} pictures it from inside; it may be incomplete or wrong):"   # (drafted)
-map_names = "Places on it: {places}."   # (drafted)
+own = "This is {name}'s impression of this place, although it may be incomplete or misinterpreted: {lines}"
+like = "This is the canonical description of the place, although {name}'s writing should narrate their experience through their own body, senses, and unique voicing: {lines}"
 
-[how_it_comes]   # only for the director: the Narrator's own words on how a thing reached the creature
-label = "**How it arrives:** {text}"   # (drafted)
+[how_it_unfolds]   # only for the director: the Narrator's own words on how a thing reached the creature
+label = "**How it unfolds:** {text}"   # (drafted)
+
+[pace]   # asked of the director whenever that note is there, and `sudden` only when something hits all at once
+note = "Use the **How it unfolds** note above to guide the pace of the page, whether the moment lingers or arrives all at once. Show {name} how their writing can let a reader feel how slowly or quickly they notice, think, and act."   # (drafted)
+sudden = "Because this hits all at once, {name}'s body reacts first. Only after that do they wonder briefly what is going on, and then act on what they think. Show {name} how their writing can carry that order while keeping the wondering short enough for a sudden moment."   # (drafted)
 
 [journal]   # at the end of an evening. Mostly the owner's own words to the creatures (roles/resident-journal.md), turned to the director.
 about_to = "The evening has just settled. {Name} is about to write their private journal entry: their own reflection and account of the episode, for the self who will wake into the story again. Only {name} has lived it this way, with their own senses, misreadings, quiet routines, and odd fixations. Their journal entry will be given to {name} at the beginning of the next few episodes to orient them to where things stand."
@@ -190,7 +193,7 @@ gathers = "What reaches there"
 [[piece]]
 from = ["place_meeting.resident"]
 label = "What this place is to you"
-gathers = "The body's own impression of this place"
+gathers = "This body's own impression and understanding of this place"
 drafted = true
 
 [[piece]]
@@ -218,12 +221,12 @@ drafted = true
 [[piece]]
 from = ["from_elsewhere.place"]
 label = "From somewhere farther off, which you could follow or ignore"
-gathers = "Something reaching from another part of the lake, which the body may go toward or let pass"
+gathers = "Something sensed from another, distant place, which this body may go toward or let pass"
 
 [[piece]]
 from = ["from_elsewhere.sign"]
 label = "From just beyond here, which you could follow or ignore"
-gathers = "Something reaching from the next place over, which the body may go toward or let pass"
+gathers = "Something sensed from a nearby place, which this body may go toward or let pass"
 drafted = true
 
 [[piece]]
@@ -294,9 +297,15 @@ label = "What you just noticed"
 gathers = "What just reached the body's senses"
 
 [[piece]]
-from = ["normal_for_me"]
-label = "How this sits with you"
-gathers = "What is ordinary in this body's world"
+from = ["normal_for_me"]   # a line of its sheet, shown when it judges by that alone
+label = "What you take for granted about the world"
+gathers = "What this body takes for granted about the world"   # (owner)
+drafted = true
+
+[[piece]]
+from = ["exchange.sits"]   # how a gesture that came across strikes it (prompts/moments.toml)
+label = "How this lands with you"
+gathers = "How this lands with this body"
 drafted = true
 
 # Which of those have only just reached it, so that a reader finds them out from its page.
@@ -319,7 +328,7 @@ labels = ["What just startled you", "What you were just shown", "What your body 
 [gathers.phrases]
 sees_a_round = "how each one meets this moment and what it makes of what is going on here, in {name}'s own world"
 sees_a_meeting = "how each one meets this moment and what it takes whoever is here to be up to, after, or making of this body right now, through its own habits and way of noticing"   # (drafted)
-fast = "Write it as fast as it reaches the body. Tell only what the parts have time to notice. The body reacts first. Only after that do the parts take in what is happening and wonder what is going on—quickly, to fit how sudden it is—and then the body acts on what they make of it."   # (drafted)
+fast = "Write it as fast as it reaches the body. Tell only what the parts have time to notice."   # (drafted)
 takes_for_granted = "**What {name} takes for granted:**\n{items}"
 metaphors = "**Where {name}'s metaphors come from:** {metaphors}"
 understands = "{Name} understands everything through this world, even things never met before. Let it choose the words: what a thing is called, how it moves, and what it might be up to."
@@ -339,11 +348,11 @@ mood = "**The mood as it begins:** {mood} {tone}"
 
 [gathers.now]
 lens = "# How {name} sees the world"
-feeling = "**What the body was feeling and doing when the last turn ended:** {feeling}"   # (drafted)
+feeling = "**What this body was feeling and doing when the last turn ended:** {feeling}"   # (drafted)
 places = "**Known places:**"
 
 [gathers.memories]
-heading = "# Memories from earlier episodes"   # (drafted)
+heading = "# This body's memories from earlier episodes"   # (drafted)
 
 [gathers.words]
 "world_knowledge.intro" = ""

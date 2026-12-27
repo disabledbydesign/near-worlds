@@ -30,10 +30,10 @@ none = "none"
 no_rounds = "No rounds were resolved."
 
 [first_contact]
-# Only when creatures write whole pages: for their directors, and for which turns are written fast. `hits_all_at_once` is the owner's; `how_it_comes` is Gemini's, not yet approved.
-how_it_comes = """Before its `text`, give each translation two more boxes:
+# Only when creatures write whole pages: for their directors, and for which turns are written fast. Both are the owner's, but for the name `how_it_unfolds`.
+how_it_unfolds = """Before its `text`, give each translation two more boxes:
 
-- `how_it_comes`: a few plain words on how it comes—whether it drifts in, builds, keeps on, or lands all at once—and how much time that leaves to take it in. Describe only what reaches the body, leaving any feeling or reaction to the creature. Most things in this world come gently, with plenty of room to take them in.
+- `how_it_unfolds`: a few plain words on the pacing of how what happens lands—whether it drifts in, builds, keeps on, or hits suddenly and all at once—and how much time the resident has to take it in. Describe only what reaches the body, leaving any feeling or reaction to the creature.
 - `hits_all_at_once`: `"yes"` or `"no"`. When you answer `"yes"`, this creature's next page will be written fast, leaving out everything it had no time to notice. Answer `"yes"` only when what reaches this creature lands right where it is in one sharp instant, so close and fast that there is no pause to take it in before the body has to move. Anything that builds, lingers, drifts in from farther off, or arrives only as an `edge` catch leaves room to pause and is `"no"`. Most turns are `"no"`, and that is fine."""
 # The narrator's first-contact input (narrator.first_contact): one entry per catch this round.
 heading = "## Catches to translate"
@@ -992,9 +992,9 @@ startled = "**What caught {speaker} off guard:** {what}."
 contested = "**What {speaker} and {other} tried against each other:** {what}."
 reaches = "**How it reaches {listener}:** {line}"
 
-# Beside the meeting, for the Narrator at the end of the round. {text}: what the one who acted was told, or still has to be. Gemini's; not yet approved.
-settled = "What came of {speaker}'s try, in your own earlier words ({speaker} has already been told; carry their `outcome` on from here): {text}"
-settled_untold = "What came of {speaker}'s try, in your own earlier words (the meeting ended before {speaker} was told, so tell them this in their `outcome`): {text}"
+# In the Narrator's own list of what happened, at the end of a round, straight after the try. {text}: its own earlier words.
+settled = "What came of it: {text}"
+settled_untold = "The meeting ended before {speaker} was told, so tell them in their `outcome`."   # (drafted)
 
 [meeting_outcome]   # one line for each result of a roll, in place of its number. (owner)
 grace = "It works cleanly, and something extra or quietly wonderful comes of it."
@@ -1017,6 +1017,8 @@ already_over = "- `already_over`: for the story's record alone, name in a few ba
 what_came_of_it = "- `what_came_of_it`: 1–2 sentences told to {speaker} as \"you\", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."   # (owner)
 what_came_of_it_gathers = "- `what_came_of_it`: 1–2 sentences written in third person about the part of {speaker} that tried something, saying what came of the attempt and what it did, through that part of {speaker}'s own senses. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
 from_the_body = " from {speaker}'s own body"
+# For {listener}'s director. The owner's box from [first_contact], turned to a gesture.
+how_it_unfolds = "- `how_it_unfolds`: a few plain words on the pacing of how what {speaker} did lands—whether it drifts in, builds, keeps on, or hits suddenly and all at once—and how much time {listener} has to take it in. Describe only what reaches {listener}'s body, leaving any feeling or reaction to them."
 leaving_out = "leaving what you named in `already_over` wholly out"
 same_outcome = "telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side"
 only_so_much = "giving only as much of what really happened as **How it reaches {listener}** lets through"

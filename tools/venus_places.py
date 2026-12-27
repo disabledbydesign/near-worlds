@@ -12,7 +12,7 @@ import json
 import re
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import config
 import venus_context as vctx
@@ -165,6 +165,14 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
         if acts:
             lines += [f"- **Round {log['round']}:**", *acts]
     return lines
+
+def names_nowhere_new(line: str, others: Iterable[str], known: Iterable[str]) -> str:
+    """A line of a place's description, or nothing where it speaks of another place that is not among those `known`. A place is
+    spoken of by the last word of its name ("the porch"), so a common word can leave out a line that was harmless."""
+    plain = "".join(c if c.isalpha() else " " for c in line.casefold()).split()
+    known = {name.casefold() for name in known}
+    return "" if any(place.split()[-1].casefold() in plain for place in others if place.casefold() not in known) else line
+
 
 def outward_account(round_summaries: list[dict]) -> list[str]:
     """The Narrator's outward account, as the world Chronicler reads it (`build_world_chronicler_slice`), but for how a misread gesture

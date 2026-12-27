@@ -173,7 +173,7 @@ def test_after_a_meeting_it_is_told_where_its_body_is_by_now(tmp_path, monkeypat
             got.update({key: f"{word}({label.removesuffix('.small')})." for key, word in (("the_pulse", "PULSE"), ("plain_body_record", "BODY")) if key in got})
         return got
     _, calls, _ = stand_in.evening(tmp_path, monkeypatch, True, change=change)
-    comes_in = {label: next((line for line in m[-1]["content"].splitlines() if line.startswith("**What the body was feeling and doing when the last turn ended:**")), "")
+    comes_in = {label: next((line for line in m[-1]["content"].splitlines() if line.startswith("**What this body was feeling and doing when the last turn ended:**")), "")
                 for label, m, _ in calls if label.startswith(f"{many}.") and label.endswith(".writer")}
     met = [label.removesuffix(".writer") for label in comes_in if ".exchange.ex1." in label]
     assert len(met) == 2

@@ -39,6 +39,8 @@ A reader who knows {name} should know them at once through their voicing, and fe
 
 {arriving}
 
+{pace}
+
 Return JSON with:
 
 - `how_they_feel`: how {name} feels {what}, and why, given who they are and {mood_so_far}. Then how that feeling might change as they think about it and act. Two or three plain sentences.

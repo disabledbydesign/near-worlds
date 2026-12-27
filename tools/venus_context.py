@@ -1885,7 +1885,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     if ex.get("normal_for_me"):
         pieces.append(["normal_for_me", ex["normal_for_me"]])
     if ex.get("sits"):
-        pieces.append(["normal_for_me", ex["sits"]])
+        pieces.append(["exchange.sits", ex["sits"]])
     if ex.get("mystery"):
         pieces.append(["exchange.mystery", ex["mystery"]])
     if ex.get("holding_reaction"):
@@ -2414,7 +2414,7 @@ def _gen_narrator_meeting_now(ctx: dict) -> tuple[str, str, dict]:
 def _meeting_boxes(block_text: dict, nd: dict, characters: dict) -> dict[str, str]:
     """What the shared instructions say of the boxes that come first, and of how `what_they_did` is then told."""
     if "listener_night" not in nd:
-        return {"{how_it_reaches}": "How it reaches them", "{settled_first}": "", "{how_much_of_it}": ""}
+        return {"{how_it_reaches}": "How it reaches them", "{settled_first}": "", "{how_much_of_it}": "", "{how_it_unfolds}": ""}
     names, ctx = _meeting_names(nd), {"block_text": block_text, "block_text_used": set()}
     say = lambda key: _t(ctx, f"meeting_boxes.{key}", **names)
     settled = [key for key, asked in (("already_over", nd.get("answering") or nd.get("saw_them")), ("what_came_of_it_gathers" if _gathers(characters.get(nd["speaker"])) else "what_came_of_it", nd.get("came_of_it"))) if asked]
@@ -2422,6 +2422,7 @@ def _meeting_boxes(block_text: dict, nd: dict, characters: dict) -> dict[str, st
     then = [say("leaving_out")] if nd.get("answering") or nd.get("saw_them") else []
     then += [say("only_so_much")] if nd.get("goes_astray") else [say("same_outcome")] if nd.get("came_of_it") else []
     return {"{how_it_reaches}": f"How it reaches {names['listener']}", "{settled_first}": "".join(say(key) + "\n" for key in settled),
+            "{how_it_unfolds}": say("how_it_unfolds") + "\n",
             "{how_much_of_it}": ("" if nd.get("goes_astray") else say("from_the_body")) + (", " + ", and ".join(then) if then else "")}
 
 

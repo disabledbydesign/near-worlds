@@ -806,7 +806,9 @@ def test_dice_are_told_with_their_own_act_and_what_came_of_it_reaches_only_the_o
     assert came not in prompts[f"{speaker}.exchange.ex1.b4.writer"].partition("# Happening now")[2]
     assert not [label for label, text in prompts.items() if came in text and not label.startswith(("narrator.", f"{speaker}."))]
     # The end of the round goes on from it, and its memory keeps it.
-    assert f"has already been told; carry their `outcome` on from here): {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    ending = prompts[f"narrator.resolve.r{met['round']}"]
+    assert ending.count(came) == 1 and f") What came of it: {came} => {listener} responded:" in ending   # in its place among what happened
+    assert "was told, so tell them in their `outcome`" not in ending
     records = [json.loads(row) for row in (tmp_path / "out" / "memory-records.jsonl").read_text().splitlines()]
     mine = {m["perspective"]: m["text"] for m in records if m["kind"] == "exchange"}
     assert f"What came of it: {came}" in mine[speaker] and came not in mine[listener]
@@ -824,7 +826,7 @@ def test_a_meeting_that_ends_at_once_leaves_what_came_of_it_to_the_end_of_the_ro
     speaker = met["pair"][0]
     came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
     assert "narrator.exchange.ex1.b2" not in prompts
-    assert f"was told, so tell them this in their `outcome`): {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    assert f"What came of it: {came} The meeting ended before" in prompts[f"narrator.resolve.r{met['round']}"]
     assert not [label for label, text in prompts.items() if came in text and label.startswith(f"{speaker}.exchange")]
 
 
@@ -933,7 +935,7 @@ def test_a_journal_that_comes_back_empty_is_asked_for_as_it_used_to_be(tmp_path,
 
 
 def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written_fast(tmp_path, monkeypatch):
-    fast, slow = {"how_it_comes": "ALL AT ONCE.", "hits_all_at_once": "yes"}, {"how_it_comes": "IT DRIFTS IN.", "hits_all_at_once": "no"}
+    fast, slow = {"how_it_unfolds": "ALL AT ONCE.", "hits_all_at_once": "yes"}, {"how_it_unfolds": "IT DRIFTS IN.", "hits_all_at_once": "no"}
     real = existing.first_contact_stub
 
     def told(messages):
@@ -951,7 +953,7 @@ def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written
     monkeypatch.setattr(narrator.vdice.Dice, "catch", caught)
     _, calls, result = evening(tmp_path, monkeypatch, True)
     asked = [m[-1]["content"] for label, m, _ in calls if label.startswith("narrator.first_contact.r") and not label.endswith(".closer")]
-    assert asked and all("`how_it_comes`" in text and "`hits_all_at_once`" in text for text in asked)
+    assert asked and all("`how_it_unfolds`" in text and "`hits_all_at_once`" in text for text in asked)
     prompts, seen = {label: m[-1]["content"] for label, m, _ in calls}, set()
     for number, log in enumerate(result["rounds"], 1):
         for who, notices in log["notices"].items():
@@ -959,10 +961,23 @@ def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written
                 continue
             quick = who not in ("axolotl", "inkblob") and any(n["caught"] == "full" for n in notices)
             director, writer = (prompts[f"{who}.round{number}.{step}"] for step in ("director", "writer"))
-            assert "**How it arrives:**" in director and "**How it arrives:**" not in writer
-            assert ("wonder what is going on—quickly" in writer) == quick, (who, number)
+            assert "**How it unfolds:**" in director and "**How it unfolds:**" not in writer
+            assert "to guide the pace of the page" in director and ("Because this hits all at once" in director) == quick, (who, number)
+            assert (narrator.vtw.LABELS["phrases"]["fast"] in writer or narrator.vtw.LABELS["gathers"]["phrases"]["fast"] in writer) == quick
             seen.add(quick)
     assert seen == {True, False}
+
+
+def writing_name(result, who):
+    return context.display_name(result["residents"][who]["name"])
+
+
+def test_a_description_that_names_somewhere_unfound_is_left_out():
+    line = "A small ring of mossy flagstones tucked behind the house between the porch, the glasshouse, the toolshed, and the trees."
+    others = ["The Porch", "The Overgrown Glasshouse", "The Toolshed", "The Dock"]
+    assert world_places.names_nowhere_new(line, others, others) == line
+    assert world_places.names_nowhere_new(line, others, ["The Porch", "The Toolshed"]) == ""
+    assert world_places.names_nowhere_new("Weathered planks over the lake.", others, []) == "Weathered planks over the lake."
 
 
 def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path, monkeypatch):
@@ -973,13 +988,15 @@ def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path,
         director, writer = (next(m[-1]["content"] for label, m, _ in calls if label == f"{who}.round1.{step}") for step in ("director", "writer"))
         info, known = result["residents"][who], context.resident_map.names(sheet)
         place = info["opening_resolved_place"]
-        kind = "first" if "This is the first time" in director else "back" if "has just come back to" in director else "stayed"
+        kind = "first" if "This is the first time" in director else "back" if "has just arrived at" in director else "stayed"
         seen.add(kind)
         assert kind == ("stayed" if known == [place] else "back" if place in known else "first"), who
-        assert ("own map of the world" in director) == (kind != "stayed") and "own map of the world" not in writer
+        described = "This is the canonical description of the place" in director or f"This is {writing_name(result, who)}'s impression of this place" in director
+        assert "own map of the world" not in director and not (described and kind == "stayed")
+        if kind == "back":
+            assert "This is episode 1 and readers have not been introduced to this place through" in director
         question = next(q["in_page"] for q in sheet["questions"]["arrival"] if q.get("in_page"))
         assert (question in writer) == (kind != "stayed")
-        assert ("**What this place is like:**" in director) is False   # a place it has no name for is not described to it either
         if kind == "first":   # it has no name for it, so nobody gives it one
             assert "has visited this place." in director and place not in director.partition("# How this episode begins")[2]
     assert seen == {"first", "back", "stayed"}
@@ -1055,3 +1072,12 @@ def test_the_directors_notes_are_not_kept_as_something_that_happened(tmp_path, m
         assert sum("input" in t for t in turns) >= 5   # what came of a round is kept too, and was no prompt
         assert not [t["turn_id"] for t in turns if note in t.get("input", "")], who
         assert note not in chronicler._resident_episode_context({"episode": 1, "resident_episode_transcript": turns}), who
+
+
+def test_a_gesture_comes_to_its_listeners_director_with_how_it_unfolds(tmp_path, monkeypatch):
+    _, prompts, _, _ = lively(tmp_path, monkeypatch, "goes differently")
+    unfolds = "**How it unfolds:** <how_it_unfolds>"   # as the stand-in Narrator fills every box
+    answered = [label for label in prompts if ".exchange." in label and label.endswith(".director")]
+    assert answered and all(unfolds in prompts[label] and "to guide the pace of the page" in prompts[label] for label in answered)
+    assert all("`how_it_unfolds`: a few plain words on the pacing" in text for label, text in prompts.items() if label.startswith("narrator.exchange."))
+    assert not [label for label, text in prompts.items() if "<how_it_unfolds>" in text and not label.endswith(".director")]

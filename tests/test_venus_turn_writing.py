@@ -68,10 +68,10 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
         if method == "writer":
             assert was.count(", so they will only find") == 1
             was = was.replace(", so they will only find", writing.LABELS["phrases"]["or"] + busy.replace(":**", "**") + ", so they will only find")
-    if method == "writer" and example_turn.sudden:   # the owner has since asked for it to wonder after its body has moved
-        fast, then = writing.LABELS["phrases"]["fast"], " Your body reacts first."
-        assert was.count(before := fast.partition(then)[0]) == 1
-        was = was.replace(before, fast)
+    if method == "director" and example_turn.sudden:   # the owner has since asked the director to guide what comes after the jolt
+        asked = writing.LABELS["pace"]["sudden"].format(name=example_turn.name) + "\n\n"
+        assert actual.count(asked) == 1
+        actual = actual.replace(asked, "")
     assert actual == was
 
 
