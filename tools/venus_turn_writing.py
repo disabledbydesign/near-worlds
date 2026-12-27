@@ -559,6 +559,9 @@ class Turn:
         now = self.now(places=not self.looking_back)
         seen_last = [label_of(row, self.words) for label in LABELS['unseen']['labels'] for row in LABELS['piece'] if row['label'] == label]
         unseen = phrases['or'].join(f'**{label}**' for label in dict.fromkeys(seen_last) if f'**{label}:**' in now)
+        if self.written():   # nor has a reader seen what its parts are doing
+            busy = LABELS['now']['written'].replace(':**', '**')
+            unseen = phrases['or'].join(x for x in (unseen, busy) if x)
         personality = self.block('character_personality').partition('\n')[2] if not self.in_parts else ''   # a body in parts has it with the rest of itself
         lens = join(personality, self.sees(False), self.understands())
         guidance = self.notes.get('writing_guidance', '')

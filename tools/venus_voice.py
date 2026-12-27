@@ -604,7 +604,8 @@ def questions_in(text: str) -> dict[str, str]:
 def settle(reply: Any, own: list[dict], card: dict) -> Any:
     """A reply under the field names of every saved night, with its own boxes kept whole in `own_boxes`.
 
-    What a body in parts answers after its page looks back on what the page has told, so none of it goes on the page again.
+    What a body in parts answers after its page looks back on what the page has told, so none of it goes on the page again. What
+    limbs say before a page is told by that page, so it is not told a second time either.
 
     A reply that did not come through as asked is returned as it is, for whoever handles that."""
     if not isinstance(reply, dict):
@@ -613,10 +614,11 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
     kept, stands_in = [], {}
     looking_back = bool(reply.get("page") and (card.get("body") or {}).get("spread"))
     asked = {q["key"]: q for q in own}
+    in_the_page = looking_back or bool(reply.get("page") and str(reply.get("what_i_do") or "").strip())
     for entry in out.pop("awake_parts", None) or []:
         for key, text in entry.items() if isinstance(entry, dict) else ():
             if key in asked and isinstance(text, str) and text.strip():
-                kept.append({**_kept(asked[key], text, part=entry.get("part")), **({"on_page": False} if looking_back else {})})
+                kept.append({**_kept(asked[key], text, part=entry.get("part")), **({"on_page": False} if in_the_page else {})})
     for key, q in asked.items():
         text = out.pop(key, None)
         if isinstance(text, str) and text.strip() and not q.get("choices"):   # a choice is for code, not for the story

@@ -987,6 +987,21 @@ def test_the_storyteller_has_an_openings_notes_and_not_the_names_of_their_boxes(
     assert meant["ep1-open"]["notes"] and not {"how_they_feel", "writing_guidance"} & set(meant["ep1-open"]["notes"])
 
 
+def test_what_limbs_are_doing_is_told_by_the_page_and_not_a_second_time(tmp_path, monkeypatch):
+    characters, calls, result = evening(tmp_path, monkeypatch, True)
+    arms = [(label.removesuffix(".arms"), got) for label, _, got in calls if label.endswith(".arms")]
+    assert arms
+    label = narrator.vtw.LABELS["now"]["written"]
+    for turn, _ in arms:
+        page = next(m[-1]["content"] for name, m, _ in calls if name == f"{turn}.writer")
+        assert label + "\n\nPart answer 1." in page
+        assert label.replace(":**", "**") in page.partition("They are not aware of anything under")[2].partition("\n")[0]
+    who = arms[0][0].partition(".")[0]
+    info = result["residents"][who]
+    line = storyteller.timeline({"episode": 1, "resident": who, "name": info["name"], "transcript": info["resident_episode_transcript"], "record": result, "journal": None, "views": [], "rolls": None})
+    assert not [x for x in line["items"] if "Part answer" in x["text"]] and [x for x in line["background"] if "Part answer" in str(x["value"])]
+
+
 def test_a_gesture_with_no_visible_cause_is_kept_for_the_worlds_record_alone(tmp_path, monkeypatch):
     """A page is private, so the Narrator is asked for the act itself, in a box that no creature is shown."""
     def change(label, messages, schema, got, standing_at):

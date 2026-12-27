@@ -61,6 +61,13 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
     messages = getattr(example_turn, method)()
     actual = "\n\n".join(f"<<{'STANDING PART' if message['role'] == 'system' else 'THIS TURN'}>>\n\n{message['content']}" for message in messages)
     was = (EXAMPLES / f"{name}--{suffix}.txt").read_text(encoding="utf-8")
+    # What its limbs say was once called written already. The owner has since asked for the page to tell it.
+    busy = writing.LABELS["now"]["written"]
+    if (before := "**What you have written so far:**") in was:
+        was = was.replace(before, busy)
+        if method == "writer":
+            assert was.count(", so they will only find") == 1
+            was = was.replace(", so they will only find", writing.LABELS["phrases"]["or"] + busy.replace(":**", "**") + ", so they will only find")
     if method == "writer" and example_turn.sudden:   # the owner has since asked for it to wonder after its body has moved
         fast, then = writing.LABELS["phrases"]["fast"], " Your body reacts first."
         assert was.count(before := fast.partition(then)[0]) == 1

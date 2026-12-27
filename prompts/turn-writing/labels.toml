@@ -77,7 +77,8 @@ lens = "# Who you are, and how you see the world"
 heading = "# Happening now"
 feeling = "**How you feel going into this:** {feeling}"
 places = "**Places you know, if you want to go somewhere:**"
-written = "**What you have written so far:**"
+# What its busy limbs have each just said, before the page. A reader has not seen it: the page is what tells them.
+written = "**What parts of you are doing on their own:**"   # (drafted)
 
 [memories]
 heading = "# What you remember from earlier episodes"
