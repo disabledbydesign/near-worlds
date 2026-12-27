@@ -140,12 +140,12 @@ label = "What is around you"
 
 [[piece]]
 from = ["place_meeting.resident"]
-label = "How this place is with you"
+label = "What this place is to you tonight"
 drafted = true
 
 [[piece]]
 from = ["round.on_the_way"]
-label = "Where you were heading"
+label = "Where you are heading"
 drafted = true
 
 [[piece]]
@@ -158,7 +158,7 @@ label = "Who turned to you"
 
 [[piece]]
 from = ["exchange.focus"]
-label = "What you are both looking at"
+label = "What you are noticing together"
 drafted = true
 
 [[piece]]
@@ -172,7 +172,7 @@ drafted = true
 
 [[piece]]
 from = ["from_elsewhere.wish"]
-label = "Someone who crosses your mind"
+label = "A thought of someone elsewhere, which you could follow or ignore"
 drafted = true
 
 [[piece]]
@@ -193,12 +193,12 @@ label = "Something you had lost track of"
 
 [[piece]]
 from = ["holding"]
-label = "What just shook you"
+label = "What just startled you"
 drafted = true
 
 [[piece]]
 from = ["vision"]
-label = "What came to you, all at once"
+label = "What you were just shown"
 drafted = true
 
 [[piece]]
@@ -224,12 +224,12 @@ label = "What you just noticed"
 
 [[piece]]
 from = ["normal_for_me"]
-label = "How this looks from where you live"
+label = "How this sits with you"
 drafted = true
 
 # Which of those have only just reached it, so that a reader finds them out from its page.
 [unseen]
-labels = ["What just shook you", "What came to you, all at once", "What your body did before you could think", "What you just noticed them do", "Something you suddenly know, and could not say how", "What you just noticed"]
+labels = ["What just startled you", "What you were just shown", "What your body did before you could think", "What you just noticed them do", "Something you suddenly know, and could not say how", "What you just noticed"]
 # The startle, the vision and the thing suddenly known are drafted here too: the owner's trials met none of them.
 
 # The engine's own small templates, in plainer words, wherever they turn up inside a piece.
