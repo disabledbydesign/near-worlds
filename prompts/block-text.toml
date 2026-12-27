@@ -1019,6 +1019,8 @@ what_came_of_it_gathers = "- `what_came_of_it`: 1–2 sentences written in third
 from_the_body = " from {speaker}'s own body"
 # For {listener}'s director. The owner's box from [first_contact], turned to a gesture.
 how_it_unfolds = "- `how_it_unfolds`: a few plain words on the pacing of how what {speaker} did lands—whether it drifts in, builds, keeps on, or hits suddenly and all at once—and how much time {listener} has to take it in. Describe only what reaches {listener}'s body, leaving any feeling or reaction to them."
+# The same, when {listener} never knows that anybody was there.
+how_it_unfolds_unknown = "- `how_it_unfolds`: a few plain words on the pacing of how what reaches {listener} lands—whether it drifts in, builds, keeps on, or hits suddenly and all at once—and how much time {listener} has to take it in. Describe only what reaches {listener}'s body, naming nobody else, and leaving any feeling or reaction to them."
 leaving_out = "leaving what you named in `already_over` wholly out"
 same_outcome = "telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side"
 only_so_much = "giving only as much of what really happened as **How it reaches {listener}** lets through"

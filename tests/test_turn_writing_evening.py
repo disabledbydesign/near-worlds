@@ -1146,3 +1146,11 @@ def test_among_three_nobody_is_asked_about_an_answer_that_was_not_to_them(tmp_pa
     _, prompts, result, _ = lively(tmp_path, monkeypatch, "works", "details_without_the_whole", pair=three, in_round="1")
     assert f"{three[0]}.exchange.ex1.b3.director" in prompts   # the third one turned to it, who had missed nothing
     assert asked_what_went_amiss(result, prompts, three[0]) == {"round2": "gesture"}
+
+
+def test_a_gesture_with_no_visible_cause_unfolds_without_a_name(tmp_path, monkeypatch):
+    met, prompts, result, _ = lively(tmp_path, monkeypatch, "works", "effect_without_a_cause")
+    who = context.display_name(result["residents"][met["pair"][0]]["name"])
+    first, second = (next(line for line in prompts[f"narrator.exchange.ex1.b{n}"].splitlines() if line.startswith("- `how_it_unfolds`")) for n in (1, 2))
+    assert who not in first and "naming nobody else" in first
+    assert "naming nobody else" not in second
