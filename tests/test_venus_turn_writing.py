@@ -1,0 +1,224 @@
+"""The whole-turn prompts match the owner's saved examples, and failed replies do not stop a turn."""
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+WORLD = ROOT.parent / "venusian-currents"
+FIXTURES = WORLD / "fixtures" / "turn-writing"
+EXAMPLES = WORLD / "studies" / "turn-voicing" / "example-prompts"
+sys.path.insert(0, str(ROOT / "tools"))
+
+import config
+import venus_context as context
+import venus_memory as memory
+import venus_turn_writing as writing
+
+
+@pytest.fixture
+def example_turn(request):
+    data = json.loads((FIXTURES / f"{request.param}.json").read_text(encoding="utf-8"))
+    _, characters = context.load_characters(config.story_paths()["worldbuilding"])
+    who = data["who"]
+    changed = copy.deepcopy(characters)
+    for table, fields in data["sheet_changes"].items():
+        changed[who][table].update(fields)
+    turn = copy.deepcopy(data["turn"])
+    turn["characters_override"] = changed
+    if data["memories"]:
+        saved = copy.deepcopy(data["memories"])
+        saved["memories"] = [memory.RecalledMemory(**item) for item in saved["memories"]]
+        turn["memory_result"] = memory.RetrievalResult(**saved)
+    standing = context.assemble_context("resident.system", resident_id=who, mood=data["mood"],
+                                        conditions=turn.get("conditions", []), perspective_mode=turn.get("perspective_mode")).blocks
+    state = {"name": data["name"], "standing": standing, "messages": data["messages"], "feels_now": data["feels_now"],
+             "situations": [writing.Given(**item) if item else None for item in data["situations"]]}
+    result = writing.begin(state, characters[who], turn, data["own"], data["schema"], sudden=data["sudden"],
+                           question=data["own_question"], before="[the last director's `how_they_feel`]")
+    result.notes = {"how_they_feel": "[the director's `how_they_feel`]",
+                    "what_drives_them": "[the director's `what_drives_them`]",
+                    "writing_guidance": "[the director's `writing_guidance`]"}
+    for question in result.asked:
+        if question.part:
+            question.answer = "[what this arm answered, just before]"
+    return result
+
+
+MOMENTS = [path.stem for path in sorted(FIXTURES.glob("*.json"))]
+
+
+@pytest.mark.parametrize("example_turn", MOMENTS, indirect=True)
+@pytest.mark.parametrize("method,suffix", [("opening_director", "0-opening-director"), ("director", "1-director"), ("writer", "2-writer")])
+def test_example_prompts_match_byte_for_byte(example_turn, request, method, suffix):
+    name = request.node.callspec.params["example_turn"]
+    messages = getattr(example_turn, method)()
+    actual = "\n\n".join(f"<<{'STANDING PART' if message['role'] == 'system' else 'THIS TURN'}>>\n\n{message['content']}" for message in messages)
+    assert actual.encode("utf-8") == (EXAMPLES / f"{name}--{suffix}.txt").read_bytes()
+
+
+def test_unknown_piece_raises():
+    with pytest.raises((KeyError, ValueError)):
+        writing.told([["unrecognized.piece", "Something"]])
+
+
+def test_empty_slot_drops_whole_paragraph_and_missing_slot_raises():
+    assert writing.fill("First.\n\nKeep {word}.\n\nDrop {empty}.\n\nLast.", word="this", empty="") == "First.\n\nKeep this.\n\nLast."
+    with pytest.raises((KeyError, ValueError)):
+        writing.fill("Missing {slot}.")
+
+
+def test_prompt_wording_contains_no_creature_names():
+    _, characters = context.load_characters(config.story_paths()["worldbuilding"])
+    for path in (ROOT / "prompts" / "turn-writing").iterdir():
+        if path.is_file():
+            content = path.read_text(encoding="utf-8").lower()
+            words = "".join(c if c.isalpha() else " " for c in content).split()
+            for name in characters:
+                assert name.lower() not in words, (path.name, name)
+
+
+def test_every_heading_is_found_in_a_standing_prompt():
+    table = tomllib.loads((ROOT / "prompts" / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))
+    _, characters = context.load_characters(config.story_paths()["worldbuilding"])
+    standings = [context.assemble_context("resident.system", resident_id=who, mood=next(iter(sheet["moods"])),
+                                          perspective_mode="multinatural").verbatim for who, sheet in characters.items()]
+    for heading in table["heading"]:
+        assert any(heading["engine"] in standing for standing in standings), heading["engine"]
+
+
+GOOD_NOTES = {"how_they_feel": "Feeling.", "what_drives_them": "Wanting.", "writing_guidance": [f"Note {i}." for i in range(10)]}
+
+
+class Caller:
+    def __init__(self, notes, pages):
+        self.notes = iter(notes)
+        self.pages = iter(pages)
+        self.asked = []
+
+    def __call__(self, label, messages, schema):
+        self.asked.append((label, copy.deepcopy(messages), schema))
+        return {"parsed": next(self.notes if schema is not None else self.pages), "raw": {}, "seconds": 0}
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_director_is_asked_once_more_when_reply_is_unusable(example_turn):
+    caller = Caller([None, GOOD_NOTES], ["A page."])
+    reply = example_turn.write(caller, "turn")
+    assert reply["parsed"]["what_i_do"] == "A page."
+    assert example_turn.notes == GOOD_NOTES
+    assert len(caller.asked) == 3
+    assert caller.asked[0][2] is not None and caller.asked[1][2] is not None and caller.asked[2][2] is None
+    assert example_turn.trouble
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_director_failing_twice_leaves_notes_out(example_turn):
+    caller = Caller([None, {}], ["A page."])
+    reply = example_turn.write(caller, "turn")
+    assert reply["parsed"]["what_i_do"] == "A page."
+    assert len(caller.asked) == 3 and example_turn.trouble
+    prompt = caller.asked[-1][1][-1]["content"]
+    assert "A novelist who knows you well has thought" not in prompt
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_an_empty_page_is_asked_for_again(example_turn):
+    caller = Caller([GOOD_NOTES], ["  ", "A page."])
+    assert example_turn.write(caller, "turn")["parsed"]["what_i_do"] == "A page."
+    assert len(caller.asked) == 3 and example_turn.trouble
+    assert caller.asked[-1][2] is None
+
+
+def test_situation_piece_keys_have_labels():
+    """Check literal piece keys at their construction sites, plus the generated key families."""
+    source = ast.parse((ROOT / "tools" / "venus_context.py").read_text(encoding="utf-8"))
+    functions = {"_gen_evening_situation", "_gen_round_situation", "_gen_exchange_situation"}
+    keys = set()
+    for function in source.body:
+        if not isinstance(function, ast.FunctionDef) or function.name not in functions:
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) == 2:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str) and ("." in first.value or first.value in {"vision", "holding", "normal_for_me"}):
+                    keys.add(first.value)
+    keys.update({"evening.venus", "evening.venus_absent", "evening.venus_morning", "evening.venus_legacy",
+                 "evening.venus_deep", "evening.venus_deep_absent", "evening.venus_deep_morning", "evening.venus_deep_legacy",
+                 "from_elsewhere.place", "from_elsewhere.sign", "from_elsewhere.wish",
+                 "voice_card.parts_busy", "voice_card.part_returns", "voice_card.carrying"})
+    labels = tomllib.loads((ROOT / "prompts" / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))
+    registered = {key for piece in labels["piece"] for key in piece["from"]}
+    assert not keys - registered
+
+
+def test_lingering_condition_does_not_replace_mood_in_starts_as():
+    mood = "playful"
+    mood_table = tomllib.loads((ROOT / "prompts" / "moods.toml").read_text(encoding="utf-8"))
+    condition = {"name": "fond", "frame": "A lingering warm feeling."}
+    blocks = context.assemble_context("resident.system", resident_id="cat", mood=mood, conditions=[condition],
+                                      perspective_mode="multinatural").blocks
+    tonight = next(block for block in blocks if block.block_id == "character_tonight")
+    assert tonight.parts["starts_as"].startswith(mood_table[mood]["frame"].strip())
+    assert condition["frame"] not in tonight.parts["starts_as"]
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_opening_director_returns_the_three_notes(example_turn):
+    caller = Caller([GOOD_NOTES], [])
+    assert example_turn.direct_opening(caller, "opening") == GOOD_NOTES
+    assert caller.asked[0][2] is not None
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_guidance_needs_ten_to_twelve_strings(example_turn):
+    too_short = {**GOOD_NOTES, "writing_guidance": ["Only one."]}
+    caller = Caller([too_short, GOOD_NOTES], ["A page."])
+    assert example_turn.write(caller, "turn")["parsed"]["what_i_do"] == "A page."
+    assert example_turn.notes == GOOD_NOTES
+    assert len(caller.asked) == 3
+
+
+def test_existing_prompts_match_head():
+    """Compare today's system and turn prompts to the committed implementation, without the new mode."""
+    import subprocess
+    import types
+
+    source = subprocess.check_output(["git", "show", "HEAD:tools/venus_context.py"], cwd=ROOT, text=True)
+    baseline = types.ModuleType("venus_context_at_head")
+    baseline.__file__ = str(ROOT / "tools" / "venus_context.py")
+    sys.modules[baseline.__name__] = baseline
+    try:
+        exec(compile(source, baseline.__file__, "exec"), baseline.__dict__)
+        for path in sorted(FIXTURES.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            _, characters = context.load_characters(config.story_paths()["worldbuilding"])
+            for table, fields in data["sheet_changes"].items():
+                characters[data["who"]][table].update(fields)
+            turn = copy.deepcopy(data["turn"])
+            turn["characters_override"] = characters
+            if data["memories"]:
+                saved = copy.deepcopy(data["memories"])
+                saved["memories"] = [memory.RecalledMemory(**item) for item in saved["memories"]]
+                turn["memory_result"] = memory.RetrievalResult(**saved)
+            standing = {"context_name": "resident.system", "resident_id": data["who"], "mood": data["mood"],
+                        "conditions": [], "perspective_mode": turn.get("perspective_mode")}
+            for inputs in (standing, turn):
+                assert context.assemble_context(**inputs).verbatim.encode("utf-8") == baseline.assemble_context(**inputs).verbatim.encode("utf-8"), path.name
+    finally:
+        del sys.modules[baseline.__name__]
+
+
+@pytest.mark.parametrize("example_turn", ["anglerfish-thud"], indirect=True)
+def test_what_is_withheld_from_a_creature_is_withheld_from_its_notes(example_turn):
+    """The director reads the whole world's tone, so its notes pass the same gate as everything else a creature is given."""
+    example_turn.old.let_through = lambda value: {**value, "how_they_feel": "Let through."}
+    notes = {"how_they_feel": "Moonlit.", "what_drives_them": "Still.", "writing_guidance": ["Short."] * 10}
+    example_turn.direct_opening(lambda label, messages, schema: {"parsed": notes}, "someone.opening")
+    assert example_turn.notes["how_they_feel"] == "Let through."

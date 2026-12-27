@@ -13,7 +13,7 @@ from typing import Any
 from venus_cast import NATURE
 import venus_moments as vmoments
 
-TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "rolls", "mysteries", "storytelling", "recall")   # written back whole by the Chronicler
+TABLES = ("voice", "questions", "misreading", "passing", "mood_feels", "moments", "self", "rolls", "mysteries", "storytelling", "recall", "turn_writing")   # written back whole by the Chronicler
 # In [body]: what it looks like, what others learn by meeting it that it does not know about itself, and what comes of
 # its own way of acting (for the Narrator, who has to let it lead somewhere).
 BODY_LINES = ("look", "others_find", "in_play")
@@ -162,6 +162,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
     "moments": {"tried": _kinds("tried"), "read": _kinds("read")},
     "recall": {"prefer": _lines, "slots": _count},
+    "turn_writing": {"metaphors": _line, "own_questions": _lines, "voice": _line},
 }
 
 

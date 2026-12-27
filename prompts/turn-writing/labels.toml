@@ -1,5 +1,5 @@
 # The shared words around a turn that is written whole, after a director's notes (tools/venus_turn_writing.py; docs/turn-writing.md).
-# The owner's, tested line by line, but for those marked drafted. No creature is named here. {name}: "the Cat"; {Name}: "The Cat".
+# Read by the owner and used whole in trials, but for those marked drafted. No creature is named here.
 
 [phrases]
 sees_a_round = "what you think is going on here, in your own world"
@@ -229,10 +229,12 @@ drafted = true
 
 # Which of those have only just reached it, so that a reader finds them out from its page.
 [unseen]
-labels = ["What your body did before you could think", "What you just noticed them do", "What you just noticed"]
+labels = ["What just shook you", "What came to you, all at once", "What your body did before you could think", "What you just noticed them do", "Something you suddenly know, and could not say how", "What you just noticed"]
+# The startle, the vision and the thing suddenly known are drafted here too: the owner's trials met none of them.
 
 # The engine's own small templates, in plainer words, wherever they turn up inside a piece.
 [words]
+"world_knowledge.intro" = "These are your own impressions so far. The lake, the house, and the sky can behave differently this time."
 "round.where_unfamiliar" = "somewhere you have never been, and have no name for"
 "round.wander_arrival" = "You went {direction}, and came out somewhere you have never been before."
 "round.nobody" = "Nobody you can see."

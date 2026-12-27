@@ -547,6 +547,17 @@ def _t(ctx: dict, key: str, **values: Any) -> str:
     return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()})
 
 
+def _piece(ctx: dict, key: str, **values: Any) -> str:
+    """Fill the body of an engine template, with turn-writing wording where supplied."""
+    section, name = key.split(".", 1)
+    wording = tomllib.loads((PROMPTS / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))["words"]
+    template = wording.get(key) or (ctx.get("own_wording") or {}).get(section, {}).get(name) or ctx["block_text"][section][name]
+    if template.startswith("**"):
+        label, _, body = template[2:].partition("**")
+        template = body.removeprefix(":").lstrip() or label.rstrip(":")
+    return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()}).strip()
+
+
 def _t_dropping(ctx: dict, key: str, slot: str, **values: Any) -> str:
     """Fill a template from prompts/block-text.toml with an empty {slot} taken out cleanly: a
     "; " or ", " before it goes with it, and so does a label colon ("…:** {slot}" keeps the "**")."""
@@ -1089,8 +1100,8 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
         mood_line,
     ]
     for cond in conditions:
-        frame = cond.get("frame") or _t(ctx, "character_sheet.condition_default_frame")
-        line = _t(ctx, "character_sheet.condition", name=cond["name"], frame=frame)
+        condition_frame = cond.get("frame") or _t(ctx, "character_sheet.condition_default_frame")
+        line = _t(ctx, "character_sheet.condition", name=cond["name"], frame=condition_frame)
         mods = [
             _t(ctx, f"character_sheet.condition_{key}", what=cond[key])
             for key in ("good_at", "poor_at") if cond.get(key)
@@ -1327,9 +1338,11 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     deep = vcast.knows_only_the_deep(ctx["resident_id"])
     phase_text = episode_phase_text(divination, ctx["resident_id"], ctx["block_text"])
     lines = []
+    pieces = []
     venus_key = "evening.venus_deep" if deep else "evening.venus"
     if phase_text:
         lines.append(_t(ctx, "episode_sky.resident_phase", phase_text=phase_text))
+        pieces.append(["episode_sky.resident_phase", phase_text])
         phase = divination["time_of_day"]
         if phase == "deep_night":
             venus_key += "_absent"
@@ -1340,10 +1353,12 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     message = (divination.get("venus_message") or "").strip()
     if message or not phase_text or divination["time_of_day"] == "deep_night":
         lines.append(_t(ctx, venus_key, venus_message=message))
+        pieces.append([venus_key, _piece(ctx, venus_key, venus_message=message)])
     if deep:
         ctx["withheld"].append("Topside sky_and_weather withheld from a creature that knows only the deep")
     else:
         lines.extend(["", _t(ctx, "evening.sky", sky_and_weather=(divination.get("sky_and_weather") or "").strip()), ""])
+        pieces.append(["evening.sky", (divination.get("sky_and_weather") or "").strip()])
     # Each leaver is (who, place), (who, place, "place" | "direction") or (who, place, shown, gesture),
     # with a canonical place (the destination, or the first place on the leaver's route) shown in this
     # resident's own words. A gesture is the narrator's translation of what this resident saw as the
@@ -1365,18 +1380,25 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     elif ctx["characters"][ctx["resident_id"]].get("relationships") and not ctx.get("departures_unnoticed"):
         lines.append(_t(ctx, "evening.no_leavers"))
     departure_lines = lines[departure_start:]
+    if prior_leavers:
+        pieces.append(["evening.leavers", "\n".join(departure_lines[1:])])
+    elif departure_lines:
+        pieces.append(["evening.leavers", _piece(ctx, "evening.no_leavers")])
 
     if conditions:
         lines.append("")
         lines.append(_t(ctx, "evening.conditions", frames=" ".join(_condition_frame(ctx, c) for c in conditions)))
+        pieces.append(["evening.conditions", " ".join(_condition_frame(ctx, c) for c in conditions)])
 
     if ctx.get("after_somewhere"):
         lines.append("")
         lines.append(_t(ctx, "taken_up.evening_after", somewhere=ctx["after_somewhere"]))
+        pieces.append(["taken_up.evening_after", _piece(ctx, "taken_up.evening_after", somewhere=ctx["after_somewhere"])])
 
     if eligible:
         lines.append("")
         lines.append(_t(ctx, "evening.places", places="; ".join(eligible)))
+        pieces.append(["evening.places", _piece(ctx, "evening.places", places="; ".join(eligible))])
 
     source = "divination.json (venus_message, sky_and_weather only) + opening turn order"
     hint_roll = _roll_opening_wandering_hint(ctx)
@@ -1385,6 +1407,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     seed_lines = []
     if glimpses:
         lines.extend(["", _t(ctx, "evening.places_glimpse_heading"), *(item["line"] for item in glimpses)])
+        pieces.append(["evening.places_glimpse", "\n".join(item["line"] for item in glimpses)])
         entries = seed_place_entries(ctx["seed_text"])
         for item in glimpses:
             number, _ = entries[item["canonical_place"]]
@@ -1393,6 +1416,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
     wandering_hint = _record_opening_wandering_hint(ctx, hint_roll)
     if wandering_hint:
         lines.extend(["", _t(ctx, "evening.wandering_hint_heading"), wandering_hint["line"]])
+        pieces.append(["evening.wandering_hint", wandering_hint["line"]])
         source += " + places.toml (wandering_hints)"
 
     if vcast.knows_only_the_deep(ctx["resident_id"]):
@@ -1406,6 +1430,7 @@ def _gen_evening_situation(ctx: dict) -> tuple[str, str, dict]:
             "what_begins, where, how_it_can_be_sensed, what_it_leaves_open)"
         )
     return "\n".join(lines), source, {
+        "parts": {"pieces": pieces},
         "eligible_places": eligible,
         "prior_leavers": prior_leavers,
         "departure_lines": departure_lines,
@@ -1448,7 +1473,7 @@ def _gen_anglerfish_deep_sight(ctx: dict) -> tuple[str, str, dict]:
 def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
     retrieval: vm.RetrievalResult | None = ctx.get("memory_result")
     if retrieval is None:
-        return "", "no memory query run", {"mode": "none", "recalled": []}
+        return "", "no memory query run", {"mode": "none", "recalled": [], "parts": {"memories": []}}
     if retrieval.blocked_by_visibility:
         ctx["withheld"].append(
             f"Memory RAG blocked {len(retrieval.blocked_by_visibility)} record(s) by visibility gate "
@@ -1466,6 +1491,7 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
     if not retrieval.memories:
         return "", f"venus_memory ({retrieval.mode}; 0 matches of {retrieval.total_considered} visible)", {
             "mode": retrieval.mode,
+            "parts": {"memories": []},
             "recalled": [],
             "blocked_by_visibility": retrieval.blocked_by_visibility,
         }
@@ -1489,6 +1515,7 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
     ids_str = ", ".join(f"{t['id']} ({t['score']:.2f})" for t in trace)
     return "\n".join(lines), f"venus_memory ({retrieval.mode}: {ids_str})", {
         "mode": retrieval.mode,
+        "parts": {"memories": [{"episode": m.record["episode"], "when": _t(ctx, f"memories.kind_{m.record['kind']}"), "text": m.record["text"].strip()} for m in retrieval.memories]},
         "recalled": trace,
         "blocked_by_visibility": retrieval.blocked_by_visibility,
     }
@@ -1727,6 +1754,52 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         if normal:
             lines += ["", normal]
 
+    where = _piece(ctx, "round.where_unfamiliar") if rd.get("wander_arrival") and not _knows_place(ctx, place) else _round_place_label(ctx, rd)
+    pieces = [["round.where", _piece(ctx, "round.where", place=where)]]
+    if not _knows_place(ctx, place) and (around := place_around(ctx, place)):
+        pieces.append(["round.around", _piece(ctx, "round.around", around="; ".join(x for x in (place_ground(ctx, place), around) if x))])
+    if (ctx.get("card") or {}).get("vision"):
+        pieces.append(["vision", THE_VISION])
+    if journey_line:
+        journey = rd["journey"]
+        key = "round.on_the_way" if journey.get("next_step_label") else "round.on_the_way_next"
+        pieces.append(["round.on_the_way", _piece(ctx, key, place=_round_place_label(ctx, rd), destination=journey["destination_label"], next_step=journey.get("next_step_label", ""))])
+    if rd.get("taken_up"):
+        pieces.append(["taken_up.resident_note", _piece(ctx, "taken_up.resident_note", what_comes_of_it=rd["taken_up"])])
+    if elsewhere:
+        slot = {"sign": "sign", "wish": "friend", "place": "hint"}[elsewhere["kind"]]
+        key = f"from_elsewhere.{elsewhere['kind']}"
+        pieces.append([key, _piece(ctx, key, **{slot: elsewhere["text"]})])
+    if rd.get("place_version"):
+        meeting = venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]), ctx["block_text"])
+        pieces.append(["place_meeting.resident", "\n".join(meeting[2:]).strip()])
+    pieces.append(["round.others", "\n".join(_t(ctx, "round.other", who=o["who"], doing=o["doing"]) for o in others) if others else _piece(ctx, "round.nobody")])
+    if conditions:
+        pieces.append(["round.conditions", "; ".join(cond_parts)])
+    if prev_outcome:
+        # Come out somewhere new: said in plainer words, from the direction it chose (`wander_direction`).
+        came_out = rd.get("wander_direction")
+        pieces.append(["round.last_action", _piece(ctx, "round.wander_arrival", direction=came_out) if came_out else prev_outcome])
+    for event in rd.get("room_events") or []:
+        if isinstance(event, str) and event.strip():
+            pieces.append(["round.room_event", event.strip()])
+    if holding:
+        pieces.append(["holding", _piece(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"], mood=ctx.get("mood") or "", mood_tells="; ".join(mood_tells((ctx.get("characters") or {}).get(ctx.get("resident_id")) or {}, ctx.get("mood"))))])
+    if views := rd.get("continuing_views"):
+        pieces.append(["round.views", "\n".join(_t(ctx, "round.views_item", experience=view["experience"], open_text=_t(ctx, "round.views_open", question=view["what_remains_open"]) if view.get("what_remains_open") else "") for view in views)])
+    if rd.get("body_did"):
+        pieces.append(["body_first.then", rd["body_did"]])
+    if notices:
+        reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
+        caught = [_t(ctx, "round.caught_by_part", part=reached[str(item["number"])], text=item["text"]) if str(item["number"]) in reached else item["text"] for item in notices]
+        pieces.append(["round.caught", "\n".join(caught)])
+    else:
+        pieces.append(["round.caught", _piece(ctx, "round.caught_nothing")])
+    if passed.get("felt"):
+        pieces[-1][1] += "\n" + _piece(ctx, "round.passing", felt=passed["felt"])
+    for normal in (passed.get("normal_for_me"), rd.get("normal_for_me")):
+        if normal:
+            pieces.append(["normal_for_me", normal])
     ctx["withheld"].append(
         "Missed perception rolls withheld (resident never told what it missed); other residents' inner thoughts & intentions withheld"
     )
@@ -1736,7 +1809,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
         "on_the_way": bool(journey_line),
-        "parts": {"where": _round_place_label(ctx, rd), "catches": [item["text"] for item in notices]},
+        "parts": {"where": _round_place_label(ctx, rd), "catches": [item["text"] for item in notices], "pieces": pieces},
     }
 
 
@@ -1778,11 +1851,33 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     if ex.get("holding_reaction"):
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
+    pieces = [["exchange.where", _piece(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"]))]]
+    if (ctx.get("card") or {}).get("vision"):
+        pieces.append(["vision", THE_VISION])
+    pieces.append(["exchange.who", _piece(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _piece(ctx, "exchange.who_unknown")])
+    if ex.get("also_present"):
+        pieces.append(["exchange.also_present", _piece(ctx, "exchange.also_present", others=", ".join(ex["also_present"]))])
+    if focus and focus.lower() != "each other" and not happening:
+        pieces.append(["exchange.focus", _piece(ctx, "exchange.focus", focus=focus)])
+    if focus and focus.lower() != "each other" and happening and ctx.get("perspective_mode") == "multinatural" and view:
+        pieces.append(["round.views", _t(ctx, "round.views_item", experience=view["experience"], open_text=_t(ctx, "round.views_open", question=view["what_remains_open"]) if view.get("what_remains_open") else "")])
+    if ex.get("body_did"):
+        pieces.append(["body_first.then", ex["body_did"]])
+    pieces.append(["exchange.what", ex["what_they_did"]])
+    if ex.get("normal_for_me"):
+        pieces.append(["normal_for_me", ex["normal_for_me"]])
+    if ex.get("sits"):
+        pieces.append(["normal_for_me", ex["sits"]])
+    if ex.get("mystery"):
+        pieces.append(["exchange.mystery", ex["mystery"]])
+    if ex.get("holding_reaction"):
+        holding = ex["holding_reaction"]
+        pieces.append(["holding", _piece(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"], mood=ctx.get("mood") or "", mood_tells="; ".join(mood_tells((ctx.get("characters") or {}).get(ctx.get("resident_id")) or {}, ctx.get("mood"))))])
     ctx["withheld"].append("Other resident's private intention, mood, and rapport roll number withheld")
     return "\n".join(lines), f"narrator exchange state (with={ex['with_who']})", {
         "place": ex["place"],
         "with_who": ex["with_who"],
-        "parts": {"where": _resident_place_label(ctx, ex["place"])},
+        "parts": {"where": _resident_place_label(ctx, ex["place"]), "pieces": pieces},
     }
 
 
@@ -1859,12 +1954,19 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     shows = "; ".join(mood_tells(character, ctx["mood"])) or ((ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}).get("frame", "").strip() or ctx["mood"]
     turn = (ctx.get("context_name") or "").rpartition(".")[2]
     mood_def = (ctx.get("mood_defs") or {}).get(ctx["mood"]) or {}
-    pieces = venus_voice.card_pieces(lambda key, **v: _t(ctx, f"voice_card.{key}", **{k: x for k, x in v.items()}), display_name(name), voice, shows,
+    card_parts = []
+    def card_text(key: str, **values: Any) -> str:
+        if key in ("parts_busy", "part_returns"):
+            card_parts.append([f"voice_card.{key}", _piece(ctx, f"voice_card.{key}", **values)])
+        return _t(ctx, f"voice_card.{key}", **values)
+    pieces = venus_voice.card_pieces(card_text, display_name(name), voice, shows,
                                    ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],
                                    ready=mood_def.get("frame", "").strip() if (ctx.get("card") or {}).get("mood_feel") else "",
                                    habit_asked=any(q["key"] == venus_voice.HABIT for q in venus_voice.boxes(character, turn, ctx.get("card") or {})))
     if conditions:
-        pieces.append(("carrying", _t(ctx, "turn_recap.carrying", conditions=" ".join(_condition_frame(ctx, c) for c in conditions))))
+        carrying = " ".join(_condition_frame(ctx, c) for c in conditions)
+        pieces.append(("carrying", _t(ctx, "turn_recap.carrying", conditions=carrying)))
+        card_parts.append(["voice_card.carrying", carrying])
     if parts:
         pieces.append(("status", _t(ctx, "turn_recap.status_line", name=name, parts=" | ".join(parts))))
     checklist = _t(ctx, "turn_recap.journal_checklist" if ctx.get("context_name") == "resident.journal" else "turn_recap.checklist", name=display_name(name))
@@ -1873,7 +1975,7 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     for key, line in pieces:
         named[key] = f"{named[key]}\n{line}" if key in named else line
     return "\n".join(lines), "turn status recap + voice cue + synthesis checklist", {
-        "status_parts": parts, "parts": {**named, "checklist": checklist, "own_voice": voice, "moves": " ".join((character.get("voice") or {}).get("feeling_moves") or [])}}
+        "status_parts": parts, "parts": {**named, "pieces": card_parts, "checklist": checklist, "own_voice": voice, "moves": " ".join((character.get("voice") or {}).get("feeling_moves") or [])}}
 
 
 def _gen_narrator_cast_dossier(ctx: dict) -> tuple[str, str, dict]:
@@ -2992,6 +3094,9 @@ def assemble_context(
             body, parts = venus_reach.withhold_topside(body, protected), venus_reach.withhold_topside(parts, protected)
             if THE_VISION in body:
                 body = body.replace(THE_VISION, card["vision"]["text"])
+            for piece in parts.get("pieces", []):
+                if piece[1] == THE_VISION:
+                    piece[1] = card["vision"]["text"]
             for item in meta.get("places_glimpsed", []):
                 item["line"] = venus_reach.withhold_topside(item["line"], protected)
             if meta.get("wandering_hint"):

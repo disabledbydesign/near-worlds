@@ -57,6 +57,35 @@ def test_every_real_sheet_still_loads_and_saves():
         assert tomllib.loads(vchron.dump_character_toml(character, shared)) == character
 
 
+def test_turn_writing_settings_are_checked_and_saved():
+    character = copy.deepcopy(KITE)
+    character["turn_writing"] = {"metaphors": "Wind and paper.", "own_questions": ["Where next?"], "voice": "Short sentences."}
+    sheets.check("kite", character)
+    assert tomllib.loads(vchron.dump_character_toml(character, {"stats": ["perception"]})) == character
+    for key, value in (("metaphors", " "), ("own_questions", [""]), ("voice", []), ("unknown", "something")):
+        wrong = copy.deepcopy(character)
+        wrong["turn_writing"][key] = value
+        with pytest.raises(ValueError) as stop:
+            sheets.check("kite", wrong)
+        assert key in str(stop.value)
+
+
+def test_turn_writing_settings_do_not_reach_existing_prompts():
+    _, characters = vctx.load_characters(config.story_paths()["worldbuilding"])
+    plain = copy.deepcopy(characters)
+    marked = copy.deepcopy(characters)
+    for character in plain.values():
+        character.pop("turn_writing", None)
+    for character in marked.values():
+        character["turn_writing"] = {"metaphors": "MARKER_METAPHORS", "voice": "MARKER_VOICE", "own_questions": ["MARKER_QUESTION"]}
+    for who in characters:
+        for turn, more in (("system", {}), ("round", {"round_data": {"place": "The Deep", "others_here": [], "previous_outcome": "", "notices": []}})):
+            args = dict(resident_id=who, mood="calm", conditions=[], **more)
+            without = vctx.assemble_context(f"resident.{turn}", characters_override=plain, **args).verbatim
+            with_settings = vctx.assemble_context(f"resident.{turn}", characters_override=marked, **args).verbatim
+            assert with_settings == without
+
+
 @pytest.mark.parametrize("table, key, value, said", [
     ("voice", "attitude", ["x"], "attitude"), ("misreading", "leans", {"body_frist": 1}, "body_frist"),
     ("self", "where_the_i_lives", "somewhere", "somewhere"), ("self", "awake", {"4": 1}, "more parts"),
