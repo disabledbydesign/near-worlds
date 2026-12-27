@@ -713,10 +713,13 @@ def test_a_meeting_is_told_as_in_the_owners_examples(example):
     if not stranger:   # decided after the examples were made: only a stranger could take them for something else
         want = want.replace(f"is the Inkblob, whatever the {who.capitalize()} takes them for.", "is the Inkblob.")
     got = got.strip().splitlines()
-    # Also decided since: the owner's note on how it unfolds, for the listener's director. One line, straight after the gesture.
-    note = next(i for i, line in enumerate(got) if line.startswith("- `how_it_unfolds`: "))
-    assert got[note - 1].startswith("- `what_they_did`: ") and got[note + 1].startswith("- `how_it_landed`: ")
-    assert got[:note] + got[note + 1:] == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
+    # Also decided since: the owner's note on how it unfolds, for the listener's director. One line, straight after the gesture, and
+    # none where the listener never knows that anybody was there.
+    notes = [i for i, line in enumerate(got) if line.startswith("- `how_it_unfolds`: ")]
+    assert len(notes) == (how != "effect_without_a_cause")
+    for note in notes:
+        assert got[note - 1].startswith("- `what_they_did`: ") and got[note + 1].startswith("- `how_it_landed`: ")
+    assert [line for i, line in enumerate(got) if i not in notes] == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
 
 
 @pytest.mark.parametrize("outcome, last", [("missed", True), ("partway", True), ("works", False)])
@@ -1132,9 +1135,9 @@ def test_among_three_nobody_is_asked_about_an_answer_that_was_not_to_them(tmp_pa
     assert asked_what_went_amiss(result, prompts, three[0]) == {"round2": "gesture"}
 
 
-def test_a_gesture_with_no_visible_cause_unfolds_without_a_name(tmp_path, monkeypatch):
+def test_nothing_is_asked_of_how_a_gesture_unfolds_when_nobody_was_seen(tmp_path, monkeypatch):
     met, prompts, result, _ = lively(tmp_path, monkeypatch, "works", "effect_without_a_cause")
-    who = context.display_name(result["residents"][met["pair"][0]]["name"])
-    first, second = (next(line for line in prompts[f"narrator.exchange.ex1.b{n}"].splitlines() if line.startswith("- `how_it_unfolds`")) for n in (1, 2))
-    assert who not in first and "naming nobody else" in first
-    assert "naming nobody else" not in second
+    first, second = (prompts[f"narrator.exchange.ex1.b{n}"] for n in (1, 2))
+    assert "`how_it_unfolds`" not in first and "`how_it_unfolds`" in second
+    met_it = prompts[f"{met['pair'][1]}.exchange.ex1.b1.director"].partition("# Happening now")[2]
+    assert "**How it unfolds:**" not in met_it and "to guide the pace of how" not in met_it

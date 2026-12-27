@@ -2422,7 +2422,7 @@ def _meeting_boxes(block_text: dict, nd: dict, characters: dict) -> dict[str, st
     then = [say("leaving_out")] if nd.get("answering") or nd.get("saw_them") else []
     then += [say("only_so_much")] if nd.get("goes_astray") else [say("same_outcome")] if nd.get("came_of_it") else []
     return {"{how_it_reaches}": f"How it reaches {names['listener']}", "{settled_first}": "".join(say(key) + "\n" for key in settled),
-            "{how_it_unfolds}": say("how_it_unfolds_unknown" if nd.get("sender_unknown") else "how_it_unfolds") + "\n",
+            "{how_it_unfolds}": "" if nd.get("sender_unknown") else say("how_it_unfolds") + "\n",   # what it feels already has its pace in it, and this would name who was there
             "{how_much_of_it}": ("" if nd.get("goes_astray") else say("from_the_body")) + (", " + ", and ".join(then) if then else "")}
 
 

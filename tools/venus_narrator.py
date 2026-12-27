@@ -2878,7 +2878,7 @@ def run_episode(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
                     exchange_mediation_schema([*(["already_over"] if ex_med_data.get("answering") or ex_med_data.get("saw_them") else []), *(["what_came_of_it"] if ex_med_data.get("came_of_it") else []),
-                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else []), *([vmis.ANSWERED_FIRST["details_without_the_whole"]] if keeps_the_act else [])], brushed, writing_loop),
+                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else []), *([vmis.ANSWERED_FIRST["details_without_the_whole"]] if keeps_the_act else [])], brushed, writing_loop and how != "effect_without_a_cause"),
                 )
                 settled = {key: med_res["parsed"][key].strip() for key in ("already_over", "what_came_of_it") if _usable_text(med_res["parsed"], key)}
                 if "what_came_of_it" in settled:   # only ever told to the one whose act it was
