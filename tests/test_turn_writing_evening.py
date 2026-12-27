@@ -182,15 +182,16 @@ def test_switched_off_no_page_is_asked_for(tmp_path, monkeypatch):
 
 
 def test_arrival_question_comes_once_and_then_the_rolled_ones_rest(plain):
-    characters, calls, _ = plain
+    characters, calls, result = plain
     met_on_arriving, rolled = 0, 0
     for who in pages(characters):
         arrival, own = questions_of(characters[who])
         shown = [[q for q in [*arrival, *own] if q in sent(calls, who, f"round{n}", "writer")] for n in (1, 2, 3)]
         assert all(len(asked) <= 1 for asked in shown), who
         if arrival:
-            assert shown[0] == arrival[:1], who
-            met_on_arriving += 1
+            stayed = context.resident_map.names(characters[who]) == [result["residents"][who]["opening_resolved_place"]]
+            assert (shown[0] == arrival[:1]) != stayed, who   # one that was here all along has not just stepped in
+            met_on_arriving += not stayed
         assert not [q for asked in shown[1:] for q in asked if q in arrival], who
         rolled += sum(map(len, shown[1:]))
         assert not shown[1] or shown[1] != shown[2], who   # never the same one twice running
@@ -212,7 +213,7 @@ def test_a_feeling_goes_from_each_turn_to_the_next_and_is_told_once(plain):
 def test_small_answers_are_asked_only_where_they_apply(plain):
     characters, calls, _ = plain
     small = {label: (messages[-1]["content"], set(schema["properties"])) for label, messages, schema in calls
-             if label.endswith(".small") and label.partition(".")[0] in pages(characters)}
+             if label.endswith(".small") and ".journal." not in label and label.partition(".")[0] in pages(characters)}   # a journal's are its own
     caught = 0
     for label, (prompt, boxes) in small.items():
         page = sent(calls, *label.split(".")[:2], "writer")
@@ -345,7 +346,7 @@ def test_every_new_call_goes_once_through_the_real_caller(monkeypatch, tmp_path)
     asked = []
     monkeypatch.setattr(narrator.vc, "call_ollama", lambda *args, **kwargs: asked.append((args, kwargs)) or {"message": {"content": "not json"}})
     call = narrator._default_ollama_caller("model", 1024, 0.8, False)
-    for turn in ("round1", "exchange.ex1.b1"):
+    for turn in ("round1", "exchange.ex1.b1", "journal"):
         for kind, schema in (("arms", None), ("director", {"type": "object"}), ("writer", None), ("small", {"type": "object"})):
             before = len(asked)
             result = call(f"someone.{turn}.{kind}", [{"role": "user", "content": "x"}], schema)
@@ -801,7 +802,7 @@ def test_dice_are_told_with_their_own_act_and_what_came_of_it_reaches_only_the_o
     assert came not in prompts[f"{speaker}.exchange.ex1.b4.writer"].partition("# Happening now")[2]
     assert not [label for label, text in prompts.items() if came in text and not label.startswith(("narrator.", f"{speaker}."))]
     # The end of the round goes on from it, and its memory keeps it.
-    assert f"is settled, and they already know it. Carry their `outcome` on from what came of it: {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    assert f"has already been told; carry their `outcome` on from here): {came}" in prompts[f"narrator.resolve.r{met['round']}"]
     records = [json.loads(row) for row in (tmp_path / "out" / "memory-records.jsonl").read_text().splitlines()]
     mine = {m["perspective"]: m["text"] for m in records if m["kind"] == "exchange"}
     assert f"What came of it: {came}" in mine[speaker] and came not in mine[listener]
@@ -819,7 +820,7 @@ def test_a_meeting_that_ends_at_once_leaves_what_came_of_it_to_the_end_of_the_ro
     speaker = met["pair"][0]
     came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
     assert "narrator.exchange.ex1.b2" not in prompts
-    assert f"the meeting ended before they were told. Tell them what came of it in their `outcome`: {came}" in prompts[f"narrator.resolve.r{met['round']}"]
+    assert f"was told, so tell them this in their `outcome`): {came}" in prompts[f"narrator.resolve.r{met['round']}"]
     assert not [label for label, text in prompts.items() if came in text and label.startswith(f"{speaker}.exchange")]
 
 
@@ -1022,3 +1023,15 @@ def test_a_gesture_with_no_visible_cause_is_kept_for_the_worlds_record_alone(tmp
     assert not [label for label, messages, _ in calls if not label.startswith("narrator.") and "WAVES HELLO" in json.dumps(messages)]
     world = chronicler.build_world_chronicler_slice(result, {"happenings": []}, {who: {"name": result["residents"][who]["name"]} for who in characters}, {"The Dock"}, {})
     assert "WAVES HELLO (what reached" in json.dumps(world["round_summaries"], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("step", [".director", ".writer", ".small"])
+def test_an_evening_goes_on_when_every_reply_of_one_kind_is_unreadable(tmp_path, monkeypatch, step):
+    """Through the real caller, which stops an evening over a reply it does not know how to go on from."""
+    monkeypatch.setattr(narrator.vc, "call_ollama", lambda *args, **kwargs: {"message": {"content": "" if step == ".writer" else "not json"}})
+    real = narrator._default_ollama_caller("model", 1024, 0.8, False)
+
+    def change(label, messages, schema, got, standing_at):
+        return real(label, messages, schema)["parsed"] if label.removesuffix(".again").endswith(step) else got
+    characters, _, result = evening(tmp_path, monkeypatch, True, change=change)
+    assert all(result["residents"][who]["journal"]["entry"] for who in characters)

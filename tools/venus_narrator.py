@@ -839,7 +839,7 @@ def _takes_unreadable(label: str) -> bool:
     exchange goes to the Narrator to take up (`venus_taken_up`), and these Narrator calls retry in their own words."""
     who, _, stage = label.partition(".")
     return (label.startswith(("narrator.first_contact.", "narrator.parting.", "narrator.navigation.", "narrator.taken_up.", "narrator.sensing.", doorway.LABEL, doorway.AFTER, "continuity_check."))
-            or who != "narrator" and (stage == "opening" or stage.startswith(("opening.", "round", "exchange.", "lost_part."))))
+            or who != "narrator" and (stage == "opening" or stage.startswith(("opening.", "round", "exchange.", "lost_part.", "journal."))))   # a journal's steps; the one form it falls back on is plain "journal"
 
 
 def _default_ollama_caller(model: str, num_ctx: int, temperature: float, think: bool, *, keep_invalid: bool = False) -> ModelCaller:
