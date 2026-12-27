@@ -46,10 +46,13 @@ The second and fourth read the most for the little they write.
 
 ## Before night 1
 - [ ] **The writing loop has passed its own test,** on four saved moments, and the owner has read before and after. It changes every creature's every turn, so it is the one piece that cannot wait for the night to show it.
-- [ ] **World building is merged, and set to begin with episode 2.** The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. A pretend second evening, without Gemma, has shown that it can join a world already under way.
+- [ ] **Everything has been tested together.** The writing loop, world building, the folded journal lines and the arms were built apart. One full run of the test suite with all of them merged, and one stand-in evening with the loop on, before the first real night.
+- [ ] **World building is merged, and set to begin with episode 2:** `from_episode = 2` under `[place_meeting]` in `config.toml`. The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. Joining a world already under way has been practised with stand-in replies.
+- [ ] **World building and the writing loop have been joined and tested as one.** A creature that writes in steps must read a place as it has become for it, in every step, and the old place only as memory.
+- [ ] **The Python with spaCy is where the night runs** (`grammar_python`, same place). Without it nothing stops, but nobody checks for a creature that was turned into landscape.
 
 ## Night 1
-- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act?
+- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act? And in its ordinary turns, does what an arm is at break in on its thoughts, in its own words, and not as a report on which arm is where?
 - [ ] **TEST. Knowing by touch:** when a roll lets the suckers tell the Octopus what a thing is, does it read as recognising it? When they don't, does it stay unsure and not name it?
 - [ ] **Held fast:** if an arm holds something fixed as the Octopus sets off, is the pull told?
 - [ ] **TEST. The writing loop over a whole night:** can the creatures be told apart when they are frightened, and when they are drowsy? Do turns run too long? Does anyone refuse the very thing they just wanted?
@@ -71,7 +74,7 @@ The second and fourth read the most for the little they write.
 - [ ] **A lost connection or a freeze:** did the night stop or recover cleanly?
 
 ## Before night 2
-- [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run. Allow about two hours more for the night.
+- [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run (`from_episode` does nothing without it; allow 45 to 55 minutes). Allow about two hours more for the night.
 - [x] **Folded journal lines are merged.** The owner read three in whole stories and said yes (2026-12-27).
 
 ## Night 2
