@@ -13,12 +13,15 @@ from typing import Any, Callable
 import venus_context as vctx
 
 import venus_own_parts as vown
+import venus_sheets as vsheets
 import venus_voice as vvoice
 
 
 ROOT = Path(__file__).resolve().parent.parent / 'prompts' / 'turn-writing'
 with (ROOT / 'labels.toml').open('rb') as source:
     LABELS = tomllib.load(source)
+# The same, for a body that notices in parts with no single "I" inside it: its own lines stand in for the ones that say "you".
+IN_PARTS = {**LABELS, **{table: {**LABELS.get(table, {}), **lines} for table, lines in LABELS['gathers'].items()}, 'in_parts': True}
 TURN, SMALL, LEADS = 'turn', 'small', 'leads'
 # Small answers about what reached the creature, which can only be given with that in front of it.
 ABOUT_WHAT_CAME = {'notices', 'how_i_read_it', 'do_i_follow', 'what_venus_showed_me'}
@@ -57,7 +60,16 @@ def fill(template: str, **values: Any) -> str:
     return '\n\n'.join(paragraphs)
 
 
-def told(pieces: list, opening: bool = False) -> str:
+def words_for(character: dict) -> dict:
+    """The shared words around a creature's turn: a body in parts has its own."""
+    return IN_PARTS if vctx._gathers(character) else LABELS
+
+
+def label_of(row: dict, words: dict) -> str:
+    return words.get('in_parts') and row.get('gathers') or row['label']
+
+
+def told(pieces: list, opening: bool = False, words: dict = LABELS) -> str:
     """Tell named pieces in the order of the shared labels."""
     order = {key: (i, row) for i, row in enumerate(LABELS['piece']) for key in row['from']}
     for key, _ in pieces:
@@ -66,10 +78,13 @@ def told(pieces: list, opening: bool = False) -> str:
     out = []
     for key, body in sorted(pieces, key=lambda item: order[item[0]][0]):
         row = order[key][1]
-        label = row['label'] or (row.get('opening', '') if opening else '')
+        label = label_of(row, words) or (words.get('in_parts') and row.get('gathers_opening') or row.get('opening', '') if opening else '')
         if not label or not body.strip():
             continue
         body = body.strip()
+        if row.get('as_it_is'):
+            out.append(body)
+            continue
         if body.startswith('- '):
             body = '\n' + body if '\n- ' in body else body[2:]
         if body[:1].islower():
@@ -240,9 +255,11 @@ def plain(text: str) -> str:
     return text
 
 
-def lived(messages: list[dict], situations: list[Any], mood: str, say: Callable, off: frozenset[str] = frozenset(), whose: frozenset[str] = frozenset()) -> list[str]:
+def lived(messages: list[dict], situations: list[Any], mood: str, say: Callable, off: frozenset[str] = frozenset(), whose: frozenset[str] = frozenset(),
+          shared: dict = LABELS) -> list[str]:
     """A creature's evening as it met it: what it was given each time, in the plain labels, and what it wrote. `situations`: the pieces
-    kept for each message, at the same positions. `off` and `whose`: `off_page` and `says_whose` of its sheet."""
+    kept for each message, at the same positions. `off` and `whose`: `off_page` and `says_whose` of its sheet. `shared`: `words_for` it."""
+    so_far, answered = shared['so_far'], '_gathers' if shared.get('in_parts') else ''
     words, n = [], 0
     for i, message in enumerate(messages):
         if message['role'] == 'system':
@@ -254,19 +271,19 @@ def lived(messages: list[dict], situations: list[Any], mood: str, say: Callable,
             # A small call that leads into its turn stands under that turn's heading. One that stands alone has none, and is no turn.
             led = i >= 2 and situations[i - 2] and situations[i - 2].kind == LEADS
             begins = n == 0 and given.kind == TURN
-            head = '' if led or given.kind == SMALL else LABELS['so_far']['opening'] if n == 0 else LABELS['so_far']['turn'].format(n=n)
-            began = LABELS['so_far']['mood'].format(mood=plain(mood), tone=LABELS['so_far']['tone']) if begins else ''
+            head = '' if led or given.kind == SMALL else so_far['opening'] if n == 0 else so_far['turn'].format(n=n)
+            began = so_far['mood'].format(mood=plain(mood), tone=so_far['tone']) if begins else ''
             n += given.kind == TURN
             lead = ''
             if given.kind == LEADS and any(key == 'body_first.ask' for key, _ in given.pieces):
-                lead = vctx.load_block_text(steps=True)['body_first']['ask'].partition('\n\n')[2].strip()
+                lead = vctx.load_block_text(steps=True)['body_first']['ask' + answered].partition('\n\n')[2].strip()
             pieces = [list(piece) for piece in given.pieces]
             for piece in pieces:
                 if piece[0] == 'body_first.then':
-                    ending = vctx.load_block_text()['body_first']['then'].partition('\n\n')[2]
+                    ending = vctx.load_block_text()['body_first']['then' + answered].partition('\n\n')[2]
                     if ending and not piece[1].endswith(ending):
                         piece[1] += '\n\n' + ending
-            words.append(join(head, told(pieces), lead, began))
+            words.append(join(head, told(pieces, words=shared), lead, began))
         elif i and situations[i - 1] and situations[i - 1].kind != LEADS:
             try:
                 reply = json.loads(message['content'])
@@ -274,7 +291,7 @@ def lived(messages: list[dict], situations: list[Any], mood: str, say: Callable,
                 reply = message['content']
             text = said(reply, say, off, whose)
             if text:   # a choice from a list says nothing on the page: what came of it is told next
-                words.append(LABELS['so_far']['wrote_opening' if n == 1 and situations[i - 1].kind == TURN else 'wrote'].format(words=text))
+                words.append(so_far['wrote_opening' if n == 1 and situations[i - 1].kind == TURN else 'wrote'].format(words=text))
     return words
 
 
@@ -283,7 +300,7 @@ def night(state: dict, character: dict) -> str:
     name = vctx.display_name(state['name'])
     say = lambda key, **v: vctx.block_text_line(f'writing_steps.{key}', name=name, whose=f"{name}'s", **v)
     mood = next(b.parts['starts_as'] for b in state['standing'] if b.block_id == 'character_tonight')
-    return join(*lived(state['messages'], state['situations'], mood, say, off_page(character), says_whose(character)))
+    return join(*lived(state['messages'], state['situations'], mood, say, off_page(character), says_whose(character), words_for(character)))
 
 
 def situation_of(blocks: list) -> Given:
@@ -295,7 +312,8 @@ def situation_of(blocks: list) -> Given:
 def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None) -> Turn:
     """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
     `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
-    ctx = {"block_text": vctx.load_block_text(turn.get("prompts_dir"), steps=True), "block_text_used": set()}
+    text = vctx.load_block_text(turn.get("prompts_dir"), steps=True)
+    ctx = {"block_text": text, "block_text_used": set(), "own_wording": text["gathers"] if vctx._gathers(character) else {}}
     name = vctx.display_name(state["name"])
     # Before it has said how it feels, what it feels is how the evening found it. A thing clean forgotten is gone from the feeling too.
     felt = state.get("feels_now") or next(b.parts["starts_as"] for b in state["standing"] if b.block_id == "character_tonight")
@@ -382,6 +400,8 @@ class Turn:
         blocks = {b.block_id: b for b in self.given}
         self.where = blocks.get("round_situation") or blocks.get("exchange_situation") or blocks["evening_situation"]
         self.card = blocks["turn_recap"].parts
+        self.words = words_for(self.character)
+        self.in_parts = bool(self.words.get('in_parts'))
         self.meeting = self.where.block_id == 'exchange_situation'
         asks = next((b.parts["asks"] for b in self.given if "asks" in b.parts), {})
         self.asked = questions(self.schema, self.own, asks, self.where.parts.get("catches") or [], self.say) if self.schema else []
@@ -403,21 +423,23 @@ class Turn:
         line = vctx.block_text_line('voice_card.voice_one', steps=True, voice=voice)
         return _messages(self.writer()[0]['content'], join(self.earlier(), self.sofar(), self.now(), heading, line, question, '\n'.join(lines)))
 
-    def form(self, asked: list[Question], page: str) -> list[dict]:
-        boxes = {q.box for q in asked}
+    def form(self, asked: list[Question] | str, page: str, about: set[str] = frozenset()) -> list[dict]:
+        """`asked` may come already written out, and `about` then says which boxes it holds."""
+        boxes = {q.box for q in asked} if not isinstance(asked, str) else set(about)
         system = _join(*(b.text for b in self.standing if b.block_id in ('character_self', 'character_personality', 'character_body_vocab') or not self.meeting and b.block_id.startswith('places_for_')))
         return _messages(system, _join(
-            self.say('form', place=self.where.parts['where']), told([p for p in self.where.parts.get('pieces', []) if p[0] == 'exchange.who']),
+            self.say('form', place=self.where.parts['where']), told([p for p in self.where.parts.get('pieces', []) if p[0] == 'exchange.who'], words=self.words),
             self.noticed('notices' in boxes) if ABOUT_WHAT_CAME & boxes else '',
             self.say('form_box', box=ACT, text=page),
-            self.say('form_ask'), _boxes(asked)))
+            self.say('form_ask'), asked if isinstance(asked, str) else _boxes(asked)))
 
     def block(self, *ids: str) -> str:
         text = join(*(b.text for b in self.standing if b.block_id in ids))
         for row in LABELS['heading']:
             text = text.replace(row['engine'], row['plain'].replace('{whose}', self.name + "'s"))
-        original = vctx.load_block_text()['world_knowledge']['intro']
-        return text.replace(original, LABELS['words']['world_knowledge.intro'])
+        block_text = vctx.load_block_text()
+        original = (block_text['gathers'] if self.in_parts else block_text)['world_knowledge']['intro']
+        return join(*text.replace(original, self.words['words']['world_knowledge.intro']).split('\n\n')) if self.in_parts else text.replace(original, self.words['words']['world_knowledge.intro'])
 
     def plain(self, text: str) -> str:
         return plain(text)
@@ -435,16 +457,16 @@ class Turn:
                 if key not in seen:
                     seen.add(key)
                     lines.append(LABELS['memories']['item'].format(**item))
-        return join(LABELS['memories']['heading'], LABELS['memories']['intro'], '\n'.join(lines)) if lines else ''
+        return join(self.words['memories']['heading'], self.words['memories']['intro'], '\n'.join(lines)) if lines else ''
 
     def sofar(self) -> str:
-        return join(LABELS['so_far']['heading'], *lived(self.messages, self.situations, self.mood, self.say, self.off_page, self.says_whose))
+        return join(LABELS['so_far']['heading'], *lived(self.messages, self.situations, self.mood, self.say, self.off_page, self.says_whose, self.words))
 
     def _told_now(self, unseen: bool, numbered: bool = False) -> str:
         """This moment's pieces: the ones a reader has not seen yet, or all the others."""
         keys = {key for row in LABELS['piece'] if row['label'] in LABELS['unseen']['labels'] for key in row['from']}
         pieces = [*self.where.parts.get('pieces', []), *(p for p in self.card.get('pieces', []) if p[0] != 'voice_card.carrying' or self.meeting)]
-        return told([[p[0], self._numbered_catches(p[1]) if numbered and p[0] == 'round.caught' else p[1]] for p in pieces if (p[0] in keys) == unseen])
+        return told([[p[0], self._numbered_catches(p[1]) if numbered and p[0] == 'round.caught' else p[1]] for p in pieces if (p[0] in keys) == unseen], words=self.words)
 
     def _numbered_catches(self, body: str) -> str:
         done = ''
@@ -459,10 +481,10 @@ class Turn:
     def now(self, places: bool = False) -> str:
         """This moment, including the creature's own last feeling."""
         before, after = self._told_now(False), self.noticed()
-        feeling = LABELS['now']['feeling'].format(feeling=self.feeling) if self.plain(self.feeling) != self.plain(self.mood) else ''
+        feeling = self.words['now']['feeling'].format(feeling=self.feeling) if self.plain(self.feeling) != self.plain(self.mood) else ''
         maps = next((b.text for b in self.standing if b.block_id.startswith('places_for_')), '') if places else ''
         if maps:
-            maps = maps.replace(vctx.load_block_text()['evening']['places'].split('{places}')[0].strip(), LABELS['now']['places'])
+            maps = maps.replace(vctx.load_block_text()['evening']['places'].split('{places}')[0].strip(), self.words['now']['places'])
         return join(LABELS['now']['heading'], feeling, before, maps, after)
 
     def written(self) -> str:
@@ -470,24 +492,37 @@ class Turn:
         return join(LABELS['now']['written'], *lines) if lines else ''
 
     def sees(self, register: bool = True) -> str:
-        phrases = LABELS['phrases']
+        phrases, whose = self.words['phrases'], dict(name=self.name)
         normal = (self.character.get('misreading') or {}).get('normal_for_me') or []
         items = '\n'.join('- ' + item for item in normal)
-        takes = phrases['takes_for_granted'].format(items=items)
+        takes = phrases['takes_for_granted'].format(items=items, **whose)
         metaphor = (self.character.get('turn_writing') or {}).get('metaphors', '')
-        return join(takes, phrases['metaphors'].format(metaphors=metaphor) if register and metaphor else '')
+        return join(takes, phrases['metaphors'].format(metaphors=metaphor, **whose) if register and metaphor else '')
 
     def _director(self, opening: bool) -> list[dict]:
         kind = 'opening' if opening else 'turn'
         if opening:
             first = next(g for g in self.situations if g and g.kind == TURN)
-            before_this = join(self.earlier(True), LABELS['begins']['heading'], told(first.pieces, opening=True), LABELS['begins']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']), LABELS['begins']['about_to'].format(Name=self.name[0].upper() + self.name[1:]))
+            begins = self.words['begins']
+            before_this = join(self.earlier(True), begins['heading'], told(first.pieces, opening=True, words=self.words), begins['mood'].format(mood=self.plain(self.mood), tone=self.words['so_far']['tone']), begins['about_to'].format(Name=self.name[0].upper() + self.name[1:]))
         else:
             last = LABELS['so_far']['last_notes'].format(name=self.name, feels=self.before) if self.before else ''
             before_this = join(self.earlier(), self.sofar(), last, self.now(), self.written())
-        phrases, what = LABELS['phrases'], LABELS['what']
-        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if opening else phrases['misread_ask'].format(name=self.name))
+        phrases, what = self.words['phrases'], LABELS['what']
+        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if opening else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
         return self._template('director.md', values)
+
+    def in_its_parts(self) -> dict:
+        """What only the prompts of a body in parts have a place for. Blocks under a heading of the prompt's own lose theirs."""
+        if not self.in_parts:
+            return {}
+        under = lambda *ids: self.block(*ids).partition('\n')[2].strip()
+        once = (self.raw_card.get('body') or {}).get('gathering') == 'i'
+        return dict(vibe=under('seed_vibe_tone'), quiet=under('seed_tone_guardrails'), body_written=self.block('resident_part', 'resident_mode_multinatural', 'resident_mode_situated_knowledge'),
+                    who_speaks=self.words['phrases']['who_speaks_once' if once else 'who_speaks'])
+
+    def understands(self) -> str:
+        return self.words['phrases']['understands'].format(name=self.name, Name=_capital(self.name))
 
     def opening_director(self) -> list[dict]:
         return self._director(True)
@@ -496,22 +531,30 @@ class Turn:
         return self._director(False)
 
     def writer(self) -> list[dict]:
-        phrases = LABELS['phrases']
+        phrases = self.words['phrases']
         now = self.now(places=True)
-        unseen = phrases['or'].join(f'**{label}**' for label in LABELS['unseen']['labels'] if f'**{label}:**' in now)
-        personality = self.block('character_personality').partition('\n')[2]
-        lens = join(personality, self.sees(False), phrases['understands'])
+        seen_last = [label_of(row, self.words) for label in LABELS['unseen']['labels'] for row in LABELS['piece'] if row['label'] == label]
+        unseen = phrases['or'].join(f'**{label}**' for label in dict.fromkeys(seen_last) if f'**{label}:**' in now)
+        personality = self.block('character_personality').partition('\n')[2] if not self.in_parts else ''   # a body in parts has it with the rest of itself
+        lens = join(personality, self.sees(False), self.understands())
         guidance = self.notes.get('writing_guidance', '')
         if isinstance(guidance, list):
             guidance = '\n'.join('- ' + note for note in guidance)
-        notes = fill((ROOT / 'notes.md').read_text(), feels=self.notes.get('how_they_feel', ''), drives=self.notes.get('what_drives_them', ''), guidance=guidance) if self.notes else ''
-        values = dict(name=self.name, world=self.block('seed_vibe_tone', 'seed_lakeside_environment', 'seed_sky_deep_conversation', 'seed_tone_guardrails'), self=self.block('character_self', 'character_body_vocab'), knows=self.block('character_world_knowledge'), others_and_story=self.block('character_known_others', 'resident_story_so_far'), before_this=join(self.earlier(), self.sofar(), now, self.written()), lens=lens, voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), notes=notes, takes_things=self.card.get('takes_things', ''), attitude=self.raw_card.get('attitude', ''), habit=self.raw_card.get('habit', ''), fast=phrases['fast'] if self.sudden else '', sees=phrases['sees_a_meeting' if self.meeting else 'sees_a_round'], question=self.question if not self.sudden and not self.meeting else '', unseen=unseen)
+        notes = fill(self._read('notes.md'), name=self.name, feels=self.notes.get('how_they_feel', ''), drives=self.notes.get('what_drives_them', ''), guidance=guidance) if self.notes else ''
+        values = dict(name=self.name, world=self.block('seed_vibe_tone', 'seed_lakeside_environment', 'seed_sky_deep_conversation', *([] if self.in_parts else ['seed_tone_guardrails'])), self=self.block('character_self', *(['character_personality'] if self.in_parts else []), 'character_body_vocab'), knows=self.block('character_world_knowledge'), others_and_story=self.block('character_known_others', 'resident_story_so_far'), before_this=join(self.earlier(), self.sofar(), now, self.written()), lens=lens, voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), notes=notes, takes_things=self.card.get('takes_things', ''), attitude=self.raw_card.get('attitude', ''), habit=self.raw_card.get('habit', ''), fast=phrases['fast'] if self.sudden else '', sees=phrases['sees_a_meeting' if self.meeting else 'sees_a_round'].replace('{name}', self.name), question=self.question if not self.sudden and not self.meeting else '', unseen=unseen, **self.in_its_parts())
         return self._template('writer.md', values)
 
     def _template(self, filename: str, values: dict) -> list[dict]:
-        text = (ROOT / filename).read_text()
+        text = self._read(filename)
+        if '<<turn>>' not in text:   # only the standing part is its own
+            text += '\n<<turn>>' + (ROOT / filename).read_text().split('<<turn>>')[1]
         standing, turn = text.split('<<turn>>')
         return _messages(fill(standing.removeprefix('<<standing>>'), **values), fill(turn, **values))
+
+    def _read(self, filename: str) -> str:
+        """A template, or the one of its own that a body in parts has."""
+        own = ROOT / filename.replace('.md', '-gathers.md')
+        return (own if self.in_parts and own.exists() else ROOT / filename).read_text()
 
     def _ask(self, caller: Callable, label: str, messages: list, schema: dict | None) -> Any:
         got = caller(label, messages, schema)
@@ -534,6 +577,8 @@ class Turn:
 
     def small_questions(self, caller: Callable, label: str, page: str) -> dict:
         """Ask only the small answers that the current form makes available."""
+        if self.in_parts:
+            return self.answers_in_parts(caller, label, page)
         wanted = {'notices', 'how_i_read_it', 'move_to', 'do_i_follow', 'journey_choice',
                   'pulling_away', 'what_i_mean_by_it', 'what_this_place_is_to_me', 'what_venus_showed_me',
                   'how_it_feels_in_me', 'how_my_body_shows_it'}
@@ -550,7 +595,36 @@ class Turn:
                 asked.append(Question(key, line.split(':', 1)[1].strip()))
         properties = self.schema['properties']
         shapes = {q.box: properties.get(q.box, {'type': 'string'}) for q in asked}
-        messages = self.form(asked, page)
+        result = self._small(caller, label, self.form(asked, page), shapes)
+        if 'notices' in properties and 'how_i_read_it' in result:
+            reading = result.pop('how_i_read_it')
+            result['notices'] = [{'notice': n, 'how_i_read_it': reading} for n in range(1, len(self.where.parts.get('catches') or []) + 1)]
+        return result
+
+    def answers_in_parts(self, caller: Callable, label: str, page: str) -> dict:
+        """The same small call for a body that notices in parts: the questions on its own sheet, asked once the page is there. Only the
+        parts that something reached are asked, since each keeps what it met as its own memory. In a meeting, what a part did is on the page."""
+        body = self.raw_card.get('body') or {}
+        met = body.get('awake') or [] if self.meeting else [p for p in body.get('awake') or [] if p in (body.get('reached') or {}).values()]
+        arrival = {q['key'] for q in (self.character.get('questions') or {}).get('arrival') or []}
+        own = [q for q in self.own if q['key'] not in arrival and (q.get('per') != 'part' or met and not (self.meeting and q['kind'] == 'action'))]
+        card = {**self.raw_card, 'body': {**body, 'awake': met}}
+        shared = [q for q in self.asked if not q.part and q.box in {'move_to', 'do_i_follow', 'journey_choice', 'pulling_away', 'what_this_place_is_to_me'}]
+        shapes = {**vvoice.with_boxes({'properties': {}}, [], card)['properties']}
+        for place in vsheets.PLACES:
+            shapes.update(vvoice._properties([q for q in own if q.get('place', 'before_action') == place], card))
+        shapes.update({q.box: self.schema['properties'][q.box] for q in shared})
+        say = lambda key, **v: vctx.block_text_line(f'voice_card.{key}', steps=True, **v)
+        asked = ''.join(vvoice.ask_lines(say, own, place, card) for place in vsheets.PLACES) + _boxes(shared)
+        result = self._small(caller, label, self.form(asked.strip(), page, ABOUT_WHAT_CAME if met else set()), shapes)
+        # What it says of the whole body goes by the names everyone's does: how it feels, and what somebody beside it could see.
+        for q in own:
+            name = 'how_it_feels_in_me' if q['kind'] == 'feeling' else 'how_my_body_shows_it' if ACT in vvoice.stands_for(q) else None
+            if name and q.get('per') != 'part' and q['key'] in result:
+                result[name] = result.pop(q['key'])
+        return result
+
+    def _small(self, caller: Callable, label: str, messages: list[dict], shapes: dict) -> dict:
         shape = {'type': 'object', 'properties': shapes, 'required': list(shapes)}
         result = {}
         for suffix in ('', '.again'):
@@ -565,13 +639,10 @@ class Turn:
         for key, value in (('pulling_away', False), ('do_i_follow', 'stay'), ('move_to', None)):
             if key in shapes:
                 result.setdefault(key, value)
-        if 'notices' in properties and 'how_i_read_it' in result:
-            reading = result.pop('how_i_read_it')
-            result['notices'] = [{'notice': n, 'how_i_read_it': reading} for n in range(1, len(self.where.parts.get('catches') or []) + 1)]
         return result
 
     def write(self, caller: Callable, label: str) -> dict:
-        parts = [q for q in self.asked if q.part]
+        parts = [q for q in self.asked if q.part] if not self.in_parts else []   # those of a body in parts are asked afterwards
         if parts:
             for suffix in ('', '.again'):
                 got = self._ask(caller, label + '.arms' + suffix, self.writing(parts), None)
@@ -615,26 +686,28 @@ def opening_form(turn: Turn, system: str, blocks: list, own: list, card: dict,
     import venus_sheets as sheets
     import venus_voice as voice
     root = prompts_dir or vctx.PROMPTS
-    instruction = (root / 'roles' / 'resident-evening.md').read_text(encoding='utf-8').strip()
+    instruction = (root / 'roles' / f"resident-evening{'-gathers' if turn.in_parts else ''}.md").read_text(encoding='utf-8').strip()
     instruction = voice.only_what_is_asked(voice.without_replaced(instruction, own), (), steps=True)
     say = lambda key, **values: vctx.block_text_line('voice_card.' + key, prompts_dir, **values)
-    fills = {'{%s_fields}' % place: voice.ask_lines(say, own, place, card) for place in sheets.PLACES}
+    own = [{**q, 'ask': voice.in_this_way(q['ask'], steps=True)} for q in own]
+    fills = {'{name}': turn.name, **{'{%s_fields}' % place: voice.ask_lines(say, own, place, card) for place in sheets.PLACES}}
     fills['{before_notices_fields}'] = voice.ask_lines(str, own, voice.FIRST, card) + fills['{before_notices_fields}']
     instruction = vctx.fill_placeholders(instruction, fills)
     recap = next(b for b in blocks if b.block_id == 'turn_recap').parts
-    personality = turn.block('character_personality').partition('\n')[2]
-    lens = join(personality, turn.sees(False), LABELS['phrases']['understands'])
-    lens_heading = LABELS['now']['lens']
+    personality = turn.block('character_personality').partition('\n')[2] if not turn.in_parts else ''
+    lens = join(personality, turn.sees(False), turn.understands())
+    lens_heading = turn.words['now']['lens'].format(name=turn.name)
     notes = turn.notes
     guidance = notes.get('writing_guidance', '')
     if isinstance(guidance, list):
         guidance = '\n'.join('- ' + item for item in guidance)
-    notes_text = fill((ROOT / 'notes.md').read_text(), feels=notes.get('how_they_feel', ''),
+    notes_text = fill(turn._read('notes.md'), name=turn.name, feels=notes.get('how_they_feel', ''),
                       drives=notes.get('what_drives_them', ''), guidance=guidance) if notes else ''
-    voice_line = say('voice_one', voice=(turn.character.get('turn_writing') or {}).get('voice') or recap.get('own_voice', ''))
+    voice_line = say('voice_gathers' if turn.in_parts else 'voice_one', voice=(turn.character.get('turn_writing') or {}).get('voice') or recap.get('own_voice', ''))
     card_text = '\n'.join(filter(None, (recap.get('heading'), voice_line, *(recap.get(k) for k in
                          ('mood', 'ready', 'takes_things', 'attitude', 'habit', 'busy', 'carrying', 'status')))))
-    checklist = '\n'.join(filter(None, (vctx.block_text_line('turn_recap.checklist_heading', prompts_dir), recap.get('checklist'))))
+    before = vctx.load_block_text(prompts_dir)['gathers']['turn_recap']['checklist_heading'] if turn.in_parts else vctx.block_text_line('turn_recap.checklist_heading', prompts_dir)
+    checklist = '\n'.join(filter(None, (before, recap.get('checklist'))))
     parts = []
     for block in blocks:
         if block.block_id == 'turn_recap':

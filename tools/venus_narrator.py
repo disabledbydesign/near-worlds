@@ -1666,9 +1666,6 @@ def run_episode(
         st, card = resident_state[res_id], turn["card"]
         if not writing_loop:
             return caller(f"{res_id}.{stage}", st["messages"], schema)
-        if vctx._gathers(characters[res_id]):   # still one form, but the Narrator is told its night like anyone's
-            keep_situation(res_id, vtw.situation_of(vctx.assemble_context(**turn, steps=True).blocks), len(st["messages"]) - 1)
-            return caller(f"{res_id}.{stage}", st["messages"], schema)
         arrival = (characters[res_id].get("questions") or {}).get("arrival") or []
         question = None
         if stage.startswith("round"):
@@ -1689,7 +1686,7 @@ def run_episode(
         st["page_input"] = next((c["messages"][-1]["content"] for c in writer.calls if c["label"].endswith(".writer")), "")
         given = vtw.situation_of(writer.given)
         keep_situation(res_id, given, len(st["messages"]) - 1)
-        st["messages"][-1]["content"] = vtw.told(given.pieces)
+        st["messages"][-1]["content"] = vtw.told(given.pieces, words=writer.words)
         if writer.notes:
             card["director_notes"] = writer.notes
             st["director_before"] = writer.notes["how_they_feel"]
@@ -1707,8 +1704,10 @@ def run_episode(
     def own_words_message(res_id: str, sent: Any, settled: Any, vision: bool = False) -> dict[str, str]:
         """A resident's own reply as it stays in its conversation: the boxes it was asked for, in the words it sent."""
         own = let_through(res_id, sent, vision=vision)
-        if writing_loop and not vctx._gathers(characters[res_id]) and isinstance(own, dict) and "what_i_do" in own:
-            own = {**({"awake_parts": own["awake_parts"]} if "awake_parts" in own else {}), "what_i_do": own["what_i_do"]}
+        if writing_loop and isinstance(own, dict) and "what_i_do" in own:
+            # Arms are asked before their page and are part of it. The parts of a body in parts only look back on theirs.
+            arms = "awake_parts" in own and not vctx._gathers(characters[res_id])
+            own = {**({"awake_parts": own["awake_parts"]} if arms else {}), "what_i_do": own["what_i_do"]}
         return {"role": "assistant", "content": json.dumps(own if isinstance(own, dict) and own else settled, ensure_ascii=False, indent=1)}
 
     def recall_for(res_id: str, place: str | None, others: list[str], texts: list[str],
@@ -2110,7 +2109,7 @@ def run_episode(
             return None
         own = vvoice.boxes(characters[res_id], "opening", card)
         opening_writer = None
-        if writing_loop and not vctx._gathers(characters[res_id]):
+        if writing_loop:
             opening_writer = vtw.opening_turn(st, characters[res_id], sys_p.blocks, open_p.blocks, card,
                                               lambda value: let_through(res_id, value))
             opening_writer.direct_opening(caller, f"{res_id}.opening")
@@ -2158,7 +2157,7 @@ def run_episode(
         record_resident_turn(res_id, "opening", "opening", msgs[1]["content"], continued, mem_open,
                              system_input=msgs[0]["content"], card=card if opening_writer else None)
         if opening_writer:
-            msgs[1]["content"] = vtw.join(vtw.told(opening_writer.situations[0].pieces, opening=True), opening_writer.earlier(True))
+            msgs[1]["content"] = vtw.join(vtw.told(opening_writer.situations[0].pieces, opening=True, words=opening_writer.words), opening_writer.earlier(True))
         msgs.append({"role": "assistant", "content": json.dumps(continued, ensure_ascii=False, indent=1)})
         st["messages"], st["standing"] = msgs, sys_p.blocks
         keep_situation(res_id, opening_writer.situations[0] if opening_writer else vtw.Given(

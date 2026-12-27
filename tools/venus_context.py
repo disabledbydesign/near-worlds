@@ -550,11 +550,20 @@ def _t(ctx: dict, key: str, **values: Any) -> str:
 def _piece(ctx: dict, key: str, **values: Any) -> str:
     """Fill the body of an engine template, with turn-writing wording where supplied."""
     section, name = key.split(".", 1)
-    wording = tomllib.loads((PROMPTS / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))["words"]
-    template = wording.get(key) or (ctx.get("own_wording") or {}).get(section, {}).get(name) or ctx["block_text"][section][name]
+    labels = tomllib.loads((PROMPTS / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))
+    own = ctx.get("own_wording") or {}   # a body in parts has its own lines first: the shared plainer ones say "you"
+    template = (own and (labels["gathers"]["words"].get(key) or own.get(section, {}).get(name))) or labels["words"].get(key) or ctx["block_text"][section][name]
     if template.startswith("**"):
         label, _, body = template[2:].partition("**")
         template = body.removeprefix(":").lstrip() or label.rstrip(":")
+    return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()}).strip()
+
+
+def _whole_line(ctx: dict, key: str, **values: Any) -> str:
+    """A line of a body in parts with its own label left on, in the turn-writing wording where there is one."""
+    section, name = key.split(".", 1)
+    labels = tomllib.loads((PROMPTS / "turn-writing" / "labels.toml").read_text(encoding="utf-8"))
+    template = labels["gathers"]["words"].get(key) or ctx["block_text"][section][name]
     return fill_placeholders(template, {"{" + k + "}": str(v) for k, v in values.items()}).strip()
 
 
@@ -1089,6 +1098,7 @@ def _gen_character_tonight(ctx: dict) -> tuple[str, str, dict]:
     character = (ctx.get("characters") or {}).get(resident_id) or {}
     sheet_tells = mood_tells(character, mood) if isinstance(character.get("mood_tells"), dict) else []
     if sheet_tells and ctx.get("own_wording"):   # the shared frame speaks to a "you", so this body's own tells stand in for it
+        frame = ""
         mood_line, sheet_tells = _t(ctx, "character_sheet.mood", mood=mood, frame="; ".join(sheet_tells)), []
     tell_label = (ctx["block_text"].get("character_sheet") or {}).get("mood_tell", "")
     if sheet_tells and tell_label.strip():
@@ -1620,6 +1630,12 @@ def _resident_place_label(ctx: dict, place: str) -> str:
     return place_label(ctx["characters"][ctx["resident_id"]], place, ctx.get("prompts_dir")) or "an unfamiliar place"
 
 
+def _place_in_a_piece(ctx: dict, place: str) -> str:
+    """A place as a whole page's prompt names it. A stretch that a body in parts drifted into is told without a "you"."""
+    words = resident_map.newly_wandered_words(ctx["characters"][ctx["resident_id"]], place) if ctx.get("own_wording") and place != vm.SOMEWHERE_ELSE else None
+    return _t(ctx, "round.where_wandered", words=words.strip().rstrip(".")) if words is not None else _resident_place_label(ctx, place)
+
+
 def _knows_place(ctx: dict, place: str | None) -> bool:
     """Whether this resident has the place by name on its own map."""
     return any(name.casefold() == str(place or "").casefold() for name in resident_map.names(ctx["characters"][ctx["resident_id"]]))
@@ -1754,7 +1770,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         if normal:
             lines += ["", normal]
 
-    where = _piece(ctx, "round.where_unfamiliar") if rd.get("wander_arrival") and not _knows_place(ctx, place) else _round_place_label(ctx, rd)
+    where = _piece(ctx, "round.where_unfamiliar") if rd.get("wander_arrival") and not _knows_place(ctx, place) else _place_in_a_piece(ctx, place)
     pieces = [["round.where", _piece(ctx, "round.where", place=where)]]
     if not _knows_place(ctx, place) and (around := place_around(ctx, place)):
         pieces.append(["round.around", _piece(ctx, "round.around", around="; ".join(x for x in (place_ground(ctx, place), around) if x))])
@@ -1763,7 +1779,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     if journey_line:
         journey = rd["journey"]
         key = "round.on_the_way" if journey.get("next_step_label") else "round.on_the_way_next"
-        pieces.append(["round.on_the_way", _piece(ctx, key, place=_round_place_label(ctx, rd), destination=journey["destination_label"], next_step=journey.get("next_step_label", ""))])
+        pieces.append(["round.on_the_way", _piece(ctx, key, place=where, destination=journey["destination_label"], next_step=journey.get("next_step_label", ""))])
     if rd.get("taken_up"):
         pieces.append(["taken_up.resident_note", _piece(ctx, "taken_up.resident_note", what_comes_of_it=rd["taken_up"])])
     if elsewhere:
@@ -1809,7 +1825,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
         "on_the_way": bool(journey_line),
-        "parts": {"where": _round_place_label(ctx, rd), "catches": [item["text"] for item in notices], "pieces": pieces},
+        "parts": {"where": where if ctx.get("own_wording") else _round_place_label(ctx, rd), "catches": [item["text"] for item in notices], "pieces": pieces},
     }
 
 
@@ -1853,7 +1869,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append("")
         lines.append(_holding_line(ctx, ex["holding_reaction"]))
     pieces = [["round.last_action", ex["came_of_it"]]] if ex.get("came_of_it") else []
-    pieces.append(["exchange.where", _piece(ctx, "exchange.where", place=_resident_place_label(ctx, ex["place"]))])
+    pieces.append(["exchange.where", _piece(ctx, "exchange.where", place=_place_in_a_piece(ctx, ex["place"]))])
     if (ctx.get("card") or {}).get("vision"):
         pieces.append(["vision", THE_VISION])
     pieces.append(["exchange.who", _piece(ctx, "exchange.who", who=ex["with_who"]) if ex["with_who"] else _piece(ctx, "exchange.who_unknown")])
@@ -1879,7 +1895,7 @@ def _gen_exchange_situation(ctx: dict) -> tuple[str, str, dict]:
     return "\n".join(lines), f"narrator exchange state (with={ex['with_who']})", {
         "place": ex["place"],
         "with_who": ex["with_who"],
-        "parts": {"where": _resident_place_label(ctx, ex["place"]), "pieces": pieces},
+        "parts": {"where": _place_in_a_piece(ctx, ex["place"]), "pieces": pieces},
     }
 
 
@@ -1960,6 +1976,12 @@ def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:
     def card_text(key: str, **values: Any) -> str:
         if key in ("parts_busy", "part_returns"):
             card_parts.append([f"voice_card.{key}", _piece(ctx, f"voice_card.{key}", **values)])
+        if key.startswith(("awake_", "pulse_")):   # of a body in parts: both lines are one piece, as they stand
+            line = _whole_line(ctx, f"voice_card.{key}", **values)
+            if card_parts and card_parts[-1][0] == "voice_card.awake_and_pulse":
+                card_parts[-1][1] += "\n" + line
+            else:
+                card_parts.append(["voice_card.awake_and_pulse", line])
         return _t(ctx, f"voice_card.{key}", **values)
     pieces = venus_voice.card_pieces(card_text, display_name(name), voice, shows,
                                    ctx.get("card") or {}, turn, moves=(character.get("voice") or {}).get("feeling_moves") or [],

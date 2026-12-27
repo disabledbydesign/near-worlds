@@ -100,19 +100,14 @@ def evening(tmp_path, monkeypatch, enabled, fail_small=False, change=None):
     return characters, calls, result
 
 
-def test_six_creatures_finish_an_evening_with_five_writing_pages(tmp_path, monkeypatch):
+def test_six_creatures_finish_an_evening_writing_pages(tmp_path, monkeypatch):
     characters, calls, result = evening(tmp_path, monkeypatch, True)
-    page_writers = {who for who, sheet in characters.items() if sheet["self"]["where_the_i_lives"] != "gathers_and_scatters"}
-    form_writers = set(characters) - page_writers
     labels = [label for label, _, _ in calls]
-    assert len(page_writers) == 5 and len(form_writers) == 1
-    for who in page_writers:
+    assert len(characters) == 6
+    for who in characters:
         assert f"{who}.opening.director" in labels
         assert any(label.startswith(f"{who}.round") and label.endswith(".writer") for label in labels)
         assert any((record.get("response") or {}).get("what_i_do") == "A whole page." for record in result["residents"][who]["resident_episode_transcript"])
-    for who in form_writers:
-        assert not any(label.startswith(f"{who}.") and label.endswith((".director", ".writer")) for label in labels)
-        assert f"{who}.opening" in labels
     for index, label in enumerate(labels):
         if label.endswith(".writer"):
             prefix = label.removesuffix(".writer")
@@ -158,6 +153,7 @@ def plain(tmp_path_factory):
 
 
 def pages(characters):
+    """Those told their turn as "you". A body in parts writes pages too, in its own words: tests/test_body_in_parts.py."""
     return [who for who, sheet in characters.items() if not context._gathers(sheet)]
 
 
@@ -215,7 +211,8 @@ def test_a_feeling_goes_from_each_turn_to_the_next_and_is_told_once(plain):
 
 def test_small_answers_are_asked_only_where_they_apply(plain):
     characters, calls, _ = plain
-    small = {label: (messages[-1]["content"], set(schema["properties"])) for label, messages, schema in calls if label.endswith(".small")}
+    small = {label: (messages[-1]["content"], set(schema["properties"])) for label, messages, schema in calls
+             if label.endswith(".small") and label.partition(".")[0] in pages(characters)}
     caught = 0
     for label, (prompt, boxes) in small.items():
         page = sent(calls, *label.split(".")[:2], "writer")
@@ -836,7 +833,7 @@ def test_whoever_was_misread_hears_what_its_body_did_and_never_that_it_was_misre
 
 def test_a_body_that_gathers_and_scatters_has_a_night_the_narrator_can_be_told(plain):
     characters, *_ = plain
-    form_writer = next(who for who in characters if who not in pages(characters))
+    many = next(who for who in characters if who not in pages(characters))
     nights = []
     real = narrator.vtw.night
     with pytest.MonkeyPatch.context() as patch:
@@ -845,13 +842,13 @@ def test_a_body_that_gathers_and_scatters_has_a_night_the_narrator_can_be_told(p
 
         def change(label, messages, schema, got, standing_at):
             if label.startswith("narrator.judge"):
-                others = [who for who, place in standing_at.items() if place == "The Dock" and who != form_writer]
-                got["exchanges"] = [{"participants": [others[0], form_writer], "place": "The Dock", "focus": "each other", "why": "one turns"}] if others else []
+                others = [who for who, place in standing_at.items() if place == "The Dock" and who != many]
+                got["exchanges"] = [{"participants": [others[0], many], "place": "The Dock", "focus": "each other", "why": "one turns"}] if others else []
             return got
         _, _, result = evening(pathlib.Path(tempfile.mkdtemp()), patch, True, change=change)
-    name = result["residents"][form_writer]["name"]
+    name = result["residents"][many]["name"]
     told = [text for who, text in nights if who == name]
-    assert told and all("## Your opening" in text and "What you wrote then" in text and "Return JSON" not in text for text in told)
+    assert told and all("## The opening" in text and "What was written then" in text and "What you" not in text and "Return JSON" not in text for text in told)
 
 
 @pytest.mark.parametrize("acts", [True, False])
@@ -869,6 +866,6 @@ def test_a_body_that_gathers_is_told_in_parts_and_never_as_you(tmp_path, monkeyp
     assert f'"you" and "I" in it mean {other}.' in turns_to_it
     box = next(line for line in first.splitlines() if line.startswith("- `what_came_of_it`"))
     assert (f"in third person about the part of {name}" in box and '"you"' not in box) if acts else f'told to {other} as "you"' in box
-    if acts:   # and it hears of it in its own form, under its own label
+    if acts:   # and it hears of it before its own next page, under its own label
         came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
-        assert f"**What came of the last movement:** {came}" in prompts[f"{many}.exchange.ex1.b2"]
+        assert f"**What came of the last movement:** {came}" in prompts[f"{many}.exchange.ex1.b2.writer"]

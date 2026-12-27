@@ -604,16 +604,19 @@ def questions_in(text: str) -> dict[str, str]:
 def settle(reply: Any, own: list[dict], card: dict) -> Any:
     """A reply under the field names of every saved night, with its own boxes kept whole in `own_boxes`.
 
+    What a body in parts answers after its page looks back on what the page has told, so none of it goes on the page again.
+
     A reply that did not come through as asked is returned as it is, for whoever handles that."""
     if not isinstance(reply, dict):
         return reply
     out = _feeling(reply)
     kept, stands_in = [], {}
+    looking_back = bool(reply.get("page") and (card.get("body") or {}).get("spread"))
     asked = {q["key"]: q for q in own}
     for entry in out.pop("awake_parts", None) or []:
         for key, text in entry.items() if isinstance(entry, dict) else ():
             if key in asked and isinstance(text, str) and text.strip():
-                kept.append(_kept(asked[key], text, part=entry.get("part")))
+                kept.append({**_kept(asked[key], text, part=entry.get("part")), **({"on_page": False} if looking_back else {})})
     for key, q in asked.items():
         text = out.pop(key, None)
         if isinstance(text, str) and text.strip() and not q.get("choices"):   # a choice is for code, not for the story
@@ -623,7 +626,7 @@ def settle(reply: Any, own: list[dict], card: dict) -> Any:
     if any("notices" in stands_for(q) for q in own):
         out["notices"] = []   # answered part by part, in its own boxes
     for q, name in ((q, name) for q in own for name in stands_for(q)):
-        if name != "notices" and name not in sheets.FELT:
+        if name != "notices" and name not in sheets.FELT and (name == "how_i_read_it" or not looking_back):
             if name != "what_i_wonder" or q["kind"] == "wondering":   # an edge that leans is not a question
                 stands_in.setdefault(name, []).extend(x["text"] for x in kept if x["key"] == q["key"])
     for name, texts in stands_in.items():

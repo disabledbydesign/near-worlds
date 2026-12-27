@@ -99,90 +99,116 @@ label = "The sky and the weather"
 [[piece]]
 from = ["evening.leavers"]
 label = "Who had set out before you"
+gathers = "Seen setting out just before this turn"
 
 [[piece]]
 from = ["evening.conditions"]
 label = "How something earlier is still affecting you"
+gathers = "Carried right now"
 
 [[piece]]
 from = ["taken_up.evening_after"]
 label = "Where you ended up last time"
+gathers = "After last night"
 drafted = true
 
 [[piece]]
 from = ["evening.wandering_hint"]
 label = "A hint of somewhere new, which you could follow or ignore"
+gathers = "Catching faintly from somewhere past the known edges"
 
 [[piece]]
 from = ["evening.places_glimpse"]
 label = ""
 opening = "Something you remember about a place you know"
+gathers_opening = "A couple of familiar spots drifting close tonight"
 
 [[piece]]
 from = ["evening.places"]
 label = ""
 opening = "Places you know, if you want to go somewhere"
+gathers_opening = "Known places"
 
 [[piece]]
 from = ["round.last_action", "taken_up.resident_note"]
 label = "What happened because of what you did"
+gathers = "What came of the last movement"
 
 [[piece]]
 from = ["round.room_event"]
 label = "What you just saw happen"
+gathers = "What just visibly happened nearby"
 
 [[piece]]
 from = ["round.where", "exchange.where"]
 label = "Where you are"
+gathers = "Current place"
 
 [[piece]]
 from = ["round.around"]
 label = "What is around you"
+gathers = "What reaches there"
 
 [[piece]]
 from = ["place_meeting.resident"]
 label = "What this place is to you"
+gathers = "What this place is to the body"
 drafted = true
 
 [[piece]]
 from = ["round.on_the_way"]
 label = "Where you are heading"
+gathers = "Under way"
 drafted = true
 
 [[piece]]
 from = ["round.others", "exchange.also_present"]
 label = "Who else is here"
+gathers = "Also here"
 
 [[piece]]
 from = ["exchange.who"]
 label = "Who turned to you"
+gathers = "Presence turned this way"
 
 [[piece]]
 from = ["exchange.focus"]
 label = "What you are noticing together"
+gathers = "Shared point of attention"
 drafted = true
 
 [[piece]]
 from = ["from_elsewhere.place"]
 label = "From somewhere farther off, which you could follow or ignore"
+gathers = "From somewhere farther off, to follow or let pass"
 
 [[piece]]
 from = ["from_elsewhere.sign"]
 label = "From just beyond here, which you could follow or ignore"
+gathers = "From just beyond here, to follow or let pass"
 drafted = true
 
 [[piece]]
 from = ["from_elsewhere.wish"]
 label = "A thought of someone elsewhere, which you could follow or ignore"
+gathers = "Elsewhere tonight"
 drafted = true
 
 [[piece]]
 from = ["round.conditions", "voice_card.carrying"]
 label = "How something earlier is still affecting you"
+gathers = "Carried right now"
 
 [[piece]]
 from = ["round.views"]
 label = "What you thought when you met this earlier"
+gathers = "Continuing encounters"
+
+# Which parts of a body in parts are awake, and how far its pulse goes: lines that already carry their own labels.
+[[piece]]
+from = ["voice_card.awake_and_pulse"]
+label = "Awake"
+as_it_is = true
 
 [[piece]]
 from = ["voice_card.parts_busy"]
@@ -195,6 +221,7 @@ label = "Something you had lost track of"
 [[piece]]
 from = ["holding"]
 label = "What just startled you"
+gathers = "Something struck before the body could steady"
 drafted = true
 
 [[piece]]
@@ -205,27 +232,33 @@ drafted = true
 [[piece]]
 from = ["body_first.ask"]
 label = "The first thing you felt, before you knew what it was"
+gathers = "All at once, before anything can be told apart"
 
 [[piece]]
 from = ["body_first.then"]
 label = "What your body did before you could think"
+gathers = "One part had already answered"
 
 [[piece]]
 from = ["exchange.what"]
 label = "What you just noticed them do"
+gathers = "What reached this body's senses from them"
 
 [[piece]]
 from = ["exchange.mystery"]
 label = "Something you suddenly know, and could not say how"
+gathers = "Something settles into the parts, and none could say how it is known"
 drafted = true
 
 [[piece]]
 from = ["round.caught"]
 label = "What you just noticed"
+gathers = "What just reached the body's senses"
 
 [[piece]]
 from = ["normal_for_me"]
 label = "How this sits with you"
+gathers = "How this sits with the body"
 drafted = true
 
 # Which of those have only just reached it, so that a reader finds them out from its page.
@@ -241,6 +274,45 @@ labels = ["What just startled you", "What you were just shown", "What your body 
 "round.nobody" = "Nobody you can see."
 "round.passing" = "Very faintly, you also notice {felt}"
 "from_elsewhere.place" = "{hint}."
+
+# ---- For a body that notices in parts, with no single "I" inside it ----
+# These stand in for the lines of the same name above, as the `gathers` labels do for a piece's `label`. Nothing here says "you".
+# Most are the engine's own (block-text.toml [gathers.*]) or come from the trial prompts. Gemini drafted the rest, marked (drafted): not yet read by the owner.
+[gathers.phrases]
+sees_a_round = "how each one meets this moment and what it makes of what is going on here, in {name}'s own world"
+sees_a_meeting = "how each one meets this moment and what it takes whoever is here to be up to, after, or making of this body right now, through its own habits and way of noticing"   # (drafted)
+fast = "Write it as fast as it reaches the body. Tell only what the parts have time to notice."   # (drafted)
+takes_for_granted = "**What {name} takes for granted:**\n{items}"
+metaphors = "**Where {name}'s metaphors come from:** {metaphors}"
+understands = "{Name} understands everything through this world, even things never met before. Let it choose the words: what a thing is called, how it moves, and what it might be up to."
+who_speaks = "Nothing speaks for the whole of it, so its pages name the part that notices or moves, and never say \"I\" or \"you\"."
+# On the rare turn when the pulse brings a single `I`.
+who_speaks_once = "On this rare turn, the pulse draws every edge together, so its pages begin by naming the part that notices or moves, let a single \"I\" arrive for one brief, bright moment, and return to naming each part as every edge loosens."   # (drafted)
+
+[gathers.so_far]
+opening = "## The opening"
+mood = "**The mood as it began:** {mood} {tone}"
+tone = "This sets the emotional tone for how this body responds to what happens next."
+wrote_opening = "**What was written to open the episode:**\n{words}"
+wrote = "**What was written then:**\n{words}"
+
+[gathers.begins]
+mood = "**The mood as it begins:** {mood} {tone}"
+
+[gathers.now]
+lens = "# How {name} sees the world"
+feeling = "**How the body comes into this:** {feeling}"   # (drafted)
+places = "**Known places:**"
+
+[gathers.memories]
+heading = "# What comes back from earlier episodes"   # (drafted)
+
+[gathers.words]
+"world_knowledge.intro" = ""
+"round.nobody" = "Nobody else is visibly here."
+"voice_card.awake_one" = "**Awake:** {parts}. The rest of the body hangs slack. Each part notices, acts and learns on its own."
+"voice_card.awake_in_turn" = "**Awake, one after another:** {parts}. Each part notices, acts and learns on its own."
+"voice_card.awake_at_once" = "**Awake, all at once:** {parts}. Each part notices, acts and learns on its own."
 
 # The standing prompt's own headings and a few phrases, as they read here. Each must be found, or the tests stop.
 [[heading]]
