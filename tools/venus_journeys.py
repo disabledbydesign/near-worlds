@@ -47,7 +47,7 @@ def body_allows(character: dict, places: dict):
     if not zones:
         return lambda place: place in _world(places)
     horizon = wandering.reachable_zones(zones)
-    return lambda place: wandering.place_zone(places, place) in horizon
+    return lambda place: wandering.zone_for(places, place, zones) in horizon
 
 
 def known_labels(character: dict, places: dict) -> dict[str, str]:

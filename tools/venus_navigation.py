@@ -70,11 +70,11 @@ def reachable_places(character: dict, places: dict, current_place: str | None, *
     world = wandering._places(places)
     cfg = wandering.settings()
     known = wandering.known_canonical(character, places)
-    horizon = _horizon(character, places)
+    horizon, zones = _horizon(character, places), wandering.body_zones(character, places)
     chosen: set[str] = set()
 
     def add(place: str | None) -> None:
-        if place in world and wandering.place_zone(places, place, cfg) in horizon:
+        if place in world and wandering.zone_for(places, place, zones, cfg) in horizon:
             chosen.add(place)
 
     edges = [current_place] + (list(known) if mode == "opening" else [])

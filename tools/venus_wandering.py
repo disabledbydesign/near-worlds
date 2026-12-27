@@ -11,6 +11,8 @@ so the night's other dice come out exactly as they would without it.
 
 A place's body zone comes from its `reaches` in places.toml (see `[wandering]` in config.toml), and a
 resident's horizon from the zones of the places it knows or is placed in (`known_places`, `whereabouts`).
+A dry place with lake water to swim into (`swim_in = true`: under the Dock, the Grotto's pool) is open water to a body
+that lives only in water, and stays dry ground to every other.
 """
 from __future__ import annotations
 
@@ -69,7 +71,17 @@ def body_zones(character: dict, places: dict, cfg: dict | None = None) -> set[st
     cfg = cfg or settings()
     homes = set(known_canonical(character, places)) | {
         p for p in (character.get("whereabouts") or {}) if p in _places(places)}
-    return {z for z in (place_zone(places, p, cfg) for p in homes) if z}
+    # A place that is both says nothing of the body, unless it is all there is to go by: a swimmer that has been
+    # under the Dock has not learned to walk.
+    either = {p for p in homes if _places(places)[p].get("swim_in")}
+    return {z for z in (place_zone(places, p, cfg) for p in (homes - either or homes)) if z}
+
+
+def zone_for(places: dict, place: str | None, zones: set[str], cfg: dict | None = None) -> str | None:
+    """The place's zone as this body meets it: `swim_in` water is open water to one that lives at the top of the lake and never on land."""
+    if DRY not in zones and OPEN_WATER in zones and (_places(places).get(place or "") or {}).get("swim_in"):
+        return OPEN_WATER
+    return place_zone(places, place, cfg)
 
 
 def body_kind(zones: set[str]) -> str | None:
@@ -108,7 +120,7 @@ def check_landing(places: dict, landed: str | None, *, origin: str | None, chara
     if not any(landed in (world[e].get("neighbours") or []) for e in edges):
         problems.append(f"{landed} is next to neither the starting place nor any place the resident knows")
     zones = body_zones(character, places, cfg)
-    zone = place_zone(places, landed, cfg)
+    zone = zone_for(places, landed, zones, cfg)
     if zones and zone not in reachable_zones(zones):
         problems.append(f"{landed} is {zone}, beyond a {body_kind(zones)} body")
     return problems
@@ -131,7 +143,7 @@ def hint_candidates(character: dict, places: dict, cfg: dict | None = None) -> l
             if nb in known or nb not in world or (nb, home) in pairs:
                 continue
             hints = [h for h in world[nb].get(HINTS_KEY) or [] if isinstance(h, str) and h.strip()]
-            if hints and place_zone(places, nb, cfg) in horizon:
+            if hints and zone_for(places, nb, zones, cfg) in horizon:
                 pairs.append((home, nb))
     return pairs
 

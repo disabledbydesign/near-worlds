@@ -308,3 +308,23 @@ def test_a_discovered_place_joins_the_map_and_stops_being_a_wander():
     result = navigation.resolve_opening(_nav_caller(["Woods"], []), vdice.Dice(seed=1), resident_id="cat",
                                         character=after, places=WORLD, current_place="Porch", where_i_go="Woods")
     assert result["resolved_place"] == "Woods" and result["wander"]["new_to_resident"] is False
+
+
+def test_a_swimmer_comes_into_lake_water_under_a_dry_place_and_nobody_else_changes():
+    lake = json.loads(json.dumps(WORLD))
+    lake["Dock"]["swim_in"] = lake["Cave"]["swim_in"] = True
+    reach = lambda who, world: {p for p in wandering._places(world) if wandering.zone_for(world, p, wandering.body_zones(who, world))
+                                in wandering.reachable_zones(wandering.body_zones(who, world))}
+    assert reach(JELLYFISH, lake) == {"Surface", "Deep", "Dock", "Cave"} and reach(JELLYFISH, WORLD) == {"Surface", "Deep"}
+    for who in (CAT, ANGLERFISH):
+        assert reach(who, lake) == reach(who, WORLD)
+    assert wandering.zone_for(lake, "Dock", wandering.body_zones(JELLYFISH, lake)) == "open_water"
+    assert wandering.zone_for(lake, "Dock", wandering.body_zones(CAT, lake)) == "dry"
+
+
+def test_a_swimmer_that_has_been_under_the_dock_has_not_learned_to_walk():
+    lake = json.loads(json.dumps(WORLD))
+    lake["Dock"]["swim_in"] = lake["Cave"]["swim_in"] = True
+    been = _resident(["Surface", "Deep", "Dock", "Cave"])
+    assert wandering.body_kind(wandering.body_zones(been, lake)) == wandering.AQUATIC_ONLY
+    assert wandering.check_landing(lake, "Porch", origin="Dock", character=been)
