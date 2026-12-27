@@ -674,9 +674,11 @@ class _Night:
                     facts.append({"label": "scene_slot_passing", "who": self.out["names"].get(self.resident, self.resident), "text": passed["was"], "felt": passed["felt"], "was": passed["was"]})
                 thing = ((round_turns[number - 1].get("card") or {}) if number <= len(round_turns) else {}).get("thing_astray") or {}
                 if thing:
-                    there = thing["what_was_there"] if thing["mechanic"] != "details_without_the_whole" else thing.get("said_first") or thing["what_was_there"]
-                    facts.append({"label": "scene_slot_thing_unnoticed" if thing["mechanic"] == "busy_so_it_is_missed" else "scene_slot_thing_missed",
-                                  "who": self.out["names"].get(self.resident, self.resident), "text": there})
+                    # As with a gesture, what it really was stays out, and is marked only so that nobody sets the teller right. One that
+                    # went by unnoticed is still told of.
+                    missed = thing["mechanic"] == "busy_so_it_is_missed"
+                    facts.append({"label": "scene_slot_thing_unnoticed" if missed else "scene_slot_thing_missed",
+                                  "who": self.out["names"].get(self.resident, self.resident), "text": thing["what_was_there"] if missed else ""})
                 for ex in rd.get("exchanges") or []:
                     for beat in ex.get("beats") or []:
                         # A reader hears of the world from the teller's side, so what the gesture really was stays out. It is
@@ -1662,7 +1664,7 @@ def _show_scene(intro: str) -> Callable:
             out.append(t("scene_slot_heading", slot_name=part["slot"]))
             for stretch in part["stretches"]:   # what was left of one night, then the new sky and what came under it
                 sky = [t("scene_slot_new_dusk", phase=stretch["sky"][0], sky_line=stretch["sky"][1])] if stretch["sky"] else []
-                facts = [x for x in stretch["material"] if x["label"] in FACT_LABELS and x["label"] != "scene_slot_missed" and x not in (m.get("mysteries") or [])]
+                facts = [x for x in stretch["material"] if x["label"] in FACT_LABELS and x["label"] not in ("scene_slot_missed", "scene_slot_thing_missed") and x not in (m.get("mysteries") or [])]
                 prose = [x for x in stretch["material"] if x["label"] not in FACT_LABELS]
                 render = lambda rows: [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in rows]
                 told = (["\n".join([t("scene_slot_material_heading"), *render(prose)])] if prose else []) + (["\n".join([t("scene_slot_facts_heading"), *render(facts)])] if facts else [])

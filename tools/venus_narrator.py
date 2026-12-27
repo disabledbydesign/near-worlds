@@ -3052,6 +3052,7 @@ def run_episode(
                         episode_num, participant,
                         exchange_id=ex_id, place=ex_place, with_who=others,
                         beats=beats_by_resident[participant],
+                        words=vctx.load_block_text()["gathers"]["meeting_memory"] if vctx._gathers(characters[participant]) else None,
                     ))
             beat_notes = []
             for b in ex_transcript_beats:

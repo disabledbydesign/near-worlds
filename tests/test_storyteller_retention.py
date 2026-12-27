@@ -444,7 +444,7 @@ def test_a_passage_put_back_stays_inside_its_paragraph():
 
 
 def test_what_was_taken_wrongly_is_told_to_the_mending_step():
-    fact = {"label": "scene_slot_thing_missed", "who": "The Cat", "text": "A dry leaf."}
+    fact = {"label": "scene_slot_thing_missed", "who": "The Cat", "text": ""}
     seen = []
     class Calls:
         def ask(self, name, kind, teller, material):
@@ -452,7 +452,7 @@ def test_what_was_taken_wrongly_is_told_to_the_mending_step():
             return {"issues": [], "replies": []}
     scenes = [{"tense": "present", "segments": [{"passage_id": "a", "by": "self", "text": "I leap."}]}]
     vs._polish(Calls(), None, scenes, 0.2, "", [{"id": "a", "facts": [fact]}])
-    assert seen[0]["meant"] == [fact] and "A dry leaf." in vs._show_polish(vs._labels("cat"), seen[0])
+    assert seen[0]["meant"] == [fact] and "- The Cat met something and took it their own way." in vs._show_polish(vs._labels("cat"), seen[0])
 
 
 def test_a_retold_line_keeps_who_did_it_and_does_not_grow():

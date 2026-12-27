@@ -484,6 +484,9 @@ def own_account(record: dict) -> str:
     return " ".join(text for row in rows for text in (row["noticed"], row["how_i_took_it"]) if text)
 
 
+MEETING_WORDS = {"began": "I began:", "came": "What came of it:", "took": "How I took it:", "responded": "I responded:"}
+
+
 def exchange_record(
     episode: int,
     resident_id: str,
@@ -492,6 +495,7 @@ def exchange_record(
     place: str,
     with_who: str | Iterable[str],
     beats: Sequence[dict],
+    words: dict[str, str] | None = None,
 ) -> dict:
     """One resident's own memory of a direct back-and-forth exchange (pair or group).
 
@@ -502,22 +506,23 @@ def exchange_record(
     """
     if not beats:
         raise ValueError(f"exchange {exchange_id!r} for {resident_id!r} needs at least one beat")
+    words = {**MEETING_WORDS, **(words or {})}   # a body with no single "I" inside it has its own
     lines = []
     for beat in beats:
         parts = []
         if beat.get("i_began"):
-            parts.append(f"I began: {str(beat['i_began']).strip()}")
+            parts.append(f"{words['began']} {str(beat['i_began']).strip()}")
         if beat.get("came_of_it"):
-            parts.append(f"What came of it: {str(beat['came_of_it']).strip()}")
+            parts.append(f"{words['came']} {str(beat['came_of_it']).strip()}")
         if beat.get("other_did"):
             part = str(beat["other_did"]).strip()
             if beat.get("landed") and not beat.get("i_read"):
                 part += f" ({str(beat['landed']).strip()})"
             parts.append(part)
         if beat.get("i_read"):
-            parts.append(f"How I took it: {str(beat['i_read']).strip()}")
+            parts.append(f"{words['took']} {str(beat['i_read']).strip()}")
         if beat.get("i_did"):
-            parts.append(f"I responded: {str(beat['i_did']).strip()}")
+            parts.append(f"{words['responded']} {str(beat['i_did']).strip()}")
         if parts:
             lines.append(" ".join(parts))
     if not lines:
