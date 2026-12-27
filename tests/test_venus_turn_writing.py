@@ -60,7 +60,12 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
     name = request.node.callspec.params["example_turn"]
     messages = getattr(example_turn, method)()
     actual = "\n\n".join(f"<<{'STANDING PART' if message['role'] == 'system' else 'THIS TURN'}>>\n\n{message['content']}" for message in messages)
-    assert actual.encode("utf-8") == (EXAMPLES / f"{name}--{suffix}.txt").read_bytes()
+    was = (EXAMPLES / f"{name}--{suffix}.txt").read_text(encoding="utf-8")
+    if method == "writer" and example_turn.sudden:   # the owner has since asked for it to wonder after its body has moved
+        fast, then = writing.LABELS["phrases"]["fast"], " Your body reacts first."
+        assert was.count(before := fast.partition(then)[0]) == 1
+        was = was.replace(before, fast)
+    assert actual == was
 
 
 def test_unknown_piece_raises():

@@ -8,6 +8,20 @@ The code is in `tools/venus_turn_writing.py`; shared wording is in `prompts/turn
 
 A body that notices in parts, with no single "I" inside it (`where_the_i_lives = "gathers_and_scatters"`), has its own templates (`*-gathers.md`) and its own labels (`gathers` in `labels.toml`), because nothing may call it "you". Its parts are named to it before the page, along with how far the pulse goes. The questions on its sheet come after the page, in the same small call as everyone's: each part that something reached says what it met and how it moved, and keeps that as its own memory. None of it is told to a reader a second time.
 
+Every piece of prose a creature writes for the story has a director first:
+
+- **An opening** is the one form, filled in from the director's notes.
+- **A round or a meeting** is a whole page, with the small choices asked after it.
+- **A journal** is a whole page too. The director is told that it looks back, and what it is for, mostly in the words the creature itself is given. Its smaller parts (what it made of others, what lingers, the Anglerfish's signal) are asked afterwards in the same conversation, with the notes and the journal in front of it, because they are for the story as well. If no page comes, the old form is sent.
+
+Two short things still come before a page without a director: what an arm is doing, and what a body did before it could think.
+
+When a creature has just come into a place, its director is told whether the creature's own map already had it, its own impression of it (or, failing that, the first line of the place's description), and the rest of its map, named as its own picture of things. A creature that stayed where the evening found it has not arrived anywhere.
+
+The Narrator says of each thing that reaches a creature in a round how it comes, in a few words for the director, and whether it hits all at once. Only then is the page written fast: the body first, then the wondering, then what it does about it. Something caught only at the edge is never sudden, and neither is a gesture in a meeting.
+
+The Storyteller is not told what a misread gesture really was. It learns only that the teller's own reading is meant.
+
 If a creature sounds wrong, look at the shared wording and then its sheet. If it misunderstands where it is or whom it has met, look at the Narrator. If the happening itself is dull or repeats, look at the Diviner.
 
 When one creature turns to another, the Narrator is given the listener's whole night, then the speaker's page, and tells what reaches the listener (`narrator.meeting` in `prompts/context-map.toml`; its wording is in `prompts/block-text.toml` under `[meeting]`). If dice were rolled for that act, it first settles what came of it. Only the one who acted is told that, at the start of its next turn, or at the end of the round if the meeting is over by then. It is never told that a gesture was misread.

@@ -4,8 +4,8 @@
 [phrases]
 sees_a_round = "what you think is going on here, in your own world"
 sees_a_meeting = "what you reckon they are up to, after, or making of you right now, through your own habits and way of noticing"
-# Only when something came all at once. It then has no time to wonder either.
-fast = "Write it as fast as it happens to you. Whatever you had no time to notice is left out."
+# Only when something came all at once.
+fast = "Write it as fast as it happens to you. Whatever you had no time to notice is left out. Your body reacts first. Only after that do you think about what is happening and wonder what is going on—quickly, to fit how sudden it is—and then act on what you think."   # (drafted, from the third sentence on)
 misread_ask = "What would {name} take this for, going by how they tend to misread things? "
 takes_for_granted = "**What you take for granted:**\n{items}"
 metaphors = "**Where your metaphors come from:** {metaphors}"
@@ -19,6 +19,43 @@ opening_met = "where they are and what is around them"
 turn_met = "what they just noticed"
 opening_mood = "the mood they are in"
 turn_mood = "the emotional trajectory of their mood up to this point in the story"
+journal = "looking back over the evening that has just settled"   # (drafted)
+journal_met = "what happened over the evening"   # (drafted)
+journal_mood = "the emotional trajectory of their mood across the evening"   # (drafted)
+
+[arriving]   # only for the director, when a creature has just come into a place
+first = "This is the first time {name} has visited {place}. How should {name} express their encounter in their writing and voice?"   # (owner)
+back = "{Name} has just come back to {place}, a place they already know. How should {name} express returning there in their writing and voice?"   # (drafted)
+unnamed = "this place"
+own = "**{Name}'s own impression of {place}:** {lines}"   # (drafted)
+like = "**What {place} is like:** {lines}"   # (drafted)
+map = "**{Name}'s own map of the world** (how {name} pictures it from inside; it may be incomplete or wrong):"   # (drafted)
+map_names = "Places on it: {places}."   # (drafted)
+
+[how_it_comes]   # only for the director: the Narrator's own words on how a thing reached the creature
+label = "**How it arrives:** {text}"   # (drafted)
+
+[journal]   # at the end of an evening. Mostly the owner's own words to the creatures (roles/resident-journal.md), turned to the director.
+about_to = "The evening has just settled. {Name} is about to write their private journal entry: their own reflection and account of the episode, for the self who will wake into the story again. Only {name} has lived it this way, with their own senses, misreadings, quiet routines, and odd fixations. Their journal entry will be given to {name} at the beginning of the next few episodes to orient them to where things stand."
+the_rest = "Your journal is written. A few smaller things go with it, in the same voice. Return JSON with:"   # (drafted)
+the_rest_gathers = "The journal is written. A few smaller things go with it, in the same voice. Return JSON with:"   # (drafted)
+
+# What the director is asked, where a journal differs from a turn: it looks back, and nothing is done in it. Each must be found, or the tests stop. (drafted)
+[[looking_back]]
+turn = "The feeling may change as they take it in, think about it, and decide what to do."
+journal = "The feeling may change as they look back and think about it."
+
+[[looking_back]]
+turn = "shapes what they want. What they do about it is theirs to choose as they write."
+journal = "shapes what they still want or can't leave alone. What they make of it is theirs to find as they write."
+
+[[looking_back]]
+turn = "Then how that feeling might change as they think about it and act."
+journal = "Then how that feeling might change as they look back and think about it."
+
+[[looking_back]]
+turn = "what {name} wants because of this feeling, and what it is about them that makes them want it. One or two plain sentences. Leave what they do about it to them."
+journal = "what {name} still wants, or can't leave alone, as they look back, and what it is about them that makes it stay with them. One or two plain sentences. Leave what they make of it to them."
 
 [so_far]
 heading = "# This episode so far"
@@ -152,7 +189,7 @@ gathers = "What reaches there"
 [[piece]]
 from = ["place_meeting.resident"]
 label = "What this place is to you"
-gathers = "What this place is to the body"
+gathers = "The body's own impression of this place"
 drafted = true
 
 [[piece]]
@@ -180,12 +217,12 @@ drafted = true
 [[piece]]
 from = ["from_elsewhere.place"]
 label = "From somewhere farther off, which you could follow or ignore"
-gathers = "From somewhere farther off, to follow or let pass"
+gathers = "Something reaching from another part of the lake, which the body may go toward or let pass"
 
 [[piece]]
 from = ["from_elsewhere.sign"]
 label = "From just beyond here, which you could follow or ignore"
-gathers = "From just beyond here, to follow or let pass"
+gathers = "Something reaching from the next place over, which the body may go toward or let pass"
 drafted = true
 
 [[piece]]
@@ -258,7 +295,7 @@ gathers = "What just reached the body's senses"
 [[piece]]
 from = ["normal_for_me"]
 label = "How this sits with you"
-gathers = "How this sits with the body"
+gathers = "What is ordinary in this body's world"
 drafted = true
 
 # Which of those have only just reached it, so that a reader finds them out from its page.
@@ -281,7 +318,7 @@ labels = ["What just startled you", "What you were just shown", "What your body 
 [gathers.phrases]
 sees_a_round = "how each one meets this moment and what it makes of what is going on here, in {name}'s own world"
 sees_a_meeting = "how each one meets this moment and what it takes whoever is here to be up to, after, or making of this body right now, through its own habits and way of noticing"   # (drafted)
-fast = "Write it as fast as it reaches the body. Tell only what the parts have time to notice."   # (drafted)
+fast = "Write it as fast as it reaches the body. Tell only what the parts have time to notice. The body reacts first. Only after that do the parts take in what is happening and wonder what is going on—quickly, to fit how sudden it is—and then the body acts on what they make of it."   # (drafted)
 takes_for_granted = "**What {name} takes for granted:**\n{items}"
 metaphors = "**Where {name}'s metaphors come from:** {metaphors}"
 understands = "{Name} understands everything through this world, even things never met before. Let it choose the words: what a thing is called, how it moves, and what it might be up to."
@@ -301,11 +338,11 @@ mood = "**The mood as it begins:** {mood} {tone}"
 
 [gathers.now]
 lens = "# How {name} sees the world"
-feeling = "**How the body comes into this:** {feeling}"   # (drafted)
+feeling = "**What the body was feeling and doing when the last turn ended:** {feeling}"   # (drafted)
 places = "**Known places:**"
 
 [gathers.memories]
-heading = "# What comes back from earlier episodes"   # (drafted)
+heading = "# Memories from earlier episodes"   # (drafted)
 
 [gathers.words]
 "world_knowledge.intro" = ""

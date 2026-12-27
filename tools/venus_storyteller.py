@@ -76,7 +76,7 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
 # Rows inside those fields.
 NOTICE_FIELDS = {"number": IGNORED, "text": STORY, "happening_id": STORY,
                  "happening": IGNORED,   # the Diviner's name: only in `happening_names`
-                 "source_text": IGNORED, "caught": IGNORED, "place": IGNORED}
+                 "source_text": IGNORED, "caught": IGNORED, "place": IGNORED, "how_it_comes": IGNORED, "all_at_once": IGNORED}
 READING_FIELDS = {"notice": IGNORED, "number": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY}
 THOUGHT_FIELDS = {"who": IGNORED, "impression": STORY}
 # A companion's part of an exchange, from episode.json. `how_it_landed` words the result of a roll.
@@ -459,7 +459,7 @@ class _Night:
         used = any(box["key"] == vvoice.HABIT for box in reply.get("own_boxes") or [])
         said = lambda rows: [" ".join(x.split()) for x in rows if isinstance(x, str) and x.strip()]
         under = {"mood": said([mood]), "reached": said(reached), "felt": said((turn.get("felt") or {}).values()) if turn.get("page") else said(x["text"] for x in felt),
-                 "habit": said([card.get("habit")]) if used or not asked else [], "own_way": own_way, "other": other, "notes": said((card.get("director_notes") or {}).get("writing_guidance", []) if turn.get("page") and isinstance(card.get("director_notes"), dict) else card.get("director_notes") or [])}
+                 "habit": said([card.get("habit")]) if used or not asked else [], "own_way": own_way, "other": other, "notes": said(notes.get("writing_guidance") or [] if isinstance(notes := card.get("director_notes") or [], dict) else notes)}
         if any(under[k] for k in ("mood", "reached", "felt", "habit", "own_way", "notes")):
             self.out["meant"][key] = under
 

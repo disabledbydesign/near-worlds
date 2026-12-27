@@ -1940,7 +1940,24 @@ def _gen_journal_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append(_t(ctx, "journal.others_heading"))
         for o in others:
             lines.append(_t(ctx, "journal.other", who=o["who"], doing=o["doing"]))
-    return "\n".join(lines), "end-of-episode journal state", {"ending_place": place}
+    # For a whole page: the same things under a turn's own labels. What it noticed and whom it met is in its evening already.
+    pieces = [["round.where", _piece(ctx, "round.where", place=_place_in_a_piece(ctx, jd["ending_place"]))]] if jd.get("ending_place") else []
+    if (jd.get("journey") or {}).get("destination_label"):
+        pieces.append(["round.on_the_way", _t(ctx, "journey.journal_paused_on_the_way", destination=jd["journey"]["destination_label"], place=place)])
+    if jd.get("taken_up"):
+        pieces.append(["taken_up.resident_note", _piece(ctx, "taken_up.resident_note", what_comes_of_it=jd["taken_up"])])
+    pieces.append(["round.others", "\n".join(_t(ctx, "round.other", who=o["who"], doing=o["doing"]) for o in others) if others else _piece(ctx, "round.nobody")])
+    if conditions:
+        pieces.append(["round.conditions", " ".join(_condition_frame(ctx, c) for c in conditions)])
+    if jd.get("last_outcome"):
+        pieces.append(["round.last_action", jd["last_outcome"].strip()])
+    pieces += [["round.room_event", ev.strip()] for ev in jd.get("room_events") or [] if isinstance(ev, str) and ev.strip()]
+    if jd.get("holding_reaction"):
+        holding = jd["holding_reaction"]
+        pieces.append(["holding", _piece(ctx, "holding.reaction", reaction=holding["reaction"], touched=holding["touched"], mood=ctx.get("mood") or "", mood_tells="; ".join(mood_tells((ctx.get("characters") or {}).get(ctx.get("resident_id")) or {}, ctx.get("mood"))))])
+    if views := jd.get("continuing_views"):
+        pieces.append(["round.views", "\n".join(_t(ctx, "round.views_item", experience=view["experience"], open_text=_t(ctx, "round.views_open", question=view["what_remains_open"]) if view.get("what_remains_open") else "") for view in views)])
+    return "\n".join(lines), "end-of-episode journal state", {"ending_place": place, "parts": {"pieces": pieces}}
 
 
 def _gen_turn_recap(ctx: dict) -> tuple[str, str, dict]:

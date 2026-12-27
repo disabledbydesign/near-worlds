@@ -149,8 +149,8 @@ def test_nothing_in_an_evening_speaks_to_it_as_you(tmp_path, monkeypatch, many):
     mine = [(label, m) for label, m, _ in calls if label.startswith(f"{many}.") and not label.endswith("journal")]
     assert len(mine) > 12
     # What its parts answered after a page is for its memories. Its own pages come back to it as they were written.
-    replies = [m["content"] for label, messages, _ in calls if label == f"{many}.journal" for m in messages if m["role"] == "assistant"]
-    assert len(replies) > 3 and not [r for r in replies if "what_met_this_edge" in r]
+    evening = next(m[-1]["content"] for label, m, _ in calls if label == f"{many}.journal.writer")
+    assert evening.count("**What was written then:**") > 3 and "what_met_this_edge" not in evening
     for label, messages in mine:
         for message in messages:
             text = message["content"]
@@ -173,7 +173,7 @@ def test_after_a_meeting_it_is_told_where_its_body_is_by_now(tmp_path, monkeypat
             got.update({key: f"{word}({label.removesuffix('.small')})." for key, word in (("the_pulse", "PULSE"), ("plain_body_record", "BODY")) if key in got})
         return got
     _, calls, _ = stand_in.evening(tmp_path, monkeypatch, True, change=change)
-    comes_in = {label: next((line for line in m[-1]["content"].splitlines() if line.startswith("**How the body comes into this:**")), "")
+    comes_in = {label: next((line for line in m[-1]["content"].splitlines() if line.startswith("**What the body was feeling and doing when the last turn ended:**")), "")
                 for label, m, _ in calls if label.startswith(f"{many}.") and label.endswith(".writer")}
     met = [label.removesuffix(".writer") for label in comes_in if ".exchange.ex1." in label]
     assert len(met) == 2

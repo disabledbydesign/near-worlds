@@ -616,6 +616,14 @@ def test_a_mystery_left_open_never_repeats_a_page(tmp_path, monkeypatch):
 def test_the_deep_keeps_its_own_words_only_where_venus_showed_it_something(tmp_path, monkeypatch):
     """Whoever knows only the deep has the world above taken out of its words, but not out of what a vision showed it."""
     monkeypatch.setattr(narrator.vreach, "topside_sensing", lambda *a: {"a red lantern on a pole": "a far glow"})
+    reaches, asked = narrator.vdice.Dice.venus_reaches, []
+
+    def every_other(self, who, **about):   # so the night has turns of both kinds, whatever the dice would have said
+        roll = reaches(self, who, **about)
+        asked.append(who)
+        roll.outcome = "reached" if len(asked) % 2 == 0 else "not this time"
+        return roll
+    monkeypatch.setattr(narrator.vdice.Dice, "venus_reaches", every_other)
 
     def change(label, messages, schema, got, standing_at):
         return "I see a red lantern on a pole." if label.endswith(".writer") else got
@@ -887,3 +895,93 @@ def test_a_first_gesture_leaves_out_what_the_listener_had_already_done(tmp_path,
     assert (line in first) == asked and ("- `already_over`" in first) == asked and ("in `already_over` wholly out" in first) == asked
     assert "is answering is" not in first and "living that last moment over again" not in first   # nobody knows what it answers
     assert line in second and "is answering is" in second and "- `already_over`" in second
+
+
+# ---- journals, arrivals and how things come ----
+
+def test_every_journal_has_a_director_and_is_written_whole(tmp_path, monkeypatch):
+    def change(label, messages, schema, got, standing_at):
+        return f"PAGE BY {label}." if label.endswith(".journal.writer") else got
+    characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    said = {label: messages for label, messages, _ in calls}
+    kept = [json.loads(line) for line in (tmp_path / "out" / "memory-records.jsonl").read_text(encoding="utf-8").splitlines()]
+    for who in characters:
+        director, writer, rest = (said[f"{who}.journal.{step}"] for step in ("director", "writer", "small"))
+        assert "is about to write their private journal entry: their own reflection" in director[-1]["content"]
+        assert "looking back over the evening that has just settled" in director[-1]["content"] and "decide what to do" not in director[-1]["content"]
+        assert "# Write the moment" not in writer[-1]["content"] and "journal" in writer[-1]["content"].rpartition("# Write ")[2]
+        assert rest[-2] == {"role": "assistant", "content": f"PAGE BY {who}.journal.writer."}   # with what it wrote in front of it
+        assert "`thoughts_on_others`" in rest[-1]["content"] and "`entry`" not in rest[-1]["content"]
+        assert ("`deep_signal`" in rest[-1]["content"]) == (who == "anglerfish")
+        journal = result["residents"][who]["journal"]
+        assert journal["entry"] == f"PAGE BY {who}.journal.writer." and journal["what_lingers"] and journal["thoughts_on_others"]
+        assert [m["text"] for m in kept if m["kind"] == "journal" and m["perspective"] == who] == [journal["entry"]]
+        assert f"{who}.journal" not in said
+
+
+def test_a_journal_that_comes_back_empty_is_asked_for_as_it_used_to_be(tmp_path, monkeypatch):
+    change = lambda label, messages, schema, got, at: "" if ".journal.writer" in label else got
+    characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    for who in characters:
+        assert [label for label, _, _ in calls if label.startswith(f"{who}.journal")][-1] == f"{who}.journal"
+        assert result["residents"][who]["journal"]["entry"]
+
+
+def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written_fast(tmp_path, monkeypatch):
+    fast, slow = {"how_it_comes": "ALL AT ONCE.", "hits_all_at_once": "yes"}, {"how_it_comes": "IT DRIFTS IN.", "hits_all_at_once": "no"}
+    real = existing.first_contact_stub
+
+    def told(messages):
+        got = real(messages)
+        for row in got["parsed"]["translations"]:
+            row.update(slow if row["resident"] in ("axolotl", "inkblob") else fast)
+        return got
+    monkeypatch.setattr(existing, "first_contact_stub", told)
+    catch = narrator.vdice.Dice.catch
+
+    def caught(self, who, **about):
+        roll = catch(self, who, **about)
+        roll.outcome = "edge" if who == "octopus" else "full"
+        return roll
+    monkeypatch.setattr(narrator.vdice.Dice, "catch", caught)
+    _, calls, result = evening(tmp_path, monkeypatch, True)
+    asked = [m[-1]["content"] for label, m, _ in calls if label.startswith("narrator.first_contact.r") and not label.endswith(".closer")]
+    assert asked and all("`how_it_comes`" in text and "`hits_all_at_once`" in text for text in asked)
+    prompts, seen = {label: m[-1]["content"] for label, m, _ in calls}, set()
+    for number, log in enumerate(result["rounds"], 1):
+        for who, notices in log["notices"].items():
+            if not notices:
+                continue
+            quick = who not in ("axolotl", "inkblob") and any(n["caught"] == "full" for n in notices)
+            director, writer = (prompts[f"{who}.round{number}.{step}"] for step in ("director", "writer"))
+            assert "**How it arrives:**" in director and "**How it arrives:**" not in writer
+            assert ("wonder what is going on—quickly" in writer) == quick, (who, number)
+            seen.add(quick)
+    assert seen == {True, False}
+
+
+def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path, monkeypatch):
+    """Whether its own map already had it, and its own picture of the rest. One that stayed where the evening found it has not arrived."""
+    characters, calls, result = evening(tmp_path, monkeypatch, True)
+    seen = set()
+    for who, sheet in characters.items():
+        director, writer = (next(m[-1]["content"] for label, m, _ in calls if label == f"{who}.round1.{step}") for step in ("director", "writer"))
+        info, known = result["residents"][who], context.resident_map.names(sheet)
+        place = info["opening_resolved_place"]
+        kind = "first" if "This is the first time" in director else "back" if "has just come back to" in director else "stayed"
+        seen.add(kind)
+        assert kind == ("stayed" if known == [place] else "back" if place in known else "first"), who
+        assert ("own map of the world" in director) == (kind != "stayed") and "own map of the world" not in writer
+        question = next(q["in_page"] for q in sheet["questions"]["arrival"] if q.get("in_page"))
+        assert (question in writer) == (kind != "stayed")
+        if kind == "first":   # it has no name for it, so nobody gives it one
+            assert "has visited this place." in director and place not in director.partition("# How this episode begins")[2]
+    assert seen == {"first", "back", "stayed"}
+
+
+def test_the_storyteller_has_an_openings_notes_and_not_the_names_of_their_boxes(tmp_path, monkeypatch):
+    _, _, result = evening(tmp_path, monkeypatch, True)
+    info = result["residents"]["cat"]
+    saved = {"episode": 1, "resident": "cat", "name": info["name"], "transcript": info["resident_episode_transcript"], "record": result, "journal": info["journal"], "views": [], "rolls": None}
+    meant = storyteller.timeline(saved)["meant"]
+    assert meant["ep1-open"]["notes"] and not {"how_they_feel", "writing_guidance"} & set(meant["ep1-open"]["notes"])

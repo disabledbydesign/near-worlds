@@ -309,7 +309,8 @@ def situation_of(blocks: list) -> Given:
                  [memory for b in blocks if b.block_id == 'recalled_memories' for memory in b.parts.get('memories', [])])
 
 
-def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None) -> Turn:
+def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dict, let_through: Callable = lambda value: value, *, sudden: bool = False, question: str | None = None, before: str | None = None,
+          arriving: dict | None = None, how_it_comes: list[str] = ()) -> Turn:
     """One turn, ready to write. `state`: the creature's evening so far (`name`, `messages` before this turn, `standing`, `situations`,
     `feels_now`). `turn`: what the turn's prompt is assembled from. `own` and `schema`: the boxes the one form would have."""
     text = vctx.load_block_text(turn.get("prompts_dir"), steps=True)
@@ -326,7 +327,7 @@ def begin(state: dict, character: dict, turn: dict, own: list[dict], schema: dic
               **({"ask_for_all": vvoice.in_this_way(q["ask_for_all"], steps=True)} if q.get("ask_for_all") else {})} for q in own],
         feeling=let_through(state.get("felt_without_it", {}).get(felt, felt)), let_through=let_through, off_page=off_page(character), says_whose=says_whose(character), say=say,
         together=frozenset(p for p in (turn["card"].get("body") or {}).get("awake") or [] if len(vvoice.members(turn["card"], p)) > 1),
-        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before)
+        character=character, raw_card=turn.get('card') or {}, name=name, mood=mood, sudden=sudden, question=question, before=before, arriving=arriving, how_it_comes=list(how_it_comes))
 
 
 def _map(block: Any, say: Callable) -> str:
@@ -395,14 +396,17 @@ class Turn:
     sudden: bool = False
     question: str | None = None
     before: str | None = None
+    arriving: dict | None = None      # it has only just come into a place: `place`, `first`, and what is known of it (`own` or `like`)
+    how_it_comes: list[str] = field(default_factory=list)   # how what reached it came, in the Narrator's words. For the director alone.
 
     def __post_init__(self) -> None:
         blocks = {b.block_id: b for b in self.given}
-        self.where = blocks.get("round_situation") or blocks.get("exchange_situation") or blocks["evening_situation"]
+        self.where = blocks.get("round_situation") or blocks.get("exchange_situation") or blocks.get("journal_situation") or blocks["evening_situation"]
         self.card = blocks["turn_recap"].parts
         self.words = words_for(self.character)
         self.in_parts = bool(self.words.get('in_parts'))
         self.meeting = self.where.block_id == 'exchange_situation'
+        self.looking_back = self.where.block_id == 'journal_situation'
         asks = next((b.parts["asks"] for b in self.given if "asks" in b.parts), {})
         self.asked = questions(self.schema, self.own, asks, self.where.parts.get("catches") or [], self.say) if self.schema else []
 
@@ -500,17 +504,37 @@ class Turn:
         return join(takes, phrases['metaphors'].format(metaphors=metaphor, **whose) if register and metaphor else '')
 
     def _director(self, opening: bool) -> list[dict]:
-        kind = 'opening' if opening else 'turn'
+        kind = 'opening' if opening else 'journal' if self.looking_back else 'turn'
         if opening:
             first = next(g for g in self.situations if g and g.kind == TURN)
             begins = self.words['begins']
             before_this = join(self.earlier(True), begins['heading'], told(first.pieces, opening=True, words=self.words), begins['mood'].format(mood=self.plain(self.mood), tone=self.words['so_far']['tone']), begins['about_to'].format(Name=self.name[0].upper() + self.name[1:]))
         else:
             last = LABELS['so_far']['last_notes'].format(name=self.name, feels=self.before) if self.before else ''
-            before_this = join(self.earlier(), self.sofar(), last, self.now(), self.written())
+            to_write = LABELS['journal']['about_to'].format(name=self.name, Name=_capital(self.name)) if self.looking_back else ''
+            comes = self.how_it_comes if len(self.how_it_comes) < 2 else ['\n' + '\n'.join('- ' + text for text in self.how_it_comes)]
+            before_this = join(self.earlier(), self.sofar(), last, self.now(), *(LABELS['how_it_comes']['label'].format(text=text) for text in comes),
+                               self.the_place(), self.written(), to_write)
         phrases, what = self.words['phrases'], LABELS['what']
-        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if opening else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
-        return self._template('director.md', values)
+        there = self.arriving
+        arriving = LABELS['arriving']['first' if there['first'] else 'back'].format(name=self.name, Name=_capital(self.name), place=there['place']) if there else ''
+        values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], arriving=arriving, world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if kind != 'turn' else phrases['misread_ask'].format(name=self.name), **self.in_its_parts())
+        return self._template('director.md', values, LABELS['looking_back'] if self.looking_back else ())
+
+    def the_place(self) -> str:
+        """For the director, when a creature has just come somewhere: what is known of the place, and the map the creature carries of the rest."""
+        if not self.arriving:
+            return ''
+        words, whose = LABELS['arriving'], dict(name=self.name, Name=_capital(self.name), place=self.arriving['place'])
+        own = self.arriving.get('own') or []
+        lines = own or [x for x in [self.arriving.get('like')] if x]
+        body = lines[0] if len(lines) == 1 else '\n' + '\n'.join('- ' + line for line in lines)
+        known = words['own' if own else 'like'].format(lines=body, **whose) if lines else ''
+        block = next((b for b in self.standing if b.block_id.startswith('places_for_')), None)
+        # What it has written of this very place is said just above.
+        elsewhere = [x.strip() for x in block.parts['drawn'].split('\n### ')[1:] if x.partition('\n')[0].strip() != self.arriving['place']] if block else []
+        names = words['map_names'].format(places='; '.join(block.parts['names'])) if block and block.parts['names'] else ''
+        return self.let_through(join(known, words['map'].format(**whose) if names else '', names, *('### ' + x for x in elsewhere)))
 
     def in_its_parts(self) -> dict:
         """What only the prompts of a body in parts have a place for. Blocks under a heading of the prompt's own lose theirs."""
@@ -532,7 +556,7 @@ class Turn:
 
     def writer(self) -> list[dict]:
         phrases = self.words['phrases']
-        now = self.now(places=True)
+        now = self.now(places=not self.looking_back)
         seen_last = [label_of(row, self.words) for label in LABELS['unseen']['labels'] for row in LABELS['piece'] if row['label'] == label]
         unseen = phrases['or'].join(f'**{label}**' for label in dict.fromkeys(seen_last) if f'**{label}:**' in now)
         personality = self.block('character_personality').partition('\n')[2] if not self.in_parts else ''   # a body in parts has it with the rest of itself
@@ -541,14 +565,20 @@ class Turn:
         if isinstance(guidance, list):
             guidance = '\n'.join('- ' + note for note in guidance)
         notes = fill(self._read('notes.md'), name=self.name, feels=self.notes.get('how_they_feel', ''), drives=self.notes.get('what_drives_them', ''), guidance=guidance) if self.notes else ''
-        values = dict(name=self.name, world=self.block('seed_vibe_tone', 'seed_lakeside_environment', 'seed_sky_deep_conversation', *([] if self.in_parts else ['seed_tone_guardrails'])), self=self.block('character_self', *(['character_personality'] if self.in_parts else []), 'character_body_vocab'), knows=self.block('character_world_knowledge'), others_and_story=self.block('character_known_others', 'resident_story_so_far'), before_this=join(self.earlier(), self.sofar(), now, self.written()), lens=lens, voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), notes=notes, takes_things=self.card.get('takes_things', ''), attitude=self.raw_card.get('attitude', ''), habit=self.raw_card.get('habit', ''), fast=phrases['fast'] if self.sudden else '', sees=phrases['sees_a_meeting' if self.meeting else 'sees_a_round'].replace('{name}', self.name), question=self.question if not self.sudden and not self.meeting else '', unseen=unseen, **self.in_its_parts())
+        values = dict(name=self.name, world=self.block('seed_vibe_tone', 'seed_lakeside_environment', 'seed_sky_deep_conversation', *([] if self.in_parts else ['seed_tone_guardrails'])), self=self.block('character_self', *(['character_personality'] if self.in_parts else []), 'character_body_vocab'), knows=self.block('character_world_knowledge'), others_and_story=self.block('character_known_others', 'resident_story_so_far'), before_this=join(self.earlier(), self.sofar(), now, self.written()), lens=lens, voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), notes=notes, takes_things='' if self.looking_back else self.card.get('takes_things', ''), attitude='' if self.looking_back else self.raw_card.get('attitude', ''), habit='' if self.looking_back else self.raw_card.get('habit', ''), fast=phrases['fast'] if self.sudden else '', sees=phrases['sees_a_meeting' if self.meeting else 'sees_a_round'].replace('{name}', self.name), question=self.question if not self.sudden and not self.meeting else '', unseen=unseen, **self.in_its_parts())
         return self._template('writer.md', values)
 
-    def _template(self, filename: str, values: dict) -> list[dict]:
+    def _template(self, filename: str, values: dict, looking_back: Any = ()) -> list[dict]:
         text = self._read(filename)
         if '<<turn>>' not in text:   # only the standing part is its own
             text += '\n<<turn>>' + (ROOT / filename).read_text().split('<<turn>>')[1]
         standing, turn = text.split('<<turn>>')
+        for row in looking_back:
+            if row['turn'] not in turn:
+                raise ValueError(f"Not found in {filename}: {row['turn']!r}")
+            turn = turn.replace(row['turn'], row['journal'])
+        if self.looking_back and filename == 'writer.md':
+            turn = turn.partition('# Write the moment')[0] + self._read('journal.md')
         return _messages(fill(standing.removeprefix('<<standing>>'), **values), fill(turn, **values))
 
     def _read(self, filename: str) -> str:
@@ -641,6 +671,31 @@ class Turn:
                 result.setdefault(key, value)
         return result
 
+    def write_journal(self, caller: Callable, label: str, asks: str) -> dict | None:
+        """The journal, written whole from a director's notes, and then the smaller things that go with it. `asks`: their questions, as
+        the creature's own form words them. None when no page came: the form can still be sent as it was."""
+        self._direct(caller, label)
+        page, messages = self._page(caller, label)
+        if not page:
+            return None
+        # Asked with the evening, the notes and the journal itself in front of it, since these are for the story too.
+        lead = LABELS['journal']['the_rest_gathers' if self.in_parts else 'the_rest'].format(name=self.name)
+        shapes = {key: shape for key, shape in self.schema['properties'].items() if key != 'entry'}
+        rest = self._small(caller, label, [*messages, {'role': 'assistant', 'content': page}, {'role': 'user', 'content': join(lead, asks)}], shapes)
+        for key, value in (('thoughts_on_others', []), ('what_lingers', '')):
+            rest.setdefault(key, value)
+        return {'entry': page, **rest}
+
+    def _page(self, caller: Callable, label: str) -> tuple[str, list[dict]]:
+        page, messages = '', self.writer()
+        for suffix in ('', '.again'):
+            got = self._ask(caller, label + '.writer' + suffix, messages, None)
+            page = got.strip() if isinstance(got, str) else ''
+            if page:
+                break
+            self.trouble['page left empty' if suffix else 'page asked again'] += 1
+        return page, messages
+
     def write(self, caller: Callable, label: str) -> dict:
         parts = [q for q in self.asked if q.part] if not self.in_parts else []   # those of a body in parts are asked afterwards
         if parts:
@@ -653,18 +708,25 @@ class Turn:
                     break
                 self.trouble['parts left out' if suffix else 'parts asked again'] += 1
         self._direct(caller, label)
-        page = ''
-        for suffix in ('', '.again'):
-            got = self._ask(caller, label + '.writer' + suffix, self.writer(), None)
-            page = got.strip() if isinstance(got, str) else ''
-            if page:
-                break
-            self.trouble['page left empty' if suffix else 'page asked again'] += 1
+        page, _ = self._page(caller, label)
         reply = {'what_i_do': page, **self.small_questions(caller, label, page)} if page else {'what_i_do': page}
         if parts:
             reply['awake_parts'] = [{'part': part, **{q.box: q.answer if q.may_be_empty else q.answer or '' for q in parts if q.part == part}}
                                     for part in dict.fromkeys(q.part for q in parts)]
         return {'parsed': reply, 'raw': {}, 'seconds': round(sum(c['seconds'] for c in self.calls), 1)}
+
+
+def journal_asks(blocks: list) -> str:
+    """The smaller questions of a journal, as its own form words them: all of it from the first box on, but for the entry itself."""
+    kept = []
+    for block in blocks:
+        if block.block_id == 'turn_journal_instructions':
+            lines = block.text.splitlines()
+            first = next(i for i, line in enumerate(lines) if line.startswith('- `'))
+            kept.append('\n'.join(line for line in lines[first:] if not line.startswith('- `entry`')))
+        elif block.block_id == 'anglerfish_journal_signal':
+            kept.append(block.text.partition('\n')[2])   # its heading is the form's
+    return join(*kept)
 
 
 def opening_turn(state: dict, character: dict, standing: list, given: list, card: dict,

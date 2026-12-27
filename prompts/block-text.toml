@@ -30,6 +30,11 @@ none = "none"
 no_rounds = "No rounds were resolved."
 
 [first_contact]
+# Only when creatures write whole pages: for their directors, and for which turns are written fast. `hits_all_at_once` is the owner's; `how_it_comes` is Gemini's, not yet approved.
+how_it_comes = """Before its `text`, give each translation two more boxes:
+
+- `how_it_comes`: a few plain words on how it comes—whether it drifts in, builds, keeps on, or lands all at once—and how much time that leaves to take it in. Describe only what reaches the body, leaving any feeling or reaction to the creature. Most things in this world come gently, with plenty of room to take them in.
+- `hits_all_at_once`: `"yes"` or `"no"`. When you answer `"yes"`, this creature's next page will be written fast, leaving out everything it had no time to notice. Answer `"yes"` only when what reaches this creature lands right where it is in one sharp instant, so close and fast that there is no pause to take it in before the body has to move. Anything that builds, lingers, drifts in from farther off, or arrives only as an `edge` catch leaves room to pause and is `"no"`. Most turns are `"no"`, and that is fine."""
 # The narrator's first-contact input (narrator.first_contact): one entry per catch this round.
 heading = "## Catches to translate"
 resident = "### {resident} ({name})"
@@ -980,8 +985,8 @@ contested = "**What {speaker} and {other} tried against each other:** {what}."
 reaches = "**How it reaches {listener}:** {line}"
 
 # Beside the meeting, for the Narrator at the end of the round. {text}: what the one who acted was told, or still has to be. Gemini's; not yet approved.
-settled = "What {speaker} tried is settled, and they already know it. Carry their `outcome` on from what came of it: {text}"
-settled_untold = "What {speaker} tried is settled, and the meeting ended before they were told. Tell them what came of it in their `outcome`: {text}"
+settled = "What came of {speaker}'s try, in your own earlier words ({speaker} has already been told; carry their `outcome` on from here): {text}"
+settled_untold = "What came of {speaker}'s try, in your own earlier words (the meeting ended before {speaker} was told, so tell them this in their `outcome`): {text}"
 
 [meeting_outcome]   # one line for each result of a roll, in place of its number. (owner)
 grace = "It works cleanly, and something extra or quietly wonderful comes of it."
