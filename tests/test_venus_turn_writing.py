@@ -68,6 +68,12 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
         if method == "writer":
             assert was.count(", so they will only find") == 1
             was = was.replace(", so they will only find", writing.LABELS["phrases"]["or"] + busy.replace(":**", "**") + ", so they will only find")
+    if "director" in method:   # the owner has since asked that a comparison be left for the creature to make
+        leave = " Name the part of {name}'s world to draw from, and leave the comparison itself for {name} to make."
+        assert leave in (writing.ROOT / "director.md").read_text(encoding="utf-8")
+        leave = leave.format(name=example_turn.name)
+        assert actual.count(leave) == 1
+        actual = actual.replace(leave, "")
     if method == "director" and example_turn.sudden:   # the owner has since asked the director to guide what comes after the jolt
         asked = writing.LABELS["pace"]["sudden"].format(name=example_turn.name) + "\n\n"
         assert actual.count(asked) == 1

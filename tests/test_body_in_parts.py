@@ -74,7 +74,12 @@ def test_the_prompts_are_the_owners_examples(sheets, many, step, saved):
         start = told.index(heading)   # there since the trial: whom it knows, and its earlier episodes
         told = told[:start] + (told[told.index(until, start):] if until else "")
     assert lines(told) == lines(was_system)
-    assert lines(user["content"]) == lines(was_user)
+    asked = user["content"]
+    if step == "director":   # the owner has since asked that a comparison be left for the creature to make
+        leave = " Name the part of the Jellyfish's world to draw from, and leave the comparison itself for the Jellyfish to make."
+        assert asked.count(leave) == 1
+        asked = asked.replace(leave, "")
+    assert lines(asked) == lines(was_user)
 
 
 def test_one_single_i_is_allowed_only_when_the_pulse_brings_it(sheets, many):
