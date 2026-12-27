@@ -1,0 +1,298 @@
+# The shared words around a turn that is written whole, after a director's notes (tools/venus_turn_writing.py; docs/turn-writing.md).
+# The owner's, tested line by line, but for those marked drafted. No creature is named here. {name}: "the Cat"; {Name}: "The Cat".
+
+[phrases]
+sees_a_round = "what you think is going on here, in your own world"
+sees_a_meeting = "what you reckon they are up to, after, or making of you right now, through your own habits and way of noticing"
+# Only when something came all at once. It then has no time to wonder either.
+fast = "Write it as fast as it happens to you. Whatever you had no time to notice is left out."
+misread_ask = "What would {name} take this for, going by how they tend to misread things? "
+takes_for_granted = "**What you take for granted:**\n{items}"
+metaphors = "**Where your metaphors come from:** {metaphors}"
+understands = "You understand everything through your own world, even things you have never met before. Let it choose your words: what you call a thing, how you say it moves, and what you think it might be up to."
+or = " or "
+
+[what]   # what the director is asked about, before an opening and on any turn after it
+opening = "as the episode begins, before anything has happened"
+turn = "about what they just noticed"
+opening_met = "where they are and what is around them"
+turn_met = "what they just noticed"
+opening_mood = "the mood they are in"
+turn_mood = "the emotional trajectory of their mood up to this point in the story"
+
+[so_far]
+heading = "# This episode so far"
+opening = "## Your opening"
+turn = "## Turn {n}"
+mood = "**Your mood as it began:** {mood} {tone}"
+tone = "This sets the emotional tone for how you respond to what happens next."
+wrote_opening = "**What you wrote to open the episode:** {words}"
+wrote = "**What you wrote then:** {words}"
+last_notes = "**What your last notes said about how {name} felt, and where it might go:** {feels}"
+
+[begins]   # what the director sees before an opening
+heading = "# How this episode begins"
+mood = "**Your mood as it begins:** {mood} {tone}"
+about_to = "{Name} is about to choose where to go, or to stay, and write the opening."
+
+[now]
+heading = "# Happening now"
+feeling = "**How you feel going into this:** {feeling}"
+places = "**Places you know, if you want to go somewhere:**"
+written = "**What you have written so far:**"
+
+[memories]
+heading = "# What you remember from earlier episodes"
+intro = "These are memories. They happened before this episode began, and none of it is happening now."
+item = "- **In episode {episode} ({when}):** {text}"
+
+# Each piece of a turn, by the engine's template for it (block-text.toml), and the plain label it goes by here, in the order they are told.
+# An empty label leaves the piece out of a turn: `opening` is its label when an episode is about to begin.
+# `drafted = true`: not yet read by the owner.
+
+[[piece]]
+from = ["episode_sky.resident_phase"]
+label = "Time of day"
+
+[[piece]]
+from = ["evening.venus_absent"]
+label = "Where Venus is in the sky"
+
+[[piece]]
+from = ["evening.venus"]
+label = "Venus (the evening star)"
+drafted = true
+
+[[piece]]
+from = ["evening.venus_morning"]
+label = "Venus (the morning star)"
+
+[[piece]]
+from = ["evening.venus_legacy"]
+label = "Venus"
+drafted = true
+
+[[piece]]
+from = ["evening.venus_deep"]
+label = "Starlight coming down through the water (Venus, the evening star)"
+drafted = true
+
+[[piece]]
+from = ["evening.venus_deep_morning"]
+label = "Starlight coming down through the water (Venus, the morning star)"
+drafted = true
+
+[[piece]]
+from = ["evening.venus_deep_legacy"]
+label = "Starlight coming down through the water (Venus)"
+
+[[piece]]
+from = ["evening.venus_deep_absent"]
+label = "Where Venus is above the water"
+drafted = true
+
+[[piece]]
+from = ["evening.sky"]
+label = "The sky and the weather"
+
+[[piece]]
+from = ["evening.leavers"]
+label = "Who had set out before you"
+
+[[piece]]
+from = ["evening.conditions"]
+label = "How something earlier is still affecting you"
+
+[[piece]]
+from = ["taken_up.evening_after"]
+label = "Where last night left you"
+drafted = true
+
+[[piece]]
+from = ["evening.wandering_hint"]
+label = "A hint of somewhere new, which you could follow or ignore"
+
+[[piece]]
+from = ["evening.places_glimpse"]
+label = ""
+opening = "Something you remember about a place you know"
+
+[[piece]]
+from = ["evening.places"]
+label = ""
+opening = "Places you know, if you want to go somewhere"
+
+[[piece]]
+from = ["round.last_action", "taken_up.resident_note"]
+label = "What happened because of what you did"
+
+[[piece]]
+from = ["round.room_event"]
+label = "What you just saw happen"
+
+[[piece]]
+from = ["round.where", "exchange.where"]
+label = "Where you are"
+
+[[piece]]
+from = ["round.around"]
+label = "What is around you"
+
+[[piece]]
+from = ["place_meeting.resident"]
+label = "How this place is with you"
+drafted = true
+
+[[piece]]
+from = ["round.on_the_way"]
+label = "Where you were heading"
+drafted = true
+
+[[piece]]
+from = ["round.others", "exchange.also_present"]
+label = "Who else is here"
+
+[[piece]]
+from = ["exchange.who"]
+label = "Who turned to you"
+
+[[piece]]
+from = ["exchange.focus"]
+label = "What you are both looking at"
+drafted = true
+
+[[piece]]
+from = ["from_elsewhere.place"]
+label = "From somewhere farther off, which you could follow or ignore"
+
+[[piece]]
+from = ["from_elsewhere.sign"]
+label = "From just beyond here, which you could follow or ignore"
+drafted = true
+
+[[piece]]
+from = ["from_elsewhere.wish"]
+label = "Someone who crosses your mind"
+drafted = true
+
+[[piece]]
+from = ["round.conditions", "voice_card.carrying"]
+label = "How something earlier is still affecting you"
+
+[[piece]]
+from = ["round.views"]
+label = "What you thought when you met this earlier"
+
+[[piece]]
+from = ["voice_card.parts_busy"]
+label = "Parts of you that are busy on their own"
+
+[[piece]]
+from = ["voice_card.part_returns"]
+label = "Something you had lost track of"
+
+[[piece]]
+from = ["holding"]
+label = "What just shook you"
+drafted = true
+
+[[piece]]
+from = ["vision"]
+label = "What came to you, all at once"
+drafted = true
+
+[[piece]]
+from = ["body_first.ask"]
+label = "The first thing you felt, before you knew what it was"
+
+[[piece]]
+from = ["body_first.then"]
+label = "What your body did before you could think"
+
+[[piece]]
+from = ["exchange.what"]
+label = "What you just noticed them do"
+
+[[piece]]
+from = ["exchange.mystery"]
+label = "Something you suddenly know, and could not say how"
+drafted = true
+
+[[piece]]
+from = ["round.caught"]
+label = "What you just noticed"
+
+[[piece]]
+from = ["normal_for_me"]
+label = "How this looks from where you live"
+drafted = true
+
+# Which of those have only just reached it, so that a reader finds them out from its page.
+[unseen]
+labels = ["What your body did before you could think", "What you just noticed them do", "What you just noticed"]
+
+# The engine's own small templates, in plainer words, wherever they turn up inside a piece.
+[words]
+"round.where_unfamiliar" = "somewhere you have never been, and have no name for"
+"round.wander_arrival" = "You went {direction}, and came out somewhere you have never been before."
+"round.nobody" = "Nobody you can see."
+"round.passing" = "Very faintly, you also notice {felt}"
+"from_elsewhere.place" = "{hint}."
+
+# The standing prompt's own headings and a few phrases, as they read here. Each must be found, or the tests stop.
+[[heading]]
+engine = "**Vibe & Tone (\"Venusian Strangeness\"):**"
+plain = "**What it feels like here:**"
+
+[[heading]]
+engine = "### Tone and Quiet-Episode Guardrails"
+plain = "## What kind of story this is"
+
+[[heading]]
+engine = "**Non-Events Belong:**"
+plain = "**Nothing much has to happen:**"
+
+[[heading]]
+engine = "## The world you live in"
+plain = "## What this world is like"
+
+[[heading]]
+engine = "### The Lakeside Environment"
+plain = "## The lakeside"
+
+[[heading]]
+engine = "### Sky and Deep Conversation (Diviner and Deep)"
+plain = "## How the sky and the Deep talk to each other"
+
+[[heading]]
+engine = "### Your temperament, voice, and growing personality"
+plain = "### Your personality"
+
+[[heading]]
+engine = "### Your body and signals"
+plain = "### How your body moves, senses, and shows things"
+
+[[heading]]
+engine = "### Your form vocabulary"
+plain = "### The shapes you take"
+
+[[heading]]
+engine = "## What you know about this world"
+plain = "## What you know about this world so far"
+
+[[heading]]
+engine = "## Your story so far"
+plain = "## Your earlier episodes"
+
+[[heading]]
+engine = "with calm, open-ended wonder"
+plain = "with open-ended wonder"
+
+[[heading]]
+engine = "Lead with these real bodily and sensory habits rather than defaulting to human gestures (never use spoken words):"
+plain = "Lead with real bodily and sensory habits appropriate for {whose} creature body rather than defaulting to human gestures (never use spoken words). For example:"
+
+# The same, in the sentence a mood starts from.
+[[phrase]]
+engine = "soft-edged and self-conscious"
+plain = "quiet and self-conscious"
