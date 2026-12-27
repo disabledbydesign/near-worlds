@@ -80,7 +80,7 @@ It is the owner's, tested line by line. **Carry it over word for word.** Change 
 
 ## The meeting prompt (`narrator.exchange`)
 
-Agreed with the owner on 2026-12-27 and tried on three saved pages (`trials/narrator_gets_a_page_12.py` is the last version). A whole one is in the world repository, `studies/turn-voicing/example-prompts/meeting-*.txt`. **(owner)** marks the owner's own wording: keep it word for word. The rest is a draft that tested well.
+Agreed with the owner on 2026-12-27 and tried on three saved pages (`trials/narrator_gets_a_page_12.py`, and `_14.py` for gestures that go astray). A whole one is in the world repository, `studies/turn-voicing/example-prompts/meeting-*.txt`. **(owner)** marks the owner's own wording: keep it word for word. The rest is a draft that tested well.
 
 In this order:
 
@@ -96,8 +96,8 @@ In this order:
    |---|---|
    | works, with something extra | It works, and something small and lovely comes of it that {speaker} never planned. Show both. |
    | works | It works, just as {speaker} meant it to. |
-   | partway, or at a price | It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs. |
-   | goes differently | It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead. |
+   | partway, or at a price | It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for. |
+   | goes differently | It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for. |
    | a comic mishap | It turns into a harmless, comic mishap of {speaker}'s body, clumsy or silly or sideways, and leaves everyone fine. Show the try, show it go sideways, and show how {speaker} ends up. |
 
    A natural 20 has wording in `venus_dice.py` already. Holding rolls and contests also reach this prompt today, and have no line yet.
@@ -109,6 +109,8 @@ In this order:
 - `what_came_of_it`, only when something was rolled (owner): "1–2 sentences told to {speaker} as "you", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
 - `what_they_did`: as now, with "from {speaker}'s own body, leaving what you named in `already_over` wholly out, and telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side" added.
 - then the boxes there are today.
+
+**When the gesture goes astray.** Some kinds in `[misreading]` hide things from the listener on purpose. "From {speaker}'s own body" and "telling the same outcome" would work against them, so when one of them is in play (`venus_misreading.NARRATED`), code gives this ending to `what_they_did` instead: "leaving what you named in `already_over` wholly out, and giving only as much of what really happened as **How it reaches {listener}** lets through". The kind's own first box (`ANSWERED_FIRST`) comes after `already_over` and `what_came_of_it`, and before `what_they_did`. The one who acted still learns what its own body did, and never that it was misread.
 
 **What is already over.** Code decides when, with no text matching: show these lines and the `already_over` box only when the listener is the one who acted just before, so that the speaker is answering them. Never on a meeting's first gesture, which may answer something else. "Whatever {speaker} takes them for" is for strangers, so show that part only on a first meeting.
 
@@ -125,10 +127,12 @@ In this order:
 - For the Axolotl's page, laying the prompt out in order was not enough, and neither were the two lines: the *splut* came back every time. Its page has the old moment in the middle of what it does, not at the start. With `already_over`, it stayed out in 2 of 2.
 - With `what_came_of_it` answered last, the Cat was told it stumbled and the Inkblob was told of calm grooming. Answered first, the two agreed.
 
+- Gestures that go astray, all five kinds the Narrator words, one try each, each with a missed reach on top. Nothing hidden got out, with the first wording or the second. But with the first, 4 of 5 misses were blamed on something from outside that had not happened (a surge of water, a shuddering dock), and two kinds then showed the dock instead of the creature. "Let the turn come from…" was added for that: 1 of 5 still brought in a current, and all five were about the creature. Watch for invented events: other creatures there would have felt them.
+
 **Not tried yet:**
 
 - A long night in part 2. The trial's was one opening and one act. Check the length and the time late in an evening.
-- A gesture that goes astray on purpose (`[misreading]`). Some of those hide things from the listener, and "telling the same outcome" could undo that.
+- A gesture that goes astray with nothing rolled, or towards a stranger. The trials had a missed reach towards a friend.
 - A first gesture that answers something only the speaker noticed. It may need a line: "Just before this, {speaker} had met: …"
 - Whether the listener's guesses about others start coming true. If they do, add: "What {listener} supposed about others is only its guess. Go by what {speaker} does."
 - More room than "1–2 sentences" in `what_they_did`, if outcomes feel squeezed.
