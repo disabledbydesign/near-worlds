@@ -20,19 +20,18 @@ wonders = "..."                  # what its wondering is like; asked once a roun
 habits = ["..."]                 # ways of thinking or telling; one is rolled, never one that restates the attitude
 comparison_sources = ["..."]     # things from its own life to compare with
 comparison_odds = { none = 5, one = 3, two = 1 }   # "none" asks for plain telling
-writes_in_steps = true           # rounds and meetings in small steps of prose, when config.toml [writing_loop] is on (docs/writing-loop.md). Left out: the one form
 
 [[questions.round]]              # its own boxes in the reply. Also: questions.exchange, questions.opening, and questions.arrival (asked in the first round at a new place)
 key = "what_holds_my_watch"
-kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it. A thread, written in steps, is told without its part's name in front, so ask for whole sentences
+kind = "reading"                 # reading | wondering | feeling | action | thread: how the Storyteller treats it. With turn writing on, a thread is told without its part's name in front, so ask for whole sentences
 place = "before_action"          # before_notices | before_action | after_action
-ask = "..."                      # may hold a few words for the form only, or for the steps only (docs/writing-loop.md, The wording)
+ask = "..."                      # may hold a few words for the form only, or for turn writing only, between `[[form:` or `[[steps:` and `]]`
 instead_of = "notices"           # optional: a shared box, or a list of them, that this one stands in for
 per = "part"                     # optional: asked once for each part that is awake
 when = "whole"                   # optional: only when the whole body gathers ("whole") or a busy part comes back ("returns")
 on_page = false                  # optional: kept for the record, and never placed in a story
-ask_for_all = "..."              # optional, with per = "part": the same question asked once for all the awake parts, when a turn is written in steps (docs/writing-loop.md). The form never shows it
-may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`, and, for a creature that writes in steps, in words a step can use: "...[[form:; or `null`, when nothing reaches you]].[[nothing: If nothing reaches you, write only: nothing.]]"
+ask_for_all = "..."              # optional, with per = "part": the same question asked once for all the awake parts, when turn writing is on (docs/turn-writing.md). The form never shows it
+may_be_empty = true              # optional: the creature may have nothing to say; its `ask` has to say when to answer `null`, and, for turn writing, in words that can be answered in prose: "...[[form:; or `null`, when nothing reaches you]].[[nothing: If nothing reaches you, write only: nothing.]]"
 
 [misreading]
 root = "..."                     # why it gets others wrong. For people; never sent to a model

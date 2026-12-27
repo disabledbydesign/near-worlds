@@ -21,7 +21,7 @@ with (ROOT / 'labels.toml').open('rb') as source:
     LABELS = tomllib.load(source)
 TURN, SMALL, LEADS = 'turn', 'small', 'leads'
 # Small answers about what reached the creature, which can only be given with that in front of it.
-ABOUT_WHAT_CAME = {'how_i_read_it', 'do_i_follow', 'what_venus_showed_me'}
+ABOUT_WHAT_CAME = {'notices', 'how_i_read_it', 'do_i_follow', 'what_venus_showed_me'}
 
 
 def join(*parts: Any) -> str:
@@ -129,8 +129,10 @@ def questions(schema: dict, own: list[dict], asks: dict[str, str], catches: list
         if name == "notices":
             if value.get("minItems", 0) != len(catches):
                 raise ValueError(f"{len(catches)} things were caught, and the reply has room for {value.get('minItems', 0)}")
-            if catches:
+            if len(catches) == 1:
                 out.append(Question("how_i_read_it", asks["how_i_read_it"]))
+            elif catches:   # each thing is read for itself, or it would be remembered by a reading made of another
+                out.append(Question("notices", "\n  ".join([asks["notices"], *(f"- `{key}`: {asks[key]}" for key in ("notice", "how_i_read_it"))])))
             continue
         if name not in {"how_i_read_it", "move_to", "do_i_follow", "journey_choice", "pulling_away", "what_i_mean_by_it", "what_this_place_is_to_me", "what_venus_showed_me"}:
             continue
@@ -339,13 +341,15 @@ class Turn:
         question = self.say('several') if len(asked) > 1 else self.say('one')
         voice = (self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', '')
         heading = vctx.block_text_line('voice_card.heading', name=self.name)
-        line = vvoice.in_this_way(vctx.block_text_line('voice_card.voice_one', voice=voice), steps=True)
+        line = vctx.block_text_line('voice_card.voice_one', steps=True, voice=voice)
         return _messages(self.writer()[0]['content'], join(self.earlier(), self.sofar(), self.now(), heading, line, question, '\n'.join(lines)))
 
     def form(self, asked: list[Question], page: str) -> list[dict]:
+        boxes = {q.box for q in asked}
         system = _join(*(b.text for b in self.standing if b.block_id in ('character_self', 'character_personality', 'character_body_vocab') or not self.meeting and b.block_id.startswith('places_for_')))
         return _messages(system, _join(
-            self.say('form', place=self.where.parts['where']), self.noticed() if ABOUT_WHAT_CAME & {q.box for q in asked} else '',
+            self.say('form', place=self.where.parts['where']), told([p for p in self.where.parts.get('pieces', []) if p[0] == 'exchange.who']),
+            self.noticed('notices' in boxes) if ABOUT_WHAT_CAME & boxes else '',
             self.say('form_box', box=ACT, text=page),
             self.say('form_ask'), _boxes(asked)))
 
@@ -411,18 +415,26 @@ class Turn:
                     words.append(LABELS['so_far']['wrote_opening' if n == 1 and self.situations[i - 1].kind == TURN else 'wrote'].format(words=text))
         return join(LABELS['so_far']['heading'], *words)
 
-    def _told_now(self, unseen: bool) -> str:
+    def _told_now(self, unseen: bool, numbered: bool = False) -> str:
         """This moment's pieces: the ones a reader has not seen yet, or all the others."""
         keys = {key for row in LABELS['piece'] if row['label'] in LABELS['unseen']['labels'] for key in row['from']}
         pieces = [*self.where.parts.get('pieces', []), *(p for p in self.card.get('pieces', []) if p[0] != 'voice_card.carrying' or self.meeting)]
-        return told([list(p) for p in pieces if (p[0] in keys) == unseen])
+        return told([[p[0], self._numbered_catches(p[1]) if numbered and p[0] == 'round.caught' else p[1]] for p in pieces if (p[0] in keys) == unseen])
 
-    def noticed(self) -> str:
-        return self._told_now(True)
+    def _numbered_catches(self, body: str) -> str:
+        done = ''
+        for n, text in enumerate(self.where.parts.get('catches') or [], 1):
+            before, found, body = body.partition(text)   # one that met a part keeps the part's name in front
+            done += before + vctx.block_text_line('round.caught_item', number=n, text=text)
+        return done + body
 
-    def now(self, places: bool = False) -> str:
+    def noticed(self, numbered: bool = False) -> str:
+        return self._told_now(True, numbered)
+
+    def now(self, places: bool = False, feeling_told: bool = False) -> str:
+        """This moment. `feeling_told`: the prompt already says how it feels, in a director's words."""
         before, after = self._told_now(False), self.noticed()
-        feeling = LABELS['now']['feeling'].format(feeling=self.feeling) if not self.director_feeling and self.plain(self.feeling) != self.plain(self.mood) else ''
+        feeling = LABELS['now']['feeling'].format(feeling=self.feeling) if not (self.director_feeling and feeling_told) and self.plain(self.feeling) != self.plain(self.mood) else ''
         maps = next((b.text for b in self.standing if b.block_id.startswith('places_for_')), '') if places else ''
         if maps:
             maps = maps.replace(vctx.load_block_text()['evening']['places'].split('{places}')[0].strip(), LABELS['now']['places'])
@@ -447,7 +459,7 @@ class Turn:
             before_this = join(self.earlier(True), LABELS['begins']['heading'], told(first.pieces, opening=True), LABELS['begins']['mood'].format(mood=self.plain(self.mood), tone=LABELS['so_far']['tone']), LABELS['begins']['about_to'].format(Name=self.name[0].upper() + self.name[1:]))
         else:
             last = LABELS['so_far']['last_notes'].format(name=self.name, feels=self.before) if self.before else ''
-            before_this = join(self.earlier(), self.sofar(), last, self.now(), self.written())
+            before_this = join(self.earlier(), self.sofar(), last, self.now(feeling_told=True), self.written())
         phrases, what = LABELS['phrases'], LABELS['what']
         values = dict(name=self.name, Name=self.name[0].upper() + self.name[1:], world=self.block('seed_vibe_tone', 'seed_tone_guardrails'), self=self.block('character_self', 'character_personality', 'character_body_vocab', 'character_known_others'), how_it_sees=self.sees(), voice=(self.character.get('turn_writing') or {}).get('voice') or self.card.get('own_voice', ''), moves=self.card.get('moves', ''), paragraphs=(self.character.get('storytelling') or {}).get('paragraphs', ''), misreads=(self.character.get('misreading') or {}).get('root', ''), before_this=before_this, what=what[kind], met=what[kind + '_met'], mood_so_far=what[kind + '_mood'], misread_ask='' if opening else phrases['misread_ask'].format(name=self.name))
         return self._template('director.md', values)
@@ -460,7 +472,7 @@ class Turn:
 
     def writer(self) -> list[dict]:
         phrases = LABELS['phrases']
-        now = self.now(places=True)
+        now = self.now(places=True, feeling_told=bool(self.notes))
         unseen = phrases['or'].join(f'**{label}**' for label in LABELS['unseen']['labels'] if f'**{label}:**' in now)
         personality = self.block('character_personality').partition('\n')[2]
         lens = join(personality, self.sees(False), phrases['understands'])

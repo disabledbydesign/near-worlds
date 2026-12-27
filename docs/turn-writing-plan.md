@@ -68,7 +68,7 @@ It is the owner's, tested line by line. **Carry it over word for word.** Change 
    - **Three small answers for code:** where it is heading (`move_to`), whether it follows what reached it (`do_i_follow`), whether it pulls away from a meeting (`pulling_away`). Keep the old last step for this. It hands the finished words back with "Go by the words themselves", and took about 4 seconds a turn. Asked afterwards, the choice comes out of the writing instead of steering it. `do_i_follow` moves there from step 3b. A journey already under way (`journey_choice`) can go with it.
    - Check every reader of the other old boxes before dropping one (`how_i_read_it`, `what_i_wonder`, the feeling boxes, `notices`).
 2. **Sheets:** move the wording above onto them. The Axolotl's sheet still has its older voice line.
-3. **The creature's own question for a quiet turn:** picked by hand in the trials. Code should roll it. The Cat has none.
+3. **The creature's own question for a quiet turn:** picked by hand in the trials. The Cat has none. **For now, a stand-in:** "no question" is one of the choices the code rolls, so with one question on a sheet it comes every other round after arriving, whatever is happening. That is not yet the rule for a quiet turn, which waits until the engine can tell what is sudden.
 4. **What counts as sudden:** picked by hand in the trials.
 5. **Bodies whose parts act for themselves** (`where_the_i_lives = "gathers_and_scatters"`): use the engine's `gathers` wording instead of a separate script. The Jellyfish's page was tried once.
 6. **Awake arms:** the Octopus's arms are listed for it, but they are not asked anything.

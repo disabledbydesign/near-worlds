@@ -213,9 +213,9 @@ def test_small_answers_are_asked_only_where_they_apply(plain):
     for label, (prompt, boxes) in small.items():
         page = sent(calls, *label.split(".")[:2], "writer")
         nothing = "Nothing out of the ordinary reaches you right now" in page.partition("# Happening now")[2]
-        assert ("how_i_read_it" in boxes) is not nothing, label
+        assert len(boxes & {"how_i_read_it", "notices"}) == (not nothing), label
         assert ("**What you just noticed:**" in prompt) is not nothing, label   # what it is asked to read is in front of it
-        assert "pulling_away" not in boxes and "notices" not in boxes, label
+        assert "pulling_away" not in boxes, label
         caught += not nothing
     assert 0 < caught < len(small)
 
@@ -225,6 +225,7 @@ def test_the_evening_so_far_has_no_empty_words(plain):
     for label, messages, _ in calls:
         if label.endswith((".director", ".writer", ".arms")):
             assert "**What you wrote then:**\n" not in messages[-1]["content"], label
+            assert "every box below" not in messages[-1]["content"], label   # there are none
 
 
 # ---- a meeting, both of them on pages ----
@@ -262,6 +263,9 @@ def test_a_meeting_is_written_in_pages_and_uses_up_no_question(tmp_path, monkeyp
     assert all("pulling_away" in boxes and not boxes & {"notices", "move_to", "do_i_follow", "journey_choice"} for boxes in small.values())
     questions = lambda who: [q for some in questions_of(characters[who]) for q in some]
     for label, messages, _ in calls:
+        if label in small:   # it is told who "them" is
+            other = next(who for who in met["pair"] if who != label.partition(".")[0])
+            assert f"**Who turned to you:** {result['residents'][other]['name']}" in messages[-1]["content"]
         if label in writers:
             assert not [q for q in questions(label.partition(".")[0]) if q in messages[-1]["content"]]
     assert not [label for label, _, _ in calls if ".exchange." in label and label.endswith(".arms")]

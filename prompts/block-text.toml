@@ -417,7 +417,7 @@ passed_on = "At {place}, a pulse came round to {part} and left something there t
 heading = "**Writing as {name} right now**"
 heading_gathers = "**How things stand with {name} right now**"
 and = " and "
-voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in every box below."
+voice_one = "**Your voice and cadence:** {voice} Let this shape the length, pace and turn of your sentences in [[form:every box below]][[steps:everything you write here]]."
 voice_gathers = "**Voice and cadence:** {voice}"
 feeling_moves = "**As a feeling moves through you, let it move your sentences:** how long they run, how they join, where they break. Go by the feeling in the very thing you are telling, and when it turns partway through, let the sentences turn with it. {ways}"
 feeling_moves_gathers = "**As feeling moves through the body, the lines move with it:** how long they run, how they join, where they break. When it turns partway through, the lines turn too. {ways}"
@@ -481,7 +481,6 @@ journal_checklist = "- Write in {name}'s own voice and cadence, grounded in thei
 [writing_steps]
 several = "**Answer these in turn.** Begin each answer with its number, on a new line. Write nothing but the answers."
 one = "**Answer this.** Write nothing but the answer."
-of_a_catch = "\"{caught}\" {ask}"
 of_a_part = "{Part}: {ask}"
 a_part = "{Part}."   # after a question asked once for every part (`ask_for_all` on a sheet)
 form = "Here is what {name} has just done, in their own words. It began at {place}."

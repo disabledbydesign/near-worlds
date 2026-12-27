@@ -105,7 +105,8 @@ class Caller:
     def __call__(self, label, messages, schema):
         self.asked.append((label, copy.deepcopy(messages), schema))
         if label.endswith(".small"):
-            return {"parsed": {"move_to": None, "how_i_read_it": "Read."}, "raw": {}, "seconds": 0}
+            answers = {"move_to": None, "how_i_read_it": "Read.", "notices": [{"notice": n, "how_i_read_it": "Read."} for n in (1, 2)]}
+            return {"parsed": {key: answers[key] for key in schema["properties"]}, "raw": {}, "seconds": 0}
         return {"parsed": next(self.notes if schema is not None else self.pages), "raw": {}, "seconds": 0}
 
 
@@ -321,3 +322,33 @@ def test_small_call_asks_only_supplied_questions_and_keeps_page(example_turn, ke
     assert got.get("move_to") is None
     if "pulling_away" in keys:
         assert got["pulling_away"] is False
+
+
+TWO_CAUGHT = [name for name in MOMENTS if len((json.loads((FIXTURES / f"{name}.json").read_text())["turn"].get("round_data") or {}).get("notices") or []) == 2]
+
+
+@pytest.mark.parametrize("example_turn", TWO_CAUGHT, indirect=True)
+def test_each_of_two_things_caught_is_read_for_itself(example_turn):
+    catches = example_turn.where.parts["catches"]
+    readings = [{"notice": 1, "how_i_read_it": "One."}, {"notice": 2, "how_i_read_it": "Two."}]
+    seen = []
+    def caller(label, messages, schema):
+        seen.append((messages[-1]["content"], schema))
+        return {"parsed": {"notices": readings, "move_to": None, "do_i_follow": "stay"}, "raw": {}, "seconds": 0}
+    got = example_turn.small_questions(caller, "someone.round1", "The page.")
+    assert got["notices"] == readings and len(seen) == 1
+    prompt, schema = seen[0]
+    assert "how_i_read_it" not in schema["properties"]
+    assert all(f"{n}. {text}" in prompt for n, text in enumerate(catches, 1))
+    assert "- `notices`: " in prompt and "\n  - `how_i_read_it`: " in prompt
+    assert f"1. {catches[0]}" not in example_turn.now()   # the page's own prompts stay as the owner wrote them
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_last_feeling_is_told_when_there_are_no_notes(example_turn):
+    example_turn.feeling, example_turn.director_feeling, example_turn.before = "LAST FEELING", True, "LAST FEELING"
+    assert example_turn.director()[-1]["content"].count("LAST FEELING") == 1
+    example_turn.notes = {}
+    assert example_turn.writer()[-1]["content"].count("LAST FEELING") == 1
+    example_turn.notes = dict(GOOD_NOTES)
+    assert "LAST FEELING" not in example_turn.writer()[-1]["content"]
