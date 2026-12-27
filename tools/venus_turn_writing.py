@@ -554,6 +554,15 @@ class Turn:
     def director(self) -> list[dict]:
         return self._director(False)
 
+    def unadvised(self, build: Callable) -> Any:
+        """What `build` makes without the director's notes, for the saved turn. The creature's own Chronicler reads that as what happened,
+        and the notes are only a guess at it. What was really sent is kept with the night's steps."""
+        notes, self.notes = self.notes, {}
+        try:
+            return build()
+        finally:
+            self.notes = notes
+
     def writer(self) -> list[dict]:
         phrases = self.words['phrases']
         now = self.now(places=not self.looking_back)

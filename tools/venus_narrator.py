@@ -1717,7 +1717,7 @@ def run_episode(
                            arriving=arriving, how_it_comes=how_it_comes)
         res = writer.write(caller, f"{res_id}.{stage}")
         res["parsed"]["page"] = True
-        st["page_input"] = next((c["messages"][-1]["content"] for c in writer.calls if c["label"].endswith(".writer")), "")
+        st["page_input"] = writer.unadvised(lambda: writer.writer()[-1]["content"])
         given = vtw.situation_of(writer.given)
         keep_situation(res_id, given, len(st["messages"]) - 1)
         st["messages"][-1]["content"] = vtw.told(given.pieces, words=writer.words)
@@ -2146,12 +2146,13 @@ def run_episode(
                 (out_dir / f"{res_id}-opening-input.txt").write_text(vc.model_input_text(msgs), encoding="utf-8")
             return None
         own = vvoice.boxes(characters[res_id], "opening", card)
-        opening_writer = None
+        opening_writer, kept_prompt = None, None
         if writing_loop:
             opening_writer = vtw.opening_turn(st, characters[res_id], sys_p.blocks, open_p.blocks, card,
                                               lambda value: let_through(res_id, value))
             opening_writer.direct_opening(caller, f"{res_id}.opening")
-            msgs = vtw.opening_form(opening_writer, sys_p.verbatim.strip(), open_p.blocks, own, card, ctx_paths.get("prompts_dir"))
+            form = lambda: vtw.opening_form(opening_writer, sys_p.verbatim.strip(), open_p.blocks, own, card, ctx_paths.get("prompts_dir"))
+            msgs, kept_prompt = form(), opening_writer.unadvised(form)[1]["content"]
             if opening_writer.notes:
                 st["director_before"] = opening_writer.notes["how_they_feel"]
                 card["director_notes"] = opening_writer.notes
@@ -2184,7 +2185,7 @@ def run_episode(
                 nav["resolved_place"] = t["place"]
         st["opening"] = reply
         continued = navigation.opening_for_continuation(reply, origin, nav["resolved_place"])
-        record_resident_turn(res_id, "opening", "opening", msgs[1]["content"], continued, mem_open,
+        record_resident_turn(res_id, "opening", "opening", kept_prompt or msgs[1]["content"], continued, mem_open,
                              system_input=msgs[0]["content"], card=card if opening_writer else None)
         if opening_writer:
             msgs[1]["content"] = vtw.join(vtw.told(opening_writer.situations[0].pieces, opening=True, words=opening_writer.words), opening_writer.earlier(True))
@@ -3467,7 +3468,7 @@ def run_episode(
                 card["director_notes"] = writer.notes
             keep_steps(res_id, "journal", writer)
             if j_reply:
-                told = next(c["messages"][-1]["content"] for c in writer.calls if c["label"].endswith(".writer"))
+                told = writer.unadvised(lambda: writer.writer()[-1]["content"])
                 j_res = {"seconds": round(time.monotonic() - began, 1)}
         st["messages"].append({"role": "user", "content": journal_input})
         if j_reply is None:

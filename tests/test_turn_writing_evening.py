@@ -1035,3 +1035,18 @@ def test_an_evening_goes_on_when_every_reply_of_one_kind_is_unreadable(tmp_path,
         return real(label, messages, schema)["parsed"] if label.removesuffix(".again").endswith(step) else got
     characters, _, result = evening(tmp_path, monkeypatch, True, change=change)
     assert all(result["residents"][who]["journal"]["entry"] for who in characters)
+
+
+def test_the_directors_notes_are_not_kept_as_something_that_happened(tmp_path, monkeypatch):
+    note = "NOBODY SAID THIS OUTSIDE THE NOTES"
+
+    def change(label, messages, schema, got, standing_at):
+        return {**got, "how_they_feel": note, "what_drives_them": note, "writing_guidance": [note] * 10} if label.endswith(".director") else got
+    characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    for who in characters:
+        turns = result["residents"][who]["resident_episode_transcript"]
+        assert {"opening", "round", "journal"} <= {t["kind"] for t in turns}
+        assert any(note in m[-1]["content"] for label, m, _ in calls if label == f"{who}.journal.writer")   # it did have them
+        assert sum("input" in t for t in turns) >= 5   # what came of a round is kept too, and was no prompt
+        assert not [t["turn_id"] for t in turns if note in t.get("input", "")], who
+        assert note not in chronicler._resident_episode_context({"episode": 1, "resident_episode_transcript": turns}), who
