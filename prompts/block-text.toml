@@ -961,6 +961,8 @@ title = "# {Speaker} and {listener}"
 place = "**Where they are:** {place}."
 night = "# Here is what has happened so far, as {listener} lived it"   # (owner)
 night_whose = "This is {listener}'s own account of the night, so \"you\" and \"I\" in it mean {listener}."
+# The `_gathers` lines here and in [meeting_boxes] are for a body that notices in parts, with no single "I" inside it. Gemini's; not yet approved.
+night_whose_gathers = "This is {listener}'s night so far. Because {listener} notices in parts, each moment is told by whichever part met something, and all those parts belong to {listener}'s body."
 pick_up = "# Pick up here\n\n**This is where the action left off.** Next comes what {speaker} did. Tell what happens as {listener} perceives it."   # (owner)
 own_words = "## What {speaker} did, in their own words"
 # Only when {speaker} is answering what {listener} has just done. Drafted: not yet approved by the owner.
@@ -983,8 +985,8 @@ settled_untold = "What {speaker} tried is settled, and the meeting ended before 
 grace = "It works cleanly, and something extra or quietly wonderful comes of it."
 extra = "It works, and something small and lovely comes of it that {speaker} never planned. Show both."
 works = "It works, just as {speaker} meant it to."
-partway = "It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
-missed = "It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead. Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
+partway = "It only partly works, or it costs {speaker} something small. Show how far it gets, and what gets in the way or what it costs."
+missed = "It goes differently from what {speaker} meant. Show the try, show it miss, and show what happens instead."
 mishap = "It turns into a harmless, comic mishap of {speaker}'s body, clumsy or silly or sideways, and leaves everyone fine. Show the try, show it go sideways, and show how {speaker} ends up."
 steady = "{Speaker} keeps steady through it. Show it reaching them, and show their body taking it—a small flicker at most—and holding steady."
 startle = "It hits {speaker} before they can steady themselves. Show their body startling on its own, cutting across what they meant to do, and show how {speaker} ends up."
@@ -992,9 +994,13 @@ ahead = "{Speaker} comes out ahead, leaving everyone fine. Show {speaker}'s try 
 behind = "{Other} comes out ahead, leaving everyone fine. Show {speaker}'s try against {other}, show {other} getting the better of it, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
 even = "Neither quite comes out ahead, leaving everyone fine. Show {speaker}'s try meeting {other}'s, show the moment settling even between them, and show where both end up. Let the turn come from the two bodies themselves, or the very thing between them."
 
+# Told last for `partway` and `missed`, after any line about what kind of moment it is, or that line has the last word and something outside gets the blame.
+own_turn = "Let the turn come from {speaker}'s own body, or from the very thing it was reaching for."
+
 [meeting_boxes]   # what is settled before `what_they_did`, and how that box is then told
 already_over = "- `already_over`: for the story's record alone, name in a few bare words everything in {speaker}'s words that {listener} did, with its sounds and splashes."
 what_came_of_it = "- `what_came_of_it`: 1–2 sentences told to {speaker} as \"you\", saying what came of what they tried, as {speaker}'s own senses would tell them. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."   # (owner)
+what_came_of_it_gathers = "- `what_came_of_it`: 1–2 sentences written in third person about the part of {speaker} that did the trying, saying what came of the try and what it did to that part, through {speaker}'s own senses. Keep to what {speaker}'s own body experiences. How {listener} took it stays out."
 from_the_body = " from {speaker}'s own body"
 leaving_out = "leaving what you named in `already_over` wholly out"
 same_outcome = "telling the same outcome you gave in `what_came_of_it`, now from {listener}'s side"

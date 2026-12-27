@@ -2358,21 +2358,23 @@ def _gen_narrator_meeting_now(ctx: dict) -> tuple[str, str, dict]:
         label = {"attempt": "tried", "hold": "startled", "contest": "contested"}[roll["kind"]]
         if what := str(roll.get("what") or "").strip().rstrip("."):
             dice.append(say(label, what=what, **whom))
-        dice.append(say("came", line=" ".join(x for x in (say(roll["outcome"], "meeting_outcome", **whom), roll.get("turn")) if x)))
+        dice.append(say("came", line=" ".join(x for x in (say(roll["outcome"], "meeting_outcome", **whom), roll.get("turn"),
+                                                          say("own_turn", "meeting_outcome") if roll["outcome"] in ("partway", "missed") else "") if x)))
     answering = [say("answering_a_stranger" if nd.get("stranger") else "answering"), say("answering_starts")] if nd.get("answering") else []
     reaches = [say("reaches", line=nd["how_it_reaches_them"]),
                *([_t(ctx, "misreading.could_be_brushed", parts=", ".join(nd["could_be_brushed"]), **{k: names[k] for k in ("speaker", "listener")})] if nd.get("could_be_brushed") else [])]
-    return "\n\n".join([say("night"), say("night_whose"), nd["listener_night"], say("pick_up"), say("own_words"), *answering, nd["speaker_action"].strip(), *dice, *reaches]), (
+    whose = "night_whose_gathers" if _gathers((ctx.get("characters") or {}).get(nd["listener"])) else "night_whose"
+    return "\n\n".join([say("night"), say(whose), nd["listener_night"], say("pick_up"), say("own_words"), *answering, nd["speaker_action"].strip(), *dice, *reaches]), (
         f"one gesture ({nd['speaker']} -> {nd['listener']})"), {}
 
 
-def _meeting_boxes(block_text: dict, nd: dict) -> dict[str, str]:
+def _meeting_boxes(block_text: dict, nd: dict, characters: dict) -> dict[str, str]:
     """What the shared instructions say of the boxes that come first, and of how `what_they_did` is then told."""
     if "listener_night" not in nd:
         return {"{how_it_reaches}": "How it reaches them", "{settled_first}": "", "{how_much_of_it}": ""}
     names, ctx = _meeting_names(nd), {"block_text": block_text, "block_text_used": set()}
     say = lambda key: _t(ctx, f"meeting_boxes.{key}", **names)
-    settled = [key for key, asked in (("already_over", nd.get("answering")), ("what_came_of_it", nd.get("came_of_it"))) if asked]
+    settled = [key for key, asked in (("already_over", nd.get("answering")), ("what_came_of_it_gathers" if _gathers(characters.get(nd["speaker"])) else "what_came_of_it", nd.get("came_of_it"))) if asked]
     # A gesture that hides something from the listener is told only as far as it reaches them.
     then = [say("leaving_out")] if nd.get("answering") else []
     then += [say("only_so_much")] if nd.get("goes_astray") else [say("same_outcome")] if nd.get("came_of_it") else []
@@ -2971,7 +2973,7 @@ def assemble_context(
         **{"{%s}" % key: "" if (narrator_data or {}).get("sender_unknown") else block_text["misreading"][key] + end
            for key, end in (("speaker_grounded", "\n"), ("speaker_recognisable", " "))},
         "{how_long}": block_text["first_meeting"]["how_long" if (narrator_data or {}).get("first_meeting") else "how_long_known"],
-        **_meeting_boxes(block_text, narrator_data or {}),
+        **_meeting_boxes(block_text, narrator_data or {}, characters),
     }
     gathers = bool(resident_id) and role in RESIDENT_ROLES and _gathers(characters.get(resident_id))
     own_wording: dict = (block_text.get("gathers") or {}) if gathers else {}

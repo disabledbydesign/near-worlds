@@ -705,7 +705,16 @@ def test_a_meeting_is_told_as_in_the_owners_examples(example):
     assert got.strip().splitlines() == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
 
 
-def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4):
+@pytest.mark.parametrize("outcome, last", [("missed", True), ("partway", True), ("works", False)])
+def test_a_miss_comes_from_the_body_after_any_word_on_the_kind_of_moment(outcome, last):
+    data = dict(speaker="octopus", speaker_name="The Octopus", listener="cat", listener_name="The Cat", listener_night="NIGHT", speaker_action="PAGE",
+                how_it_reaches_them="REACHES", tried=[{**REACHING, "outcome": outcome, "turn": "A KIND OF MOMENT."}])
+    text, _, _ = context._gen_narrator_meeting_now({"narrator_data": data, "block_text": context.load_block_text(), "block_text_used": set()})
+    came = next(line for line in text.splitlines() if line.startswith("**What came of it:**"))
+    assert came.endswith("A KIND OF MOMENT. Let the turn come from the Octopus's own body, or from the very thing it was reaching for." if last else "A KIND OF MOMENT.")
+
+
+def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4, pair=None):
     """An evening with one meeting, opened by an act that dice were rolled for."""
     met = {}
 
@@ -719,6 +728,7 @@ def lively(tmp_path, monkeypatch, outcome, mechanic=None, beats=4):
                 places.setdefault(place, []).append(who)
             place, together = next(((p, g) for p, g in places.items() if len(g) > 1), (None, []))
             got["exchanges"], got["action_judgments"] = [], []
+            place, together = (place or "The Dock", list(pair)) if pair else (place, together)
             if together and not met:
                 met.update(pair=together[:2], round=label.rpartition(".r")[2])
                 got["exchanges"] = [{"participants": together[:2], "place": place, "focus": "each other", "why": "one turns toward the other"}]
@@ -843,3 +853,22 @@ def test_a_body_that_gathers_and_scatters_has_a_night_the_narrator_can_be_told(p
     told = [text for who, text in nights if who == name]
     assert told and all("## Your opening" in text and "What you wrote then" in text and "Return JSON" not in text for text in told)
 
+
+@pytest.mark.parametrize("acts", [True, False])
+def test_a_body_that_gathers_is_told_in_parts_and_never_as_you(tmp_path, monkeypatch, acts):
+    """Whether it is the one who tried something, or the one who meets it."""
+    _, characters = night.load_characters()
+    one, many = pages(characters)[0], next(who for who in characters if context._gathers(characters[who]))
+    pair = [many, one] if acts else [one, many]
+    monkeypatch.setattr(narrator, "_judge_exchange_group", lambda request, state: (request["participants"], None))   # wherever the evening has put them
+    _, prompts, result, _ = lively(tmp_path, monkeypatch, "goes differently", beats=3, pair=pair)
+    name, other = (context.display_name(result["residents"][who]["name"]) for who in (many, one))
+    first, second = prompts["narrator.exchange.ex1.b1"], prompts["narrator.exchange.ex1.b2"]
+    meets_it, turns_to_it = (second, first) if acts else (first, second)
+    assert f"all those parts belong to {name}'s body" in meets_it and f"in it mean {name}." not in meets_it
+    assert f'"you" and "I" in it mean {other}.' in turns_to_it
+    box = next(line for line in first.splitlines() if line.startswith("- `what_came_of_it`"))
+    assert (f"in third person about the part of {name}" in box and '"you"' not in box) if acts else f'told to {other} as "you"' in box
+    if acts:   # and it hears of it in its own form, under its own label
+        came = "WHAT_CAME_OF_IT(narrator.exchange.ex1.b1)."
+        assert f"**What came of the last movement:** {came}" in prompts[f"{many}.exchange.ex1.b2"]
