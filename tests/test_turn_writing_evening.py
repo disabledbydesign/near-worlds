@@ -985,3 +985,25 @@ def test_the_storyteller_has_an_openings_notes_and_not_the_names_of_their_boxes(
     saved = {"episode": 1, "resident": "cat", "name": info["name"], "transcript": info["resident_episode_transcript"], "record": result, "journal": info["journal"], "views": [], "rolls": None}
     meant = storyteller.timeline(saved)["meant"]
     assert meant["ep1-open"]["notes"] and not {"how_they_feel", "writing_guidance"} & set(meant["ep1-open"]["notes"])
+
+
+def test_a_gesture_with_no_visible_cause_is_kept_for_the_worlds_record_alone(tmp_path, monkeypatch):
+    """A page is private, so the Narrator is asked for the act itself, in a box that no creature is shown."""
+    def change(label, messages, schema, got, standing_at):
+        if label.startswith("narrator.judge"):
+            places = {}
+            for who, place in standing_at.items():
+                places.setdefault(place, []).append(who)
+            place, together = next((p, g) for p, g in places.items() if len(g) > 1)
+            got["exchanges"] = [{**got["exchanges"][0], "participants": together[:2], "place": place}]
+        if "the_plain_main_thing" in schema.get("properties", {}) if schema else False:
+            got["the_plain_main_thing"] = "WAVES HELLO"
+        return got
+    monkeypatch.setattr(narrator.vmis, "choose", lambda dice, roll, characters, speaker, listener, earlier, answered=False: roll and {
+        "mechanic": "effect_without_a_cause", "speaker": speaker, "listener": listener, "sure_it_landed": False})
+    characters, calls, result = evening(tmp_path, monkeypatch, True, change=change)
+    kept = [b["misread"] for log in result["rounds"] for ex in log["exchanges"] for b in ex["beats"] if b.get("misread")]
+    assert kept and all(m["what_was_held_back"] == "WAVES HELLO" for m in kept)
+    assert not [label for label, messages, _ in calls if not label.startswith("narrator.") and "WAVES HELLO" in json.dumps(messages)]
+    world = chronicler.build_world_chronicler_slice(result, {"happenings": []}, {who: {"name": result["residents"][who]["name"]} for who in characters}, {"The Dock"}, {})
+    assert "WAVES HELLO (what reached" in json.dumps(world["round_summaries"], ensure_ascii=False)

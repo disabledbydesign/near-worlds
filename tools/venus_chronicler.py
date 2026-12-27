@@ -1152,6 +1152,23 @@ def _lingering_happenings(ep: dict, divination: dict, valid_places: set[str], pl
     return lingering
 
 
+def _misread_both_ways(beat: dict, listener: str) -> tuple[str, str]:
+    """A gesture for the record of what happened: what was really done, and the same with how it was taken. The two are the same when it
+    came across. Only the world's record is told how it was taken, and no creature reads that."""
+    reached, miss = str(beat.get("what_they_did") or "").strip(), beat.get("misread") or {}
+    # Two ways of going astray leave the act itself out of what the Narrator tells the other one, so it is kept apart.
+    done = miss.get("what_was_held_back") or (miss.get("what_was_meant") if miss.get("mechanic") == "effect_without_a_cause" else None) or beat.get("what_happened") or reached
+    done = str(done).strip()
+    if not miss or not done:
+        return done, done
+    say = lambda key, **v: vctx.block_text_line(f"misread_in_the_record.{key}", listener=listener, **v)
+    if miss.get("mechanic") == "busy_so_it_is_missed":
+        return done, f"{done} ({say('missed')})"
+    took = str((beat.get("listener_reply") or {}).get("how_i_read_it") or "").strip()
+    sides = [*([say("reached", text=reached.rstrip("."))] if reached and reached != done else []), *([say("took_it_for", text=took.rstrip("."))] if took else [])]
+    return done, f"{done} ({'; '.join(sides)})" if sides else done
+
+
 def build_world_chronicler_slice(
     ep: dict[str, Any],
     divination: dict[str, Any],
@@ -1179,18 +1196,22 @@ def build_world_chronicler_slice(
                     caught_happenings.add(n["happening"])
         resolved = rlog.get("resolved") or {}
         public_exchanges: list[str] = []
+        what_was_done: list[str] = []   # the same, without how a misread gesture was taken
         for ex in rlog.get("exchanges") or []:
-            beat_bits = []
+            beat_bits, done_bits = [], []
             for b in ex.get("beats") or []:
                 sp = b.get("speaker")
                 ls = b.get("listener")
                 sp_nm = cast[sp]["name"] if sp in cast else str(sp)
                 ls_nm = cast[ls]["name"] if ls in cast else str(ls)
                 if b.get("what_they_did"):
-                    beat_bits.append(f"{sp_nm} -> {ls_nm}: {b['what_they_did']}")
+                    done, both = _misread_both_ways(b, ls_nm)
+                    done_bits.append(f"{sp_nm} -> {ls_nm}: {done}")
+                    beat_bits.append(f"{sp_nm} -> {ls_nm}: {both}")
             if beat_bits:
                 focus = ex.get("focus") or "each other"
                 public_exchanges.append(f"at {ex.get('place', '?')} (focus: {focus}): " + " | ".join(beat_bits))
+                what_was_done.append(f"at {ex.get('place', '?')} (focus: {focus}): " + " | ".join(done_bits))
 
         outward = [
             {
@@ -1207,6 +1228,7 @@ def build_world_chronicler_slice(
             "happening_turn_ids": dict(rlog.get("happening_turn_ids") or {}),
             "happening_updates": list(resolved.get("happening_updates") or []),
             "public_exchanges": public_exchanges,
+            **({"what_was_done": what_was_done} if what_was_done != public_exchanges else {}),
             "room_events": list(resolved.get("room_events") or []),
             "outward_outcomes": outward,
             # What happened under the lake's own rules, which nobody on the shore could account for.

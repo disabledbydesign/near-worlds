@@ -167,10 +167,12 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
     return lines
 
 def outward_account(round_summaries: list[dict]) -> list[str]:
-    """The Narrator's outward account, as the world Chronicler reads it (`build_world_chronicler_slice`)."""
+    """The Narrator's outward account, as the world Chronicler reads it (`build_world_chronicler_slice`), but for how a misread gesture
+    was taken: a place's own record is only told what happened there."""
     lines = []
     for summary in round_summaries:
-        if events := vctx._world_round_events(summary, include_turns=False):
+        plain = {**summary, "public_exchanges": summary.get("what_was_done", summary.get("public_exchanges"))}
+        if events := vctx._world_round_events(plain, include_turns=False):
             lines += [f"- **Round {summary['round']}:**", *events]
     return lines
 

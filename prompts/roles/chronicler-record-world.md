@@ -10,7 +10,7 @@ You see this episode as it unfolded in the world (the Diviner's world-facing str
 
 ## What belongs in `world_entries`
 
-Ask: what, if anything, happened that would cause an accidental inconsistency in a later episode if it were forgotten? A broken object, a changed place, something lingering in the sky, a promise between creatures, or a quiet happening no one caught may need to stay. When an older episode is leaving the Diviner's recent view, ask the same of it. You do **not** see what reached each resident or what they made of it: each resident's own experience is kept in their own records.
+Ask: what, if anything, happened that would cause an accidental inconsistency in a later episode if it were forgotten? A broken object, a changed place, something lingering in the sky, a promise between creatures, or a quiet happening no one caught may need to stay. When an older episode is leaving the Diviner's recent view, ask the same of it. You do **not** see what reached each resident or what they made of it: each resident's own experience is kept in their own records. Where a line shows a gesture both ways—what one resident really did and what the other took it for—keep both sides together in what you write, holding them side by side as two true halves of one moment.
 
 - **Record only what remains present or consequential**—a physical trace, altered object or place, lingering phenomenon, active commitment, or thread still resting in the world.
 - **Keep passing weather passing.** A passing breeze, one-off mood, or ordinary settled action does not need a standing entry. Leave `world_entries` empty when an episode leaves nothing lasting behind.

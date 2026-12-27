@@ -343,6 +343,8 @@ extra = "The gesture carries cleanly across to {listener}'s senses, and one smal
 mishap = "The gesture turns into a harmless, comic mishap of the body, clumsy or silly or sideways, and leaves everyone fine."
 body_first = "The gesture reaches {listener}'s skin before it reaches their understanding. In `first_instant`, give only the bare touch, flash, sound or stir at the very place it lands, too quick to tell what it is or whose. In `what_they_did`, give the whole gesture as it then comes clear."
 effect_without_a_cause = "Describe only the bare sensation landing on {listener}—the touch, ripple, warmth, chill, glint or sound—at the exact spot where it is met, with its firmness or lightness, pace and how long it lingers. Write it as if the place itself stirred on its own, leaving out every trace of a body, voice, shape or colour."
+# The same, when creatures write whole pages: their own words for the act stay private, so the Narrator is asked for it.
+effect_without_a_cause_kept = "In `the_plain_main_thing`, name what {speaker} really did in a few bare words, for the story alone. In `what_they_did`, describe only the bare sensation landing on {listener}—the touch, ripple, warmth, chill, glint or sound—at the exact spot where it is met, with its firmness or lightness, pace and how long it lingers. Write it as if the place itself stirred on its own, leaving out every trace of a body, voice, shape or colour."
 details_without_the_whole = "In `the_plain_main_thing`, name {speaker}'s main act in a few bare words, for the story alone. In `what_they_did`, give {listener} only two or three crisp, exact side-details—an angle, a shade of colour, a surface feel, a faint scent or a brief pause—leaving what you named in `the_plain_main_thing` wholly outside {listener}'s notice."
 the_body_says_something_extra = "While the gesture goes out, another part, edge, colour or light of {speaker}'s body does one small, unmeant thing that pulls against it, where {listener} can see or feel it. In `what_slips_out`, give only that plain outward detail in one short sentence, leaving its meaning unspoken. In `what_they_did`, give the gesture alone, without repeating `what_slips_out`."
 what_is_normal_for_me = "{listener} goes through the world by this: *{normal}*. In `what_catches_them`, give only the one outward piece of {speaker}'s gesture—a motion, pause, colour, light, sound or closeness—that most touches on what {listener} watches for, plainly, in one short sentence, leaving the rest of the gesture untold. In `what_they_did`, give the whole gesture as anyone nearby would meet it."
@@ -358,6 +360,12 @@ could_be_brushed = "**What {listener} came up against:** in `what_was_brushed`, 
 # Told only to the Narrator as it judges a round: a mood's light edge goes with the mood a creature is in by now.
 heading = "### What each mood lends a body"
 line = "- **`{mood}`** — {mods}"
+
+[misread_in_the_record]
+# Only for the world's record: a gesture that was misread, told both ways. No creature reads that record.
+reached = "what reached {listener}: {text}"
+took_it_for = "what {listener} took it for: {text}"
+missed = "{listener} was busy elsewhere and missed it"
 
 [misreading_things]
 # The same, for a thing caught only faintly (told only to the Narrator, under that one catch).

@@ -2824,6 +2824,8 @@ def run_episode(
                 # The record keeps the roll. The Narrator is told how the gesture reaches them, never that it was unclear.
                 comm_summary = format_roll_for_narrator(comm_roll) if comm_roll else "no roll: the exchange goes on"
                 how = vmis.narrators_line(misread, speaker, opening=rolled_now, outcome=comm_roll.outcome if comm_roll else None)
+                # A page is private, so what was really done has to come from the Narrator, for the world's record.
+                keeps_the_act = writing_loop and how == "effect_without_a_cause"
 
                 brushed = (characters[speaker].get("self") or {}).get("brushed")
                 # A gesture that goes astray is not how a creature first gets described: the next one that comes across is.
@@ -2839,7 +2841,7 @@ def run_episode(
                     "focus": focus,
                     "relationship_summary": rel_summary,
                     "learned_ways": learned_ways,
-                    "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}", speaker=vctx.display_name(resident_state[speaker]["name"]),
+                    "how_it_reaches_them": vctx.block_text_line(f"misreading.{how}" + ("_kept" if keeps_the_act else ""), speaker=vctx.display_name(resident_state[speaker]["name"]),
                                                                 listener=vctx.display_name(resident_state[listener]["name"]),
                                                                 normal=(misread or {}).get("normal_for_me", "").rstrip(".")),
                     "could_be_brushed": brushed,
@@ -2861,7 +2863,7 @@ def run_episode(
                     f"narrator.exchange.{ex_id}.b{beat_idx}",
                     [narrator_base_msg, {"role": "user", "content": med_p.verbatim.strip()}],
                     exchange_mediation_schema([*(["already_over"] if ex_med_data.get("answering") or ex_med_data.get("saw_them") else []), *(["what_came_of_it"] if ex_med_data.get("came_of_it") else []),
-                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else [])], brushed),
+                                               *([vmis.ANSWERED_FIRST[how]] if how in vmis.ANSWERED_FIRST else []), *([vmis.ANSWERED_FIRST["details_without_the_whole"]] if keeps_the_act else [])], brushed),
                 )
                 settled = {key: med_res["parsed"][key].strip() for key in ("already_over", "what_came_of_it") if _usable_text(med_res["parsed"], key)}
                 if "what_came_of_it" in settled:   # only ever told to the one whose act it was
@@ -2878,7 +2880,7 @@ def run_episode(
                     # The listener sees it with the rest. Whoever let it slip is never told; the record keeps it.
                     misread["what_slipped_out"] = med["what_slips_out"].strip()
                     med = {**med, "what_they_did": f"{med['what_they_did'].strip()} {misread['what_slipped_out']}"}
-                if mechanic == "details_without_the_whole" and _usable_text(med, "the_plain_main_thing"):
+                if mechanic in ("details_without_the_whole", "effect_without_a_cause") and _usable_text(med, "the_plain_main_thing"):
                     misread["what_was_held_back"] = med["the_plain_main_thing"].strip()
                 if first_meeting:
                     met_tonight.add((listener, speaker))
