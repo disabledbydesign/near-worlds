@@ -74,6 +74,11 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
         leave = leave.format(name=example_turn.name)
         assert actual.count(leave) == 1
         actual = actual.replace(leave, "")
+    if method == "opening_director":   # and that an opening begin with what this creature would notice first
+        for asked in (writing.LABELS["begins_with"]["ask"] + "\n\n", "\n" + writing.LABELS["its_own_box"]["where_they_begin"]):
+            asked = asked.format(name=example_turn.name)
+            assert actual.count(asked) == 1
+            actual = actual.replace(asked, "")
     if method == "director" and example_turn.sudden:   # the owner has since asked the director to guide what comes after the jolt
         asked = writing.LABELS["pace"]["sudden"].format(name=example_turn.name) + "\n\n"
         assert actual.count(asked) == 1
@@ -192,8 +197,9 @@ def test_lingering_condition_does_not_replace_mood_in_starts_as():
 
 @pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
 def test_opening_director_returns_the_three_notes(example_turn):
-    caller = Caller([GOOD_NOTES], [])
-    assert example_turn.direct_opening(caller, "opening") == GOOD_NOTES
+    begin = ["Where they begin.", "What they pass over."]
+    caller = Caller([{**GOOD_NOTES, "where_they_begin": begin}], [])
+    assert example_turn.direct_opening(caller, "opening") == {**GOOD_NOTES, "writing_guidance": [*GOOD_NOTES["writing_guidance"], *begin]}
     assert caller.asked[0][2] is not None
 
 

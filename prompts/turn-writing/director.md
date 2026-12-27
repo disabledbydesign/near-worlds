@@ -37,6 +37,8 @@ First work out how {name} feels {what}. The feeling may change as they take it i
 
 A reader who knows {name} should know them at once through their voicing, and feel this moment through {name}'s writing. How does {name}'s own voice express itself in this moment? Think about what {name} would notice now, how much they would explain, and how they would narrate it. How would their narrative distance be expressed, how would their sentences be built and joined, and what would go unsaid? How would they understand {met} through their own world, and what words would that give them? {misread_ask?}How would the word choice, grammar, style, and structure be shaped? What does {name} do in their writing in this moment to sound like {name} and no one else, and how does that sound when they feel this way?
 
+{begins_with}
+
 {arriving}
 
 {amiss}
