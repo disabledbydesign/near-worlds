@@ -72,11 +72,11 @@ The second and fourth read the most for the little they write.
 
 ## Before night 2
 - [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run. Allow about two hours more for the night.
-- [ ] **Folded journal lines are merged,** once the owner has read the before and after (branch `fold-journal`). Without that, night 2's story cannot test them.
+- [x] **Folded journal lines are merged.** The owner read three in whole stories and said yes (2026-12-27).
 
 ## Night 2
 The first story, most likely told by somebody who lives in the house.
-- [ ] **TEST. Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said.
+- [ ] **TEST. Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said. No thought comes in twice, in other words either. The review page (`reading.md`) lists what was cut for copying a private note (four words in a row, where it was six) and journal lines left out for repeating: were those right to go?
 - [ ] **The ending** lands for this creature, judged by its own way of ending.
 - [ ] **TEST. Repeated images:** which cuts were made and which were only suggested? Did a cut leave a sentence that no longer makes sense? Only joining text is cut, so read the suggestions for a creature's own words too ("Images revisited", on the review page). Where a cut passage also told an outcome or a move, is that still told?
 - [ ] **Events told twice:** did a line go that the reader needed?

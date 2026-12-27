@@ -106,9 +106,9 @@ One is built: inside how your own ink feels right now, what do you think the oth
 A memory from a meeting mixes the Narrator's description with what the creature thought and did. The idea is to trim only the Narrator's part to one plain line.
 - **Keep the creature's own words.** The owner thinks memories in its own words are a good thing, and is doubtful about shortening. This is a test only, compared with how memories read today.
 
-#### What a creature takes for granted, growing over time
-Each sheet lists what is normal for that creature, which drives one kind of misreading. The Chronicler could add to it, or change it, as the creature learns.
-- **Why it waits:** it needs several nights of real misreadings to learn from. A mistaken belief is already saved beside what was really meant, so nothing is being lost meanwhile.
+#### What a creature takes for granted
+Each sheet has a short list of what is normal for that creature. The owner is keeping it as it is, and does not think the Chronicler needs to add to it (2026-12-27): what a creature makes of a moment unfolds in the turn itself, and beliefs it has lived its way to are already kept on their own list.
+- **What to read for:** do its readings keep ending up as one of those few lines? If so, show one or two a turn.
 
 #### The Octopus's scene, built by its arms
 Agreed in outline. Two pieces are left:
