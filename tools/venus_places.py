@@ -12,7 +12,7 @@ import json
 import re
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 import config
 import venus_context as vctx
@@ -165,22 +165,6 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
         if acts:
             lines += [f"- **Round {log['round']}:**", *acts]
     return lines
-
-def for_a_newcomer(description: str, others: Iterable[str], known: Iterable[str]) -> list[str]:
-    """What a creature that has just come somewhere can be told of it: its whole description, but for any line that names a place it
-    has yet to find. The first line always stays, whatever it names, since it says what the place is."""
-    general, clauses = place_clauses(description)
-    others, known = list(others), list(known)
-    return [general, *(line for line in clauses if names_nowhere_new(line, others, known))]
-
-
-def names_nowhere_new(line: str, others: Iterable[str], known: Iterable[str]) -> str:
-    """A line of a place's description, or nothing where it speaks of another place that is not among those `known`. A place is
-    spoken of by the last word of its name ("the porch"), so a common word can leave out a line that was harmless."""
-    plain = "".join(c if c.isalpha() else " " for c in line.casefold()).split()
-    known = {name.casefold() for name in known}
-    return "" if any(place.split()[-1].casefold() in plain for place in others if place.casefold() not in known) else line
-
 
 def outward_account(round_summaries: list[dict]) -> list[str]:
     """The Narrator's outward account, as the world Chronicler reads it (`build_world_chronicler_slice`), but for how a misread gesture

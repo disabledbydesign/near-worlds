@@ -966,7 +966,7 @@ def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written
             quick = who not in ("axolotl", "inkblob") and any(n["caught"] == "full" for n in notices)
             director, writer = (prompts[f"{who}.round{number}.{step}"] for step in ("director", "writer"))
             assert "**How it unfolds:**" in director and "**How it unfolds:**" not in writer
-            assert "to guide the pace of the page" in director and ("Show {name} how their writing can carry that process".format(name=context.display_name(result["residents"][who]["name"])) in director) == quick, (who, number)
+            assert "to guide the pace of how" in director and ("Show {name} how their writing can carry that process".format(name=context.display_name(result["residents"][who]["name"])) in director) == quick, (who, number)
             assert (narrator.vtw.LABELS["phrases"]["fast"] in writer or narrator.vtw.LABELS["gathers"]["phrases"]["fast"] in writer) == quick
             seen.add(quick)
     assert seen == {True, False}
@@ -974,14 +974,6 @@ def test_how_a_thing_comes_reaches_the_director_and_only_a_sudden_one_is_written
 
 def writing_name(result, who):
     return context.display_name(result["residents"][who]["name"])
-
-
-def test_a_description_that_names_somewhere_unfound_is_left_out():
-    line = "A small ring of mossy flagstones tucked behind the house between the porch, the glasshouse, the toolshed, and the trees."
-    others = ["The Porch", "The Overgrown Glasshouse", "The Toolshed", "The Dock"]
-    assert world_places.names_nowhere_new(line, others, others) == line
-    assert world_places.names_nowhere_new(line, others, ["The Porch", "The Toolshed"]) == ""
-    assert world_places.names_nowhere_new("Weathered planks over the lake.", others, []) == "Weathered planks over the lake."
 
 
 def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path, monkeypatch):
@@ -1082,7 +1074,7 @@ def test_a_gesture_comes_to_its_listeners_director_with_how_it_unfolds(tmp_path,
     _, prompts, _, _ = lively(tmp_path, monkeypatch, "goes differently")
     unfolds = "**How it unfolds:** <how_it_unfolds>"   # as the stand-in Narrator fills every box
     answered = [label for label in prompts if ".exchange." in label and label.endswith(".director")]
-    assert answered and all(unfolds in prompts[label] and "to guide the pace of the page" in prompts[label] for label in answered)
+    assert answered and all(unfolds in prompts[label] and "to guide the pace of how" in prompts[label] for label in answered)
     assert all("`how_it_unfolds`: a few plain words on the pacing" in text for label, text in prompts.items() if label.startswith("narrator.exchange."))
     assert not [label for label, text in prompts.items() if "<how_it_unfolds>" in text and not label.endswith(".director")]
 
@@ -1129,14 +1121,6 @@ def test_a_try_that_went_wrong_with_nobody_to_meet_is_asked_about_next_round(tmp
     _, calls, result = evening(tmp_path, monkeypatch, True, change=change)
     prompts = {label: messages[-1]["content"] for label, messages, _ in calls}
     assert asked_what_went_amiss(result, prompts, tried["who"]) == {f"round{tried['round'] + 1}": "try"}
-
-
-def test_a_newcomer_always_has_something_of_the_place_to_stand_on():
-    others = ["The Porch", "The Dock"]
-    whole = "Set back from the porch. Damp planks creak; moss grows thick. A lamp swings."
-    assert world_places.for_a_newcomer(whole, others, []) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
-    assert world_places.for_a_newcomer(whole, others, others) == ["Set back from the porch.", "Damp planks creak", "moss grows thick", "A lamp swings"]
-    assert world_places.for_a_newcomer("Set back from the porch. Near the dock.", others, []) == ["Set back from the porch."]
 
 
 def test_among_three_nobody_is_asked_about_an_answer_that_was_not_to_them(tmp_path, monkeypatch):

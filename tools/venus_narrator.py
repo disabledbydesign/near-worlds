@@ -1682,7 +1682,7 @@ def run_episode(
 
     def arrived_at(res_id: str, here: dict) -> dict:
         """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the place's description, but for any later line that names somewhere it has yet to find. One it has no name for is not named.
+        failing that the place's description. One it has no name for is not named.
         `read_of`: whether readers have been there with this creature in an earlier episode."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None
@@ -1690,7 +1690,7 @@ def run_episode(
         named = place if place and any(name.casefold() == place.casefold() for name in resident_map.names(character)) else None
         return {"place": named or vtw.LABELS["arriving"]["unnamed"], "first": bool(here.get("wander_arrival")) or not (named or entry),
                 "own": [*(vmeet.own_words(version) if version else []), *(line for part in vplaces.resident_view(character, place) for line in part)] if entry else [],
-                "like": vplaces.for_a_newcomer(place_descriptions[place], [p for p in place_descriptions if p != place], resident_map.names(character)) if place_descriptions.get(place) else [],
+                "like": [place_descriptions[place]] if place_descriptions.get(place) else [],
                 "episode": episode_num, "read_of": bool(place) and any(m.get("perspective") == res_id and place in (m.get("places") or []) and m.get("episode", episode_num) < episode_num for m in stored_memories)}
 
     def in_its_own_way(res_id: str, stage: str, turn: dict[str, Any], own: list[dict], schema: dict, *, sudden: bool = False,
