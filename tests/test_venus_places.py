@@ -130,6 +130,18 @@ def test_visited_places_follow_each_resident_and_leave_out_places_off_the_map():
         "- **Round 1:**", "  - The Cat (The Dock): I hop down.", "- **Round 2:**", "  - The Cat (The Porch): I sit."]
 
 
+def test_a_place_remembers_what_was_done_there_and_not_what_it_was_mistaken_for():
+    beats = [{"speaker": "cat", "listener": "octopus", "what_they_did": "The Cat waves the Octopus away.", "what_happened": "The Cat bats at a fly.",
+              "listener_reply": {"page": True, "what_i_do": "A private page."}},
+             {"speaker": "octopus", "listener": "cat", "what_they_did": "The Octopus lifts one arm.", "listener_reply": {"page": True, "what_i_do": "Another."}}]
+    ep = {"rounds": [{"round": 1, "exchanges": [{"place": "The Dock", "participants": ["cat", "octopus"], "beats": beats}],
+                      "resolved": {"outcomes": [{"resident": "cat", "visible_activity": "The Cat sits."}]},
+                      "resident_replies": {"cat": {"page": True, "what_i_do": "A page."}}}]}
+    assert vplaces.visible_actions(ep, {1: {"cat": "The Dock", "octopus": "The Dock"}}, NAMES) == [
+        "- **Round 1:**", "  - The Cat (The Dock): The Cat sits.", "  - The Cat (The Dock): The Cat bats at a fly.",
+        "  - The Octopus (The Dock): The Octopus lifts one arm."]
+
+
 def test_schema_and_check_hold_places_residents_and_numbers():
     visited = {"The Dock": ["cat"], "The Study": ["octopus"]}
     details, _ = night(empty(), append=[KNOT])

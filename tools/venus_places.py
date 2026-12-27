@@ -155,7 +155,8 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
             for beat in exchange.get("beats") or []:
                 reply = beat.get("listener_reply") or {}
                 if page_writer.get(beat.get("speaker")):
-                    done.append((beat.get("speaker"), exchange.get("place"), beat.get("what_they_did")))
+                    # What the other one took it for is not what happened there.
+                    done.append((beat.get("speaker"), exchange.get("place"), beat.get("what_happened", beat.get("what_they_did"))))
                 if not reply.get("page"):
                     done.append((beat.get("listener"), exchange.get("place"), reply.get("what_i_do")))
                 page_writer[beat.get("listener")] = bool(reply.get("page"))
