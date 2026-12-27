@@ -712,7 +712,11 @@ def test_a_meeting_is_told_as_in_the_owners_examples(example):
     got = context.assemble_context("narrator.meeting", perspective_mode="multinatural", active_residents=[who, "inkblob"], narrator_data=data).verbatim
     if not stranger:   # decided after the examples were made: only a stranger could take them for something else
         want = want.replace(f"is the Inkblob, whatever the {who.capitalize()} takes them for.", "is the Inkblob.")
-    assert got.strip().splitlines() == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
+    got = got.strip().splitlines()
+    # Also decided since: the owner's note on how it unfolds, for the listener's director. One line, straight after the gesture.
+    note = next(i for i, line in enumerate(got) if line.startswith("- `how_it_unfolds`: "))
+    assert got[note - 1].startswith("- `what_they_did`: ") and got[note + 1].startswith("- `how_it_landed`: ")
+    assert got[:note] + got[note + 1:] == want.replace("\n\n\n### A first", "\n\n### A first").splitlines()
 
 
 @pytest.mark.parametrize("outcome, last", [("missed", True), ("partway", True), ("works", False)])
