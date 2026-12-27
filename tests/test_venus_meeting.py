@@ -1010,3 +1010,64 @@ def test_what_the_evening_already_told_of_a_place_reads_as_past_from_the_moment_
     for text in seen.values():   # said once, and still in view on later turns
         assert text.count(line) == 1 and text.index(line) < text.index("FOR CAT what_it_has_become")
     assert set(seen) == {"cat.round1", "cat.round2"}
+
+
+# ---- The copies made from seed.md ----
+
+class CutsAtStops:
+    def lines(self, entity, text, kind):
+        return [part.strip() + "." for part in text.split(".") if part.strip()]
+
+
+def drift_world(tmp_path, monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", CutsAtStops)
+    shutil.copy(WB / "seed.md", tmp_path / "seed.md")
+    (tmp_path / "place-lines.toml").write_text("# Kept note.\n", encoding="utf-8")
+    vrel.write_cut(tmp_path)
+    held = vrel.described(tmp_path, vctx.seed_place_descriptions(SEED))
+    return {"version": 1, "records": {f"place:{place}": record(place, lines=list(lines)) for place, lines in held.items()}}
+
+
+def change_the_dock(tmp_path):
+    was = vctx.seed_place_descriptions(SEED)["The Dock"]
+    (tmp_path / "seed.md").write_text(SEED.replace(was, was + " A bell hangs there."), encoding="utf-8")
+
+
+def test_a_changed_description_is_noticed_until_its_lines_and_relationships_are_made_again(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    assert vrel.drifted(tmp_path, state) == []
+    change_the_dock(tmp_path)
+    [said] = vrel.drifted(tmp_path, state)
+    assert said.startswith("The Dock: its lines")
+    assert vrel.write_cut(tmp_path) == ["The Dock"]
+    assert (tmp_path / "place-lines.toml").read_text(encoding="utf-8").startswith("# Kept note.\n")
+    [said] = vrel.drifted(tmp_path, state)
+    assert said.startswith("The Dock: its relationships")
+
+
+def test_what_play_adds_to_a_place_is_not_drift(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    state["records"]["place:The Dock"]["lines"].append("A knot was left on the rail.")
+    assert vrel.drifted(tmp_path, state) == []
+
+
+def test_without_the_helper_only_the_relationships_are_compared(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(venus_grammar, "open", lambda: None)
+    change_the_dock(tmp_path)
+    assert vrel.drifted(tmp_path, state) == []
+    state["records"]["place:The Dock"]["lines"][0] = "Another line."
+    assert len(vrel.drifted(tmp_path, state)) == 1
+
+
+def test_a_night_stops_before_it_begins_when_a_description_has_moved_on(tmp_path, monkeypatch):
+    import venus_pilot
+    monkeypatch.setattr(vrel, "load", lambda story: named("The Dock"))
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: ["The Dock: changed"])
+    with pytest.raises(ValueError, match="The Dock: changed"):
+        venus_pilot._check_drift(tmp_path, tmp_path)
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: [])
+    venus_pilot._check_drift(tmp_path, tmp_path)
+    monkeypatch.setattr(vrel, "load", lambda story: named())
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: pytest.fail("nothing is named, so there is nothing to compare"))
+    venus_pilot._check_drift(tmp_path, tmp_path)

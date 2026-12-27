@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_context as vctx  # noqa: E402
 import venus_currents as vc  # noqa: E402
+import venus_grammar  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
 import venus_links as vlinks  # noqa: E402
 import venus_memory as vm  # noqa: E402
@@ -105,6 +106,45 @@ def described(worldbuilding: Path, descriptions: dict[str, str]) -> dict[str, li
     path = Path(worldbuilding) / "place-lines.toml"
     written = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     return {place: written.get(place) or [text] for place, text in descriptions.items()}
+
+
+def cut(worldbuilding: Path) -> dict[str, list[str]] | None:
+    """Every place's description in seed.md, cut into lines afresh. None when the grammar helper is not set up here."""
+    grammar = venus_grammar.open()
+    if grammar is None:
+        return None
+    seed = (Path(worldbuilding) / "seed.md").read_text(encoding="utf-8")
+    return {place: grammar.lines(place, text, "place") for place, text in vctx.seed_place_descriptions(seed).items()}
+
+
+def write_cut(worldbuilding: Path) -> list[str]:
+    """Write `place-lines.toml` again from seed.md, keeping the note at its top. Returns the places whose lines changed."""
+    path = Path(worldbuilding) / "place-lines.toml"
+    now = cut(worldbuilding)
+    if now is None:
+        raise venus_grammar.GrammarFailed("the grammar helper is not set up here ([place_meeting] grammar_python in config.toml)")
+    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    held = tomllib.loads(before)
+    note = "".join(line for line in before.splitlines(keepends=True) if line.startswith("#"))
+    says = lambda text: json.dumps(text, ensure_ascii=False)  # noqa: E731
+    path.write_text(note + "".join(f"\n{says(place)} = [\n" + "".join(f"  {says(line)},\n" for line in lines) + "]\n"
+                                   for place, lines in now.items()), encoding="utf-8")
+    return [place for place, lines in now.items() if held.get(place) != lines]
+
+
+def drifted(worldbuilding: Path, state: dict) -> list[str]:
+    """Where the copies made from seed.md no longer say what it says: seed.md -> place-lines.toml -> the named relationships.
+    What play adds to a place comes after its own lines, so it is not drift (`mark_out_of_date` sees to that). Without
+    the grammar helper the first step cannot be looked at, and only the second is."""
+    seed = (Path(worldbuilding) / "seed.md").read_text(encoding="utf-8")
+    held, amiss = described(worldbuilding, vctx.seed_place_descriptions(seed)), []
+    if (Path(worldbuilding) / "place-lines.toml").exists() and (now := cut(worldbuilding)) is not None:
+        amiss += [f"{place}: its lines in place-lines.toml are not what seed.md now says" for place in now if now[place] != held[place]]
+    for place, lines in held.items():
+        record = state["records"].get(vlinks.key("place", place))
+        if record and record["lines"][:len(lines)] != lines:
+            amiss.append(f"{place}: its relationships were named from other lines than place-lines.toml now holds")
+    return amiss
 
 
 def place_lines(place: str, descriptions: dict[str, list[str]], details: dict, entries: list[dict], names: dict[str, str]) -> list[str]:
@@ -329,8 +369,8 @@ def apply(story: Path, out: Path) -> tuple[int, list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("action", choices=["run", "apply"])
-    parser.add_argument("--out", type=Path, required=True, help="where each record and the readable page are saved")
+    parser.add_argument("action", choices=["run", "apply", "cut"], help="cut: write place-lines.toml again from seed.md")
+    parser.add_argument("--out", type=Path, help="where each record and the readable page are saved")
     parser.add_argument("--only", help="one place, by its name")
     parser.add_argument("--happenings", action="store_true", help="also the standing world entries (their wording is still to be adapted)")
     parser.add_argument("--dry-run", action="store_true", help="write the inputs only")
@@ -338,6 +378,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--story", type=Path, default=config.story_paths()["story"])
     parser.add_argument("--model", default="gemma4:26b")
     args = parser.parse_args(argv)
+    if args.action == "cut":
+        changed = write_cut(args.worldbuilding)
+        print("Lines changed: " + (", ".join(changed) or "none"))
+        return 0
+    if args.out is None:
+        parser.error("--out is needed")
     if args.action == "apply":
         copied, left_out = apply(args.story, args.out)
         print(f"Copied {copied} record(s) into {args.story / STATE_PATH}")

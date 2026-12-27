@@ -21,6 +21,7 @@ import venus_shows_through as shows_through
 import venus_narrator as narrator
 import venus_chronicler as chronicler
 import venus_continuity_checks as continuity_checks
+import venus_relationships as vrel
 import venus_context as vctx
 import venus_taken_up as tu
 
@@ -284,6 +285,15 @@ def run(name: str, day: str, dry_run: bool = False, *, confirm_mode_change: bool
         _run_night(root, name, day, date, dry_run, confirm_mode_change, diagnostics_root)
 
 
+def _check_drift(wb: Path, story: Path) -> None:
+    """Stop before the first model call when a place's lines or relationships no longer match its description in seed.md."""
+    named = vrel.load(story)
+    amiss = vrel.drifted(wb, named) if named["records"] else []  # nothing named, so nothing grows from the lines tonight
+    if amiss:
+        raise ValueError("The descriptions in seed.md have moved on without what is made from them:\n  " + "\n  ".join(amiss)
+                         + "\nTo mend it: venus_relationships.py cut, then run (only the changed places are asked again), then apply.")
+
+
 def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, confirm_mode_change: bool,
                diagnostics_root: Path | None) -> None:
     """One night. Cut off (killed, or the model out of reach), it is continued by the same command: the world
@@ -309,6 +319,8 @@ def _run_night(root: Path, name: str, day: str, date: dt.date, dry_run: bool, co
         print(f"Continuing the night of {day}, which was cut off", flush=True)
     perspective_mode = chronicler.check_mode_change(story, confirm_mode_change=confirm_mode_change)
     episode = chronicler.next_episode_number(story)
+    if not dry_run and perspective_mode == "multinatural" and episode >= config.place_meeting_settings()["from_episode"]:
+        _check_drift(wb, story)
     suffix = f"-dry-run-{uuid.uuid4().hex[:8]}" if dry_run else ""
     out = _inside(root / "runs" / f"episode-{episode:03d}-{day}{suffix}", root)
     if out.exists():
