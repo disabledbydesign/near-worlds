@@ -253,3 +253,38 @@ def test_a_folded_line_that_went_back_says_what_it_repeated():
     line = {**resting("j1", "It is a bridge between the air and the water.", vs.IN_PLACE), "line": "It is a bridge."}
     sheet = vs.journal_sheet(NoLikeness, [sheet_part([line], images=[{"id": "j1", "made": True, "action": "back to the journal", "earlier": "A bridge between air and water."}])])
     assert "only said over again what stands in “A bridge between air and water.”" in sheet and "It read: It is a bridge." in sheet
+
+
+def test_a_thought_the_journal_holds_twice_comes_into_the_story_once():
+    """June, 2026-12-27: one line shouldn't happen twice. Lines used to be read against the page as it stood before any came in."""
+    twice = [j("j1", "Were they one thing?"), j("j2", "Were they one thing?")]
+    same = ([("Were they one thing?", "no")], 1, "Are they one thing?")
+    lines, pages, calls, _ = fold(twice, {"j1": same, "j2": same})   # and Gemma misses it
+    assert [r["result"] for r in lines] == [vs.IN_PLACE, vs.SAID] and sum(p.count("Are they one thing?") for p in pages) == 1
+
+
+def test_a_line_already_in_is_shown_to_the_next_as_part_of_the_story():
+    lines, pages, calls, _ = fold([j("j1", "Were they one thing?"), j("j2", "Perhaps both sounds were the same.")], {
+        "j1": ([("Were they one thing?", "no")], 1, "Are they one thing?"), "j2": ([("Perhaps both sounds were the same.", "yes")], 1, "x")})
+    first, second = (m for kind, _, m in calls.asked if kind == "journal_new")
+    assert "Are they one thing?" not in first["fills"]["told"] and "Are they one thing?" in second["fills"]["told"]
+    assert second["passages"] == first["passages"] + 1 == len(second["fills"]["told"].splitlines())
+    assert next(m for kind, id_, m in calls.asked if kind == "journal_where")["passages"] == first["passages"]   # it is never offered as a place
+    assert lines[1]["result"] == vs.SAID
+
+
+def test_a_line_that_is_on_the_page_word_for_word_never_comes_in_again():
+    lines, pages, _, _ = fold([j("j", "I hear a click.")], {"j": ([("I hear a click.", "no")], 1, "I hear a click.")})
+    assert lines[0]["result"] == vs.SAID and sum(p.count("I hear a click.") for p in pages) == 1
+
+
+def test_a_line_kept_for_the_ending_counts_as_said_too():
+    lines, _, _, _ = fold([j("j1", "Were they one thing?"), j("j2", "Were they one thing?")], {
+        "j1": ([("Were they one thing?", "no")], 4, "Are they one thing?"), "j2": ([("Were they one thing?", "no")], 1, "Are they one thing?")})
+    assert [r["result"] for r in lines] == [vs.LAST, vs.SAID]
+
+
+def test_the_review_page_lists_the_lines_left_out_for_saying_a_thing_again():
+    part = {"scenes": [], "journal_lines": [{"journal": "Were they one thing?", "words": [], "result": vs.SAID}, {"journal": "I miss it.", "words": [], "result": vs.NOWHERE}]}
+    said = "\n".join(vs._cut_for_repeating(part, "the Cat"))
+    assert "- Were they one thing? (the evening already says it)" in said and "I miss it." not in said and "journal-lines.md" in said

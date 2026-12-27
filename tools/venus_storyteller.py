@@ -1626,7 +1626,7 @@ def _beneath_a_moment(t: Callable, mo: dict) -> list[str]:
     return ["\n".join(dict.fromkeys(lines))] if lines else []
 
 
-A_RUN = 6   # this many words in a row are a line copied, not two lines about the same thing
+A_RUN = 4   # this many words in a row are a line copied, not two lines about the same thing [June, 2026-12-27; it was 6]
 
 
 def _runs(text: str) -> set[tuple]:
@@ -3372,8 +3372,13 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
     It is read against the finished page, so what was left out counts as unsaid and nothing is tied to it.
 
     A line about the evening's last moment is never slipped in just before it: that would give the ending away. On the
-    last page it is offered to the ending step. Whatever has no place rests, and June's sheet says why."""
+    last page it is offered to the ending step. Whatever has no place rests, and June's sheet says why.
+
+    The journal's lines are also read against each other: one that has come in already counts as said, so that no thought
+    comes into a story twice [June, 2026-12-27]."""
     out = []
+    on_the_page = lambda words: bool(_bare(words)) and any(f" {_bare(words)} " in f" {_bare(told)} " for told in [
+        *(seg["text"] for scene in pages for seg in scene["segments"]), *(r["line"] or "" for r in out)])
     for x in (x for mo in looks_back for x in mo["items"] if _placeable(x)):
         record = {"id": x["id"], "episode": x["episode"], "journal": x["text"].strip(), "new": [], "after": None, "line": None}
         out.append(record)
@@ -3390,7 +3395,9 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
         told = "\n".join(f"{n}. {seg['text'].strip()}" for n, (_, seg) in enumerate(said, 1))
         shown = {"text": x["text"].strip(), "passages": len(said), "fills": {"told": told, "Name": teller.name[:1].upper() + teller.name[1:]}}
         ask = lambda kind, more: calls.ask(f"{kind}-{x['id']}{tag}", kind, teller, {**shown, **more})
-        entry = ask("journal_new", {})
+        earlier = [r["line"].strip() for r in out if r["line"]]
+        entry = ask("journal_new", {"passages": len(said) + len(earlier), "fills": {**shown["fills"], "told": "\n".join(
+            [told, *(f"{n}. {line}" for n, line in enumerate(earlier, len(said) + 1))])}} if earlier else {})
         if entry["issues"]:
             record["result"] = NO_ANSWER
             continue
@@ -3405,6 +3412,9 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
                                        [t["words"] for t in record["things"] if t["what_it_is"] == "happened"])
         if not words:
             record["result"] = EVENT
+            continue
+        if on_the_page(words):   # word for word, whatever Gemma made of it
+            record["result"] = SAID
             continue
         if share < SCRAP:
             record["result"] = MOSTLY
@@ -3430,7 +3440,11 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
         if entry["issues"]:
             record["result"] = NO_ANSWER
             continue
-        record["line"] = in_the_present(entry["replies"][-1])
+        line = in_the_present(entry["replies"][-1])
+        if on_the_page(line):
+            record["result"] = SAID
+            continue
+        record["line"] = line
         record["segment"] = _journal_segment(x, record["line"], scene["tense"])
         if ends:
             record["result"] = LAST
@@ -3999,6 +4013,34 @@ def did_not_run(log: list[dict]) -> list[dict]:
     return [{"step": x["name"], "why": x["issues"][0]} for x in log if x["issues"] and not x["replies"]]
 
 
+def _shared_in_bold(text: str, note: str) -> str:
+    """A sentence with the words it has in a row with the note in bold, so that a reader can see at once what was copied."""
+    found = list(re.finditer(r"[A-Za-z'’]+", text))
+    said, runs = [w[0].lower().replace("’", "'") for w in found], _runs(note)
+    marked = {i + k for i in range(len(said) - A_RUN + 1) if tuple(said[i:i + A_RUN]) in runs for k in range(A_RUN)}
+    for i in sorted(marked, reverse=True):
+        if i + 1 not in marked:
+            text = text[:found[i].end()] + "**" + text[found[i].end():]
+        if i - 1 not in marked:
+            text = text[:found[i].start()] + "**" + text[found[i].start():]
+    return text
+
+
+def _cut_for_repeating(part: dict, who: str) -> list[str]:
+    """What stayed out of the story, or was taken out, because it copied a private note or said a thing again [June, 2026-12-27:
+    "i want to see what gets cut"]. It is there when nothing was, so that silence is never mistaken for a step not run."""
+    copied = [x for scene in part["scenes"] for x in scene.get("copied", [])]
+    out = [f"## Joining sentences that copied a private note: {who}", f"The rule: {A_RUN} words in a row. The words they share are in **bold**." if copied else
+           f"None. The rule: {A_RUN} words in a row."]
+    out += ["\n\n".join(f"`{x['slot']}` ({'still in the story: its place also had an outcome, a move or an introduction to tell' if x['stayed'] else 'taken out'})\n\n"
+                        f"The sentence: {_shared_in_bold(x['text'], x['copied'])}\n\nThe note: {_shared_in_bold(x['copied'], x['text'])}" for x in copied)] if copied else []
+    if lines := part.get("journal_lines"):
+        again = [r for r in lines if r["result"] in (SAID, MOSTLY)]
+        out += [f"## Journal lines left out for saying a thing again: {who}", "\n".join(f"- {_marked_new(r)} ({r['result']})" for r in again) if again else "None.",
+                "Every journal line, and where it went, is in [journal-lines.md](journal-lines.md)."]
+    return out
+
+
 def reading_text(installment: dict, told: dict, closing: dict | None, log: list[dict], coda_failure: str | None) -> str:
     """The review page: the story with its seams showing, what is missing from it, and what every call chose."""
     out = [*([READING_MISSED.format(steps="\n".join(f"- `{x['step']}`: {x['why']}" for x in installment["did_not_run"]))] if installment.get("did_not_run") else []),
@@ -4029,10 +4071,7 @@ def reading_text(installment: dict, told: dict, closing: dict | None, log: list[
                 f"`{x['id']}` ({x['action']}, {'made' if x['made'] else 'only suggested: the page is as it was'})\n\n"
                 f"The picture: {x['picture']}\n\nWhere it stays: {x['earlier']}\n\nBefore: {x['before']}\n\nAfter: {x['after'] or '(left out)'}"
                 for x in part["images"])]
-        if copied := [x for scene in part["scenes"] for x in scene.get("copied", [])]:
-            out += [f"## Joining sentences that copied a private note: {who}", "\n\n".join(
-                f"`{x['slot']}` ({'still in the story: its place also had an outcome, a move or an introduction to tell' if x['stayed'] else 'taken out'})\n\n"
-                f"The sentence: {x['text']}\n\nThe note: {x['copied']}" for x in copied)]
+        out += _cut_for_repeating(part, who)
         unclear = [f"evening {n['episode']}: {', '.join(n['unknown'])}" for n in part["nights"].values() if n["unknown"]]
         if unclear:
             out.append("The saved files cannot say: " + "; ".join(unclear))

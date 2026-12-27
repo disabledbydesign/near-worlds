@@ -185,4 +185,25 @@ def test_a_joining_sentence_that_copied_a_note_is_on_the_review_page_and_a_place
     page, review = ((folder / name).read_text(encoding="utf-8") for name in ("story.md", "reading.md"))
     assert "The sill is cold." in page and (NOTES[0] in page) is tells
     told = review.split("## Joining sentences that copied a private note")[1].split("\n## ")[0]
-    assert f"The sentence: {NOTES[0]}" in told and f"The note: {NOTES[0]}" in told and ("still in the story" in told) is tells
+    plain = told.replace("**", "")
+    assert f"The sentence: {NOTES[0]}" in plain and f"The note: {NOTES[0]}" in plain and ("still in the story" in told) is tells and "4 words in a row" in told
+
+
+def test_four_words_in_a_row_are_a_copy_and_three_are_not():
+    under = [{"where": ["Q1"], "notes": ["Let the cold silver hum linger on."]}]
+    assert vs.crossed_over("I feel the cold silver hum again.", under, []) == under[0]["notes"][0]
+    assert vs.crossed_over("I feel that cold silver hum again.", under, []) is None
+    assert vs.crossed_over("I feel the cold silver hum again.", under, ["There is the cold silver hum."]) is None   # what it was given to tell
+
+
+def test_the_review_page_marks_the_words_that_were_copied():
+    note = "Let the cold silver hum linger on."
+    assert vs._shared_in_bold("Then the cold silver hum, again.", note) == "Then **the cold silver hum**, again."
+    assert vs._shared_in_bold(note, "Then the cold silver hum, again.") == "Let **the cold silver hum** linger on."
+    assert vs._shared_in_bold("Nothing alike.", note) == "Nothing alike."
+
+
+def test_the_review_page_says_so_when_nothing_was_cut(pond):
+    folder, _ = go(pond, Fake(), resident="cat")
+    told = (folder / "reading.md").read_text(encoding="utf-8").split("## Joining sentences that copied a private note")[1].split("\n## ")[0]
+    assert "None. The rule: 4 words in a row." in told
