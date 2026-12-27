@@ -1653,6 +1653,17 @@ def run_episode(
         st = resident_state[res_id]
         return f"feels: {st['feels_now'].rstrip('.')}" if st.get("feels_now") else f"began the evening {st['mood']}"
 
+    def keep_feeling(res_id: str, sent: Any, reply: dict) -> None:
+        """How it feels now and how its body shows it, for its next turn. After a page, only when it gave both. A body in parts is not
+        asked the first in a meeting, so there its last pulse stays, beside where its body is by now."""
+        st = resident_state[res_id]
+        felt, shown = ((sent.get(k) if isinstance(sent, dict) and isinstance(sent.get(k), str) else "").strip() for k in ("how_it_feels_in_me", "how_my_body_shows_it"))
+        if not reply.get("page") or felt and shown:
+            st["feels_now"] = vvoice.feeling_now(sent, reply.get("own_boxes")) or st.get("feels_now")
+            st["last_pulse"] = felt
+        elif shown and vctx._gathers(characters[res_id]) and "how_it_feels_in_me" not in sent:
+            st["feels_now"] = " ".join(x for x in (st.get("last_pulse"), shown) if x)
+
     def keep_situation(res_id: str, given: vtw.Given, at: int) -> None:
         """What a turn or a small call was given, kept beside the conversation at the same position, for the night as prose
         from named pieces. Whatever was kept there for a call that came to nothing goes."""
@@ -2505,8 +2516,7 @@ def run_episode(
                 reply["own_boxes"] = [*vown.own_words(found["answers"], "before_notices"), *(reply.get("own_boxes") or [])]
             if not reply.get("page"):
                 st["last_doing"] = reply["what_i_do"]
-            if not reply.get("page") or all(isinstance(as_sent.get(k), str) and as_sent[k].strip() for k in ("how_it_feels_in_me", "how_my_body_shows_it")):
-                st["feels_now"] = vvoice.feeling_now(as_sent, reply.get("own_boxes")) or st.get("feels_now")
+            keep_feeling(res_id, as_sent, reply)
             record_resident_turn(res_id, f"round-{round_num}", "round", (st.get("page_input") if reply.get("page") else rnd_p.verbatim.strip()), reply, mem_rnd, card=card, felt=vvoice.felt_parts(as_sent) if reply.get("why") else None)
             resident_episode_transcripts[res_id][-1]["notices"] = copy.deepcopy(round_notices[res_id])
             st["messages"].append(own_words_message(res_id, as_sent, reply, vision=bool(card.get("vision"))))
@@ -2947,8 +2957,7 @@ def run_episode(
                 l_reply = let_through(listener, l_reply, vision=bool(card.get("vision")))
                 record_resident_turn(listener, f"exchange-{ex_id}-beat-{beat_idx}", "exchange", (lst.get("page_input") if l_reply.get("page") else ex_p.verbatim.strip()), l_reply, mem_ex, card=card, felt=vvoice.felt_parts(l_sent) if l_reply.get("why") else None)
                 lst["messages"].append(own_words_message(listener, l_sent, l_reply, vision=bool(card.get("vision"))))
-                if not l_reply.get("page") or all(isinstance(l_sent.get(k), str) and l_sent[k].strip() for k in ("how_it_feels_in_me", "how_my_body_shows_it")):
-                    lst["feels_now"] = vvoice.feeling_now(l_sent, l_reply.get("own_boxes")) or lst.get("feels_now")
+                keep_feeling(listener, l_sent, l_reply)
                 # Asked only once it has chosen to share one, and only when somebody is still there to meet the gesture.
                 if means_to_share and beat_idx < max_exchange_beats and not l_reply.get("pulling_away"):
                     if told := what_it_knows(listener, f"exchange.{ex_id}.b{beat_idx}.mystery"):

@@ -160,3 +160,23 @@ def test_nothing_in_an_evening_speaks_to_it_as_you(tmp_path, monkeypatch, many):
                 text = "\n".join(line for line in text.partition("# What the Jellyfish needs from you")[0].splitlines() if not line.startswith("**What your last notes said"))
             words = {w.strip("*.,:;—\"'()?").lower() for w in text.split()}
             assert not words & {"you", "your", "yours", "yourself"}, (label, [line for line in text.splitlines() if "you" in line.lower()][:3])
+
+
+def test_after_a_meeting_it_is_told_where_its_body_is_by_now(tmp_path, monkeypatch, many):
+    """No pulse is asked for in a meeting, so the last one stays. Where the bell is and how its filaments hang must not."""
+    monkeypatch.setattr(narrator, "_judge_exchange_group", lambda request, state: (request["participants"], None))
+
+    def change(label, messages, schema, got, standing_at):
+        if label.startswith("narrator.judge"):
+            got["exchanges"] = [{"participants": ["octopus", many], "place": "The Dock", "focus": "each other", "why": "one turns"}] if label.endswith("r1") else []
+        if label.startswith(f"{many}.") and label.endswith(".small"):
+            got.update({key: f"{word}({label.removesuffix('.small')})." for key, word in (("the_pulse", "PULSE"), ("plain_body_record", "BODY")) if key in got})
+        return got
+    _, calls, _ = stand_in.evening(tmp_path, monkeypatch, True, change=change)
+    comes_in = {label: next((line for line in m[-1]["content"].splitlines() if line.startswith("**How the body comes into this:**")), "")
+                for label, m, _ in calls if label.startswith(f"{many}.") and label.endswith(".writer")}
+    met = [label.removesuffix(".writer") for label in comes_in if ".exchange.ex1." in label]
+    assert len(met) == 2
+    for turn, before in ((met[0], f"{many}.round1"), (met[1], met[0]), (f"{many}.round2", met[1])):
+        assert comes_in[f"{turn}.writer"].endswith(f" PULSE({many}.round1). BODY({before}).")
+    assert comes_in[f"{many}.round3.writer"].endswith(f" PULSE({many}.round2). BODY({many}.round2).")
