@@ -796,19 +796,20 @@ def _withhold_private_shared_cues(resolved, established, notices, replies, publi
 def translate_first_contact(catches: list[dict], *, round_num: int, caller: ModelCaller,
                             system: dict, ctx_paths: dict, out_dir: Path | None, views: dict | None = None, how_it_unfolds: bool = False) -> tuple[dict, list[dict]]:
     """`how_it_unfolds`: also ask how each thing came, for those who write whole pages. It is kept with its catch."""
-    prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": catches, "views": views or {}})
     intro = vctx.assemble_context("narrator.first_contact_system", **ctx_paths)
-    messages = [{"role": "system", "content": intro.verbatim.strip()}, {"role": "user", "content": "\n\n".join([
-        prompt.verbatim.strip(), *([vctx.block_text_line("first_contact.how_it_unfolds", ctx_paths.get("prompts_dir"))] if how_it_unfolds else [])])}]
-    valid = {}
+    valid, kept_rows = {}, {}
     for attempt in (1, 2):
+        missing = [c for c in catches if (c["resident"], c["happening"]) not in valid]
+        prompt = vctx.assemble_context("narrator.first_contact", **ctx_paths, narrator_data={"catches": missing, "views": views or {}})
+        messages = [{"role": "system", "content": intro.verbatim.strip()}, {"role": "user", "content": "\n\n".join([
+            prompt.verbatim.strip(), *([vctx.block_text_line("first_contact.how_it_unfolds", ctx_paths.get("prompts_dir"))] if how_it_unfolds else [])])}]
         stem = f"narrator-first-contact-r{round_num}" + ("-retry" if attempt == 2 else "")
         if out_dir:
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / f"{stem}-input.txt").write_text(vc.model_input_text(messages), encoding="utf-8")
         started = time.monotonic()
         try:
-            result = caller(f"narrator.first_contact.r{round_num}", messages, first_contact_schema(catches, how_it_unfolds))
+            result = caller(f"narrator.first_contact.r{round_num}", messages, first_contact_schema(missing, how_it_unfolds))
             reply = result.get("parsed")
             seconds = result.get("seconds", time.monotonic() - started)
             raw_content = (result.get("raw") or {}).get("message", {}).get("content")
@@ -817,13 +818,20 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
         if out_dir:
             (out_dir / f"{stem}-reply.txt").write_text(raw_content if isinstance(raw_content, str) else json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
             _write_json(out_dir / f"{stem}-timing.json", {"seconds": seconds})
-        ok, valid = validate_first_contact(reply, catches)
+        ok, accepted = validate_first_contact(reply, missing)
+        valid.update(accepted)
+        # Keep the other answers from the same row as the translation.
+        for row in (reply.get("translations") or []) if isinstance(reply, dict) and isinstance(reply.get("translations"), list) else []:
+            if (isinstance(row, dict) and isinstance(row.get("resident"), str) and isinstance(row.get("happening"), str)
+                    and (row["resident"], row["happening"]) in accepted):
+                kept_rows[(row["resident"], row["happening"])] = row
         if ok:
             break
     for catch in catches:
         box = vmis.ANSWERED_FIRST.get(catch.get("astray"))
         rows = (reply or {}).get("translations") if isinstance(reply, dict) else None
-        row = next((r for r in rows or [] if isinstance(r, dict) and (r.get("resident"), r.get("happening")) == (catch["resident"], catch["happening"])), {})
+        key = (catch["resident"], catch["happening"])
+        row = kept_rows.get(key, next((r for r in rows or [] if isinstance(r, dict) and (r.get("resident"), r.get("happening")) == key), {}))
         if box and _usable_text(row, box):
             catch["said_first"] = row[box].strip()
         if how_it_unfolds and _usable_text(row, "how_it_unfolds"):

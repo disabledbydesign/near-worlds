@@ -379,6 +379,75 @@ def test_small_call_asks_only_supplied_questions_and_keeps_page(example_turn, ke
         assert got["pulling_away"] is False
 
 
+@pytest.mark.parametrize("second", [{"move_to": "Dock", "pulling_away": True}, {}])
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_small_retry_keeps_first_answers_and_narrows_form(example_turn, second):
+    example_turn.asked = [writing.Question("move_to", "MOVE QUESTION"), writing.Question("pulling_away", "PULL QUESTION")]
+    example_turn.schema = {"properties": {"move_to": {"type": "string"}, "pulling_away": {"type": "boolean"}}}
+    calls = []
+    def caller(label, messages, schema):
+        calls.append((label, copy.deepcopy(messages), schema))
+        return {"parsed": {"move_to": "First words", "how_it_feels_in_me": "Feeling", "how_my_body_shows_it": "Body", writing.WONDERED: ""} if len(calls) == 1 else second, "raw": {}, "seconds": 0}
+    got = example_turn.small_questions(caller, "turn", "Page")
+    assert got["move_to"] == "First words" and got["pulling_away"] == second.get("pulling_away", False)
+    assert list(calls[1][2]["properties"]) == ["pulling_away"]
+    assert "PULL QUESTION" in calls[1][1][-1]["content"] and "MOVE QUESTION" not in calls[1][1][-1]["content"]
+    assert example_turn.trouble['small answers asked again'] == 1
+    assert example_turn.trouble['small answers left out'] == (not second)
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_small_fixed_message_keeps_text_and_unreadable_asks_everything(example_turn):
+    calls = []
+    def caller(label, messages, schema):
+        calls.append((copy.deepcopy(messages), schema))
+        return {"parsed": None, "raw": {}, "seconds": 0}
+    messages = [{"role": "user", "content": "Fixed questions"}]
+    shapes = {"one": {"type": "string"}, "move_to": {"type": "string"}}
+    assert example_turn._small(caller, "turn", messages, shapes) == {"move_to": None}
+    assert calls == [(messages, {'type': 'object', 'properties': shapes, 'required': list(shapes)})] * 2
+    assert example_turn.trouble['small answers left out'] == 1
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_small_fixed_message_only_narrows_schema_after_partial_reply(example_turn):
+    calls = []
+    def caller(label, messages, schema):
+        calls.append((copy.deepcopy(messages), schema))
+        return {"parsed": {"one": "First"} if len(calls) == 1 else {"one": "Changed", "two": "Second"}, "raw": {}, "seconds": 0}
+    messages = [{"role": "user", "content": "Fixed questions"}]
+    shapes = {"one": {"type": "string"}, "two": {"type": "string"}}
+    assert example_turn._small(caller, "turn", messages, shapes) == {"one": "First", "two": "Second"}
+    assert calls[1][0] == messages and list(calls[1][1]['properties']) == ['two']
+
+
+@pytest.mark.parametrize("first,second,expected,asked", [
+    ("1. Original.\n2.\n3. nothing", "Replacement.", ["Original.", "Replacement.", None], ["SECOND"]),
+    ("1. Original.\n2.\n3. nothing", "", ["Original.", None, None], ["SECOND"]),
+    (None, "1. New one.\n2. New two.\n3. nothing", ["New one.", "New two.", None], ["FIRST", "SECOND", "THIRD"]),
+    ("1. Original.", "1. New one.\n2.\n3. nothing", ["New one.", None, None], ["FIRST", "SECOND", "THIRD"]),
+    ("1. Wrong count.", "", [None, None, None], ["FIRST", "SECOND", "THIRD"]),
+])
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_arms_retry_only_identifiable_missing_answers(example_turn, first, second, expected, asked, monkeypatch):
+    example_turn.in_parts = False
+    example_turn.asked = [writing.Question("answer", text, may_be_empty=(text == "THIRD"), part=text.lower())
+                          for text in ("FIRST", "SECOND", "THIRD")]
+    monkeypatch.setattr(example_turn, "writing", lambda parts: [{"role": "user", "content": ",".join(q.ask for q in parts)}])
+    monkeypatch.setattr(example_turn, "_direct", lambda *args: None)
+    monkeypatch.setattr(example_turn, "_page", lambda *args: ("", []))
+    calls = []
+    def caller(label, messages, schema):
+        calls.append((label, messages, schema))
+        return {"parsed": first if len(calls) == 1 else second, "raw": {}, "seconds": 0}
+    result = example_turn.write(caller, "turn")["parsed"]["awake_parts"]
+    assert [q.answer for q in example_turn.asked] == expected
+    assert [row["answer"] for row in result] == [expected[0] or "", expected[1] or "", expected[2]]
+    assert calls[1][0] == "turn.arms.again" and calls[1][1][-1]["content"] == ",".join(asked)
+    assert example_turn.trouble['parts asked again'] == 1
+    assert example_turn.trouble['parts left out'] == (expected[1] is None)
+
+
 TWO_CAUGHT = [name for name in MOMENTS if len((json.loads((FIXTURES / f"{name}.json").read_text())["turn"].get("round_data") or {}).get("notices") or []) == 2]
 
 

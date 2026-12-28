@@ -614,6 +614,47 @@ def test_first_contact_retries_and_records_fallback(tmp_path, failure):
     assert (tmp_path / "narrator-first-contact-r1-retry-reply.txt").exists()
 
 
+@pytest.mark.parametrize("second", ["good", "failure", "extra"])
+def test_first_contact_keeps_first_translation_and_its_other_answers(second):
+    catches = [{"resident": r, "place": "The Study", "happening": h, "strength": "full", "text": h,
+                "astray": "body_first"} for r, h in (("cat", "Ripple"), ("octopus", "Tapping"))]
+    first = {"resident": "cat", "happening": "Ripple", "strength": "full", "text": "First words. ",
+             "first_instant": "First instant.", "how_it_unfolds": "First unfolding.", "hits_all_at_once": "yes"}
+    other = {"resident": "octopus", "happening": "Tapping", "strength": "full", "text": "Second words.",
+             "first_instant": "Second instant.", "how_it_unfolds": "Second unfolding.", "hits_all_at_once": "no"}
+    rows = {"good": [other], "failure": [], "extra": [other, {**first, "text": "Changed."}]}[second]
+    replies = iter([{"translations": [first]}, {"translations": rows}])
+    calls = []
+    def caller(label, messages, schema):
+        calls.append((label, messages, schema))
+        return {"parsed": next(replies), "raw": {}, "seconds": 0}
+    translations, fallback = vnarr.translate_first_contact(catches, round_num=1, caller=caller,
+        system={}, ctx_paths={}, out_dir=None, how_it_unfolds=True)
+    assert translations[("cat", "Ripple")] == "First words. "
+    assert catches[0]["said_first"] == "First instant."
+    assert catches[0]["how_it_unfolds"] == "First unfolding." and catches[0]["all_at_once"] is True
+    fields = calls[1][2]["properties"]["translations"]["items"]["properties"]
+    assert fields["resident"]["enum"] == ["octopus"] and fields["happening"]["enum"] == ["Tapping"]
+    assert "Ripple" not in calls[1][1][-1]["content"]
+    assert (translations.get(("octopus", "Tapping")) == "Second words.") == (second == "good")
+    assert len(fallback) == (0 if second == "good" else 1)
+
+
+@pytest.mark.parametrize("first", [None, {"translations": [
+    {"resident": "cat", "happening": "Ripple", "strength": "full", "text": "Good."},
+    {"resident": "unknown", "happening": "Other"}]}])
+def test_first_contact_unreadable_or_unknown_asks_for_every_catch(first):
+    catches = [{"resident": r, "place": "The Study", "happening": h, "strength": "full", "text": h}
+               for r, h in (("cat", "Ripple"), ("octopus", "Tapping"))]
+    calls = []
+    def caller(label, messages, schema):
+        calls.append(schema)
+        return {"parsed": first if len(calls) == 1 else None, "raw": {}, "seconds": 0}
+    translations, fallback = vnarr.translate_first_contact(catches, round_num=1, caller=caller,
+        system={}, ctx_paths={}, out_dir=None)
+    assert calls[0] == calls[1] and not translations and len(fallback) == 2
+
+
 @pytest.mark.parametrize("sensing_only", [True, False])
 def test_first_contact_inkblob_vocabulary_and_no_private_material(monkeypatch, sensing_only):
     monkeypatch.setattr(vctx.config, "narrator_settings", lambda: {"first_contact_sensing_only": sensing_only})

@@ -675,7 +675,8 @@ class Turn:
         asked.append(Question(WONDERED, LABELS['after_page']['wondered']))
         properties = self.schema['properties']
         shapes = {q.box: properties.get(q.box, {'type': 'string'}) for q in asked}
-        result = self._small(caller, label, self.form(asked, page), shapes)
+        result = self._small(caller, label, self.form(asked, page), shapes,
+                             lambda missing: self.form([q for q in asked if q.box in missing], page))
         if not (copied := result.pop(WONDERED, '').strip()):
             pass
         elif _plainly(copied) in _plainly(page):
@@ -710,14 +711,17 @@ class Turn:
                 result[name] = result.pop(q['key'])
         return result
 
-    def _small(self, caller: Callable, label: str, messages: list[dict], shapes: dict) -> dict:
-        shape = {'type': 'object', 'properties': shapes, 'required': list(shapes)}
+    def _small(self, caller: Callable, label: str, messages: list[dict], shapes: dict, rebuild: Callable | None = None) -> dict:
         result = {}
         for suffix in ('', '.again'):
+            missing = {key: value for key, value in shapes.items() if key not in result}
+            shape = {'type': 'object', 'properties': missing, 'required': list(missing)}
+            if suffix and rebuild:
+                messages = rebuild(missing)
             got = self._ask(caller, label + '.small' + suffix, messages, shape)
             if isinstance(got, dict):
                 for key, value in got.items():
-                    if key in shapes and _fits(value, shapes[key]):
+                    if key in missing and _fits(value, shapes[key]):
                         result[key] = value
             if all(key in result for key in shapes):
                 break
@@ -755,13 +759,20 @@ class Turn:
     def write(self, caller: Callable, label: str) -> dict:
         parts = [q for q in self.asked if q.part] if not self.in_parts else []   # those of a body in parts are asked afterwards
         if parts:
+            missing = parts
             for suffix in ('', '.again'):
-                got = self._ask(caller, label + '.arms' + suffix, self.writing(parts), None)
-                answers = answers_in(got, len(parts))
+                got = self._ask(caller, label + '.arms' + suffix, self.writing(missing), None)
+                answers = answers_in(got, len(missing))
                 if answers and all(answers):
-                    for q, answer in zip(parts, answers):
+                    for q, answer in zip(missing, answers):
                         q.answer = None if q.may_be_empty and is_nothing(answer) else answer
                     break
+                if answers is not None:
+                    # A complete count identifies the answers that can be kept.
+                    for q, answer in zip(missing, answers):
+                        if answer:
+                            q.answer = None if q.may_be_empty and is_nothing(answer) else answer
+                    missing = [q for q, answer in zip(missing, answers) if not answer]
                 self.trouble['parts left out' if suffix else 'parts asked again'] += 1
         self._direct(caller, label)
         page, _ = self._page(caller, label)

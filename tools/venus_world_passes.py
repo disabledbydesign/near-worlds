@@ -805,10 +805,11 @@ class WorldPasses:
                       self._fill("recent_item", episode_id=self.leaving["id"], episode=self.leaving["episode"], text=self.leaving.get("text", ""))]
         return "\n".join(parts)
 
-    def presence_messages(self) -> list[dict]:
+    def presence_messages(self, phenomena: dict | None = None) -> list[dict]:
+        """`phenomena`: only these, under the numbers they already have; all of them without it."""
         job = (vctx.PROMPTS / "roles" / "chronicler-presence-world.md").read_text(encoding="utf-8")
         entries = "\n".join(f"{index}. {entry['text']}\n{world_entry_anchor_line(entry, self.evidence_ctx)}"
-                            for index, entry in self.phenomena.items())
+                            for index, entry in (self.phenomena if phenomena is None else phenomena).items())
         events = vctx.render_world_presence_events(self.episode_slice, self.block_text)
         system = "\n\n".join(filter(None, (job.rstrip(), events, self.labels["presence_entries_heading"], entries)))
         return [{"role": "system", "content": system},
@@ -979,22 +980,27 @@ class WorldPasses:
 
     def _run_presence(self, caller: Callable, chron_dir: Path) -> float:
         stem = PRESENCE_LABEL.replace(".", "-")
-        schema, messages = presence_schema(), self.presence_messages()
+        schema = presence_schema()
         _write(chron_dir / f"{stem}-schema.json", _json(schema))
         log = _CallLog(chron_dir, stem)
         call = log.wrap(caller)
         valid, attempts, seconds = {}, [], 0.0
         for label in (PRESENCE_LABEL, PRESENCE_LABEL + ".retry"):
+            # A usable check is kept as it is, and only the others are asked about again.
+            left = {index: entry for index, entry in self.phenomena.items() if index not in valid}
+            messages = self.presence_messages(left)
             try:
                 response = call(label, messages, schema)
                 seconds += float(response.get("seconds") or 0)
-                valid, errors = validate_presence_reply(response.get("parsed"), set(self.phenomena))
+                usable, errors = validate_presence_reply(response.get("parsed"), set(left))
+                valid.update(usable)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 if vc.was_cut_off(exc):
                     raise
-                valid, errors = {}, [str(exc)]
+                errors = [str(exc)]
             attempts.append(errors)
-            if not errors:
+            if self.phenomena.keys() <= valid.keys():
+                errors = []   # every one has its answer, whatever else came with them
                 break
         if filename := log.calls[-1].get("reply"):
             raw = (chron_dir / filename).read_bytes()

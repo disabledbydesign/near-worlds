@@ -283,13 +283,14 @@ def test_presence_skips_without_eligible_phenomena(tmp_path, episode, entries):
 
 
 @pytest.mark.parametrize("retry_valid", [True, False])
-def test_presence_retries_once_and_uses_valid_final_checks(tmp_path, retry_valid):
+def test_presence_keeps_the_first_good_check_and_asks_only_about_the_rest(tmp_path, retry_valid):
     label = vworld.PRESENCE_LABEL
     passes = world_passes([entry(1, "phenomenon", [1]), entry(2, "phenomenon", [1])], span=1)
     kept = presence_check(1, "continued_same", "It rang beneath the planks.")
-    valid_retry = [kept, presence_check(2)]
+    # Sent again with other words, the check already kept stays as it was.
+    again = presence_check(1, "continued_same", "Other words.")
     replies = {label: {"checks": [kept]},
-               label + ".retry": {"checks": valid_retry if retry_valid else [kept, kept, valid_retry[1]]}}
+               label + ".retry": {"checks": [again, presence_check(2)] if retry_valid else [again]}}
     calls = []
     result = passes.run(caller=scripted(calls=calls, override=replies.get), chron_dir=tmp_path,
                         call_with_retry=vchron._call_with_one_retry, max_verifications=3)
@@ -297,10 +298,12 @@ def test_presence_retries_once_and_uses_valid_final_checks(tmp_path, retry_valid
     assert len([call for call in calls if call.startswith(label)]) == 2
     diagnostics = result["entry_diagnostics"]["presence"]
     assert diagnostics["status"] == ("checked" if retry_valid else "contained")
-    assert diagnostics["checks"] == (valid_retry if retry_valid else [presence_check(1), presence_check(2)])
-    assert diagnostics["unchecked_indexes"] == ([] if retry_valid else [1])
+    assert diagnostics["checks"] == [kept, presence_check(2)]
+    assert diagnostics["unchecked_indexes"] == ([] if retry_valid else [2])
     assert ("warning" in diagnostics) is not retry_valid
-    assert [fade["id"] for fade in result["code_fades"]] == (["we-002"] if retry_valid else ["we-001", "we-002"])
+    assert [fade["id"] for fade in result["code_fades"]] == ["we-002"]
+    second = (tmp_path / "chronicler-presence-world-call-02-input.txt").read_text(encoding="utf-8")
+    assert "2. Entry 2." in second and "1. Entry 1." not in second
 
 
 def test_outcomes_apply_using_original_indexes_and_keep_verbatim_evidence(tmp_path):
