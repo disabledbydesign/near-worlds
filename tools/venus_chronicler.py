@@ -2461,14 +2461,24 @@ def _call_with_one_retry(
     quick_check: Callable[[dict[str, Any]], list[str]],
     attempts: list[dict[str, Any]] | None = None,
     retry_section: str = "chronicler",
+    standing: dict[str, Any] | None = None,
+    probe: Callable[[dict[str, Any]], list[str]] | None = None,
 ) -> tuple[dict[str, Any] | None, float, list[str]]:
     """Call the model, retrying at most once if JSON parsing or a quick structural/privacy check fails.
 
-    When ``attempts`` is given, each attempt's label, messages, reply and errors are appended to it.
+    The second ask is only for the entries that did not pass: the others are kept word for word, and the
+    answer joins them (``venus_reply_parts``). The whole reply is asked for again only when it could not be
+    read, or when the broken entry cannot be told from the rest (then the attempt says ``asked_for_all``).
+    ``standing`` gives the value of each field that is one whole value; ``probe`` is the check to look for
+    broken entries with, when ``quick_check`` must not be run more often than it is asked.
+    When ``attempts`` is given, each attempt's label, messages, reply and errors are appended to it. ``reply``
+    is the joined one after a second ask for a part; ``raw`` is always what the model sent.
     """
     total_sec = 0.0
     last_errors: list[str] = []
-    messages = list(base_messages)
+    messages, asked_schema = list(base_messages), schema
+    kept: dict[str, Any] | None = None
+    broken_whole: list[str] = []
 
     def log(attempt: int, sent: list[dict], reply: Any, raw: str | None, errors: list[str]) -> None:
         if attempts is not None:
@@ -2478,7 +2488,7 @@ def _call_with_one_retry(
 
     for attempt in (1, 2):
         try:
-            res = caller(label if attempt == 1 else f"{label}.retry", messages, schema)
+            res = caller(label if attempt == 1 else f"{label}.retry", messages, asked_schema)
             total_sec += float(res.get("seconds") or 0.0)
             parsed = res["parsed"]
         except Exception as exc:
@@ -2493,6 +2503,8 @@ def _call_with_one_retry(
                 continue
             return None, round(total_sec, 1), last_errors
 
+        if kept is not None and isinstance(parsed, dict):
+            parsed = vparts.join(kept, parsed, whole=broken_whole)
         try:
             errs = quick_check(parsed) if isinstance(parsed, dict) else [f"{label}: expected JSON object"]
         except (TypeError, ValueError, KeyError) as exc:
@@ -2502,12 +2514,22 @@ def _call_with_one_retry(
             return parsed, round(total_sec, 1), []
         last_errors = errs
         if attempt == 1:
+            if isinstance(parsed, dict):
+                looked_for = errs if probe is None else probe(parsed) or errs
+                kept = vparts.sound_part(parsed, looked_for, probe or quick_check, standing=standing)
+            if kept is not None:
+                broken_whole = [field for field in standing or {} if kept.get(field) != parsed.get(field)]
+                fine = set(standing or {}) - set(broken_whole)
+                asked_schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k not in fine},
+                                "required": [k for k in schema.get("required", []) if k not in fine]}
+            elif attempts is not None:
+                attempts[-1]["asked_for_all"] = True
             retry_reply = parsed
             if isinstance(parsed, dict) and "set_aside" in parsed:
                 retry_reply = {key: value for key, value in parsed.items() if key != "set_aside"}
             messages = list(base_messages) + [
                 {"role": "assistant", "content": json.dumps(retry_reply, ensure_ascii=False)},
-                {"role": "user", "content": vctx.load_block_text()[retry_section]["retry_check_failed"].format(
+                {"role": "user", "content": vctx.load_block_text()[retry_section]["retry_part" if kept is not None else "retry_check_failed"].format(
                     issues="- " + "\n- ".join(errs))},
             ]
     return parsed if isinstance(locals().get("parsed"), dict) else None, round(total_sec, 1), last_errors
@@ -3388,7 +3410,8 @@ def run_chronicler(
             vplaces.reply_schema(visited, place_details, names, link_choices),
             lambda reply: (vplaces.check_reply(reply, visited, place_details, names, check_ctx, _check_story_dates, link_choices)
                            or (closeness.check(reply, first=not places_attempts) if closeness else [])),
-            attempts=places_attempts, retry_section="chronicler_places")
+            attempts=places_attempts, retry_section="chronicler_places",
+            probe=lambda reply: vplaces.check_reply(reply, visited, place_details, names, check_ctx, _check_story_dates, link_choices))
         call_timings[vplaces.LABEL] = sec
         places_checks = closeness.report if closeness else []
         if errors and closeness and closeness.asked_about:

@@ -359,3 +359,59 @@ def test_every_schema_field_and_operation_is_classified(kind, schemas):
             for dependencies in spec["operations"].values():
                 for dep in dependencies:
                     assert dep in table or dep == vparts.NOTE_PROMOTION_TARGET, (field, dep)
+
+
+# ---- The second ask keeps what was sound ----
+
+def _checker(*bad: str, hides: bool = False):
+    """Problems for each entry whose text is bad, and for two that rewrite the same line. ``hides``: only the first is told."""
+    def check(reply: dict) -> list[str]:
+        items = [x for op in ("append", "revise") for x in reply["arc"][op]] + [w for e in reply.get("relationship_updates", []) for w in e["ways_append"]]
+        errors = [f"entry {n}: not grounded" for n, x in enumerate(items, 1) if x["text"] in bad]
+        numbers = [n for x in reply["arc"]["revise"] for n in x["replace"]]
+        errors += [f"{n} is rewritten twice" for n in sorted({n for n in numbers if numbers.count(n) > 1})]
+        return errors[:1] if hides else errors
+    return check
+
+
+def _reply(append=(), revise=(), **more) -> dict:
+    return {"arc": {"append": [{"text": t} for t in append], "revise": [{"text": t, "replace": [n]} for t, n in revise]}, **more}
+
+
+@pytest.mark.parametrize("hides", [False, True])
+def test_only_the_broken_entries_are_let_go(hides):
+    first = _reply(["good", "bad", "fine", "worse"], [("sound", 1)])
+    check = _checker("bad", "worse", hides=hides)
+    assert vparts.sound_part(first, check(first), check) == _reply(["good", "fine"], [("sound", 1)])
+
+
+def test_two_entries_that_clash_are_both_asked_about():
+    first = _reply(["good"], [("one", 2), ("two", 2)])
+    assert vparts.sound_part(first, _checker()(first), _checker()) == _reply(["good"])
+
+
+def test_one_bad_line_about_somebody_leaves_the_rest_of_them():
+    entry = {"who": "octopus", "regard": "wary", "ways_append": [{"text": "bad"}, {"text": "good"}], "closeness_delta": 1}
+    first = _reply(relationship_updates=[entry])
+    kept = vparts.sound_part(first, _checker("bad")(first), _checker("bad"))
+    assert kept["relationship_updates"] == [{**entry, "ways_append": [{"text": "good"}]}]
+
+
+def test_trouble_in_no_one_entry_asks_for_everything():
+    first = _reply(["good"])
+    assert vparts.sound_part(first, ["the night is wrong"], lambda reply: ["the night is wrong"]) is None
+
+
+def test_joining_keeps_the_first_words():
+    kept = {**_reply(["good"], [("sound", 1)]), "set_aside": [{"note": "a"}], "signal": {"now": "low"}}
+    second = {**_reply(["good", "mended"], [("other words", 1), ("a line moved here", 3)]), "set_aside": [{"note": "b"}], "signal": {"now": "loud"}}
+    joined = vparts.join(kept, second)
+    assert joined["arc"] == _reply(["good", "mended"], [("sound", 1), ("a line moved here", 3)])["arc"]
+    assert joined["set_aside"] == [{"note": "a"}, {"note": "b"}] and joined["signal"] == {"now": "low"}
+    assert vparts.join(kept, second, whole=["signal"])["signal"] == {"now": "loud"}
+
+
+def test_a_broken_whole_value_goes_back_to_what_stood():
+    first = {**_reply(["good"]), "signal": {"now": "bad"}}
+    check = lambda reply: ["the signal"] if reply["signal"]["now"] == "bad" else []
+    assert vparts.sound_part(first, check(first), check, standing={"signal": {"now": "low"}}) == {**_reply(["good"]), "signal": {"now": "low"}}

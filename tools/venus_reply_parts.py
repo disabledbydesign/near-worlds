@@ -1,4 +1,11 @@
-"""The parts of a Chronicler reply, what each part depends on, and dropping only a failed part.
+"""The parts of a Chronicler reply: asking again for only a broken piece, and dropping only a failed part.
+
+The second ask (``sound_part`` and ``join``). A first reply that fails its check keeps every
+entry that is sound, word for word, and only the rest is asked for again. The broken entries
+are found by running the same check with each entry left out in turn: leaving a broken one
+out clears a problem. What stays has passed the whole check by itself. No message is read.
+
+After a failed second ask (``contain``). What follows is about this.
 
 A resident growth reply, or the world growth pass (Pass 2), that is still invalid after its
 one retry used to be dropped whole. Now each remaining error is mapped to the part of the
@@ -89,11 +96,14 @@ class PartError(str):
     The message text is unchanged (it goes back to the model in the retry). ``part`` is
     ``(field,)`` or, for an entries part, ``(field, entry_key_value)``; ``item`` and
     ``operation`` name one reply item when only that item is to go (the attachment rule).
+    ``piece`` is ``(field, item)`` in a top-level list, for a check that cannot be run again
+    to find it (``sound_part``); ``contain`` does not read it.
     """
 
-    def __new__(cls, message: str, *, part: tuple | None, item: Any = None, operation: str | None = None):
+    def __new__(cls, message: str, *, part: tuple | None, item: Any = None, operation: str | None = None,
+                piece: tuple | None = None):
         error = super().__new__(cls, message)
-        error.part, error.item, error.operation = part, item, operation
+        error.part, error.item, error.operation, error.piece = part, item, operation, piece
         return error
 
     def __reduce__(self):
@@ -176,6 +186,136 @@ def _remove_first(items: list, value: Any) -> bool:
             del items[index]
             return True
     return False
+
+
+# ---- The second ask ----
+ROUNDS = 8   # one problem can hide another, so what stays is looked at again until it is sound
+
+
+def _entries(reply: dict, standing: dict) -> list[tuple]:
+    """The path to every entry that can be left out by itself. An entry about somebody (``who``) also holds entries."""
+    paths: list[tuple] = [(field,) for field, value in standing.items() if field in reply and reply[field] != value]
+
+    def listed(items: list, path: tuple) -> None:
+        for i, item in enumerate(items):
+            paths.append((*path, i))
+            if isinstance(item, dict) and "who" in item:
+                for key, value in item.items():
+                    if isinstance(value, list):
+                        paths.extend((*path, i, key, j) for j in range(len(value)))
+                    elif key != "who" and value is not None:
+                        paths.append((*path, i, key))
+
+    for field, value in reply.items():
+        if field in standing:
+            continue
+        if isinstance(value, list):
+            listed(value, (field,))
+        elif isinstance(value, dict):
+            for operation, items in value.items():
+                if isinstance(items, list):
+                    listed(items, (field, operation))
+    return paths
+
+
+def _without(reply: dict, paths: Iterable[tuple], standing: dict) -> dict:
+    left = copy.deepcopy(reply)
+    for path in sorted(paths, reverse=True):   # from the end, so that the places of the others hold
+        holder: Any = left
+        for step in path[:-1]:
+            holder = holder[step]
+        if isinstance(holder, list):
+            del holder[path[-1]]
+        else:
+            holder[path[-1]] = copy.deepcopy(standing[path[0]]) if len(path) == 1 else None
+    return left
+
+
+def sound_part(reply: dict, errors: Iterable, check: Callable[[dict], list], *, standing: dict | None = None) -> dict | None:
+    """The reply without its broken entries, which passes ``check``; None when they cannot be told from the rest.
+
+    ``standing``: for each field that is one whole value, what holds when the reply does not change it.
+    """
+    errors, standing = list(errors), standing or {}
+    named = [getattr(error, "piece", None) for error in errors]
+    if errors and all(named):
+        left = copy.deepcopy(reply)
+        for field, item in named:
+            _remove_first(left[field], item)
+        return left
+
+    def problems(candidate: dict) -> list:
+        try:
+            return list(check(candidate))
+        except (TypeError, ValueError, KeyError, AttributeError, IndexError) as exc:
+            return [f"{type(exc).__name__}: {exc}"]
+
+    def built_up(candidate: dict) -> list[tuple]:
+        """The entries that cannot join the others when each is put back in turn, for a check that tells one problem at a time."""
+        every = set(_entries(candidate, standing))
+        out = sorted(path for path in every if not any(path[:n] in every for n in range(1, len(path))))
+        if problems(_without(candidate, out, standing)):
+            return []   # the trouble is not in any entry
+        for path in out * 2:   # twice, for an entry that leans on one after it
+            if path in out and not problems(_without(candidate, [p for p in out if p != path], standing)):
+                out.remove(path)
+        return out
+
+    left = copy.deepcopy(reply)
+    for _ in range(ROUNDS):
+        if not errors:
+            return left
+        broken = [path for path in _entries(left, standing) if len(problems(_without(left, [path], standing))) < len(errors)] or built_up(left)
+        # The smallest thing: an entry about somebody stays when leaving out one line of it is enough.
+        broken = [path for path in broken if not any(len(other) > len(path) and other[:len(path)] == path for other in broken)]
+        if not broken:
+            return None
+        left = _without(left, broken, standing)
+        errors = problems(left)
+    return None
+
+
+def _aims_at(operation: str, item: Any) -> set[tuple]:
+    """What an entry changes: the numbered lines it rewrites or removes, or the note or line it adds to."""
+    if not isinstance(item, dict):
+        return set()
+    numbers = item["replace"] if isinstance(item.get("replace"), list) else [item[key] for key in ("index", "number", "id") if key in item]
+    kind = "line" if operation in ("revise", "remove", "fade", "ways_revise", "ways_remove") else operation
+    return {(kind, item.get("place") if "number" in item else None, number) for number in numbers if isinstance(number, (int, str))}
+
+
+def _add(kept: dict, new: dict) -> None:
+    """Put the new entries after the kept ones. A kept entry stays over one sent again, or one aimed at the same thing."""
+    taken = {aim for operation, items in kept.items() if isinstance(items, list) for item in items for aim in _aims_at(operation, item)}
+    for operation, items in new.items():
+        here = kept.get(operation)
+        if not isinstance(here, list) or not isinstance(items, list):
+            if here is None:
+                kept[operation] = copy.deepcopy(items)
+            continue
+        before = list(here)
+        here.extend(copy.deepcopy(item) for item in items if item not in before and not _aims_at(operation, item) & taken)
+
+
+def join(kept: dict, reply: dict, *, whole: Iterable[str] = ()) -> dict:
+    """The kept part of a first reply with what the second ask brought. ``whole``: the one-value fields that were broken."""
+    joined = copy.deepcopy(kept)
+    for field, value in reply.items():
+        here = joined.get(field)
+        if field not in joined or field in whole:
+            joined[field] = copy.deepcopy(value)
+        elif isinstance(here, list) and isinstance(value, list) and any(isinstance(x, dict) and "who" in x for x in [*here, *value]):
+            for entry in value:
+                same = next((x for x in here if isinstance(x, dict) and isinstance(entry, dict) and x.get("who") == entry.get("who")), None)
+                if same is None:
+                    here.append(copy.deepcopy(entry))
+                else:
+                    _add(same, entry)
+        elif isinstance(here, list) and isinstance(value, list):
+            _add({field: here}, {field: value})
+        elif isinstance(here, dict) and isinstance(value, dict) and any(isinstance(x, list) for x in here.values()):
+            _add(here, value)
+    return joined
 
 
 def resident_promote_targets(notes: list[dict]) -> Callable[[dict, list[dict]], set[tuple]]:

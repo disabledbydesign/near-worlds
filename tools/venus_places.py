@@ -17,6 +17,7 @@ from typing import Any, Callable
 import config
 import venus_context as vctx
 import venus_growth_contract as vgrowth
+from venus_reply_parts import PartError
 import venus_resident_map as resident_map
 
 LABEL = "chronicler.places"
@@ -441,7 +442,7 @@ class NearDuplicateLines:
         from venus_world_entries import NearDuplicateEntries
         settings = config.world_entries_settings()
         errors = []
-        for item in [*reply["append"], *reply["revise"]]:
+        for op, item in [(op, item) for op in ("append", "revise") for item in reply[op]]:
             place, slug = item["place"], self.slugs[item["resident"]]
             own = [line["as_met"] for addition in additions_at(self.details, place) for line in addition["lines"]
                    if line["resident"] == slug]
@@ -461,8 +462,8 @@ class NearDuplicateLines:
                                 **({"close": close["close"], "cosine": close["cosine"],
                                     "outcome": "asked" if first else "kept"} if close else {})})
             if close and first:
-                errors.append(_t(self.ctx, "retry_near_duplicate", resident=item["resident"], place=place,
-                                 new=item["as_met"], close=close["close"]))
+                errors.append(PartError(_t(self.ctx, "retry_near_duplicate", resident=item["resident"], place=place,
+                                           new=item["as_met"], close=close["close"]), part=(op,), piece=(op, item)))
         if errors:
             self.asked_about = copy.deepcopy(reply)
         return errors

@@ -1301,3 +1301,43 @@ def test_both_world_passes_read_what_was_left_open_and_the_ledger_keeps_it(sandb
         assert text.count(heading) == 1 and "There is one step too many." in text and "SEALED" not in text
     [kept] = vchron.load_ledger(story)["recent_mysteries"]
     assert kept["open_mystery"] == "There is one step too many." and kept["episodes_left"] == 2
+
+def test_one_bad_world_entry_is_mended_alone(sandbox):
+    """What was good in the first reply, and what it set aside, comes through though the second ask leaves them out or rewords them."""
+    _, story, ep_dir, _ = sandbox
+    aside = {"bucket": "passing_moment", "note": "A brief shiver on the water."}
+    bad = {**DOCK_ENTRY, "text": "A lamp hums far off.", "where": [{"type": "place", "id": "The Moon"}]}
+    mended = {**bad, "where": DOCK_ENTRY["where"]}
+    first, second = empty_record(), empty_record()
+    first["set_aside"] = [aside]
+    first["world_entries"]["append"] = [DOCK_ENTRY, bad]
+    second["world_entries"]["append"] = [mended]
+    seen = {}
+    summary = run(sandbox, scripted(record=first, seen=seen, override=lambda label: second if label == vworld.RECORD_LABEL + ".retry" else None))
+    assert summary["mode"] == "applied" and summary["contained_failures"] == []
+    ledger = json.loads((story / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert [e["text"] for e in ledger["world_state"]["world_entries"]] == [DOCK_ENTRY["text"], mended["text"]]
+    assert aside in json.loads((ep_dir / "chronicler" / "chronicler-record-world-reply.json").read_text(encoding="utf-8"))["set_aside"]
+    told = seen[vworld.RECORD_LABEL + ".retry"][-1]["content"]
+    assert "The Moon" in told and DOCK_ENTRY["text"] not in told
+
+
+def test_a_good_theme_and_the_signal_survive_a_bad_mystery(sandbox):
+    signal = {"active_signal_for_diviner": "A low hum.", "pending_reply_for_away_anglerfish": None}
+    growth = empty_growth(signal)
+    growth["world_developing_notes"]["start"] = [{"text": "The dock may be listening.", "experiences_append": source()}]
+    growth["open_mysteries"]["fade"] = [{"index": 40, "reason": "gone", "experiences": source()}]
+    schemas = {}
+    base = scripted(growth=growth, override=lambda label: {k: v for k, v in empty_growth().items() if k != "deep_signal_update"}
+                    if label == vworld.GROWTH_LABEL + ".retry" else None)
+
+    def caller(label, messages, schema):
+        schemas[label] = schema
+        return base(label, messages, schema)
+
+    summary = run(sandbox, caller)
+    assert summary["mode"] == "applied" and summary["contained_failures"] == []
+    assert "deep_signal_update" not in schemas[vworld.GROWTH_LABEL + ".retry"]["properties"]
+    ledger = json.loads((sandbox[1] / "state" / "ledger.json").read_text(encoding="utf-8"))
+    assert ledger["active_deep_signal"] == "A low hum."
+    assert [n["text"] for n in ledger["world_state"]["world_developing_notes"]] == ["The dock may be listening."]

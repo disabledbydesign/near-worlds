@@ -1061,7 +1061,8 @@ class WorldPasses:
         attempts: list[dict] = []
 
         def call(name: str, msgs: list[dict], checker: Callable) -> tuple[Any, float, list[str]]:
-            result = call_with_retry(logged, name, msgs, schema, checker, attempts=attempts)
+            result = call_with_retry(logged, name, msgs, schema, checker, attempts=attempts,
+                                     **({"standing": {"deep_signal_update": self.signal}} if growth else {}))
             parsed, seconds, errors = result
             # Pass 2 only: after the usual retry, drop just the parts the errors name and what
             # depends on them (venus_reply_parts). Pass 1 still holds the episode whole.

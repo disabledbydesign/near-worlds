@@ -162,6 +162,54 @@ def test_schema_and_check_hold_places_residents_and_numbers():
     assert "no numbered additions yet" in seed_only
 
 
+@pytest.mark.parametrize("second,valid", [
+    ({"revise": [{**KNOT, "number": 1, "as_met": "Changed words."}],
+      "append": [{**KNOT, "as_met": "New line."}]}, True),
+    ({"append": [{**KNOT, "resident": "The Octopus"}]}, False),
+])
+def test_retry_keeps_good_place_lines_and_checks_the_join(second, valid):
+    visited = {"The Dock": ["cat"]}
+    details, _ = night(empty(), append=[KNOT])
+    good = {**KNOT, "number": 1}
+    first = {"append": [{**KNOT, "resident": "The Octopus"}], "revise": [good]}
+    calls, attempts = [], []
+    def caller(label, messages, schema):
+        calls.append((label, copy.deepcopy(messages), copy.deepcopy(schema)))
+        return {"parsed": first if len(calls) == 1 else second, "seconds": 0}
+    check = lambda obj: vplaces.check_reply(obj, visited, details, NAMES, ctx(), vchron._check_story_dates)
+    result, _, errors = vchron._call_with_one_retry(caller, vplaces.LABEL, [],
+        vplaces.reply_schema(visited, details, NAMES), check, attempts=attempts, retry_section="chronicler_places")
+    assert result["revise"] == [good]
+    assert bool(errors) is not valid
+    assert calls[1][0] == vplaces.LABEL + ".retry"
+    assert calls[1][1][-1]["content"] == vctx.load_block_text()["chronicler_places"]["retry_part"].format(issues="- " + attempts[0]["errors"][0])
+    assert attempts[-1]["reply"] == result and "asked_for_all" not in attempts[0]
+
+
+def test_unreadable_place_reply_still_asks_for_the_whole():
+    calls = []
+    schema = vplaces.reply_schema({"The Dock": ["cat"]}, empty(), NAMES)
+    def caller(label, messages, shape):
+        calls.append((messages, shape))
+        return {"parsed": None, "seconds": 0}
+    result, _, errors = vchron._call_with_one_retry(caller, vplaces.LABEL, [], schema, lambda obj: [],
+                                                    retry_section="chronicler_places")
+    assert result is None and errors and calls[1][1] == schema
+    assert calls[1][0][-1]["content"].endswith("return clean JSON matching the schema.")
+
+
+def test_unlocated_error_records_why_the_retry_is_whole():
+    calls, attempts = [], []
+    schema = vplaces.reply_schema({"The Dock": ["cat"]}, empty(), NAMES)
+    def caller(label, messages, shape):
+        calls.append((messages, shape))
+        return {"parsed": {"append": [], "revise": []}, "seconds": 0}
+    _, _, errors = vchron._call_with_one_retry(caller, vplaces.LABEL, [], schema, lambda obj: ["unlocated"],
+                                               attempts=attempts, retry_section="chronicler_places")
+    assert errors == ["unlocated"] and calls[1][1] == schema
+    assert attempts[0]["asked_for_all"] is True
+
+
 # ---- 4. Near-duplicates ----
 
 class FakeEmbedder:
@@ -187,6 +235,24 @@ def test_closeness_asks_once_and_only_about_that_residents_own_lines_or_the_seed
     other = {"append": [{**again["append"][0], "resident": "The Axolotl"}], "revise": []}
     assert checker().check(other, first=True) == []
     assert checker({"The Dock": "A low dock. A bell hangs here."}).check(other, first=True)
+
+
+def test_retry_checks_closeness_once_per_reply_and_keeps_asked_about():
+    bell = {**KNOT, "as_met": "A bell hangs under the rail."}
+    details, _ = night(empty(), append=[bell])
+    close = vplaces.NearDuplicateLines(details, {"The Dock": "A low dock. Ropes lie coiled."}, SLUGS, ctx(), FakeEmbedder())
+    first = {"append": [{**bell, "as_met": "The bell under the rail is green."}], "revise": []}
+    attempts, calls = [], []
+    def caller(label, messages, schema):
+        calls.append(label)
+        return {"parsed": first if len(calls) == 1 else {"append": []}, "seconds": 0}
+    def check(reply):
+        return close.check(reply, first=not attempts)
+    joined, _, errors = vchron._call_with_one_retry(caller, vplaces.LABEL, [],
+        vplaces.reply_schema({"The Dock": ["cat"]}, details, NAMES), check,
+        attempts=attempts, retry_section="chronicler_places")
+    assert not errors and joined == {"append": [], "revise": []}
+    assert close.asked_about == first and len(close.report) == 1
 
 
 # ---- 5. Containment, rollback, replay ----
