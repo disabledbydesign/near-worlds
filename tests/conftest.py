@@ -62,3 +62,15 @@ def nothing_bears_before_the_first_round(request, monkeypatch):
     import venus_narrator
     if Path(str(request.node.fspath)).name != "test_sheet_bears.py":
         monkeypatch.setattr(venus_narrator, "bearing_at_first", lambda *args, **kwargs: {})
+
+
+@pytest.fixture(autouse=True)
+def switches_as_the_tests_expect(monkeypatch):
+    """config.toml says how the running pilot is set. These tests were written with whole pages off and places changing
+    from the first episode; a test that wants otherwise sets it itself."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import config
+    pinned, real = {"turn_writing": {"on": False}, "place_meeting": {"from_episode": 1}}, config._merged_section
+    monkeypatch.setattr(config, "_merged_section", lambda name: {**real(name), **pinned.get(name, {})})

@@ -170,9 +170,6 @@ def sent(calls, who, turn, kind):
 def test_switch_is_off_until_it_is_set(monkeypatch):
     monkeypatch.setattr(config, "_merged_section", lambda name: {})
     assert config.turn_writing_settings()["on"] is False
-    monkeypatch.undo()
-    with (ROOT / "config.toml").open("rb") as source:
-        assert tomllib.load(source)["turn_writing"]["on"] is False
 
 
 def test_switched_off_no_page_is_asked_for(tmp_path, monkeypatch):

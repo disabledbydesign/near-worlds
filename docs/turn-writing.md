@@ -1,6 +1,6 @@
 # Turn writing
 
-With turn writing on, a director makes notes for the creature and the creature writes its turn as a page. Small choices are asked after the page. The switch is off as shipped; the page can contain private thoughts, and some readers may pass them on.
+With turn writing on, a director makes notes for the creature and the creature writes its turn as a page. Small choices are asked after the page. `config.toml` has it on for pilot 7. With no setting it is off: the page can contain private thoughts, and some readers may pass them on.
 
 Set `[turn_writing] on = true` in `config.toml` to enable it.
 
