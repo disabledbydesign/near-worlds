@@ -2168,7 +2168,7 @@ def _check_title(reply: dict, m: dict) -> list[str]:
         title = reply[key].strip()
         issues.extend(_dates(key, title))
         if not title:
-            issues.append(_labels("")("title_missing", key=key))
+            issues.append(_labels("")("title_missing", field=key))
         elif not 2 <= len(title.split()) <= 5:
             issues.append(_labels("")("title_length", title=title))
         if title.casefold() in {x.casefold() for x in m["recent"]}:
@@ -2233,6 +2233,195 @@ CALLS = {
     "title": Call(_show_title, lambda m: _object(title_one=TEXT, title_two=TEXT), _check_title, 0.7),
     "record": Call(_show_record, _shape_record, _check_record),
 }
+
+
+# ---- Asking again for only the broken pieces ----
+# Each of these gives the smaller form for what is broken, and how its answer joins what is kept. With None for the
+# form, code has settled it and nothing is asked. None alone: the trouble is not in any one piece, so all is asked again.
+IN_PIECES = {"choose", "arrange", "outcomes", "gaps", "fit_lines", "journal_new", "weave", "coda", "polish", "paragraphs",
+             "paragraphs_revisit", "echoes", "picture_choose", "omissions", "continuity", "title", "record"}
+
+
+def _row_mend(reply: dict, schema: dict, field: str, key: str, wanted: list, bad=None):
+    """Keep single usable rows and ask again for the others under their original numbers."""
+    rows = reply[field]
+    kept = [r for r in rows if r[key] in wanted and sum(x[key] == r[key] for x in rows) == 1
+            and not (bad and bad(r))]
+    missing = [n for n in wanted if n not in {r[key] for r in kept}]
+    if not missing and all(r[key] in wanted for r in rows):
+        return None
+    if not missing:
+        return None, lambda answer: {**reply, field: kept}
+    shape = copy.deepcopy(schema["properties"][field])
+    shape["minItems"] = shape["maxItems"] = len(missing)
+    shape["items"]["properties"][key]["enum"] = missing
+    return _object(**{field: shape}), lambda answer: {**reply, field: sorted(kept + answer[field], key=lambda r: wanted.index(r[key]))}
+
+
+def _mend_polish(reply: dict, m: dict, schema: dict):
+    """Keep mends that land in order, including earlier edits to the same passage."""
+    kept = {**reply, "weave_revisions": [], "quote_edits": []}
+    refused = {"weave_revisions": set(), "quote_edits": set()}
+    for field, key in (("weave_revisions", "segment_id"), ("quote_edits", "passage_id")):
+        for row in reply[field]:
+            proposed = {**kept, field: [*kept[field], row]}
+            missing_snag = m.get("strict") and reply["snags"].get(row["issue_kind"]) != "yes"
+            if missing_snag or polished(proposed, m)[1]:
+                refused[field].add(row[key])
+            else:
+                kept = proposed
+    if not any(refused.values()):
+        return None
+    fields = {}
+    for field, key in (("weave_revisions", "segment_id"), ("quote_edits", "passage_id")):
+        shape = copy.deepcopy(schema["properties"][field])
+        shape["items"]["properties"][key]["enum"] = sorted(refused[field])
+        if not refused[field]:
+            shape["maxItems"] = 0
+        fields[field] = shape
+    def join(answer):
+        revisions = {r["segment_id"] for r in kept["weave_revisions"]}
+        edits = {(r["passage_id"], r["find"]) for r in kept["quote_edits"]}
+        return {**kept,
+                "weave_revisions": kept["weave_revisions"] + [r for r in answer["weave_revisions"] if r["segment_id"] in refused["weave_revisions"] and r["segment_id"] not in revisions],
+                "quote_edits": kept["quote_edits"] + [r for r in answer["quote_edits"] if r["passage_id"] in refused["quote_edits"] and (r["passage_id"], r["find"]) not in edits]}
+    return _object(**fields), join
+
+
+def _mend_arrange(reply: dict, m: dict, schema: dict):
+    """Settle empty scenes and conflicting wonderings, then ask where the rest goes."""
+    settled = copy.deepcopy(reply)
+    items = {x["id"]: x for mo in m["moments"] for x in mo["items"]}
+    moments_by_id = {x["id"]: mo["moment"] for mo in m["moments"] for x in mo["items"]}
+    wrong, correctly_placed = set(), set()
+    for scene in settled["scenes"]:
+        wrong.update(i for i in scene["placed_ids"] if items[i]["tense"] != scene["tense"])
+        correctly_placed.update(i for i in scene["placed_ids"] if items[i]["tense"] == scene["tense"])
+    for scene in settled["scenes"]:
+        scene["placed_ids"] = [i for i in scene["placed_ids"] if items[i]["tense"] == scene["tense"]]
+    wrong -= correctly_placed
+    seen = {i for s in settled["scenes"] for i in [*s["placed_ids"], *s["fold_in_ids"]]}
+    if "wonderings_let_go" in settled:
+        settled["wonderings_let_go"] = [x for x in settled["wonderings_let_go"] if x["id"] not in seen]
+    missing = {x["id"] for x in items.values() if x.get("must_keep") and not any(x["id"] in s["placed_ids"] for s in settled["scenes"])}
+    required = wrong | missing
+    for mo in m["moments"]:
+        if mo["items"] and not any(x["id"] in seen for x in mo["items"]):
+            missing.update(x["id"] for x in mo["items"] if x["placeable"] or x["by"] == "narrator")
+    wanted = wrong | missing
+    for scene in settled["scenes"]:
+        scene["fold_in_ids"] = [i for i in scene["fold_in_ids"] if i not in missing]
+    numbered = [(n, s) for n, s in enumerate(settled["scenes"], 1) if s["placed_ids"] or s["fold_in_ids"]]
+    if not numbered:
+        return None
+    if not wanted:
+        return None, lambda answer: {**settled, "scenes": [s for _, s in numbered]}
+    choices = [n for n, _ in numbered]
+    if len(numbered) < m["most_scenes"]:
+        choices.insert(0, 0)
+    row = _object(id={"type": "string", "enum": sorted(wanted)}, scene={"type": "integer", "enum": choices})
+    shape = _object(placements={"type": "array", "maxItems": len(wanted), "items": row})
+    def join(answer):
+        ids = [p["id"] for p in answer["placements"] if p["id"] in wanted]
+        new_groups = {(moments_by_id[p["id"]], items[p["id"]]["tense"]) for p in answer["placements"] if p["id"] in wanted and p["scene"] == 0}
+        if len(ids) != len(set(ids)) or not required <= set(ids) or len(numbered) + len(new_groups) > m["most_scenes"]:
+            return reply
+        scenes = {n: copy.deepcopy(s) for n, s in numbered}
+        new = {}
+        for placement in answer["placements"]:
+            id_, number = placement["id"], placement["scene"]
+            if id_ not in wanted:
+                continue
+            item = items[id_]
+            if number == 0:
+                key = (moments_by_id[id_], item["tense"])
+                scene = new.setdefault(key, {"tense": item["tense"], "shape": "full_scene", "placed_ids": [], "fold_in_ids": []})
+            else:
+                scene = scenes[number]
+            field = "placed_ids" if item["placeable"] else "fold_in_ids"
+            scene[field].append(id_)
+        order = {i: n for n, i in enumerate(items)}
+        result = list(scenes.values())
+        for scene in sorted(new.values(), key=lambda s: min(order[i] for i in s["placed_ids"] + s["fold_in_ids"])):
+            at = min(order[i] for i in scene["placed_ids"] + scene["fold_in_ids"])
+            index = next((n for n, s in enumerate(result) if min(order[i] for i in s["placed_ids"] + s["fold_in_ids"]) > at), len(result))
+            result.insert(index, scene)
+        return {**settled, "scenes": result}
+    return shape, join
+
+
+def _mend(kind: str, reply: dict, m: dict, schema: dict):
+    rows = {
+        "choose": ("moments", "moment", "moments"),
+        "outcomes": ("outcomes", "outcome", "outcomes"),
+        "gaps": ("gaps", "gap", "gaps"),
+        "fit_lines": ("lines", "line", "lines"),
+        "omissions": ("passages", "number", "passages"),
+        "continuity": ("checks", "number", "checks"),
+        "echoes": ("groups", "group", "groups"),
+        "paragraphs": ("joins", "passage", None),
+        "paragraphs_revisit": ("joins", "passage", None),
+        "picture_choose": ("others", "showing", None),
+    }
+    if kind in rows:
+        field, key, source = rows[kind]
+        if source:
+            wanted = [x[key] for x in m[source]]
+        elif kind == "picture_choose":
+            wanted = [n for n in range(1, len(m["showings"]) + 1) if n != reply["strongest"]]
+        else:
+            wanted = list(range(2, len(m["passages"]) + 1))
+        bad = None
+        if kind == "fit_lines":
+            lines = {x["line"]: x for x in m["lines"]}
+            bad = lambda r: bool(_line_issue({"lines": [r]}, r["line"], lines[r["line"]]))
+        elif kind == "omissions":
+            passages = {x["number"]: x for x in m["passages"]}
+            bad = lambda r: passages[r["number"]]["by"] == "narrator" and only_bearer(r) and not (r["in_voice"] or "").strip()
+        return _row_mend(reply, schema, field, key, wanted, bad)
+    if kind in ("weave", "coda", "title"):
+        if kind == "title":
+            def invalid(key):
+                title = reply[key].strip()
+                return bool(_dates(key, title) or not 2 <= len(title.split()) <= 5 or title.casefold() in {x.casefold() for x in m["recent"]})
+            broken = [k for k in ("title_one", "title_two") if invalid(k)]
+            if reply["title_one"].strip().casefold() == reply["title_two"].strip().casefold() and "title_two" not in broken:
+                broken.append("title_two")
+        else:
+            broken = [s["slot"] for s in _slot_names(m) if _check_scene({s["slot"]: reply[s["slot"]]}, {**m, "parts": [s]})]
+        if not broken:
+            return None
+        return _object(**{k: schema["properties"][k] for k in broken}), lambda answer: {**reply, **{k: answer[k] for k in broken}}
+    if kind == "journal_new":
+        said = _bare(m["text"])
+        kept = [x for x in reply["things"] if _bare(x["words"]) and _bare(x["words"]) in said]
+        shape = copy.deepcopy(schema["properties"]["things"])
+        shape["minItems"] = 0   # a thing may simply go
+        return _object(things=shape), lambda answer: {**reply, "things": kept + [x for x in answer["things"]
+            if not any(x["words"] == k["words"] or x["thing"] == k["thing"] for k in kept)]}
+    if kind == "record":
+        wanted = [x["happening_id"] for x in m["happenings"]]
+        rows = _row_mend(reply, schema, "happenings", "happening_id", wanted,
+                         lambda row: bool(_dates("The notes", row["how_it_appeared"])))
+        summary = not reply["reader_summary"].strip() or bool(_dates("The notes", reply["reader_summary"]))
+        if not rows and not summary:
+            return None
+        fields = dict(rows[0]["properties"]) if rows else {}
+        if summary:
+            fields["reader_summary"] = schema["properties"]["reader_summary"]
+        def join(answer):
+            result = rows[1](answer) if rows else dict(reply)
+            if summary:
+                result["reader_summary"] = answer["reader_summary"]
+            return result
+        return _object(**fields), join
+    if kind == "polish":
+        return _mend_polish(reply, m, schema)
+    if kind == "arrange":
+        return _mend_arrange(reply, m, schema)
+    return None
+
+
 SCENES_A_NIGHT = 3
 BROKEN = "The reply broke off, or did not come as the JSON asked for."
 
@@ -2297,6 +2486,28 @@ def _read_reply(response: dict, schema: dict) -> dict | None:
     return None if vgrowth.validate_schema(reply, schema) else reply
 
 
+def _read_mend(response: dict, schema: dict) -> dict | None:
+    """Read the requested pieces, ignoring pieces already kept."""
+    if response.get("done_reason") == "length":
+        return None
+    try:
+        answer = json.loads(vcurrents._content(response))
+    except ValueError:
+        return None
+    if not isinstance(answer, dict):
+        return None
+    answer = {k: v for k, v in answer.items() if k in schema["properties"]}
+    for key, shape in schema["properties"].items():
+        if isinstance(answer.get(key), list):
+            props = shape.get("items", {}).get("properties", {})
+            identity = next((k for k in ("moment", "outcome", "gap", "line", "number", "group", "passage", "showing", "happening_id", "segment_id", "passage_id", "id")
+                             if "enum" in props.get(k, {})), None)
+            if identity:
+                allowed = props[identity]["enum"]
+                answer[key] = [x for x in answer[key] if not isinstance(x, dict) or x.get(identity) in allowed]
+    return None if vgrowth.validate_schema(answer, schema) else answer
+
+
 class Stopped(RuntimeError):
     """A call the story cannot do without had no usable answer, even after its retry."""
 
@@ -2345,30 +2556,55 @@ class Calls:
         vchron._write_json(base.with_name(base.name + "-schema.json"), schema)
         vchron._write_json(base.with_name(base.name + "-material.json"), {
             "kind": kind, **(details or {}), "temperature": call.temperature, "blocks": blocks, "material": material, "messages": first})
-        messages, raw = first, []
+        messages, raw, retry_schema, join = first, [], schema, None
         saved = self.saved.get(self._key(first, schema))
         before = _read_json(saved) if saved and saved.exists() else []
         entry["reused"] = bool(before)
         for attempt in ("", "-retry"):
             vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
             try:
-                raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, schema, call.temperature))
+                if before and attempt and join and _read_reply(before[0], retry_schema) is None:
+                    before.clear()   # an older telling saved a whole second reply
+                raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, retry_schema, call.temperature))
             except Exception as exc:
                 entry["issues"] = [f"The call did not finish: {exc}"]
                 if vcurrents.was_cut_off(exc):
                     raise CutOff(f"The model could not be reached during `{base.name}`: {type(exc).__name__}: {exc}") from exc
                 break
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
-            reply = _read_reply(raw[-1], schema)
+            reply = _read_reply(raw[-1], retry_schema)
+            if reply is None and attempt and join:
+                reply = _read_mend(raw[-1], retry_schema)
+            if reply is None and not attempt and kind in IN_PIECES:
+                # A missing or repeated row can violate the form's count while still naming the trouble.
+                loose = copy.deepcopy(schema)
+                for prop in loose.get("properties", {}).values():
+                    if prop.get("type") == "array":
+                        prop.pop("minItems", None)
+                        prop.pop("maxItems", None)
+                reply = _read_reply(raw[-1], loose)
+            if reply is not None and join:
+                reply = join(reply)
             issues = [BROKEN] if reply is None else call.check(reply, material)
+            if reply is not None and not issues and not join and vgrowth.validate_schema(reply, schema):
+                issues = [BROKEN]
+            mend = _mend(kind, reply, material, schema) if issues and issues != [BROKEN] and not attempt and kind in IN_PIECES else None
+            if mend and mend[0] is None:   # code could settle it
+                entry["first_issues"], reply = issues, mend[1](None)
+                issues, mend = call.check(reply, material), None
             if reply is not None:
                 entry["replies"].append(reply)
             entry["issues"] = issues
             if not issues:
                 break
             entry["first_issues"] = entry["first_issues"] or issues
+            if mend:
+                retry_schema, join = mend
+            elif not attempt and reply is not None and kind in IN_PIECES:
+                entry["asked_for_all"] = True
+            prompt = t(f"only_{kind}", issues="\n".join(f"- {i}" for i in issues)) + "\n" + t("kept_rest") if mend else t(f"retry_{kind}", issues="\n".join(f"- {i}" for i in issues))
             messages = [*first, *([{"role": "assistant", "content": vcurrents._content(raw[-1])}] if reply is not None else []),
-                        {"role": "user", "content": t(f"retry_{kind}", issues="\n".join(f"- {i}" for i in issues))}]
+                        {"role": "user", "content": prompt}]
         return entry
 
     def must(self, name: str, kind: str, teller: Teller, material: dict) -> dict:

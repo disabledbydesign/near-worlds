@@ -1,5 +1,6 @@
 """The Storyteller's code, with stand-ins for the model. Every record here is invented."""
 import copy
+import dataclasses
 import json
 import re
 import sys
@@ -1661,3 +1662,232 @@ def test_a_sign_from_elsewhere_is_told_before_the_page_that_answers_it():
     ids = [x['id'] for x in line['items']]
     assert ids.index('ep1-r1-came') < ids.index('ep1-r1-do')
     assert 'ep1-r1-came' in item(line, 'ep1-r1-do')['answers']
+
+
+@pytest.mark.parametrize("second,expected", [
+    ({"outcomes": [{"outcome": 1, "belongs_after": "ending", "why": "Changed"},
+                   {"outcome": 2, "belongs_after": "ending", "why": "Second"}]}, False),
+    ({"outcomes": []}, True),
+])
+def test_outcome_retry_keeps_first_row_and_asks_only_for_missing(tmp_path, second, expected):
+    material = {"outcomes": [{"outcome": n} for n in (1, 2)]}
+    original = {"outcome": 1, "belongs_after": "attempt", "why": "First words"}
+    replies = iter([{"outcomes": [original]}, second])
+    seen = []
+    def caller(call, messages, schema, temperature):
+        seen.append(schema)
+        return {"message": {"content": json.dumps(next(replies))}, "done_reason": "stop"}
+    call = vs.CALLS["outcomes"]
+    call = dataclasses.replace(call, show=lambda t, m: "material")
+    t = lambda key, **kw: key + kw.get("issues", "")
+    entry = vs.Calls(caller, tmp_path).ask_prepared("outcomes", "outcomes", material, call, t, [])
+    assert seen[1]["properties"]["outcomes"]["items"]["properties"]["outcome"]["enum"] == [2]
+    assert entry["replies"][-1]["outcomes"][0] == original
+    assert bool(entry["issues"]) is expected
+
+
+def test_unreadable_outcome_retry_uses_whole_form(tmp_path):
+    material = {"outcomes": [{"outcome": 1}]}
+    seen = []
+    def caller(call, messages, schema, temperature):
+        seen.append((messages, schema))
+        return {"message": {"content": "broken"}, "done_reason": "stop"}
+    call = dataclasses.replace(vs.CALLS["outcomes"], show=lambda t, m: "material")
+    t = lambda key, **kw: key + kw.get("issues", "")
+    entry = vs.Calls(caller, tmp_path).ask_prepared("outcomes", "outcomes", material, call, t, [])
+    assert seen[0][1] == seen[1][1]
+    assert seen[1][0][-1]["content"].startswith("retry_outcomes")
+    assert entry["issues"] == [vs.BROKEN]
+
+
+def test_arrange_retry_keeps_scene_numbers_and_groups_new_scene():
+    def item(id_, tense="present", by="self", placeable=True):
+        return {"id": id_, "text": id_, "tense": tense, "by": by, "placeable": placeable}
+    material = {"most_scenes": 4, "moments": [
+        {"moment": 1, "items": [item("a")]},
+        {"moment": 2, "items": [item("b"), item("n", by="narrator", placeable=False)]}]}
+    first = {"scenes": [
+        {"tense": "past", "shape": "full_scene", "placed_ids": [], "fold_in_ids": []},
+        {"tense": "present", "shape": "full_scene", "placed_ids": ["a"], "fold_in_ids": []}]}
+    schema, join = vs._mend_arrange(first, material, vs._shape_arrange(material))
+    row = schema["properties"]["placements"]["items"]["properties"]
+    assert row["id"]["enum"] == ["b", "n"] and row["scene"]["enum"] == [0, 2]
+    joined = join({"placements": [{"id": "b", "scene": 0}, {"id": "n", "scene": 0}]})
+    assert joined["scenes"][0] == first["scenes"][1]
+    assert joined["scenes"][1]["placed_ids"] == ["b"] and joined["scenes"][1]["fold_in_ids"] == ["n"]
+    assert vs._check_arrange(joined, material) == []
+
+
+def test_polish_retry_checks_edits_after_kept_edits():
+    material = {"most_changed": 1, "scenes": [{"tense": "present", "segments": [
+        {"id": "q", "by": "self", "text": "The blue stone rests near the door."},
+        {"id": "last", "by": "weave", "text": "The end."}]}]}
+    edit = lambda find, replacement: {"passage_id": "q", "issue_kind": "jump", "find": find, "replace": replacement, "why": "x"}
+    first = {"snags": dict.fromkeys(vs.POLISH_SNAGS, "yes"), "needs_mending": "yes", "weave_revisions": [],
+             "quote_edits": [edit("blue", "green"), edit("missing", "gone")]}
+    shape, join = vs._mend_polish(first, material, vs._shape_polish(material))
+    assert shape["properties"]["quote_edits"]["items"]["properties"]["passage_id"]["enum"] == ["q"]
+    joined = join({"weave_revisions": [], "quote_edits": [edit("blue", "red"), edit("green", "gold")]})
+    done, issues = vs.polished(joined, material)
+    assert not issues and done["q"]["text"] == "The gold stone rests near the door."
+    assert joined["quote_edits"][0] == first["quote_edits"][0]
+
+
+def test_journal_retry_can_remove_every_bad_thing(tmp_path):
+    material = {"text": "A bright window", "passages": 1}
+    thing = {"words": "different words", "thing": "x", "closest": "x", "number": 1, "what_it_is": "thought", "same": "no"}
+    responses = iter([{"things": [thing]}, {"things": []}])
+    def caller(call, messages, schema, temperature):
+        return {"message": {"content": json.dumps(next(responses))}, "done_reason": "stop"}
+    call = dataclasses.replace(vs.CALLS["journal_new"], show=lambda t, m: "material")
+    entry = vs.Calls(caller, tmp_path).ask_prepared("journal", "journal_new", material, call, lambda k, **kw: k, [])
+    assert entry["replies"][-1] == {"things": []} and not entry["issues"]
+
+
+def test_saved_whole_retry_is_not_mistaken_for_a_small_reply(tmp_path):
+    material = {"outcomes": [{"outcome": 1}, {"outcome": 2}]}
+    row = lambda n, why: {"outcome": n, "belongs_after": "attempt", "why": why}
+    raw = lambda x: {"message": {"content": json.dumps(x)}, "done_reason": "stop"}
+    saved = tmp_path / "saved.json"
+    saved.write_text(json.dumps([raw({"outcomes": [row(1, "kept")]}), raw({"outcomes": [row(1, "old"), row(2, "old")]})]))
+    called = []
+    def caller(call, messages, schema, temperature):
+        called.append(schema)
+        return raw({"outcomes": [row(2, "new")]})
+    call = dataclasses.replace(vs.CALLS["outcomes"], show=lambda t, m: "material")
+    calls = vs.Calls(caller, tmp_path)
+    calls.saved[calls._key(vs._messages([], "material"), call.shape(material))] = saved
+    entry = calls.ask_prepared("outcomes", "outcomes", material, call, lambda k, **kw: k, [])
+    assert len(called) == 1 and not entry["issues"]
+    assert entry["replies"][-1]["outcomes"] == [row(1, "kept"), row(2, "new")]
+    assert json.loads((tmp_path / "01-outcomes-reply.json").read_text())[-1] == raw({"outcomes": [row(2, "new")]})
+
+
+@pytest.mark.parametrize("kind,field,key,material", [
+    ("choose", "moments", "moment", {"moments": [{"moment": 1}, {"moment": 2}], "older": [], "opened": False}),
+    ("outcomes", "outcomes", "outcome", {"outcomes": [{"outcome": 1}, {"outcome": 2}]}),
+    ("gaps", "gaps", "gap", {"gaps": [{"gap": 1}, {"gap": 2}]}),
+    ("fit_lines", "lines", "line", {"lines": [{"line": n, "companions": [], "text": "Text"} for n in (1, 2)]}),
+    ("omissions", "passages", "number", {"passages": [{"number": n, "by": "self"} for n in (1, 2)]}),
+    ("continuity", "checks", "number", {"checks": [{"number": 1}, {"number": 2}]}),
+    ("echoes", "groups", "group", {"groups": [{"group": n, "passages": [{"id": "a"}]} for n in (1, 2)], "fills": {"most_kept": 1}}),
+    ("paragraphs", "joins", "passage", {"passages": ["a", "b", "c"]}),
+    ("paragraphs_revisit", "joins", "passage", {"passages": ["a", "b", "c"]}),
+    ("picture_choose", "others", "showing", {"showings": [1, 2, 3]}),
+])
+@pytest.mark.parametrize("mode", ["valid", "failed", "unreadable"])
+def test_numbered_retries_preserve_rows(kind, field, key, material, mode, tmp_path):
+    call = dataclasses.replace(vs.CALLS[kind], show=lambda t, m: "material")
+    schema = call.shape(material)
+    def sample(shape):
+        if "enum" in shape:
+            return shape["enum"][0]
+        if shape.get("type") == "object":
+            return {k: sample(v) for k, v in shape["properties"].items()}
+        if shape.get("type") == "array":
+            return []
+        if shape.get("type") == "integer":
+            return 1
+        return "Text"
+    row_shape = schema["properties"][field]["items"]
+    numbers = row_shape["properties"][key]["enum"]
+    first_number, second_number = (numbers[1], numbers[2]) if kind == "picture_choose" else numbers[:2]
+    kept = {**sample(row_shape), key: first_number}
+    other = {**sample(row_shape), key: second_number}
+    if kind == "fit_lines":
+        kept["retell"] = other["retell"] = "no"
+    first = {k: sample(v) for k, v in schema["properties"].items()}
+    first[field] = [kept]
+    if kind == "picture_choose":
+        first["strongest"] = 1
+    sent = []
+    def caller(info, messages, shape, temperature):
+        sent.append((messages, shape))
+        value = "not json" if mode == "unreadable" else json.dumps(first if len(sent) == 1 else {field: [other, {**kept, **({"why": "Changed"} if "why" in kept else {})}]})
+        if mode == "failed" and len(sent) == 2:
+            value = "not json"
+        return {"message": {"content": value}, "done_reason": "stop"}
+    entry = vs.Calls(caller, tmp_path).ask_prepared(kind, kind, material, call, lambda k, **kw: k, [])
+    if mode == "unreadable":
+        assert sent[1][1] == schema and sent[1][0][-1]["content"] == "retry_" + kind
+    else:
+        assert sent[1][1]["properties"][field]["items"]["properties"][key]["enum"] == [second_number]
+        assert entry["replies"][-1][field][0] == kept
+        assert bool(entry["issues"]) == (mode == "failed")
+
+
+@pytest.mark.parametrize("kind,material,first,second,field,kept", [
+    ("title", {"recent": []}, {"title_one": "The Blue Stone", "title_two": ""},
+     {"title_one": "Changed Again", "title_two": "The Quiet Door"}, "title_two", "title_one"),
+    ("weave", {"parts": [{"slot": "one"}, {"slot": "two"}]}, {"one": "First words.", "two": ""},
+     {"one": "Changed.", "two": "Second words."}, "two", "one"),
+    ("coda", {"parts": [{"slot": "one"}, {"slot": "two"}]}, {"one": "First words.", "two": ""},
+     {"one": "Changed.", "two": "Second words."}, "two", "one"),
+    ("record", {"happenings": []}, {"happenings": [], "reader_summary": ""},
+     {"happenings": [], "reader_summary": "A short note."}, "reader_summary", "happenings"),
+])
+@pytest.mark.parametrize("mode", ["valid", "failed", "unreadable"])
+def test_field_retries_keep_the_other_answers(kind, material, first, second, field, kept, mode, tmp_path):
+    call = dataclasses.replace(vs.CALLS[kind], show=lambda t, m: "material")
+    sent = []
+    def caller(info, messages, shape, temperature):
+        sent.append((messages, shape))
+        value = "not json" if mode == "unreadable" or mode == "failed" and len(sent) == 2 else json.dumps(first if len(sent) == 1 else second)
+        return {"message": {"content": value}, "done_reason": "stop"}
+    entry = vs.Calls(caller, tmp_path).ask_prepared(kind, kind, material, call, lambda k, **kw: k, [])
+    if mode == "unreadable":
+        assert sent[1][1] == call.shape(material)
+    else:
+        assert list(sent[1][1]["properties"]) == [field]
+        assert entry["replies"][-1][kept] == first[kept]
+        assert bool(entry["issues"]) == (mode == "failed")
+
+
+def test_journal_retry_discards_a_resent_kept_thing(tmp_path):
+    material = {"text": "Bright window and soft rain", "passages": 1}
+    def thing(words, name):
+        return {"words": words, "thing": name, "closest": "x", "number": 1, "what_it_is": "thought", "same": "no"}
+    kept, bad = thing("Bright window", "window"), thing("missing", "rain")
+    answers = iter([{"things": [kept, bad]}, {"things": [thing("changed words", "window"), thing("soft rain", "rain")]}])
+    def caller(call, messages, schema, temperature):
+        return {"message": {"content": json.dumps(next(answers))}, "done_reason": "stop"}
+    call = dataclasses.replace(vs.CALLS["journal_new"], show=lambda t, m: "material")
+    entry = vs.Calls(caller, tmp_path).ask_prepared("journal", "journal_new", material, call, lambda k, **kw: k, [])
+    assert not entry["issues"] and entry["replies"][-1]["things"] == [kept, thing("soft rain", "rain")]
+
+
+def test_repeated_row_is_asked_for_again():
+    material = {"outcomes": [{"outcome": 1}, {"outcome": 2}]}
+    def row(n, why):
+        return {"outcome": n, "belongs_after": "attempt", "why": why}
+    first = {"outcomes": [row(1, "good"), row(2, "first"), row(2, "second")]}
+    shape, join = vs._mend("outcomes", first, material, vs._shape_outcomes(material))
+    assert shape["properties"]["outcomes"]["items"]["properties"]["outcome"]["enum"] == [2]
+    assert join({"outcomes": [row(2, "fixed")]}) == {"outcomes": [row(1, "good"), row(2, "fixed")]}
+
+
+def test_same_titles_ask_again_only_for_the_second():
+    reply = {"title_one": "A Blue Stone", "title_two": "A Blue Stone"}
+    shape, join = vs._mend("title", reply, {"recent": []}, vs.CALLS["title"].shape({}))
+    assert list(shape["properties"]) == ["title_two"]
+    assert join({"title_two": "A Soft Rain"}) == {"title_one": "A Blue Stone", "title_two": "A Soft Rain"}
+
+
+def test_polish_strict_missing_snag_is_refused():
+    material = {"strict": True, "most_changed": 1, "scenes": [{"segments": [
+        {"id": "q", "by": "self", "text": "A blue stone lies beside the window."},
+        {"id": "end", "by": "weave", "text": "The end."}]}]}
+    edit = {"passage_id": "q", "issue_kind": "jump", "find": "blue", "replace": "green", "why": "x"}
+    reply = {"snags": dict.fromkeys(vs.POLISH_SNAGS, "no"), "needs_mending": "yes", "weave_revisions": [], "quote_edits": [edit]}
+    shape, join = vs._mend_polish(reply, material, vs._shape_polish(material))
+    assert shape["properties"]["quote_edits"]["items"]["properties"]["passage_id"]["enum"] == ["q"]
+    assert join({"weave_revisions": [], "quote_edits": []})["quote_edits"] == []
+
+
+def test_arrange_does_not_offer_new_scene_when_already_full():
+    item = lambda id_: {"id": id_, "text": id_, "tense": "present", "by": "self", "placeable": True}
+    material = {"most_scenes": 1, "moments": [{"moment": 1, "items": [item("a")]}, {"moment": 2, "items": [item("b")]}]}
+    reply = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["a"], "fold_in_ids": []}]}
+    shape, join = vs._mend_arrange(reply, material, vs._shape_arrange(material))
+    assert shape["properties"]["placements"]["items"]["properties"]["scene"]["enum"] == [1]
+    assert not vs._check_arrange(join({"placements": [{"id": "b", "scene": 1}]}), material)

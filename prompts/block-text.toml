@@ -520,6 +520,7 @@ form_ask = "Go by the words themselves. Return JSON with:"
 [chronicler]
 # Chronicler retry wrappers (Gemini brief 20): {issues} is the bulleted list of check messages, {exc} the parse error.
 retry_check_failed = "A few details in your last draft did not quite line up with the record:\n{issues}\nAdjust those pieces—keeping every line grounded in what actually happened—and return clean JSON matching the schema."
+retry_part = "PENDING-GEMINI {issues}"
 retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
 baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
 attach_out_of_range = "To add a brand-new line, use `ways_append` (or `append`); `ways_attach_experience` (and `attach_experience`) only pins tonight's moment onto an existing numbered line (1–{count})."
@@ -930,6 +931,7 @@ soft_consolidate_note = "*(Gentle note for {place}: this list now holds {count} 
 # Retries for chronicler.places.
 retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
 retry_check_failed = "A few details in your last draft did not quite line up with tonight's places:\n{issues}\nAdjust those lines—keeping every detail grounded in what was visited and met—and return clean JSON matching the schema."
+retry_part = "PENDING-GEMINI {issues}"
 retry_near_duplicate = "Your proposed line for {resident} at {place} (\"{new}\") sits very close to what is already held there (\"{close}\"). Drop this addition if it is the same feature, or use `revise` on its numbered line if tonight genuinely deepened how {resident} met it; leave both `append` and `revise` empty if nothing new belongs."
 retry_unknown_place = "Your line (\"{as_met}\") named \"{place}\", which is not among the places visited tonight ({valid_places}). Choose an exact place name from `## Places visited tonight`, or drop the line and return empty lists if nothing new belongs."
 retry_unknown_resident = "Your line for {place} (\"{as_met}\") named \"{resident}\", who was not at {place} tonight ({valid_residents}). Name only a resident who visibly met that feature at {place} tonight, or drop the line."
@@ -1059,6 +1061,25 @@ only_so_much = "giving only as much of what really happened as **How it reaches 
 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
+# Second asks for only the pieces that failed; `kept_rest` closes each of them.
+kept_rest = "PENDING-GEMINI"
+only_choose = "PENDING-GEMINI {issues}"
+only_arrange = "PENDING-GEMINI {issues}"
+only_outcomes = "PENDING-GEMINI {issues}"
+only_gaps = "PENDING-GEMINI {issues}"
+only_fit_lines = "PENDING-GEMINI {issues}"
+only_journal_new = "PENDING-GEMINI {issues}"
+only_weave = "PENDING-GEMINI {issues}"
+only_coda = "PENDING-GEMINI {issues}"
+only_polish = "PENDING-GEMINI {issues}"
+only_paragraphs = "PENDING-GEMINI {issues}"
+only_paragraphs_revisit = "PENDING-GEMINI {issues}"
+only_echoes = "PENDING-GEMINI {issues}"
+only_picture_choose = "PENDING-GEMINI {issues}"
+only_omissions = "PENDING-GEMINI {issues}"
+only_continuity = "PENDING-GEMINI {issues}"
+only_title = "PENDING-GEMINI {issues}"
+only_record = "PENDING-GEMINI {issues}"
 continuity_intro = "Set these nights side by side."
 continuity_evening = "## Page {number}: {name}, night {episode}\n### The page\n{page}"
 continuity_telling = "### How {name} tells a story\n{text}"
@@ -1139,7 +1160,7 @@ choose_own_words_line = "- **{name}'s own words:** {text}"
 choose_own_words_about_line = "- **{name}'s own words about {companion}:** {text}"
 required_passage_missing = "The passage `{id}` must be placed."
 protected_beat_revision = "`{id}` holds something the story needs, so it stays as it is."
-title_missing = "{key} is empty."
+title_missing = "{field} is empty."
 title_length = "The title ‘{title}’ must be two to five words."
 title_duplicate = "‘{title}’ is already the title of another story."
 titles_same = "The two titles are the same."
@@ -1407,6 +1428,8 @@ retry_record = "Something in your record notes did not match the listed happenin
 
 # Storyteller wording for a body whose parts gather and scatter.
 [gathers.storyteller]
+only_weave = "PENDING-GEMINI {issues}"
+only_coda = "PENDING-GEMINI {issues}"
 journal_now_ask = """
 This was left in {name}'s journal once it was all over:
 
