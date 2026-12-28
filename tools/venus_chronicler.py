@@ -2470,7 +2470,8 @@ def _call_with_one_retry(
     answer joins them (``venus_reply_parts``). The whole reply is asked for again only when it could not be
     read, or when the broken entry cannot be told from the rest (then the attempt says ``asked_for_all``).
     ``standing`` gives the value of each field that is one whole value; ``probe`` is the check to look for
-    broken entries with, when ``quick_check`` must not be run more often than it is asked.
+    broken entries with, when ``quick_check`` must not be run more often than it is asked. The second ask's
+    form has only the boxes that hold something broken, and any the errors name.
     When ``attempts`` is given, each attempt's label, messages, reply and errors are appended to it. ``reply``
     is the joined one after a second ask for a part; ``raw`` is always what the model sent.
     """
@@ -2504,7 +2505,8 @@ def _call_with_one_retry(
             return None, round(total_sec, 1), last_errors
 
         if kept is not None and isinstance(parsed, dict):
-            parsed = vparts.join(kept, parsed, whole=broken_whole)
+            asked_for = {field: value for field, value in parsed.items() if field in asked_schema["properties"]}
+            parsed = vparts.join(kept, asked_for, whole=broken_whole)
         try:
             errs = quick_check(parsed) if isinstance(parsed, dict) else [f"{label}: expected JSON object"]
         except (TypeError, ValueError, KeyError) as exc:
@@ -2522,7 +2524,11 @@ def _call_with_one_retry(
                     kept = None   # not even the shape of a reply
             if kept is not None:
                 broken_whole = [field for field in standing or {} if kept.get(field) != parsed.get(field)]
-                fine = set(standing or {}) - set(broken_whole)
+                # The form has only the boxes with something to mend, and any other the trouble sends it to: shown its
+                # whole draft and every box, Gemma copies the draft out again.
+                mend = {field for field in parsed if kept.get(field) != parsed[field]}
+                fine = {field for field in schema["properties"] if field not in mend
+                        and (field in (standing or {}) or not any(field in err for err in errs))} if mend else set()
                 asked_schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k not in fine},
                                 "required": [k for k in schema.get("required", []) if k not in fine]}
             elif attempts is not None:

@@ -423,3 +423,20 @@ def test_a_broken_whole_value_goes_back_to_what_stood():
     first = {**_reply(["good"]), "signal": {"now": "bad"}}
     check = lambda reply: ["the signal"] if reply["signal"]["now"] == "bad" else []
     assert vparts.sound_part(first, check(first), check, standing={"signal": {"now": "low"}}) == {**_reply(["good"]), "signal": {"now": "low"}}
+
+
+@pytest.mark.parametrize("error,boxes", [("the bad one cannot stay", ["world"]), ("the bad one belongs in `notes`", ["world", "notes"])])
+def test_second_ask_opens_only_the_boxes_to_mend_and_any_the_trouble_names(error, boxes):
+    lists = {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}}}}
+    schema = {"type": "object", "properties": {k: lists for k in ("world", "notes", "aside")}, "required": ["world", "notes", "aside"]}
+    first = {"world": [{"text": "good"}, {"text": "bad"}], "notes": [{"text": "n"}], "aside": [{"text": "a"}]}
+    asked = []
+    def caller(label, messages, shape):
+        asked.append((messages, shape))
+        return {"parsed": first if len(asked) == 1 else {"world": [{"text": "mended"}], "aside": [{"text": "not asked for"}]}, "seconds": 0}
+    check = lambda reply: [error] if {"text": "bad"} in reply["world"] else []
+    result, _, errors = vchron._call_with_one_retry(caller, "chronicler.resident.cat", [], schema, check)
+    assert not errors and result == {**first, "world": [{"text": "good"}, {"text": "mended"}]}
+    messages, shape = asked[1]
+    assert list(shape["properties"]) == shape["required"] == boxes
+    assert json.loads(messages[-2]["content"]) == first   # it still sees all it wrote

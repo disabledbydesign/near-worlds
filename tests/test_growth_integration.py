@@ -175,9 +175,9 @@ def test_incremental_corrections_keep_earlier_changes_after_rejected_response(mo
     extra = empty_reply()
     extra["world_knowledge"]["append"] = [{"text": "The path curves.", "experiences": [
         {"episode_id": "episode-001", "experience": "You followed the bend."}]}]
-    caller, calls = scripted(first, invalid, extra, empty_reply())
+    caller, calls = scripted(first, invalid, empty_reply(), extra, empty_reply())   # something new comes in the look over, not the mending
     result, _, _ = run(caller, scope, schema, opts)
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert result["emergent_traits"] == first["emergent_traits"]
     assert result["world_knowledge"] == extra["world_knowledge"]
     assert "unknown staged change ID" in json.dumps(calls[2][1])
@@ -631,8 +631,11 @@ def test_resident_growth_schema_and_fake_reply_emit_set_aside_then_notes(monkeyp
 
     def caller(label, messages, schema):
         emitted = json.loads(json.dumps(schema))
-        assert list(emitted["properties"]) == order
-        assert emitted["required"] == order[:-1]  # Withdrawal remains optional.
+        if len(calls) == 1:   # the second ask has only the box to mend
+            assert list(emitted["properties"]) == emitted["required"] == ["developing_notes"]
+        else:
+            assert list(emitted["properties"]) == order
+            assert emitted["required"] == order[:-1]  # Withdrawal remains optional.
         reply = json.loads(json.dumps({**empty_reply(), "withdraw_staged_changes": []}))
         assert list(reply) == order
         calls.append(messages)
