@@ -29,7 +29,7 @@ handle = "the person at the keyboard"   # what models call the user; set your ow
 
 # Write openings and turns with director notes and a page of prose.
 [turn_writing]
-on = false
+on = true
 
 # Contextual memory recall (RAG) for residents: visibility-gated hybrid retrieval.
 # num_gpu = 0 keeps the tiny embedder on CPU RAM so the main chat model stays resident in GPU VRAM.
@@ -113,7 +113,7 @@ near_duplicate_check = false
 # Multinatural mode only. The Human has not confirmed the details; they are all here and in that module.
 [place_meeting]
 # The first episode in which places, things and happenings become something in a resident's own world. 1 = from the start.
-from_episode = 1
+from_episode = 2
 # A d20 is rolled for a place as a resident arrives, and for a thing as they first meet it. On this number or more it becomes
 # something in their own world (16 = a quarter of the time, 1 = always). Below it, it stays as described and rolls again on a
 # later night.
