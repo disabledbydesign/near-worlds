@@ -404,12 +404,15 @@ def test_a_failed_holding_roll_holds_the_step_without_a_retry(tmp_path, monkeypa
 
 def test_a_missed_move_is_retried_once_and_moves_on_the_retry(tmp_path, monkeypatch):
     rounds = [{"move_to": "The Porch"}, {}]
-    ep, calls, prompts, _ = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
+    ep, calls, prompts, schemas = _run_night(tmp_path, monkeypatch, rounds=rounds, max_rounds=2,
                                        resolve_place=lambda rnd, here, target: here)
     assert "narrator.resolve.r1.missed_move.octopus" in calls
     retry = prompts["narrator.resolve.r1.missed_move.octopus"]
     assert vctx.block_text_line("journey.missed_move_retry", name=ep["residents"]["octopus"]["name"], resident="octopus",
                                 step_target="The Porch", destination="The Porch", place="The Study") in retry
+    asked = schemas["narrator.resolve.r1.missed_move.octopus"]["properties"]   # only the one block that is used
+    assert list(asked) == ["outcomes"] and asked["outcomes"]["maxItems"] == 1
+    assert asked["outcomes"]["items"]["properties"]["resident"]["enum"] == ["octopus"]
     first = ep["rounds"][0]
     assert first["missed_move_retries"][0]["moved"] is True
     assert _places(ep)[0] == "The Porch"

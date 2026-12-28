@@ -277,9 +277,9 @@ narrator_turning_aside = "Turned aside from {destination} at {place}, aiming ins
 # Shown in journal_situation if the night settled while a resident was still partway to a destination.
 journal_paused_on_the_way = "You had been on your way toward **{destination}** when the night settled here at **{place}**."
 # Sent after the Narrator's Resolve reply when a resident with an unblocked step came back at their current place.
-missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though their way out toward {destination} was clear—no stumble, sudden jolt, or lingering company kept them back—and this round's step carries them to {step_target}. Return the full JSON again with `{resident}`'s `new_place` set to `{step_target}`, letting their `outcome` and `visible_activity` meet whatever air, ground, water, or company greets them as they reach {step_target} (keeping every other resident and happening as they were)."
-# The same second ask for a creature the water carried: the Human's line, with the end of the sentence above.
-missed_carried_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though they were carried by the water from {place} to {step_target}; they did not choose to go. Return the full JSON again with `{resident}`'s `new_place` set to `{step_target}`, and tell them what happened that got them there (keeping every other resident and happening as they were)."
+missed_move_retry = "In your last reply, {name} (`{resident}`) remained at {place}, though their way out toward {destination} was clear—no stumble, sudden jolt, or lingering company kept them back—and this round's step carries them to {step_target}. Return JSON containing only `{resident}`'s entry in `outcomes`, with `new_place` set to `{step_target}`, letting their `outcome` and `visible_activity` meet whatever air, ground, water, or company greets them as they reach {step_target}."
+# The same second ask for a creature the water carried. The Human's words; Gemini drafted the part naming what to send back.
+missed_carried_retry = "In your last reply, {name} (`{resident}`) remained at {place}. However, in the story, they were carried by the water from {place} to {step_target}; they did not choose to go. Return JSON containing only `{resident}`'s entry in `outcomes`, with `new_place` set to `{step_target}`, and tell them what happened that got them there."
 
 [from_elsewhere]
 # Placed in a solo resident's round input after "Where you are" and before "What your senses catch this round"

@@ -3378,7 +3378,12 @@ def run_episode(
             if out_dir:
                 (out_dir / f"narrator-resolve-r{round_num}-missed-move-{r_id}-input.txt").write_text(
                     vc.model_input_text(retry_messages), encoding="utf-8")
-            retry_call = caller(f"narrator.resolve.r{round_num}.missed_move.{r_id}", retry_messages, round_resolve_schema)
+            # Only this resident's entry is used, so only it is asked for.
+            one = copy.deepcopy(round_resolve_schema["properties"]["outcomes"])
+            one["items"]["properties"]["resident"]["enum"] = [r_id]
+            one.update(minItems=1, maxItems=1)
+            retry_call = caller(f"narrator.resolve.r{round_num}.missed_move.{r_id}", retry_messages,
+                                {"type": "object", "properties": {"outcomes": one}, "required": ["outcomes"]})
             retried = next((o for o in ((retry_call.get("parsed") or {}).get("outcomes") or [])
                             if isinstance(o, dict) and o.get("resident") == r_id), None)
             entry = {"resident": r_id, "place": here, "step_target": target,

@@ -317,7 +317,7 @@ class RehearsalModel:
                 {"resident": who, "new_place": self.positions[who], "outcome": "You settled down again.",
                  "holding_reaction": None, "visible_activity": "Listening.", "conditions_add": [],
                  "conditions_clear": []} for who in cast],
-                "happening_updates": sensing_updates(user, props["happening_updates"]), "resident_happening_views": [],
+                "happening_updates": sensing_updates(user, props["happening_updates"]) if "happening_updates" in props else [], "resident_happening_views": [],
                 "room_events": [{"place": RETURN_PLACE, "event": RETURN_ENTRY}] if n == 1 else [],
                 "scene_summary": SCENES[n - 1], "episode_settled": True, "settled_reason": "The night grew still."}
         if "entry" in props:
