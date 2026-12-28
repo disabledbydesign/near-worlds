@@ -269,6 +269,8 @@ recap_part = "Heading toward: {destination}"
 # Shown in narrator_round_input (Judge) and narrator_resolve_input (Resolve).
 narrator_setting_out = "Setting out from {origin} toward {destination} (this round's step reaches {step_target})."
 narrator_passing_through = "Passing through {place} on the way toward {destination} — continuing on (this round's step reaches {step_target})."
+# A creature whose sheet has `[drift]`, carried by a roll from a round in which it chose to go nowhere. The Human's words.
+narrator_carried = "{name} was carried by the water from {origin} to {step_target}; they did not choose to go. End the round with {name} at {step_target} and tell them what happened that got them there."
 narrator_arriving = "Passing through {place} on the way toward {destination} — continuing on (this round's step arrives at {step_target})."
 narrator_lingering = "Paused their journey toward {destination} to linger at {place}."
 narrator_turning_aside = "Turned aside from {destination} at {place}, aiming instead for {new_aim}."

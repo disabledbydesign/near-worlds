@@ -117,6 +117,8 @@ SAYS_WHOSE = ("thread",)
 NOT_PROSE = frozenset({"where_i_go", "move_to", "pulling_away", "do_i_follow", "journey_choice", vvoice.MEANS, vown.INQUIRE, vown.HOLD, vown.SEES, "part", "gathering"})
 
 
+WONDERED = 'wondered_on_page'   # copied from the page, for memory: the page itself already tells it
+
 # ---- the questions of one turn ----
 
 @dataclass
@@ -208,6 +210,13 @@ def answers_in(text: Any, many: int) -> list[str] | None:
 
 def is_nothing(text: str) -> bool:
     return " ".join("".join(c if "a" <= c <= "z" else " " for c in text.lower()).split()) == vvoice.NOTHING
+
+def _plainly(text: str) -> str:
+    """For asking whether copied words are on a page: spacing, emphasis marks and curled quotes do not count."""
+    for curled, straight in (('\u2019', "'"), ('\u2018', "'"), ('\u201c', '"'), ('\u201d', '"'), ('*', ''), ('_', '')):
+        text = text.replace(curled, straight)
+    return ' '.join(text.split()).strip('"').casefold()
+
 
 def _fits(value: Any, shape: dict) -> bool:
     if "enum" in shape:
@@ -536,15 +545,17 @@ class Turn:
         return self._template('director.md', values, LABELS['looking_back'] if self.looking_back else ())
 
     def the_place(self) -> str:
-        """For the director, when a creature has just come somewhere: its own impression of the place, or else the place's own description."""
+        """For the director, when a creature has just come somewhere: how the place is, then what the creature remembers of it,
+        each said to be what it is."""
         if not self.arriving:
             return ''
-        words, whose = LABELS['arriving'], dict(name=self.name)
-        own = self.arriving.get('own') or []
-        lines = own or self.arriving.get('like') or []
-        body = lines[0] if len(lines) == 1 else '\n' + '\n'.join('- ' + line for line in lines)
-        known = words['own' if own else 'like'].format(lines=body, **whose) if lines else ''
-        return self.let_through(known)
+        there = []
+        for key in ('like', 'changed', 'memory', 'before'):
+            lines = self.arriving.get('now' if key == 'changed' else key) or []
+            if lines:
+                body = lines[0] if len(lines) == 1 else '\n' + '\n'.join('- ' + line for line in lines)
+                there.append(LABELS['arriving'][key].format(lines=body, name=self.name, place=self.arriving['place']))
+        return self.let_through(join(*there))
 
     def in_its_parts(self) -> dict:
         """What only the prompts of a body in parts have a place for. Blocks under a heading of the prompt's own lose theirs."""
@@ -661,9 +672,16 @@ class Turn:
             if not any(q.box == key for q in asked):
                 line = next(line for line in instructions.splitlines() if f'- `{key}`:' in line)
                 asked.append(Question(key, line.split(':', 1)[1].strip()))
+        asked.append(Question(WONDERED, LABELS['after_page']['wondered']))
         properties = self.schema['properties']
         shapes = {q.box: properties.get(q.box, {'type': 'string'}) for q in asked}
         result = self._small(caller, label, self.form(asked, page), shapes)
+        if not (copied := result.pop(WONDERED, '').strip()):
+            pass
+        elif _plainly(copied) in _plainly(page):
+            result[WONDERED] = copied
+        else:
+            self.trouble['wondering not on the page'] += 1
         if 'notices' in properties and 'how_i_read_it' in result:
             reading = result.pop('how_i_read_it')
             result['notices'] = [{'notice': n, 'how_i_read_it': reading} for n in range(1, len(self.where.parts.get('catches') or []) + 1)]

@@ -137,7 +137,7 @@ class Caller:
     def __call__(self, label, messages, schema):
         self.asked.append((label, copy.deepcopy(messages), schema))
         if label.endswith(".small"):
-            answers = {"how_it_feels_in_me": "Feeling.", "how_my_body_shows_it": "Body.", "move_to": None, "how_i_read_it": "Read.", "notices": [{"notice": n, "how_i_read_it": "Read."} for n in (1, 2)]}
+            answers = {"how_it_feels_in_me": "Feeling.", "how_my_body_shows_it": "Body.", "move_to": None, "wondered_on_page": "", "how_i_read_it": "Read.", "notices": [{"notice": n, "how_i_read_it": "Read."} for n in (1, 2)]}
             return {"parsed": {key: answers[key] for key in schema["properties"]}, "raw": {}, "seconds": 0}
         return {"parsed": next(self.notes if schema is not None else self.pages), "raw": {}, "seconds": 0}
 
@@ -372,7 +372,7 @@ def test_small_call_asks_only_supplied_questions_and_keeps_page(example_turn, ke
         return {"parsed": None, "raw": {}, "seconds": 0}
     got = example_turn.small_questions(unreadable, "someone.round1", "The finished page.")
     assert [label for label, _, _ in calls] == ["someone.round1.small", "someone.round1.small.again"]
-    assert set(calls[0][2]["properties"]) == set(keys) | {"how_it_feels_in_me", "how_my_body_shows_it"}
+    assert set(calls[0][2]["properties"]) == set(keys) | {"how_it_feels_in_me", "how_my_body_shows_it", writing.WONDERED}
     assert "The finished page." in calls[0][1][-1]["content"]
     assert got.get("move_to") is None
     if "pulling_away" in keys:
@@ -389,7 +389,7 @@ def test_each_of_two_things_caught_is_read_for_itself(example_turn):
     seen = []
     def caller(label, messages, schema):
         seen.append((messages[-1]["content"], schema))
-        return {"parsed": {"notices": readings, "move_to": None, "do_i_follow": "stay", "how_it_feels_in_me": "Feeling.", "how_my_body_shows_it": "Body."}, "raw": {}, "seconds": 0}
+        return {"parsed": {"notices": readings, "move_to": None, "do_i_follow": "stay", "how_it_feels_in_me": "Feeling.", "how_my_body_shows_it": "Body.", "wondered_on_page": ""}, "raw": {}, "seconds": 0}
     got = example_turn.small_questions(caller, "someone.round1", "The page.")
     assert got["notices"] == readings and len(seen) == 1
     prompt, schema = seen[0]
@@ -407,3 +407,29 @@ def test_last_feeling_is_told_when_there_are_no_notes(example_turn):
     assert example_turn.writer()[-1]["content"].count("LAST FEELING") == 1
     example_turn.notes = dict(GOOD_NOTES)
     assert example_turn.writer()[-1]["content"].count("LAST FEELING") == 1
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_a_director_gets_the_place_as_it_is_and_what_is_remembered_of_it_as_memory(example_turn):
+    arrived = {"place": "The Dock", "first": False, "episode": 3, "read_of": True,
+               "like": ["Planks over dark water."], "now": [], "memory": ["The planks tasted of rope."], "before": []}
+    example_turn.arriving = arrived
+    said = example_turn.the_place()
+    assert said.index("Planks over dark water.") < said.index("These are memories.") < said.index("The planks tasted of rope.")
+    # One that has become something else: what it is now, never the old description, and the older notes as memory.
+    example_turn.arriving = {**arrived, "like": [], "now": ["A tide pool."], "memory": [], "before": ["Warm flagstones."]}
+    said = example_turn.the_place()
+    assert said.index("A tide pool.") < said.index("from before it changed") < said.index("Warm flagstones.")
+    assert "These are memories." not in said
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_what_was_wondered_on_a_page_is_kept_only_when_its_words_are_there(example_turn):
+    page = "I stop.\nWhat is *under*   the boards?\nI wait."
+    for copied, kept in (("What is under the boards?", True), ("Who is under the floor?", False), ("", False)):
+        answers = {"how_it_feels_in_me": "Still.", "how_my_body_shows_it": "Ears up.", writing.WONDERED: copied}
+        caller = lambda label, messages, schema: {"parsed": answers, "raw": {}, "seconds": 0}
+        example_turn.schema = {"properties": {}}
+        example_turn.asked = [writing.Question("how_it_feels_in_me", "?"), writing.Question("how_my_body_shows_it", "?")]
+        got = example_turn.small_questions(caller, "turn", page)
+        assert (got.get(writing.WONDERED) == copied) is kept and (writing.WONDERED in got) is kept

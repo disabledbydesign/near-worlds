@@ -219,6 +219,18 @@ class Dice:
         self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
                           inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
 
+    def drift(self, who: str, place: str, beside: list[str], episode: int, round_num: int, needs: int) -> str | None:
+        """Whether the water carries a creature that chose to go nowhere, and to which place beside it. Its own generator,
+        as for `place_becomes`."""
+        if not beside:
+            return None
+        own = random.Random(f"drift:{self.seed}:{episode}:{round_num}:{who}")
+        natural = own.randint(1, 20)
+        to = own.choice(beside) if natural >= needs else None
+        self._record(Roll(kind="drift", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome=f"carried to {to}" if to else "stays", inputs={"place": place, "episode": episode, "round": round_num}))
+        return to
+
     def place_becomes(self, who: str, place: str, episode: int, needs: int, *, event: str = "") -> bool:
         """Whether a place becomes something in this resident's own world as they arrive, or as
         `event` happens there. Its own generator, seeded from the

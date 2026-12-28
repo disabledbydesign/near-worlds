@@ -987,7 +987,7 @@ def test_the_director_is_told_of_a_place_a_creature_has_just_come_into(tmp_path,
         kind = "first" if "This is the first time" in director else "back" if "has just arrived at" in director else "stayed"
         seen.add(kind)
         assert kind == ("stayed" if known == [place] else "back" if place in known else "first"), who
-        described = "This is the canonical description of the place" in director or f"This is {writing_name(result, who)}'s impression of this place" in director
+        described = "This is the description of the place" in director or f"This is {writing_name(result, who)}'s impression of this place" in director
         assert "own map of the world" not in director and not (described and kind == "stayed")
         if kind == "back":
             assert "This is episode 1 and readers have not been introduced to this place through" in director

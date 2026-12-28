@@ -68,8 +68,9 @@ REPLY_FIELDS: dict[str, dict[str, str]] = {
     "opening": {"my_opening": STORY, "own_boxes": STORY, "gathering": STORY, "where_i_go": BACKGROUND, "parting_gesture": BACKGROUND},
     "round": {"page": IGNORED, "notices": STORY, "from_elsewhere": STORY, "do_i_follow": BACKGROUND, "journey_choice": BACKGROUND,
               "what_i_do": STORY, "move_to": BACKGROUND, "meanwhile": STORY,
-              "what_crosses_my_mind": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY},
-    "exchange": {"page": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
+              "what_crosses_my_mind": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY,
+              "wondered_on_page": IGNORED},
+    "exchange": {"page": IGNORED, "wondered_on_page": IGNORED, "how_i_read_it": STORY, "what_i_wonder": STORY, "why": STORY, "own_boxes": STORY, "gathering": STORY, "what_i_do": STORY, "pulling_away": BACKGROUND},
     "outcome": {},
     "journal": {"entry": STORY, "thoughts_on_others": STORY, "what_lingers": STORY, "deep_signal": STORY},
 }
@@ -437,8 +438,10 @@ class _Night:
 
     @staticmethod
     def before_page(reply: dict) -> dict:
-        """What was asked of a creature or its parts by itself, before it wrote its page. What Venus showed it is on the page."""
-        return {"own_boxes": [box for box in reply.get("own_boxes") or [] if box.get("key") != vvoice.VISION]}
+        """What was asked of a creature or its parts by itself, before it wrote its page. What Venus showed it is on the page, and
+        so is what its body did before it knew."""
+        on_page = {vvoice.VISION, *([JOLT] if reply.get("what_i_do") else [])}
+        return {"own_boxes": [box for box in reply.get("own_boxes") or [] if box.get("key") not in on_page]}
 
     def page(self, base: str, turn: dict, reply: dict, answers: list[str], **more: Any) -> None:
         """A whole turn as one passage. The small answers given after it only say over again what it holds."""

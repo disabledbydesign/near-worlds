@@ -484,7 +484,7 @@ def own_account(record: dict) -> str:
     return " ".join(text for row in rows for text in (row["noticed"], row["how_i_took_it"]) if text)
 
 
-MEETING_WORDS = {"began": "I began:", "came": "What came of it:", "took": "How I took it:", "responded": "I responded:"}
+MEETING_WORDS = {"began": "I began:", "came": "What came of it:", "took": "How I took it:", "wondered": "What I wondered:", "responded": "I responded:"}
 
 
 def exchange_record(
@@ -521,6 +521,8 @@ def exchange_record(
             parts.append(part)
         if beat.get("i_read"):
             parts.append(f"{words['took']} {str(beat['i_read']).strip()}")
+        if beat.get("i_wondered"):
+            parts.append(f"{words['wondered']} {str(beat['i_wondered']).strip()}")
         if beat.get("i_did"):
             parts.append(f"{words['responded']} {str(beat['i_did']).strip()}")
         if parts:

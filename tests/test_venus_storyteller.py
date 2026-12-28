@@ -1631,7 +1631,9 @@ def test_page_keeps_words_from_separate_body_calls_before_it():
         {'key': 'arm_words', 'kind': 'thread', 'text': 'An arm moves.', 'part': 'arm', 'place': 'before_action', 'on_page': True}]}
     line = vs.timeline(data, strict=True)
     ids = [x['id'] for x in line['items']]
-    assert ids.index('ep1-r1-own-1') < ids.index('ep1-r1-own-2') < ids.index('ep1-r1-do')
+    assert ids.index('ep1-r1-own-1') < ids.index('ep1-r1-do')
+    assert item(line, 'ep1-r1-own-1')['text'] == 'An arm moves.'
+    assert not [x for x in line['items'] if x['text'] == 'Body first.']   # the page was built on it, and tells it
 
 
 def test_a_page_stays_whole_through_a_failed_roll_a_vision_and_a_gathering(monkeypatch):

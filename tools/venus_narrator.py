@@ -1683,8 +1683,9 @@ def run_episode(
             kept[at:] = [None] * (at - len(kept)) + [given]
 
     def arrived_at(res_id: str, here: dict) -> dict:
-        """A place a creature has just come into, for its director: whether its own map already had it, and its own impression of it, or
-        failing that the place's description. One it has no name for is not named.
+        """A place a creature has just come into, for its director: whether its own map already had it, how it is, and apart from that
+        what the creature remembers of it. How it is: the place's description, or what it has become for this creature, never both.
+        One it has no name for is not named.
         `read_of`: whether readers have been there with this creature in an earlier episode."""
         character, place = characters[res_id], tu.on_map(resident_state[res_id]["place"])
         entry = resident_map.entry_at(character, place) if place else None
@@ -1692,9 +1693,10 @@ def run_episode(
         named = place if place and any(name.casefold() == place.casefold() for name in resident_map.names(character)) else None
         # A place that has become something else for it: only what it noted since is still how things are, and the old description is not.
         changed = bool(place) and perspective_mode == "multinatural" and resident_map.version_at(character, place) is not None
-        noted = (vmeet.remembered(entry)[0] if changed else [line for part in vplaces.resident_view(character, place) for line in part]) if entry else []
+        since, before = vmeet.remembered(entry) if changed and entry else ([], [])
+        noted = (since if changed else [line for part in vplaces.resident_view(character, place) for line in part]) if entry else []
         return {"place": named or vtw.LABELS["arriving"]["unnamed"], "first": bool(here.get("wander_arrival")) or not (named or entry),
-                "own": [*(vmeet.own_words(version) if version else []), *noted] if entry else [],
+                "now": vmeet.own_words(version) if version else [], "memory": noted, "before": before,
                 "like": [] if changed else place_lines.get(place) or [],
                 "episode": episode_num, "read_of": bool(place) and any(m.get("perspective") == res_id and place in (m.get("places") or []) and m.get("episode", episode_num) < episode_num for m in stored_memories)}
 
@@ -2014,6 +2016,16 @@ def run_episode(
     def journey_line(key: str, **values: Any) -> str:
         return vctx.block_text_line(f"journey.{key}", **values)
 
+    def drifted(res_id: str, here: str, round_num: int) -> str | None:
+        """Where the water takes a creature that chose to go nowhere (`[drift] needs` on its sheet), or None."""
+        needs = (characters[res_id].get("drift") or {}).get("needs")
+        if not needs or not tu.on_map(here):
+            return None
+        beside = navigation.neighbours_of(places_toml, here)
+        within_reach = [c["place"] for c in navigation.reachable_places(characters[res_id], places_toml, here, mode="round")
+                        if c["place"] in beside]
+        return dice.drift(res_id, here, within_reach, episode_num, round_num, needs)
+
     def plan_round_movement(res_id: str, reply: dict, round_num: int) -> dict[str, Any]:
         """Brief 24 §3: where this resident's step goes this round. Updates its journey record
         (started, lingered, turned aside) and returns the movement, with the narrator line."""
@@ -2070,6 +2082,9 @@ def run_episode(
                                           new_aim=plan.get("destination") or words.strip()))
         else:
             plan = plan_words(move_to)
+            if plan["kind"] == "stay" and (carried_to := drifted(res_id, here, round_num)):
+                return {**record, "kind": "step", "destination": carried_to, "step_target": carried_to, "carried": True,
+                        "narrator_line": journey_line("narrator_carried", name=st["name"], origin=here, step_target=carried_to)}
         if plan["kind"] == "impasse":
             nav = plan.get("navigation") or {}
             wander = nav.get("wander") or {}
@@ -2684,7 +2699,7 @@ def run_episode(
                 reading = (rn.get("how_i_read_it") or "").strip()
                 # Wondered and felt once for the whole round, after everything caught: it goes with the last of them.
                 why = (rn.get("why") or (reply.get("why") if n is round_notices[res_id][-1] else "") or "").strip()
-                wonder = (rn.get("what_i_wonder") or (reply.get("what_i_wonder") if n is round_notices[res_id][-1] else "") or "").strip()
+                wonder = (rn.get("what_i_wonder") or ((reply.get("what_i_wonder") or reply.get("wondered_on_page")) if n is round_notices[res_id][-1] else "") or "").strip()
                 mem_parts = [f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}, I noticed: {n['text'].strip()}"]
                 if reading:
                     mem_parts.append(f"How I made sense of it: {reading}")
@@ -2720,6 +2735,18 @@ def run_episode(
                     **({"reading": reading} if reading else {}),   # its own words alone, for a vision (venus_mysteries.py)
                     "account": [{"noticed": n["text"].strip(), "how_i_took_it": " ".join(x for x in (reading, why) if x)}],
                     "text": " ".join(mem_parts),
+                })
+            if not round_notices[res_id] and (wonder := (reply.get("wondered_on_page") or "").strip()):
+                candidate_memories.append({   # nothing reached it, so there is no catch for the wondering to go with
+                    "id": f"ep{episode_num:03d}-r{round_num}-wondered-{res_id}",
+                    "episode": episode_num,
+                    "kind": "perceived",
+                    "perspective": res_id,
+                    "visible_to": [res_id],
+                    "places": [p for p in [tu.on_map(place)] if p],
+                    "characters": sorted({res_id, *others_here_ids}),
+                    "tags": ["wondered"],
+                    "text": f"At {_subjective_place(characters[res_id], place, rd_data['somewhere'])}. What I wondered: {wonder}",
                 })
 
             if verbose:
@@ -3133,6 +3160,7 @@ def run_episode(
                 beats_by_resident[listener].append({
                     "other_did": f"{resident_state[speaker]['name']}: {med['what_they_did']}" if len(participants) > 2 and ex_turn_data["with_who"] else med["what_they_did"],
                     "i_read": l_reply.get("how_i_read_it", ""),
+                    "i_wondered": l_reply.get("wondered_on_page", ""),
                     "i_did": (l_sent.get("how_my_body_shows_it", "") if l_reply.get("page") else " ".join(x for x in (body_did, l_reply["what_i_do"]) if x)),
                 })
                 for obs in also_present_ids:
@@ -3427,6 +3455,8 @@ def run_episode(
             # A round's wander that arrives somewhere the resident did not know (not a place merely passed
             # through on a journey) is an arrival like an Opening's: kept on its map, unnamed at first.
             led_by = mv["tried"] if mv.get("navigation") else (mv.get("journey_before") or {}).get("words")
+            if mv.get("carried"):   # it set out with no words of its own, so what drifts from that place stands for them
+                led_by = next(iter((places_toml.get(destination) or {}).get("wandering_hints") or []), None)
             found = bool(led_by) and destination == mv.get("destination") and navigation.is_new_to(
                 characters[r_id], places_toml, destination, st["place"], st["opening_origin"])
             st["place"] = out["new_place"]

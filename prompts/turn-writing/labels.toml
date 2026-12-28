@@ -24,12 +24,17 @@ journal_met = "what happened over the evening"   # (drafted)
 journal_mood = "the emotional trajectory of their mood across the evening"   # (drafted)
 
 [arriving]   # only for the director, when a creature has just come into a place
-# (owner, all but `unnamed`)
+# (owner, all but `unnamed`; `changed`, `memory` and `before` are put together from sentences already in the engine)
 first = "This is the first time {name} has visited {place}. What kinds of things would {name} notice, and how would they express their encounter with this new place in their writing and unique voicing?"
 back = "{Name} has just arrived at {place}. This is episode {episode} and readers {have} been introduced to this place through {name}'s eyes in prior episodes. How should {name} set the scene at this point in the story, through what they describe and notice? What kinds of things do they turn their attention to or consider probing deeper into? How should they express this through their writing and unique voicing?"
 unnamed = "this place"
-own = "This is {name}'s impression of this place, although it may be incomplete or misinterpreted: {lines}"
-like = "This is the canonical description of the place: {name}'s writing should narrate their experience of it through their own body, senses, and unique voicing: {lines}"
+changed = "For {name}, this place has undergone a transformation. What follows here is how they experience it now. {lines}"
+memory = "These are memories. They happened before this episode began, and none of it is happening now.\n\nThis is {name}'s impression of this place, although it may be incomplete or misinterpreted: {lines}"
+before = "What {name} remembers of {place} from before it changed. This is memory for {name} now. It can stir in them as something past; what meets their body is what the place has become. {lines}"
+like = "This is the description of the place: {name}'s writing should narrate their experience of it through their own body, senses, and unique voicing: {lines}"
+
+[after_page]   # asked with the other small answers once the page is written
+wondered = "if the page you just wrote above holds a sentence where you wonder about something, copy that sentence word for word, unchanged, so you can come back to it on a later evening. If it holds none, leave it `\"\"`—most pages have none, and that is fine."   # (drafted)
 
 [how_it_unfolds]   # only for the director: the Narrator's own words on how a thing reached the creature
 label = "**How it unfolds:** {text}"   # (drafted)

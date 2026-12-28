@@ -1638,7 +1638,9 @@ def place_label(character: dict, place: str | None, prompts_dir: Path | None = N
     alone are a direction, and would read as still being on the way."""
     words = resident_map.newly_wandered_words(character, place)
     if words is not None:
-        return block_text_line("round.where_wandered", prompts_dir, words=words.strip().rstrip("."))
+        text = load_block_text(prompts_dir)
+        return _t({"block_text": text, "block_text_used": set(), "own_wording": text["gathers"] if _gathers(character) else {}},
+                  "round.where_wandered", words=words.strip().rstrip("."))
     return resident_map.label_for(character, place)
 
 

@@ -97,6 +97,10 @@ Two short runs on Venus came first (2026-12-27: 22 pages, single moments, mostly
 - [ ] **A moment told again as if new,** above all in the first gesture of a meeting.
 - [ ] **Busy limbs:** does the page tell what they are doing? If not, a reader never hears of them.
 - [ ] **Journals:** do they look back, or read as one more moment happening now?
+- [ ] **Arriving, with memory:** does a creature tell what it remembers of a place as past, or as happening now?
+- [ ] **A wondering that comes back:** is one copied from the page (the night's report counts `wondering not on the page`), and does a later memory of it lead anywhere?
+- [ ] **A quick body reaction:** the story now has it from the page alone. Is it ever missing from the page?
+- [ ] **The Jellyfish drifting:** was it ever carried (`drift` in the dice record)? Does it read as done to the body, not chosen?
 - [ ] **The Jellyfish, if it is awake:** count "I" and "you". Do parts that nothing reached start reacting?
 - [ ] **Counts for the owner:** how many times a director was asked again, how many pages had no director, seconds for each kind of call, and the longest prompt in tokens.
 
