@@ -228,6 +228,13 @@ class Dice:
                           outcome="becomes something" if natural >= needs else "stays as it is", inputs={"place": place, "episode": episode, **({"event": event} if event else {})}))
         return natural >= needs
 
+    def meeting_becomes(self, who: str, kind: str, name: str, ident: str, episode: int, needs: int) -> bool:
+        """The same for a thing or a happening as this resident meets it."""
+        natural = random.Random(f"{kind} meeting:{self.seed}:{episode}:{who}:{ident}").randint(1, 20)
+        self._record(Roll(kind=f"{kind} meeting", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={kind: name, "episode": episode}))
+        return natural >= needs
+
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
                    toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None, lowest_of: int = 1) -> Roll:

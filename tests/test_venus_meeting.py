@@ -964,8 +964,26 @@ def test_something_happening_there_gives_a_place_another_roll(tmp_path, monkeypa
 
 def test_an_event_changes_nothing_when_its_roll_is_low(tmp_path, monkeypatch):
     _, calls, _, _, meeting = happen(tmp_path, monkeypatch, relationships=("The Study",), needs=21, event_needs=21)
-    assert meeting   # the happening itself still becomes something
-    assert not [label for label in calls if label.startswith("narrator.meet.")]
+    assert not meeting and not [label for label in calls if label.startswith("narrator.meet.")]
+    rolls = json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    assert [r["who"] for r in rolls if r["kind"] == "happening meeting"] == ["cat", "octopus"]   # once a night each
+
+
+def test_the_last_step_has_the_whole_map(monkeypatch):
+    monkeypatch.setattr(config, "perspective_mode", lambda: "multinatural")
+    character = cat("The Study", "The Porch", "The Dock")
+    for place, text in (("The Porch", "PORCH NOW"), ("The Dock", "DOCK NOW"), ("The Study", "STUDY BEFORE")):
+        vrmap.entry_at(character, place)[vrmap.VERSION_KEY] = version(text)
+    assert vmeet.farther_off(character, ["The Porch", "The Study"]) == {"The Dock": "DOCK NOW become"}
+    made = vmeet.vworld.Worlding(kind="place", entity="The Study", lines=["x"], name="the Cat", map_lines=["- It opens onto the porch."], body_and_temperament=[],
+                                 connected={}, already=[], mood="calm.", company="nobody.", become={"The Porch": "PORCH NOW"}, farther={"The Dock": "DOCK NOW"})
+    land = {"where_it_sits": "SITS", "known_connections_places": "FITS"}
+    text = made.gather("WHOLE", [], land)[0]
+    order = [text.index(part) for part in ("- It opens onto the porch.", "PORCH NOW", "places farther off already are for the Cat", "DOCK NOW", "SITS", "FITS", "WHOLE", "one coherent landscape")]
+    assert order == sorted(order)
+    made.become, made.farther = {}, {}
+    alone = made.gather("WHOLE", [], land)[0]
+    assert "already are" not in alone and "known_connections_places" not in alone and "SITS" in alone and "{" not in alone
 
 
 def test_about_a_quarter_of_arrivals_change_a_place_and_other_dice_are_left_alone():

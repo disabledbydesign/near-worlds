@@ -197,6 +197,7 @@ def prepare(*, resident: str, name: str, character: dict, place: str, relationsh
         map_lines=map_lines(place, character, places_toml), connected=already_known(character, connected, residents), already=already,
         body_and_temperament=[*(body.get("physical_vocabulary") or body.get("form_vocabulary") or []), *((character.get("personality") or {}).get("temperament") or [])],
         mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.", become=near,
+        farther=farther_off(character, [*near, resident_map.label_for(character, place)]),
         within_reach=reachable(places_toml.get(place) or {}) if (character.get("self") or {}).get("parts") else [])
 
 
@@ -314,7 +315,16 @@ def _found(*, kind: str, entity: str, target: str, where: str | None, near: Iter
         already=[*here, *(f"- {line}" for line in connected["here"])] or [words["first_time"].format(name=name, kind=kind)],
         body_and_temperament=[*(body.get("physical_vocabulary") or body.get("form_vocabulary") or []), *((character.get("personality") or {}).get("temperament") or [])],
         mood=mood, company=f"{' and '.join(vctx.display_name(residents[who]) for who in company) or 'nobody'}.",
-        become={label(place): version["what_it_has_become"].strip() for place in near if (version := resident_map.version_at(character, place))})
+        become={label(place): version["what_it_has_become"].strip() for place in near if (version := resident_map.version_at(character, place))},
+        farther=farther_off(character, [label(place) for place in near]))
+
+
+def farther_off(character: dict, besides: Iterable[str | None]) -> dict[str, str]:
+    """What every other place on their map has become for them, by their own names for it."""
+    beside = set(besides)
+    return {entry["place"]: entry[resident_map.VERSION_KEY]["what_it_has_become"].strip()
+            for entry in (character.get("world") or {}).get("known_places") or []
+            if isinstance(entry, dict) and entry.get(resident_map.VERSION_KEY) and entry["place"] not in beside}
 
 
 def load_things(worldbuilding: Path) -> list[dict[str, Any]]:

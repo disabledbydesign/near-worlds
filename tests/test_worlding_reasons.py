@@ -19,7 +19,7 @@ def asked() -> dict[int, set[str]]:
     met = {"relationships": [{name: "x" for name in vworld.MET}] * 2, **{name: "x" for name in vworld.REMINDS}}
     picked = {"number": 1, **{name: "x" for name in vworld.CHOOSE}}
     steps = [w.relationships(), w.landscape(items), w.two_webs(items), w.choose(items, {"where_it_sits": "x"}, met), w.transform(item, picked),
-             w.gather("x", [turned := {**picked, **{name: "x" for name in vworld.TURN}}]), w.reach("x", [turned])]
+             w.gather("x", [turned := {**picked, **{name: "x" for name in vworld.TURN}}], {"where_it_sits": "x", "known_connections_places": "x"}), w.reach("x", [turned])]
     holders = {"number", "relationships", "each_thing", "groups", "the_whole", "line_1", "line_2", "within_reach"}  # they hold answers and ask nothing
 
     def names(shape: dict) -> set[str]:

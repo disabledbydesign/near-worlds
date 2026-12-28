@@ -97,6 +97,7 @@ The order is the Human's: relationships first, then the thing, so that each answ
 | Question | What it is for | Why it is here, and what was seen | How sure |
 |---|---|---|---|
 | `what_it_has_become` | One place, thing or happening again | The version everyone reads, and the one the Human judges: whether the pieces fit together "is essential". A closing summary once gave "a fragile sanctuary", and "gather the strongest parts" fixed it. That line was later taken out, and the Human has since agreed it was weaker (2026-12-25): what is here now works, so leave it. | Seen |
+| "part of one coherent landscape", and the map above it | Where it is, what every changed place already is for them, and how this one fits | The Human, 2026-12-27: "the final pass needs the full map and to be instructed to make it part of a coherent landscape". Before, the landscape answers never reached this step: a glasshouse beside a tide pool did not mention it. With the map it was "tucked between" its neighbours, with the way in. Watch for places' ordinary names in the answer. | Seen once |
 
 ## 7. Within reach (only a body whose parts reach for things by themselves)
 

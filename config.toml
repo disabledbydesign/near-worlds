@@ -110,12 +110,12 @@ near_duplicate_check = false
 [place_meeting]
 # The first episode in which places, things and happenings become something in a resident's own world. 1 = from the start.
 from_episode = 1
-# A place rolls a d20 when a resident arrives, and becomes something in their own world on this number or more (16 = a quarter
-# of arrivals, 1 = always). If it does not, it stays as described and rolls again when they are there on a later night.
-# Things and happenings do not roll.
+# A d20 is rolled for a place as a resident arrives, and for a thing as they first meet it. On this number or more it becomes
+# something in their own world (16 = a quarter of the time, 1 = always). Below it, it stays as described and rolls again on a
+# later night.
 arrival_needs = 16
-# The same roll when something happens in a place that is still as described for a resident, the first time they catch it in
-# full (13 = two in five).
+# The same roll for something that happens, the first time a resident catches it in full (13 = two in five). The place it
+# happens in gets a roll of its own then, if it is still as described for them.
 event_needs = 13
 # How often code deals a turning card (prompts/world-building/cues.toml) when a place first meets a resident.
 # 0 = never. Off until the Human has read the same meeting with and without one.

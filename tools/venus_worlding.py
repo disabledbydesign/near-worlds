@@ -83,6 +83,7 @@ class Worlding:
     mood: str
     company: str
     become: dict[str, str] = field(default_factory=dict)  # what the places next to it already are for this resident
+    farther: dict[str, str] = field(default_factory=dict)  # what places farther off already are for them, for the last step's map
     within_reach: list[str] = field(default_factory=list)  # small things a part of this body could be touching there
 
     def __post_init__(self) -> None:
@@ -181,9 +182,13 @@ class Worlding:
         return text, vrel.obj({"each_thing": vrel.rows(row, minItems=1, maxItems=1)}), _fine
 
     # 6
-    def gather(self, whole: str, things: list[dict]) -> Made:
+    def gather(self, whole: str, things: list[dict], land: dict) -> Made:
+        """The parts become one, on the whole map: what every changed place already is for them, and how this one fits there."""
+        already = "".join(f"## What {which} already are for {self.name}\n\n" + "\n".join(f"- {place}: {text}" for place, text in held.items()) + "\n\n"
+                          for which, held in (("the places around it", self.become), ("places farther off", self.farther)) if held)
+        fits = "\n".join(f"- `{name}`: {land[name]}" for name in ("where_it_sits", *(["known_connections_places"] if self.become else [])))
         told = "\n\n".join(f"## {thing['number']}\n\n" + "\n".join(f"- `{name}`: {thing[name]}" for name in CHOOSE + TURN) for thing in things)
-        return self.prompt("6-gather", what_it_is=whole, things=told), vrel.obj({"what_it_has_become": T}), _fine
+        return self.prompt("6-gather", what_it_is=whole, things=told, map_lines="\n".join(self.map_lines), places_already=already, how_it_fits=fits), vrel.obj({"what_it_has_become": T}), _fine
 
     # 7, only for a body whose parts reach for things by themselves
     def reach(self, become: str, things: list[dict]) -> Made:
@@ -210,7 +215,7 @@ class Worlding:
                 if not amiss:
                     break
             things.append({**picked, **made, "lines": item["lines"], **({"asked_again": time} if time else {}), **({"still_amiss": amiss} if amiss else {})})
-        become = ask("gather", True, self.gather(chosen["what_it_is"], things))["what_it_has_become"]
+        become = ask("gather", True, self.gather(chosen["what_it_is"], things, land))["what_it_has_become"]
         written = {"where_it_sits": land["where_it_sits"], **({"known_connections_places": land["known_connections_places"]} if self.become else {}),
                 "relationships": [{name: row[name] for name in ("number", "how_you_know", "how_they_entangle", "how_it_manifests")} for row in met["relationships"]],
                 "what_it_is": chosen["what_it_is"], "each_thing": things,

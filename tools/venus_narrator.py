@@ -1740,12 +1740,15 @@ def run_episode(
 
 
     def meet_found(res_id: str, kind: str, found: dict, round_num: int) -> dict[str, Any] | None:
-        """What this happening or thing is for a resident who has just met it, before their turn. None when they have met it already, or it
+        """What this happening or thing is for a resident who has just met it, before their turn. None when they have met it already, its roll was too low, or it
         failed: then it is told as it is, and not tried again tonight. Like a place, nothing starts until the world's relationships have been named."""
         st, ident = resident_state[res_id], found["id"]
         if not (named_places or {}).get("records") or ident in found_met.get(res_id, {}) or ident in st.setdefault("found_tried", set()):
             return None
         st["found_tried"].add(ident)
+        if not dice.meeting_becomes(res_id, kind, found["name"], ident, episode_num,
+                                    vmeet.config.place_meeting_settings()["event_needs" if kind == "happening" else "arrival_needs"]):
+            return None
         try:
             version = vmeet.meet_found(
                 kind, found, caller=caller, label=f"narrator.meet_{kind}.{res_id}.r{round_num}.{vctx.slug(found['name'])}", system=vrel.system_prompt(wb),
