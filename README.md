@@ -91,6 +91,7 @@ Ready but not sent: `preview/axolotl.gif` (regenerate with `python tools/make_ax
 | [Leak-triage protocol](docs/post-pilot-tuning-plan.md#leak-triage) | Review what the Chroniclers set aside and decide what belongs in continuity |
 | [docs/mechanics-plan.md](docs/mechanics-plan.md) | What is built of the mechanics, the numbers still to decide, and what is left (narrator, chronicler, runner) |
 | [docs/storyteller-design-plan.md](docs/storyteller-design-plan.md) | Agreed redesign plan for the multinatural rotating-POV Storyteller |
+| [docs/story-to-gif-design.md](docs/story-to-gif-design.md) | Draft design for turning a finished story into the GIF: rough cut first, then choosing. Trials only; nothing runs by itself yet |
 | [docs/storyteller-craft-research.md](docs/storyteller-craft-research.md) | Story sifting, narratology, *Umwelt*, and LLM anti-flattening research backing the Storyteller redesign |
 | [docs/research-episodes.md](docs/research-episodes.md) | Research on animation steps, drawing models and story mechanics |
 

@@ -21,7 +21,7 @@ The agreed design for creating, saving, and delivering episodes. The runner rema
 3. **Let characters respond.** Separate calls give each character their observations, their own memories, and their own point of view. Each decides what to do and why.
 4. **Resolve the outcome.** Code applies the scene rules and rolls for meaningful uncertainty or eligible rare events. Ordinary actions go ahead without a roll. Record what happened and who saw or heard it.
 5. **Write the episode.** Character calls write their private journals and propose changes to beliefs, wants, routines, or relationships from evidence they can access. The narrator writes the scene and its visible beats from the resolved events. Assemble the reading view from the original scene and attributed journals.
-6. **Storyboard and render.** Choose the visible moment and stage it in stills. Use a timed rough cut to check the action and rhythm. Build the animation with selected art, compatible poses, and renderer-controlled contact, motion, and effects. Check the finished GIF at 240×135 with the chosen display profile.
+6. **Storyboard and render.** Rough-cut the whole story first, then choose the moment from it and stage that ([story-to-gif-design.md](story-to-gif-design.md), a draft; the Human set this order 2026-12-24). Build the animation with selected art, compatible poses, and renderer-controlled contact, motion, and effects. Check the finished GIF at 240×135 with the chosen display profile.
 7. **Save and queue.** Save the completed text, GIF, and next story state together. Keep failed drafts and diagnostics for review. A held run leaves the story at its last completed state.
 
 ## Generation and delivery
