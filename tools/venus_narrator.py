@@ -1671,7 +1671,7 @@ def run_episode(
 
     def meet_place(res_id: str, round_num: int) -> dict[str, Any] | None:
         """The version written now, or None when the resident has one already, nothing can be written, or the call failed:
-        then the night goes on with the place as it is. A lost connection is not a failed call: it cuts the night off. Tried once a night for each resident and place."""
+        then the night goes on with the place as it is. An arrival first rolls for it. A lost connection is not a failed call: it cuts the night off. Tried once a night for each resident and place."""
         st, place = resident_state[res_id], tu.on_map(resident_state[res_id]["place"])
         if named_places is None or not place or place in st.setdefault("places_met", set()):
             return None
@@ -1685,6 +1685,8 @@ def run_episode(
             if not resident_map.version_at(characters[res_id], place):
                 meetings_missed.append({**missed, "reason": "not on their map" if resident_map.entry_at(characters[res_id], place) is None
                                         else "its relationships have not been named yet"})
+            return None
+        if not dice.place_arrival(res_id, place, episode_num, vmeet.config.place_meeting_settings()["arrival_needs"]):
             return None
         try:
             version = vmeet.meet(

@@ -219,6 +219,14 @@ class Dice:
         self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
                           inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
 
+    def place_arrival(self, who: str, place: str, episode: int, needs: int) -> bool:
+        """Whether a place becomes something in this resident's own world as they arrive. Its own generator, seeded from the
+        night's seed, so the main dice are never drawn from and a night taken up again rolls the same."""
+        natural = random.Random(f"place arrival:{self.seed}:{episode}:{who}:{place}").randint(1, 20)
+        self._record(Roll(kind="place arrival", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={"place": place, "episode": episode}))
+        return natural >= needs
+
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
                    toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None, lowest_of: int = 1) -> Roll:

@@ -561,7 +561,9 @@ def test_undoing_a_night_takes_back_the_older_nights_memory_and_it_can_be_applie
 
 # ---- 7, 9, 11. In the night ----
 
-def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=()):
+def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=(), needs=1):
+    settings = config.place_meeting_settings()
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "arrival_needs": needs})
     monkeypatch.setattr(config, "perspective_mode", lambda: mode)
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     wb, story = tmp_path / "wb", tmp_path / "story"
@@ -932,6 +934,27 @@ def test_nothing_becomes_anything_before_the_episode_it_starts_in(tmp_path, monk
     monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "from_episode": 3})   # the test evening is episode 2
     episode, calls, *_ = play(tmp_path, monkeypatch, happenings=[copy.deepcopy(STONE)])
     assert not any(label.startswith("narrator.meet") for label in calls) and not episode.get("places_not_met")
+
+
+def test_an_arrival_rolls_for_what_a_place_becomes(tmp_path, monkeypatch):
+    assert config.place_meeting_settings()["arrival_needs"] == 16
+    rolled = {who: vnarr.vdice.Dice(7) for who in ("cat", "octopus")}
+    natural = {who: (dice.place_arrival(who, "The Study", 2, 1), dice.log[-1]["natural"])[1] for who, dice in rolled.items()}
+    low, high = sorted(natural, key=natural.get)
+    assert natural[low] < natural[high]
+    episode, calls, sent, _ = play(tmp_path, monkeypatch, needs=natural[high])
+    assert {label.split(".")[2] for label in calls if label.startswith("narrator.meet.")} == {high}
+    assert not episode["residents"][low].get("place_versions") and "what_it_has_become" not in sent[f"{low}.round1"]
+    rolls = [r for r in json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"] if r["kind"] == "place arrival"]
+    assert {r["who"]: r["outcome"] for r in rolls} == {high: "becomes something", low: "stays as it is"} and len(rolls) == 2   # once a night
+
+
+def test_about_a_quarter_of_arrivals_change_a_place_and_other_dice_are_left_alone():
+    won = sum(vnarr.vdice.Dice(seed).place_arrival("cat", "The Dock", 2, 16) for seed in range(4000))
+    assert 900 < won < 1100
+    one, two = vnarr.vdice.Dice(5), vnarr.vdice.Dice(5)
+    one.place_arrival("cat", "The Dock", 2, 16)
+    assert [one.d20() for _ in range(9)] == [two.d20() for _ in range(9)]
 
 
 def test_notes_from_since_the_change_are_not_told_as_past():
