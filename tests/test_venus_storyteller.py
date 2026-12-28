@@ -1718,6 +1718,27 @@ def test_arrange_retry_keeps_scene_numbers_and_groups_new_scene():
     assert vs._check_arrange(joined, material) == []
 
 
+def test_arrange_asks_for_everything_when_no_small_answer_could_do():
+    item = lambda id_, tense: {"id": id_, "text": id_, "tense": tense, "by": "self", "placeable": True, "must_keep": True}
+    scene = lambda tense, *ids: {"tense": tense, "shape": "full_scene", "placed_ids": list(ids), "fold_in_ids": []}
+    material = {"most_scenes": 1, "moments": [{"moment": 1, "items": [item("a", "past")]}, {"moment": 2, "items": [item("b", "present")]}]}
+    assert vs._mend_arrange({"scenes": [scene("past", "a")]}, material, {}) is None   # no room for a scene in the present
+    material["moments"].append({"moment": 3, "items": [item("c", "past")]})
+    assert vs._mend_arrange({"scenes": [scene("past", "a"), scene("present", "b")]}, material, {}) is None   # already one scene too many
+
+
+def test_a_wondering_let_go_and_then_placed_is_no_longer_let_go():
+    items = [{"id": "a", "text": "a", "tense": "present", "by": "self", "placeable": True},
+             {"id": "w", "text": "w", "tense": "past", "by": "self", "placeable": True, "kind": "wondering"}]
+    material = {"most_scenes": 3, "moments": [{"moment": 1, "items": items}]}
+    first = {"scenes": [{"tense": "present", "shape": "full_scene", "placed_ids": ["a", "w"], "fold_in_ids": []}],
+             "wonderings_let_go": [{"id": "w", "why": "slight"}]}
+    shape, join = vs._mend_arrange(first, material, {})
+    assert shape["properties"]["placements"]["minItems"] == 1
+    joined = join({"placements": [{"id": "w", "scene": 0}]})
+    assert joined["wonderings_let_go"] == [] and vs._check_arrange(joined, material) == []
+
+
 def test_polish_retry_checks_edits_after_kept_edits():
     material = {"most_changed": 1, "scenes": [{"tense": "present", "segments": [
         {"id": "q", "by": "self", "text": "The blue stone rests near the door."},

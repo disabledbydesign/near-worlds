@@ -397,6 +397,14 @@ def test_one_bad_line_about_somebody_leaves_the_rest_of_them():
     assert kept["relationship_updates"] == [{**entry, "ways_append": [{"text": "good"}]}]
 
 
+def test_good_lines_about_somebody_stay_when_one_problem_hides_another():
+    entry = {"who": "octopus", "regard": None, "ways_append": [{"text": "good"}, {"text": "bad"}, {"text": "fine"}], "closeness_delta": None}
+    first = _reply(["worse", "sound"], relationship_updates=[entry])
+    check = _checker("bad", "worse", hides=True)
+    kept = vparts.sound_part(first, check(first), check)
+    assert kept == _reply(["sound"], relationship_updates=[{**entry, "ways_append": [{"text": "good"}, {"text": "fine"}]}])
+
+
 def test_trouble_in_no_one_entry_asks_for_everything():
     first = _reply(["good"])
     assert vparts.sound_part(first, ["the night is wrong"], lambda reply: ["the night is wrong"]) is None

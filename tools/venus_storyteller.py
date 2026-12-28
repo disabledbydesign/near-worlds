@@ -2314,15 +2314,17 @@ def _mend_arrange(reply: dict, m: dict, schema: dict):
     for scene in settled["scenes"]:
         scene["fold_in_ids"] = [i for i in scene["fold_in_ids"] if i not in missing]
     numbered = [(n, s) for n, s in enumerate(settled["scenes"], 1) if s["placed_ids"] or s["fold_in_ids"]]
-    if not numbered:
+    if not numbered or len(numbered) > m["most_scenes"]:
         return None
     if not wanted:
         return None, lambda answer: {**settled, "scenes": [s for _, s in numbered]}
     choices = [n for n, _ in numbered]
     if len(numbered) < m["most_scenes"]:
         choices.insert(0, 0)
+    elif {items[i]["tense"] for i in required if items[i]["placeable"]} - {s["tense"] for _, s in numbered}:
+        return None   # no scene is in its tense, and there is no room for another
     row = _object(id={"type": "string", "enum": sorted(wanted)}, scene={"type": "integer", "enum": choices})
-    shape = _object(placements={"type": "array", "maxItems": len(wanted), "items": row})
+    shape = _object(placements={"type": "array", "minItems": max(1, len(required)), "maxItems": len(wanted), "items": row})
     def join(answer):
         ids = [p["id"] for p in answer["placements"] if p["id"] in wanted]
         new_groups = {(moments_by_id[p["id"]], items[p["id"]]["tense"]) for p in answer["placements"] if p["id"] in wanted and p["scene"] == 0}
@@ -2348,7 +2350,8 @@ def _mend_arrange(reply: dict, m: dict, schema: dict):
             at = min(order[i] for i in scene["placed_ids"] + scene["fold_in_ids"])
             index = next((n for n, s in enumerate(result) if min(order[i] for i in s["placed_ids"] + s["fold_in_ids"]) > at), len(result))
             result.insert(index, scene)
-        return {**settled, "scenes": result}
+        let_go = {"wonderings_let_go": [x for x in settled["wonderings_let_go"] if x["id"] not in ids]} if "wonderings_let_go" in settled else {}
+        return {**settled, **let_go, "scenes": result}
     return shape, join
 
 
@@ -2587,7 +2590,7 @@ class Calls:
                 reply = join(reply)
             issues = [BROKEN] if reply is None else call.check(reply, material)
             if reply is not None and not issues and not join and vgrowth.validate_schema(reply, schema):
-                issues = [BROKEN]
+                reply, issues = None, [BROKEN]
             mend = _mend(kind, reply, material, schema) if issues and issues != [BROKEN] and not attempt and kind in IN_PIECES else None
             if mend and mend[0] is None:   # code could settle it
                 entry["first_issues"], reply = issues, mend[1](None)

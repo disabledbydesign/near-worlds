@@ -818,6 +818,8 @@ def translate_first_contact(catches: list[dict], *, round_num: int, caller: Mode
         if out_dir:
             (out_dir / f"{stem}-reply.txt").write_text(raw_content if isinstance(raw_content, str) else json.dumps(reply, ensure_ascii=False, indent=1), encoding="utf-8")
             _write_json(out_dir / f"{stem}-timing.json", {"seconds": seconds})
+        if valid and isinstance(reply, dict) and isinstance(reply.get("translations"), list):   # one already kept, sent again, spoils nothing
+            reply = {**reply, "translations": [r for r in reply["translations"] if not (isinstance(r, dict) and any((r.get("resident"), r.get("happening")) == k for k in valid))]}
         ok, accepted = validate_first_contact(reply, missing)
         valid.update(accepted)
         # Keep the other answers from the same row as the translation.

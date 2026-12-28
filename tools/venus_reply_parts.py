@@ -252,13 +252,18 @@ def sound_part(reply: dict, errors: Iterable, check: Callable[[dict], list], *, 
 
     def built_up(candidate: dict) -> list[tuple]:
         """The entries that cannot join the others when each is put back in turn, for a check that tells one problem at a time."""
-        every = set(_entries(candidate, standing))
-        out = sorted(path for path in every if not any(path[:n] in every for n in range(1, len(path))))
+        out = sorted(_entries(candidate, standing))
         if problems(_without(candidate, out, standing)):
             return []   # the trouble is not in any entry
         for path in out * 2:   # twice, for an entry that leans on one after it
-            if path in out and not problems(_without(candidate, [p for p in out if p != path], standing)):
-                out.remove(path)
+            if path not in out or any(path[:n] in out for n in range(1, len(path))):
+                continue
+            # An entry about somebody goes back whole, or else without its lines, which are then tried in turn.
+            for back in ([p for p in out if p[:len(path)] == path], [path]):
+                rest = [p for p in out if p not in back]
+                if not problems(_without(candidate, rest, standing)):
+                    out = rest
+                    break
         return out
 
     left = copy.deepcopy(reply)

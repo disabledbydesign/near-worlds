@@ -636,8 +636,8 @@ def test_first_contact_keeps_first_translation_and_its_other_answers(second):
     fields = calls[1][2]["properties"]["translations"]["items"]["properties"]
     assert fields["resident"]["enum"] == ["octopus"] and fields["happening"]["enum"] == ["Tapping"]
     assert "Ripple" not in calls[1][1][-1]["content"]
-    assert (translations.get(("octopus", "Tapping")) == "Second words.") == (second == "good")
-    assert len(fallback) == (0 if second == "good" else 1)
+    assert (translations.get(("octopus", "Tapping")) == "Second words.") == (second != "failure")
+    assert len(fallback) == (second == "failure")
 
 
 @pytest.mark.parametrize("first", [None, {"translations": [
