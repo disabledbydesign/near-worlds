@@ -1,0 +1,1 @@
+- `known_connections_places`: in 4-6 sentences, how does this {kind} fit in the landscape with {neighbour_names} for {name}? Of what those places already are for {name}, what carries on into here? What passes along the route between them?

@@ -112,14 +112,26 @@ near_duplicate_check = false
 # Links between saved records (tools/venus_links.py): what a new place or thing is joined to for a resident.
 # Multinatural mode only. The Human has not confirmed the details; they are all here and in that module.
 [place_meeting]
+# The first episode in which places, things and happenings become something in a resident's own world. 1 = from the start.
+from_episode = 1
+# A d20 is rolled for a place as a resident arrives, and for a thing as they first meet it. On this number or more it becomes
+# something in their own world (16 = a quarter of the time, 1 = always). Below it, it stays as described and rolls again on a
+# later night.
+arrival_needs = 16
+# The same roll for something that happens, the first time a resident catches it in full (13 = two in five). The place it
+# happens in gets a roll of its own then, if it is still as described for them.
+event_needs = 13
 # How often code deals a turning card (prompts/world-building/cues.toml) when a place first meets a resident.
 # 0 = never. Off until the Human has read the same meeting with and without one.
 card_chance = 0.0
 # What the Narrator reads of the place a resident is in: "manifests" (all but how the two webs entangle),
 # "whole", or "what_it_has_become" alone.
-narrator_reads = "manifests"
+narrator_reads = "what_it_has_become"
 # true: step 1 is told only "this place", never its name. The Human has not seen that prompt yet.
 step_1_unnamed = false
+# The Python that has spaCy in it, from this folder (tools/venus_grammar.py). It catches a resident who was turned into
+# part of the landscape. Without it a night still runs, and each version says it was not checked.
+grammar_python = "private/spacy-env/bin/python"
 
 [links]
 # How many of a resident's own memories of one linked thing are shown, newest first.

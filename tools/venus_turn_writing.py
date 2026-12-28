@@ -458,13 +458,19 @@ class Turn:
             sources = sources[:1]
         else:
             sources += [b.parts.get('memories', []) for b in self.given if b.block_id == 'recalled_memories']
-        seen, lines = set(), []
+        seen = {}
         for group in sources:
             for item in group:
                 key = (item['episode'], item['when'], item['text'])
-                if key not in seen:
-                    seen.add(key)
-                    lines.append(LABELS['memories']['item'].format(**item))
+                if key not in seen or item.get('changed'):   # once its place has changed it is past, whichever turn first brought it back
+                    seen[key] = item
+        told_places, lines = set(), []
+        for item in seen.values():
+            if not (past := item.get('changed')):
+                lines.append(LABELS['memories']['item'].format(**item))
+                continue
+            lines += past['again' if past['place'] in told_places else 'whole']   # the place is told whole once, as in the one form
+            told_places.add(past['place'])
         return join(self.words['memories']['heading'], self.words['memories']['intro'], '\n'.join(lines)) if lines else ''
 
     def sofar(self) -> str:

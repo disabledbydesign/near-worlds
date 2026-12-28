@@ -196,11 +196,16 @@ def links_settings() -> dict:
 
 def place_meeting_settings() -> dict:
     """Merged [place_meeting] config: how a place becomes what it is for one resident."""
-    settings = {"card_chance": 0.0, "narrator_reads": "manifests", "step_1_unnamed": False, **_merged_section("place_meeting")}
+    settings = {"from_episode": 1, "arrival_needs": 1, "event_needs": 1, "card_chance": 0.0, "narrator_reads": "manifests", "step_1_unnamed": False, "grammar_python": "", **_merged_section("place_meeting")}
     if settings["narrator_reads"] not in ("manifests", "whole", "what_it_has_become"):
         raise ValueError("[place_meeting].narrator_reads must be manifests, whole or what_it_has_become")
     if not isinstance(settings["step_1_unnamed"], bool):
         raise ValueError("[place_meeting].step_1_unnamed must be true or false")
+    if type(settings["from_episode"]) is not int or settings["from_episode"] < 1:
+        raise ValueError("[place_meeting].from_episode must be a whole number, 1 or more")
+    for needs in ("arrival_needs", "event_needs"):
+        if type(settings[needs]) is not int or not 1 <= settings[needs] <= 20:
+            raise ValueError(f"[place_meeting].{needs} must be a whole number from 1 to 20")
     chance = settings["card_chance"]
     if type(chance) not in (int, float) or not 0 <= chance <= 1:
         raise ValueError("[place_meeting].card_chance must be between 0 and 1")

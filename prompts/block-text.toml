@@ -79,6 +79,8 @@ places_intro = "These are the places as you know or understand them; your impres
 intro = "How the places sit in relation to one another: {layout}"
 place = "- **{place}:** {description}"
 wandered_unmapped_note = "A corner you wandered into past the edge; still mostly texture and first impression."
+# Above the notes a resident made before the place became something else for them. The Human's words, from the frame for memories.
+before_it_changed = "**A memory of {place}, before it changed.** You remember this as the world existed for you then, although that existence has changed since:"
 
 [places_for_anglerfish]
 # Deep-only map for the Anglerfish: no topside places (house, porch, woods, dock, study).
@@ -96,6 +98,8 @@ item = "- {text}"
 [world_knowledge]
 intro = "What you currently know, believe, or once guessed about this world (aside from your home and neighbours, treat earlier entries as personal impressions from past nights rather than fixed laws—even if a note sounds certain, the lake, house, and sky can behave differently tonight):"
 item = "- {text}"
+# A thing they knew that has become something else for them. {thing}: "the potted seedling".
+thing_now = "**What {thing} is to you now:** {text}"
 
 [body_vocab]
 physical_heading = "### Your body and signals"
@@ -220,6 +224,13 @@ kind_perceived = "what you noticed"
 kind_continuing = "your continuing encounter"
 kind_exchange = "an exchange"
 kind_place_version = "what a place was to you then"
+# A memory from before its place became something else for them. The Human's words; `changed_lived` waits for the call that tells the moment of change.
+changed = "- *({label})* You remember this as the world existed for you then, although that existence has changed since this moment."
+changed_was = "  - **How things were at the time of the memory:** {text}"
+changed_place_was = "  - **How {place} was then:** {text}"
+changed_lived = "  - **How you experienced the world change:** {text}"
+changed_now = "  - **How the world exists to you now:** {text}"
+changed_now_again = "  - **How the world exists to you now:** {place}, as it is told just above."
 
 [round]
 where = "**Where you are:** {place}."
@@ -239,6 +250,8 @@ views_item = "- {experience}{open_text}"
 views_open = " What remains open: {question}"
 caught_heading = "**What your senses catch this round:**"
 caught_item = "{number}. {text}"
+# The Human's words. For a happening they caught only the edge of earlier tonight, and now catch in full.
+caught_whole = "Before, you had only caught a hint of this; now, you catch it whole: {text}"
 passing = "- And, very faintly, something more: {felt}"
 caught_by_part = "- **At {part}:** {text}"
 caught_nothing = "**What your senses catch this round:** Nothing out of the ordinary reaches you right now[[form: (`notices` should be `[]`)]]."
@@ -850,13 +863,18 @@ known_place = "- This place is already familiar to {name}, though no particular 
 
 # ---- Shown to the resident in their round, once, when it has just been written. {text}: it, told about them by name. ----
 resident_heading = "### How this place meets you as you arrive"
+event_heading = "### How this place meets you"  # when something happening there changed it
 resident_intro = "This is what the place does with you tonight—it speaks of you by name, so \"{name}\" in it is you.[[form: Answer it for yourself in `what_this_place_is_to_me`, saying in your own words what this place is to you; your answer may differ from what is below, and it is the one that stays.]]"
+# Just above {text}, so that whatever this evening has already told of the place reads as past. From the Human's words for memories. {place}: their own name for it.
+earlier_tonight = "What you were told of {place} before this moment is how the world existed for you then, although that existence has changed since. How the world exists to you now:"
 
 # First under "Return JSON with" in that round only (resident_intro's own words).
 answer_field = "- `what_this_place_is_to_me`: in your own words, what this place is to you."
 
 # ---- Shown to the Narrator under that resident's own map. {name}: "the Cat"; {place}: their own name for the place. ----
 narrator_here_heading = "#### What {place} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
+# The first sentence is the Human's.
+narrator_changed = "For {name}, this place has undergone a transformation. What follows here is how they experience it now."
 narrator_relationship = "- {how_they_entangle} {how_it_manifests}"
 narrator_manifests = "- {how_it_manifests}"
 narrator_line = "- {text}"
@@ -872,6 +890,14 @@ contact_views = "What {name} is already meeting tonight (\"you\" means {name}; l
 # How an earlier version of a place reads once it is a memory. {place}: their own name for it.
 memory = "{text}"
 memory_answer = "{text} {answer}"
+
+[found_meeting]
+# A happening or a thing becoming what it is for one resident (tools/venus_meeting.py). The place wording above, said of those.
+first_time = "- This is {name}'s first time meeting this {kind}."
+where = "- In {place}."
+where_unknown = "- It is somewhere {name} has no name for yet."
+nearest = "- The nearest places on the map are {places}."
+narrator_heading = "#### What {found} is for {name}\nThis is what is really there for {name}—and only for {name}; begin from it for {name}, and keep it out of what reaches anyone else."
 
 [chronicler_places]
 # User prompt lead-in and input section headings for chronicler.places (Stage 1).
@@ -921,6 +947,9 @@ exchange_place_intro = "The place's own lines, followed by additions under each 
 resolve_places_heading = "## What each place holds"
 resolve_places_intro = "The starting lines of each place where a resident is—or toward which someone is stepping—followed by additions under each resident's name. Draw only on what a resident's movement or senses actually reach rather than reciting the room, and keep each named line with its resident."
 
+# Above a place's own lines when it has become something else for someone there. {names}: "the Cat and the Octopus".
+place_changed_for = "*For {names}, {place} has undergone a transformation, and what is there for them now is told under their own map below. These lines are how it was for them before, and how it still is for anyone else:*"
+
 place_gathered_label = "Gathered through play (each line belongs to the resident named):"
 
 # ---- Places changed by recent movement (narrator.resolve) ----
@@ -933,6 +962,7 @@ resolve_destination_intro = "What {place} holds for whoever is stepping toward i
 # {place}: exact place name; {name}: resident display name.
 resident_maps_heading = "## Each resident's own map"
 resident_map_heading = "### {place} as {name} knows it"
+resident_map_before = "#### What {name} remembers of {place} from before it changed\nThis is memory for {name} now. It can stir in them as something past; what meets their body is what the place has become."
 exchange_resident_map_intro = "What {name} already knows of {place} from their own map. Keep what reaches {name} inside their own sense of the place, never telling them what something is for the other resident."
 resolve_resident_map_intro = "What {name} already knows of {place} from their own map. Begin {name}'s outcome from what they expect or have found here, letting surprise, learning, or change grow from what actually meets them."
 
@@ -1412,9 +1442,11 @@ resident_deep = "This is the first episode recorded for this body. It moves thro
 [gathers.places_for_resident]
 places_intro = "The places this body has drifted through, as they have seemed to it; they may seem otherwise tonight."
 wandered_unmapped_note = "A corner drifted into past the known edges; still mostly texture and first impression."
+before_it_changed = "**A memory of {place}, before it changed.** This is how the world existed for this body then, although that existence has changed since:"
 
 [gathers.world_knowledge]
 intro = "Impressions gathered from earlier nights—held lightly as passing experience rather than fixed laws, since every stretch of the world can behave differently tonight:"
+thing_now = "**What {thing} is to this body now:** {text}"
 
 [gathers.personality]
 heading = "### Temperament, cadence, and shifting tendencies"
@@ -1455,6 +1487,10 @@ kind_journal = "an earlier evening's record"
 kind_perceived = "what reached these senses"
 kind_continuing = "a continuing encounter"
 kind_place_version = "what a place became then"
+changed = "- *({label})* This is the world as it existed for this body then, although that existence has changed since this moment."
+changed_lived = "  - **How this body lived the change:** {text}"
+changed_now = "  - **How the world exists to this body now:** {text}"
+changed_now_again = "  - **How the world exists to this body now:** {place}, as it is told just above."
 
 [gathers.meeting_memory]   # (owner) in place of "I began:" and the rest (venus_memory.MEETING_WORDS)
 began = "What happened and what this body did:"
@@ -1466,6 +1502,7 @@ responded = "How this body responded:"
 where = "**Current place:** {place}."
 neighbours = "**Nearby places within reach:** {neighbours}."
 conditions = "**Carried right now:** {conditions}"
+caught_whole = "Before, only a hint of this had been caught; now, it is caught whole: {text}"
 last_action = "**What came of the last movement:** {outcome}"
 room_event = "**What just visibly happened nearby:** {event}"
 views_heading = "**Continuing encounters:**"
@@ -1522,7 +1559,9 @@ resident_deep_reply_heading = "### Waiting in the deep"
 
 [gathers.place_meeting]
 resident_heading = "### How this place meets this body on arrival"
+event_heading = "### How this place meets this body"
 resident_intro = "This is what the place becomes around {name} tonight. Answer in `what_this_place_is_to_me`, saying in {name}'s own senses what this place is; that answer may differ from what is below, and it is the one that stays."
+earlier_tonight = "What was told of {place} before this moment is how the world existed for this body then, although that existence has changed since. How the world exists to this body now:"
 answer_field = "- `what_this_place_is_to_me`: in this body's own senses, what this place is right now."
 
 [reader]

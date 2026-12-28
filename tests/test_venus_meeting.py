@@ -5,6 +5,7 @@ import shutil
 import urllib.error
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,7 @@ import config
 import venus_chronicler as vchron
 import venus_context as vctx
 import venus_currents as vc
+import venus_grammar
 import venus_links as vlinks
 import venus_meeting as vmeet
 import venus_memory as vm
@@ -22,6 +24,7 @@ import venus_night as vn
 import venus_places as vplaces
 import venus_relationships as vrel
 import venus_resident_map as vrmap
+import venus_worlding as vworld
 from test_place_receivers import WB, narrator, place_entry, places_block, world  # noqa: F401
 from test_venus_narrator import first_contact_stub
 from test_venus_places import KNOT, NAMES, empty, night
@@ -49,12 +52,29 @@ def named(*places):
     return {"version": 1, "records": {f"place:{place}": record(place) for place in places}}
 
 
-def meeting_reply(schema, mark="Version."):
-    """A reply in the schema's own shape."""
-    props = schema["properties"]
-    row = {"how_you_know": PRIVATE, "how_they_entangle": f"{mark} entangle", "how_it_manifests": f"{mark} manifest"}
-    return {name: ([{"number": n, **row} for n in range(1, props[name]["minItems"] + 1)] if name == "relationships"
-                   else PRIVATE if name.startswith("how_you_know") else f"{mark} {name}") for name in props}
+STEPS = ["1", "landscape", "2", "choose", "turn-1", "gather"]  # for a place of one line
+
+
+@pytest.fixture(autouse=True)
+def no_grammar_helper(monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def no_things(monkeypatch, request):
+    if "world_file" not in request.node.name:
+        monkeypatch.setattr(vmeet, "load_things", lambda worldbuilding: [])
+
+
+def meeting_reply(schema, mark="Version.", name=""):
+    """A reply in the schema's own shape: every list as short as it may be, its rows numbered in order."""
+    if schema["type"] == "object":
+        return {key: meeting_reply(held, mark, key) for key, held in schema["properties"].items()}
+    if schema["type"] == "array":
+        made = [meeting_reply(schema["items"], mark) for _ in range(schema.get("minItems", 0))]
+        return [{**row, **({"number": schema["items"]["properties"]["number"]["enum"][n]} if "number" in row else {})} if isinstance(row, dict) else row
+                for n, row in enumerate(made)]
+    return schema["enum"][0] if "enum" in schema else PRIVATE if name.startswith("how_you_know") else f"{mark} {name}"
 
 
 def version(mark="Version.", ident="v1", episode=1, place="The Dock", card="", **extra):
@@ -71,8 +91,21 @@ def cat(*places, **relationships):
 def ready(character, place="The Dock", **kw):
     given = dict(resident="cat", name="the Cat", character=character, place=place, relationships=named("The Dock"),
                  links={"version": 1, "records": {}}, memories=[], entries=[], details=empty(), places_toml=PLACES, block_text=BLOCK_TEXT,
-                 residents=NAMES, company=[], mood="wary.", doing="I stop.", card_seed="s")
+                 residents=NAMES, company=[], mood="wary.")
     return vmeet.prepare(**{**given, **kw})
+
+
+def asked(worlding, wrong=lambda answer: [], reply=lambda step, made: meeting_reply(made)):
+    """Every step's question, by its name, with what came of them."""
+    seen = {}
+
+    def ask(step, opening, made):
+        text, schema, check = made
+        seen[step] = (vworld.plain(text, vworld.called(PLACES)), schema, opening)
+        answer = reply(step, schema)
+        assert check(answer) == []
+        return answer
+    return seen, worlding.write(ask, wrong)
 
 
 # ---- 12. Prompts are the approved files ----
@@ -90,7 +123,7 @@ def test_the_source_is_numbered_with_lasting_changes_and_additions_and_unused_li
     anchored = {"where": [{"type": "place", "id": "The Dock"}], "active": True}
     entries = [{"id": "we-001", "kind": "lasting_change", "text": "A plank is gone.", **anchored},
                {"id": "we-002", "kind": "phenomenon", "text": "Fog tonight.", **anchored}]
-    lines = vrel.place_lines("The Dock", {"The Dock": "A dock. Rope hangs; a lamp swings."}, details, entries, NAMES)
+    lines = vrel.place_lines("The Dock", {"The Dock": ["A dock.", "Rope hangs.", "A lamp swings."]}, details, entries, NAMES)
     assert lines == ["A dock.", "Rope hangs.", "A lamp swings.", "A plank is gone.", f"{NAMES['cat']}: {KNOT['as_met']}"]
     source = {"kind": "place", "entity": "The Dock", "lines": lines}
     got = vrel.name_relationships(source, caller=lambda label, messages, schema: {"parsed": {"items": [item(1, (1, 3)), item(2, (4,))]}},
@@ -98,6 +131,14 @@ def test_the_source_is_numbered_with_lasting_changes_and_additions_and_unused_li
     assert got["unused_lines"] == [2, 5] and got["fingerprint"] == vrel.fingerprint(lines)
     text, _ = vrel.relationships_message(source)
     assert "4. A plank is gone." in text and "{" not in text
+
+
+def test_a_place_is_read_from_its_written_lines_and_never_cut_up(tmp_path):
+    text = "A dock. Rope hangs; a lamp swings."
+    assert vrel.described(tmp_path, {"The Dock": text}) == {"The Dock": [text]}
+    (tmp_path / "place-lines.toml").write_text('"The Dock" = ["Rope hangs. It creaks; it drips.", "A lamp swings."]', encoding="utf-8")
+    assert vrel.described(tmp_path, {"The Dock": text, "The Deep": text}) == {
+        "The Dock": ["Rope hangs. It creaks; it drips.", "A lamp swings."], "The Deep": [text]}
 
 
 def test_step_one_names_the_place_unless_the_setting_says_otherwise(monkeypatch):
@@ -206,31 +247,65 @@ def test_a_lost_connection_stops_the_command_which_goes_on_from_there(tmp_path, 
     assert ("world.relationships.place-the-dock" in asked) is (at == "")
 
 
-# ---- 7. Step 2's message ----
+# ---- 7. The six steps ----
 
-def test_step_two_never_gets_the_name_how_you_know_or_the_senses():
-    text, schema, card, count = ready(cat("The Dock"))
-    assert "Tie 1 holds." in text and "What remains true: Stays 2." in text and count == 2
-    assert SENSED not in text and "The Dock" not in text.replace("cat note on The Dock.", "") and "{" not in text
-    assert card is None and "the_turn" not in text and "the_turn" not in schema["properties"] and "What is different" not in text
-    assert "how_you_know" not in vrel.for_step_two(record())[0]
+def test_the_steps_run_in_order_and_only_the_transforming_ones_have_no_opening():
+    seen, made = asked(ready(cat("The Dock")))
+    assert list(seen) == STEPS and [step for step in seen if not seen[step][2]] == ["turn-1"]
+    assert all("{" not in text for text, _, _ in seen.values())
+    assert set(made) == {"where_it_sits", "relationships", "what_it_is", "each_thing", "what_it_has_become"}
+    assert [set(row) for row in made["relationships"]] == [{"number", "how_you_know", "how_they_entangle", "how_it_manifests"}] * 2
+    assert not any(PRIVATE in text for text, _, _ in seen.values())  # how they know never reaches a later step
 
 
-def test_an_empty_group_loses_its_heading_and_both_fields():
+def test_no_place_is_called_by_its_proper_name():
+    near = PLACES["The Dock"]["neighbours"]
+    seen, _ = asked(ready(cat("The Dock", *near)))
+    for text, _, _ in seen.values():
+        assert not any(name in text for name in ALL_PLACES if name not in ("The Deep",)) or "note on" in text
+    assert vworld.plain("The Dock creaks. Near The Dock and The Root Hollow.", vworld.called(PLACES)).startswith("The dock creaks. Near the dock and the ")
+
+
+def test_only_places_they_know_are_on_the_map_they_are_given():
     near = PLACES["The Dock"]["neighbours"][0]
-    text, schema, *_ = ready(cat("The Dock", near))
-    fields = schema["properties"]
-    assert "### Places" in text and "known_connections_places" in fields and "`known_connections_places`" in text
-    for heading, group in (("### Residents", "residents"), ("### Other things", "other")):
-        assert heading not in text and f"known_connections_{group}`" not in text and f"how_you_know_{group}" not in fields
-    text, schema, *_ = ready(cat("The Dock"))
-    assert "already-known world\n" not in text and "already-known world, write" not in text and "connected to other places" not in text
-    assert list(schema["properties"]) == ["relationships", "what_it_has_become"] and "known_connections" not in text
-    assert "carry the most, and the details that tell us something about this world. Keep your own wording" in text
-    assert "Draw in the worldbuilding from your `known_connections` answers" in ready(cat("The Dock", near))[0]
-    assert "## What the Cat has already done in this place" in text and "Then, develop your above output" in text
-    full = vmeet.template(vmeet.GROUPS)
-    assert full == vrel.prompt("two-webs-meet.md")
+    lines = "\n".join(vmeet.map_lines("The Dock", cat("The Dock", near), PLACES))
+    assert f"- It opens onto {near}." in lines
+    assert not any(other in lines for other in ALL_PLACES if other not in ("The Dock", near))
+
+
+def test_everyone_and_everything_on_their_sheet_is_there_once_and_empty_groups_say_so():
+    character = cat("The Dock", octopus={"regard": "Warm.", "ways": ["You nap close."]})
+    character["world"]["knowledge"] = ["A bell lies below."]
+    worlding = ready(character, company=["octopus"])
+    assert worlding.connected["residents"] == [f"- {NAMES['octopus']}: Warm. You nap close."] and worlding.connected["other"].count("- A bell lies below.") == 1
+    text = asked(ready(cat("The Dock")))[0]["2"][0]
+    assert all(line in text for line in ("### Places\n\n- None yet.", "### Residents\n\n- Nobody yet.", "### Other things\n\n- Nothing yet."))
+
+
+def test_a_line_is_asked_again_with_the_same_words_and_then_flagged():
+    spoiled = [["a resident"], []]
+    seen, made = asked(ready(cat("The Dock")), wrong=lambda answer: spoiled.pop(0))
+    assert seen["turn-1"][0] == seen["turn-1-again-1"][0] and made["each_thing"][0]["asked_again"] == 1 and "still_amiss" not in made["each_thing"][0]
+    seen, made = asked(ready(cat("The Dock")), wrong=lambda answer: ["a resident"])
+    assert [step for step in seen if step.startswith("turn")] == ["turn-1", "turn-1-again-1", "turn-1-again-2"] and made["each_thing"][0]["still_amiss"] == ["a resident"]
+
+
+def test_a_group_of_every_line_or_the_same_group_twice_is_dropped():
+    worlding = ready(cat("The Dock"), relationships={"records": {"place:The Dock": {**record(), "lines": ["One.", "Two.", "Three."]}}})
+    reply = meeting_reply(worlding.relationships()[1])
+    reply["groups"] = [{**reply["the_whole"], "lines": lines} for lines in ([2, 1], [1, 2], [3, 2, 1])]
+    assert [(row["is"], row["lines"]) for row in worlding.in_order(reply)] == [
+        ("line", [1]), ("line", [2]), ("line", [3]), ("group", [1, 2]), ("whole", [1, 2, 3])]
+
+
+@pytest.mark.parametrize("who,life", [("the Cat", "in_a_cat_life"), ("the Octopus", "in_an_octopus_life"), ("the Inkblob", "in_an_inkblob_life")])
+@pytest.mark.parametrize("kind", ["place", "thing", "happening"])
+def test_the_steps_fit_every_kind_and_creature(kind, who, life):
+    worlding = vworld.Worlding(kind=kind, entity="this one", lines=["A line."], name=who, map_lines=["- Near the dock."], body_and_temperament=["Soft."],
+                               connected={"places": [], "residents": [], "other": []}, already=["- New."], mood="wary.", company="nobody.")
+    seen, _ = asked(worlding)
+    assert life in seen["landscape"][0] and life in seen["choose"][0] and all("{" not in text for text, _, _ in seen.values())
+    assert who == "the Octopus" or "octopus" not in json.dumps([text for text, _, _ in seen.values()]).lower()
 
 
 def test_cards_are_off_and_when_on_never_repeat_for_a_resident(monkeypatch):
@@ -243,23 +318,25 @@ def test_cards_are_off_and_when_on_never_repeat_for_a_resident(monkeypatch):
     dealt = {vmeet.deal_card(character, absent_companion=False, seed=str(n)) for n in range(200)}
     assert "reversal" not in dealt and "borrowed_presence" not in dealt and "contrary" in dealt
     assert "borrowed_presence" in {vmeet.deal_card(character, absent_companion=True, seed=str(n)) for n in range(200)}
-    text, schema, card, _ = ready(cat("The Dock"))
-    assert card and next(iter(schema["properties"])) == "the_turn" and "## What is different this time" in text and "{" not in text
 
-
-def test_what_a_linked_place_has_become_is_shown_by_the_residents_own_answer():
+def test_what_a_neighbour_has_become_for_them_is_shown_and_asked_about():
     near = PLACES["The Dock"]["neighbours"][0]
     character = cat("The Dock", near)
     character["world"]["known_places"][1][vrmap.VERSION_KEY] = version("Near.", what_this_place_is_to_me="A long back.")
-    text, *_ = ready(character)
-    assert f"- {near}, which opens onto this place: Near. become A long back." in text and PRIVATE not in text
+    seen, made = asked(ready(character))
+    said = vworld.called(PLACES)[near]
+    assert f": Near. become" in seen["landscape"][0] and "`known_connections_places`" in seen["landscape"][0] and "belongs to the same landscape" in seen["choose"][0]
+    assert f"- {said[0].upper()}{said[1:]}, which opens onto this place: Near. become A long back." in seen["2"][0]
+    assert "known_connections_places" in made and PRIVATE not in seen["landscape"][0]
+    alone, made = asked(ready(cat("The Dock", near)))
+    assert "known_connections_places" not in alone["landscape"][0] + alone["choose"][0] and "known_connections_places" not in made
 
 
 def test_what_they_did_there_is_what_they_noticed_and_how_they_took_it():
     beats = [{"i_began": "I DID this."}, {"other_did": "An arm uncoils.", "i_read": "It wants company.", "i_did": "I ANSWERED."},
              {"other_did": "A smear reaches out.", "landed": "steady and clear"}]
     met = vm.exchange_record(1, "cat", exchange_id="ex1", place="The Dock", with_who="octopus", beats=beats)
-    text, *_ = ready(cat("The Dock"), memories=[met])
+    text = asked(ready(cat("The Dock"), memories=[met]))[0]["2"][0]
     assert "\n- An arm uncoils. It wants company. A smear reaches out.\n" in text
     assert not any(words in text for words in ("I began", "I DID", "I ANSWERED", "How I took it", "steady and clear"))
     assert "I began: I DID this." in met["text"]  # the memory itself is as it was
@@ -271,14 +348,50 @@ def test_a_wandered_place_is_only_ever_called_by_the_residents_words():
     near = PLACES["The Dock"]["neighbours"][0]
     character = cat(near)
     character["world"]["known_places"].append(vrmap.wandered_entry("cat", episode=1, where_i_go="toward the slap of water", canonical="The Dock"))
-    text, *_ = ready(character)
-    assert "The Dock" not in text and "This is the Cat's first time here." in text
+    seen, _ = asked(ready(character))
+    told = "\n".join(text for text, _, _ in seen.values())
+    assert "the dock" not in told.lower() and "This is the Cat's first time here." in told
     # Met from the other side, the wandered place goes by their words there too.
-    vmeet_text, *_ = ready(character, place=near, relationships=named(near, "The Dock"))
-    assert "- toward the slap of water, which opens onto this place: Tie 1" in vmeet_text and "The Dock" not in vmeet_text
+    seen, _ = asked(ready(character, place=near, relationships=named(near, "The Dock")))
+    told = "\n".join(text for text, _, _ in seen.values())
+    assert "- toward the slap of water, which opens onto this place: Tie 1" in told and "the dock" not in told.lower()
     character["world"]["known_places"][1][vrmap.VERSION_KEY] = version()
     lines = "\n".join(vmeet.narrator_lines("resolve", character, "the Cat", "The Dock", PLACES, BLOCK_TEXT))
     assert "toward the slap of water" in lines and "The Dock" not in lines
+
+
+def test_a_wandered_places_own_lines_do_not_name_it():
+    character = cat()
+    character["world"]["known_places"].append(vrmap.wandered_entry("cat", episode=1, where_i_go="toward the slap of water", canonical="The Dock"))
+    held = {"records": {"place:The Dock": {**record(), "lines": ["The dock is lit.", "Water laps under the Dock."]}}}
+    assert ready(character, relationships=held).lines == ["This place is lit.", "Water laps under this place."]
+
+
+# ---- The grammar helper ----
+
+def helper(tmp_path, body):
+    script = tmp_path / "helper"
+    script.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    script.chmod(0o755)
+    return venus_grammar.Grammar(script)
+
+
+@pytest.mark.parametrize("body", ["raise SystemExit(1)", "import time; time.sleep(30)", "print('{\"error\": \"no\"}', flush=True)\nimport time; time.sleep(30)"])
+def test_a_grammar_helper_that_dies_hangs_or_cannot_read_fails_soon(tmp_path, monkeypatch, body):
+    monkeypatch.setattr(venus_grammar, "WAIT", 2)
+    held = helper(tmp_path, body)
+    with pytest.raises(venus_grammar.GrammarFailed):
+        held.wrong({}, ["The Cat"])
+    held.close()
+
+
+def test_a_night_goes_on_without_the_grammar_helper_and_says_so(tmp_path, monkeypatch):
+    class Broken:
+        def wrong(self, answer, residents):
+            raise venus_grammar.GrammarFailed("gone")
+    monkeypatch.setattr(venus_grammar, "open", lambda: Broken())
+    [made] = play(tmp_path, monkeypatch)[0]["residents"]["cat"]["place_versions"]
+    assert made["version"]["checked_for_residents"] is False and made["version"]["what_it_has_become"]
 
 
 # ---- 9. Who reads it ----
@@ -290,6 +403,7 @@ def test_the_narrator_reads_all_but_the_entangling_here_and_only_the_gist_next_d
     characters["cat"]["world"]["known_places"][0][vrmap.VERSION_KEY] = version("Here.", what_this_place_is_to_me="It is mine.")
     characters["cat"]["world"]["known_places"][1][vrmap.VERSION_KEY] = version("Near.")
     characters["octopus"]["world"]["known_places"][0][vrmap.VERSION_KEY] = version("Octopus.")
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {"narrator_reads": "manifests"})
     view = {"call": "resolve", "here": {"cat": "The Dock"}}
     text = places_block(narrator(world, "narrator.resolve", place_view=view))
     for part in ("Here. manifest", "Here. places", "Here. become", "It is mine.", f"- {near}: Near. become"):
@@ -352,7 +466,7 @@ def test_the_residents_own_map_shows_what_it_became_then_their_answer(world):
     common = dict(worldbuilding=WB, story_dir=story, characters_override=characters, perspective_mode="multinatural", resident_id="cat")
     held[vrmap.VERSION_KEY] = version("Here.", what_this_place_is_to_me="It is mine.")
     text = vctx.assemble_context("resident.system", **common).verbatim
-    assert "### The Dock\n- Here. become\n- It is mine.\n- cat note on The Dock." in text and PRIVATE not in text
+    assert "### The Dock\n- Here. become\n- It is mine.\n\n**A memory of The Dock, before it changed.** You remember this as the world existed for you then, although that existence has changed since:\n- cat note on The Dock." in text and PRIVATE not in text
 
 
 # ---- 8. On the map ----
@@ -398,7 +512,8 @@ def test_the_chronicler_puts_it_on_the_saved_map_and_nothing_private_reaches_a_m
     vrmap.entry_at(characters["cat"], place)[vrmap.VERSION_KEY] = old
     sheet = wb / "characters" / "cat.toml"
     sheet.write_text(vchron.dump_character_toml(characters["cat"], shared, sheet.read_text(encoding="utf-8")), encoding="utf-8")
-    new = version("New.", "v1", place=place, what_this_place_is_to_me="It hums to me.")
+    written = asked(ready(cat("The Dock")), wrong=lambda answer: ["a resident"])[1]
+    new = {**version("New.", "v1", place=place, what_this_place_is_to_me="It hums to me."), **written, "checked_for_residents": True}
     episode["residents"]["cat"]["place_versions"] = [{"place": place, "why": "changed", "version": new}]
     path.write_text(json.dumps(episode), encoding="utf-8")
     (story / "state").mkdir(exist_ok=True)
@@ -446,7 +561,9 @@ def test_undoing_a_night_takes_back_the_older_nights_memory_and_it_can_be_applie
 
 # ---- 7, 9, 11. In the night ----
 
-def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=()):
+def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=(), needs=1, event_needs=1):
+    settings = config.place_meeting_settings()
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "arrival_needs": needs, "event_needs": event_needs})
     monkeypatch.setattr(config, "perspective_mode", lambda: mode)
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     wb, story = tmp_path / "wb", tmp_path / "story"
@@ -508,16 +625,16 @@ def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationsh
 
 def test_first_time_in_a_place_it_is_written_shown_answered_and_read_by_the_narrator(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch)
-    assert [c for c in calls if c.startswith("narrator.meet")] == ["narrator.meet.cat.r1", "narrator.meet.octopus.r1"]
+    assert [c for c in calls if c.startswith("narrator.meet")] == [f"narrator.meet.{who}.r1.{step}" for who in ("cat", "octopus") for step in STEPS] + ["narrator.meet.octopus.r1.reach"]   # its arms reach by themselves
     [made] = episode["residents"]["cat"]["place_versions"]
     assert made["why"] == "first" and made["version"]["what_this_place_is_to_me"] == "cat's own answer."
-    # A home place on the first night is not told as new, and their opening is what they are doing.
-    assert "cat note on The Study." in sent["narrator.meet.cat.r1"] and '"cat settles in."' in sent["narrator.meet.cat.r1"]
-    assert "Who is with the Cat: the Octopus." in sent["narrator.meet.cat.r1"]
+    # A home place on the first night is not told as new.
+    assert "cat note on the study." in sent["narrator.meet.cat.r1.2"].replace("The Study", "the study") and "first time here" not in sent["narrator.meet.cat.r1.2"]
+    assert "Who is with the Cat: the Octopus." in sent["narrator.meet.cat.r1.2"]
     assert "FOR CAT what_it_has_become" in sent["cat.round1"] and "FOR OCTOPUS" not in sent["cat.round1"]
     assert next(iter(schemas["cat.round1"]["properties"])) == "what_this_place_is_to_me" and "what_this_place_is_to_me" not in schemas["cat.round2"]["properties"]
     resolve = sent["narrator.resolve.r1"]
-    assert "FOR CAT manifest" in resolve and "FOR OCTOPUS manifest" in resolve and "cat's own answer." in resolve
+    assert "FOR CAT what_it_has_become" in resolve and "FOR OCTOPUS what_it_has_become" in resolve and "cat's own answer." in resolve
     listed = sent["cat.round1"].rsplit("Return JSON with:", 1)[1]
     assert listed.strip().startswith("- `what_this_place_is_to_me`:")
     assert sent["cat.round2"].rsplit("Return JSON with:", 1)[1].strip().startswith("- `meanwhile`:") and "place_answer_field" not in json.dumps(sent)
@@ -549,7 +666,7 @@ def test_a_lost_connection_cuts_the_night_off_and_the_same_command_goes_on_from_
         def call(label, messages, schema):
             def send(request):
                 reached.append(label)
-                if down and label == "narrator.meet.octopus.r1":
+                if down and label == "narrator.meet.octopus.r1.choose":
                     raise urllib.error.URLError("refused")
                 return {"message": {"content": json.dumps(reply(label, messages, schema)["parsed"])}, "done_reason": "stop"}
             monkeypatch.setattr(vc, "_send", send)
@@ -559,12 +676,12 @@ def test_a_lost_connection_cuts_the_night_off_and_the_same_command_goes_on_from_
     monkeypatch.setattr(vc, "_RUN", SavedReplies(tmp_path / "kept"))
     with pytest.raises(urllib.error.URLError):
         play(tmp_path, monkeypatch, through=through)
-    assert reached[-2:] == ["narrator.meet.cat.r1", "narrator.meet.octopus.r1"] and not (tmp_path / "ep" / "episode.json").exists()
+    assert reached[-2:] == ["narrator.meet.octopus.r1.2", "narrator.meet.octopus.r1.choose"] and not (tmp_path / "ep" / "episode.json").exists()
     before, down = list(reached), False
     reached.clear()
     monkeypatch.setattr(vc, "_RUN", SavedReplies(tmp_path / "kept"))
     episode, *_ = play(tmp_path, monkeypatch, through=through)
-    assert reached[0] == "narrator.meet.octopus.r1" and not set(reached) & set(before[:-1])
+    assert reached[0] == "narrator.meet.octopus.r1.choose" and not set(reached) & set(before[:-1])
     assert "places_not_met" not in episode
     assert all(len(episode["residents"][who]["place_versions"]) == 1 for who in ("cat", "octopus"))
 
@@ -576,7 +693,7 @@ def test_a_place_named_anew_keeps_its_version_and_says_it_waits(tmp_path, monkey
     assert not any(c.startswith("narrator.meet") for c in calls) and "what_this_place_is_to_me" not in schemas["cat.round1"]["properties"]
     assert episode["places_not_met"] == [{"resident": who, "place": "The Study", "round": 1, "reason": "changed, waiting on wording"}
                                          for who in ("cat", "octopus")]
-    assert "Kept. manifest" in sent["narrator.resolve.r1"] and "place_versions" not in episode["residents"]["cat"]
+    assert "Kept. become" in sent["narrator.resolve.r1"] and "place_versions" not in episode["residents"]["cat"]
 
 
 def test_what_was_noticed_is_saved_apart_from_the_finished_memory(tmp_path, monkeypatch):
@@ -605,13 +722,13 @@ def test_rerunning_a_night_makes_the_same_version_and_a_kept_one_is_not_made_aga
     sheet = wb / "characters" / "cat.toml"
     sheet.write_text(vchron.dump_character_toml(characters["cat"], shared, sheet.read_text(encoding="utf-8")), encoding="utf-8")
     episode, calls, sent, _ = play(tmp_path, monkeypatch, name="third")
-    assert "narrator.meet.cat.r1" not in calls and "narrator.meet.octopus.r1" in calls and "FOR CAT manifest" in sent["narrator.resolve.r1"]
+    assert "narrator.meet.cat.r1.1" not in calls and "narrator.meet.octopus.r1.1" in calls and "FOR CAT what_it_has_become" in sent["narrator.resolve.r1"]
     assert "cat's own answer." in sent["cat.opening"]  # on their own map from now on
 
 
 def test_a_failed_meeting_leaves_the_place_as_it_is_and_is_recorded(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch, broken=True)
-    assert calls.count("narrator.meet.cat.r1") == calls.count("narrator.meet.cat.r1.retry") == 1 and "narrator.meet.cat.r2" not in calls
+    assert calls.count("narrator.meet.cat.r1.1") == calls.count("narrator.meet.cat.r1.1.retry") == 1 and "narrator.meet.cat.r2.1" not in calls
     assert "place_versions" not in episode["residents"]["cat"] and "what_this_place_is_to_me" not in schemas["cat.round1"]["properties"]
     assert [(row["resident"], row["place"]) for row in episode["places_not_met"]] == [("cat", "The Study"), ("octopus", "The Study")]
     assert "no valid JSON" in episode["places_not_met"][0]["reason"] and episode["residents"]["cat"]["journal"]
@@ -626,3 +743,391 @@ def test_situated_mode_meets_nothing(tmp_path, monkeypatch):
     episode, calls, sent, schemas = play(tmp_path, monkeypatch, mode="situated_knowledge")
     assert not any(c.startswith("narrator.meet") for c in calls) and "places_not_met" not in episode
     assert set(vn.round_schema(0, [])["properties"]) <= set(schemas["cat.round1"]["properties"]) and "links" not in schemas["cat.journal"]["properties"]
+
+
+# ---- A happening ----
+
+STONE = {"id": "episode-002/happening-1", "name": "The Warm Stone", "where": "The Study", "what_begins": "A stone in the study gives off warmth.",
+         "how_it_can_be_sensed": [{"from": "The Study", "what": "Warmth comes off a stone.", "edge": "Something is warm."}]}
+MET = [f"narrator.meet_happening.{{}}.r1.warm-stone.{step}" for step in STEPS]
+
+
+class Cutter:
+    def lines(self, entity, text, kind):
+        return [text]
+
+    def wrong(self, answer, residents):
+        return []
+
+
+def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, relationships=("The Dock",), **kw):
+    """One happening in the room with both; every catch comes out as `outcome`."""
+    if grammar:
+        monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
+    real = vnarr.vdice.Dice.catch
+
+    def catch(self, *args, **kwargs):
+        rolled = real(self, *args, **kwargs)
+        rolled.outcome = outcome
+        return rolled
+    monkeypatch.setattr(vnarr.vdice.Dice, "catch", catch)
+    monkeypatch.setattr(vnarr.vmis, "THINGS_NARRATED", ())
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("narrator.meet_happening."):
+                through.sent[label] = "\n".join(m["content"] for m in messages)
+                if broken:
+                    raise RuntimeError("no valid JSON")
+                return {"parsed": meeting_reply(schema, f"STONE FOR {label.split('.')[2].upper()}"), "raw": {}, "seconds": 0}
+            return caller(label, messages, schema)
+        return call
+    through.sent = {}
+    return (*play(tmp_path, monkeypatch, relationships=relationships, through=through, happenings=[copy.deepcopy(STONE)], **kw), through.sent)
+
+
+def test_a_happening_is_written_once_before_the_turn_of_whoever_catches_it_in_full(tmp_path, monkeypatch):
+    episode, calls, sent, _, meeting = happen(tmp_path, monkeypatch)
+    who = [r for r in ("cat", "octopus") if episode["residents"][r].get("met_versions")]
+    assert who and list(meeting) == [label.format(r) for r in who for label in MET]
+    for r in who:
+        [row] = episode["residents"][r]["met_versions"]
+        assert row["id"] == STONE["id"] and row["version"]["what_it_has_become"] == f"STONE FOR {r.upper()} what_it_has_become"
+        # It reaches them through what the Narrator says they catch, never as a section of its own.
+        assert row["version"]["what_it_has_become"] in sent["narrator.first_contact.r1"] and "STONE FOR" not in sent[f"{r}.round1"]
+        assert row["version"]["what_it_has_become"] in sent["narrator.resolve.r1"] and row["version"]["what_it_has_become"] in sent["narrator.resolve.r2"]
+    assert PRIVATE not in json.dumps(sent)
+
+
+def test_a_faint_edge_of_a_happening_is_not_yet_a_meeting(tmp_path, monkeypatch):
+    episode, *_, meeting = happen(tmp_path, monkeypatch, outcome="edge")
+    assert not meeting and not any(info.get("met_versions") for info in episode["residents"].values())
+
+
+@pytest.mark.parametrize("how, said", [({"broken": True}, "JSON"), ({"grammar": False}, "not set up")])
+def test_a_happening_that_cannot_be_written_is_told_as_it_is_and_the_report_says_so(tmp_path, monkeypatch, how, said):
+    episode, *_ = happen(tmp_path, monkeypatch, **how)
+    missed = [row for row in episode["places_not_met"] if row.get("happening")]
+    assert missed and all(row["happening"] == "The Warm Stone" for row in missed) and len(missed) == len({row["resident"] for row in missed})
+    assert not any(info.get("met_versions") for info in episode["residents"].values())
+
+
+def test_situated_mode_meets_no_happening(tmp_path, monkeypatch):
+    assert not happen(tmp_path, monkeypatch, mode="situated_knowledge")[-1]
+
+
+def test_a_happening_met_on_an_earlier_night_is_not_written_again(tmp_path, monkeypatch):
+    held = {"version": 1, "residents": {}}
+    vmeet.keep_met(held, {"residents": {r: {"met_versions": [{"id": STONE["id"], "name": "The Warm Stone",
+                                                                           "version": {"what_it_has_become": f"KEPT {r}"}}]} for r in ("cat", "octopus")}})
+    monkeypatch.setattr(vmeet, "load_met", lambda story: copy.deepcopy(held))
+    _, _, sent, _, meeting = happen(tmp_path, monkeypatch)
+    assert not meeting and "KEPT cat" in sent["narrator.resolve.r1"] and "KEPT octopus" in sent["narrator.resolve.r1"]
+
+
+def test_a_happening_somewhere_they_do_not_know_is_not_named_for_them(monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
+    given = dict(resident="cat", name="the Cat", happening={**STONE, "where": "The Dock", "what_begins": "Under the dock a stone is warm."},
+                 relationships=named("The Dock"), links={"version": 1, "records": {}}, memories=[], entries=[], details=empty(), places_toml=PLACES,
+                 block_text=BLOCK_TEXT, residents=NAMES, company=[], mood="wary.")
+    unknown = vmeet.prepare_happening(character=cat("The Study"), **given)
+    assert unknown.lines == ["Under this place a stone is warm."] and "Dock" not in " ".join(unknown.map_lines)
+    known = vmeet.prepare_happening(character=cat("The Dock"), **given)
+    assert known.lines == ["Under the dock a stone is warm."] and known.map_lines[0].startswith("- In ") and known.connected["places"]
+    assert known.already == ["- This is the Cat's first time meeting this happening."]
+
+
+def test_a_nights_happenings_are_kept_by_id_and_twice_is_once(tmp_path):
+    night = {"residents": {"cat": {"met_versions": [{"id": "h", "name": "H", "version": {"id": "v"}}]}, "octopus": {}}}
+    state = vmeet.load_met(tmp_path)
+    vmeet.keep_met(state, night)
+    once = copy.deepcopy(state)
+    vmeet.keep_met(state, night)
+    assert state == once == {"version": 1, "residents": {"cat": {"h": {"id": "v"}}}}
+
+
+def test_a_hint_and_then_the_whole_is_said_once_in_the_humans_words(tmp_path, monkeypatch):
+    rolls = iter(["edge", "edge"])   # both in round 1; then in full
+    real = vnarr.vdice.Dice.catch
+
+    def catch(self, *args, **kwargs):
+        rolled = real(self, *args, **kwargs)
+        rolled.outcome = next(rolls, "full")
+        return rolled
+    monkeypatch.setattr(vnarr.vdice.Dice, "catch", catch)
+    _, _, sent, _ = play(tmp_path, monkeypatch, relationships=(), happenings=[copy.deepcopy(STONE)])
+    words = "Before, you had only caught a hint of this; now, you catch it whole:"
+    assert words not in sent["cat.round1"] and sent["cat.round2"].count(words) == 1
+
+
+SEEDLING = {"id": "potted-seedling", "name": "the potted seedling", "where": "The Study", "where_it_is": "On the windowsill in The Study.",
+            "near": ["The Study", "The Dock"], "lines": ["A seedling sits in a pot."], "met": {"cat": "You nap beside"}}
+
+
+def test_a_thing_is_written_the_first_time_someone_is_where_it_is_after_the_place_and_from_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(vmeet, "load_things", lambda wb: [copy.deepcopy(SEEDLING), {**copy.deepcopy(SEEDLING), "id": "bell", "name": "the bell", "where": "The Dock"}])
+    made = {}
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("narrator.meet_thing."):
+                made[label] = "\n".join(m["content"] for m in messages)
+                return {"parsed": meeting_reply(schema, f"SEED FOR {label.split('.')[2].upper()}"), "raw": {}, "seconds": 0}
+            return caller(label, messages, schema)
+        return call
+    episode, calls, sent, _ = play(tmp_path, monkeypatch, through=through)
+    assert list(made) == [f"narrator.meet_thing.{who}.r1.potted-seedling.{step}" for who in ("cat", "octopus") for step in STEPS]
+    assert "FOR CAT what_it_has_become" in made["narrator.meet_thing.cat.r1.potted-seedling.landscape"]
+    assert [row["name"] for row in episode["residents"]["cat"]["met_versions"]] == ["the potted seedling"]
+    assert "SEED FOR CAT what_it_has_become" in sent["narrator.resolve.r1"] and "SEED FOR CAT" not in sent["cat.round1"]
+
+
+def test_what_a_resident_already_does_with_a_thing_is_told_as_that():
+    character = cat("The Study")
+    character["world"]["knowledge"] = ["You nap beside the pot.", "Venus is bright."]
+    w = vmeet.prepare_thing(resident="cat", name="the Cat", character=character, thing=SEEDLING, relationships=named("The Study"), links={"version": 1, "records": {}},
+                            memories=[], entries=[], details=empty(), places_toml=PLACES, block_text=BLOCK_TEXT, residents=NAMES, company=[], mood="wary.")
+    assert w.already == ["- You nap beside the pot."] and w.connected["other"] == ["- Venus is bright."]
+    assert w.kind == "thing" and w.map_lines[0] == "- On the windowsill in The Study." and "Dock" not in w.map_lines[1]
+
+
+def test_every_thing_in_the_world_file_is_somewhere_real_and_its_met_lines_are_on_the_sheets():
+    _, characters = vctx.load_characters(WB)
+    for thing in vmeet.load_things(WB):
+        assert thing["where"] in PLACES and all(place in PLACES for place in thing["near"]) and thing["lines"]
+        for who, begins in thing["met"].items():
+            assert any(line.startswith(begins) for line in characters[who]["world"]["knowledge"]), (who, begins)
+
+
+def test_nothing_is_found_until_the_worlds_relationships_have_been_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
+    monkeypatch.setattr(vmeet, "load_things", lambda wb: [copy.deepcopy(SEEDLING)])
+    episode, calls, *_ = play(tmp_path, monkeypatch, relationships=(), happenings=[copy.deepcopy(STONE)])
+    assert not any(label.startswith("narrator.meet") for label in calls) and not episode.get("places_not_met", [])[2:]
+
+
+# ---- What is past is told as past ----
+
+MEMORY = "You remember this as the world existed for you then, although that existence has changed since:"
+
+
+def test_when_a_place_changes_in_the_evening_the_opening_instructions_change_with_it(tmp_path, monkeypatch):
+    seen = {}
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label in ("cat.opening", "cat.round1", "cat.round2"):
+                seen[label] = messages[0]["content"]
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, through=through)
+    note = "- cat note on The Study."
+    assert note in seen["cat.opening"] and MEMORY not in seen["cat.opening"]
+    for later in (seen["cat.round1"], seen["cat.round2"]):
+        assert later.count(note) == 1 and later.index("FOR CAT what_it_has_become") < later.index(MEMORY) < later.index(note)
+    before, after = seen["cat.opening"].split("### The Study")[0], seen["cat.round1"].split("### The Study")[0]
+    assert before == after and seen["cat.opening"].split("## What you know")[1] == seen["cat.round1"].split("## What you know")[1]
+
+
+def test_nothing_becomes_anything_before_the_episode_it_starts_in(tmp_path, monkeypatch):
+    settings = config.place_meeting_settings()
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "from_episode": 3})   # the test evening is episode 2
+    episode, calls, *_ = play(tmp_path, monkeypatch, happenings=[copy.deepcopy(STONE)])
+    assert not any(label.startswith("narrator.meet") for label in calls) and not episode.get("places_not_met")
+
+
+def test_an_arrival_rolls_for_what_a_place_becomes(tmp_path, monkeypatch):
+    assert config.place_meeting_settings()["arrival_needs"] == 16
+    rolled = {who: vnarr.vdice.Dice(7) for who in ("cat", "octopus")}
+    natural = {who: (dice.place_becomes(who, "The Study", 2, 1), dice.log[-1]["natural"])[1] for who, dice in rolled.items()}
+    low, high = sorted(natural, key=natural.get)
+    assert natural[low] < natural[high]
+    episode, calls, sent, _ = play(tmp_path, monkeypatch, needs=natural[high])
+    assert {label.split(".")[2] for label in calls if label.startswith("narrator.meet.")} == {high}
+    assert not episode["residents"][low].get("place_versions") and "what_it_has_become" not in sent[f"{low}.round1"]
+    rolls = [r for r in json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"] if r["kind"] == "place arrival"]
+    assert {r["who"]: r["outcome"] for r in rolls} == {high: "becomes something", low: "stays as it is"} and len(rolls) == 2   # once a night
+
+
+def test_something_happening_there_gives_a_place_another_roll(tmp_path, monkeypatch):
+    assert config.place_meeting_settings()["event_needs"] == 13
+    never = 21   # past what a d20 can show
+    episode, calls, sent, _, meeting = happen(tmp_path, monkeypatch, relationships=("The Study",), needs=never)
+    rolls = [r for r in json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"] if r["kind"] == "place event"]
+    assert [(r["who"], r["inputs"]["event"]) for r in rolls] == [("cat", STONE["name"]), ("octopus", STONE["name"])]   # one each, though it is caught again
+    [made] = episode["residents"]["cat"]["place_versions"]
+    assert made["version"]["event"] == STONE["name"] and "### How this place meets you\n" in sent["cat.round1"] and "as you arrive" not in sent["cat.round1"]
+    # The place comes first, and what happens there grows from it.
+    assert any("FOR CAT what_it_has_become" in text for label, text in meeting.items() if ".cat." in label)
+    assert calls.index("narrator.meet.cat.r1.gather") < calls.index("cat.round1")
+
+
+def test_an_event_changes_nothing_when_its_roll_is_low(tmp_path, monkeypatch):
+    _, calls, _, _, meeting = happen(tmp_path, monkeypatch, relationships=("The Study",), needs=21, event_needs=21)
+    assert not meeting and not [label for label in calls if label.startswith("narrator.meet.")]
+    rolls = json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"]
+    assert [r["who"] for r in rolls if r["kind"] == "happening meeting"] == ["cat", "octopus"]   # once a night each
+
+
+def test_the_last_step_has_the_whole_map(monkeypatch):
+    monkeypatch.setattr(config, "perspective_mode", lambda: "multinatural")
+    character = cat("The Study", "The Porch", "The Dock")
+    for place, text in (("The Porch", "PORCH NOW"), ("The Dock", "DOCK NOW"), ("The Study", "STUDY BEFORE")):
+        vrmap.entry_at(character, place)[vrmap.VERSION_KEY] = version(text)
+    assert vmeet.farther_off(character, ["The Porch", "The Study"]) == {"The Dock": "DOCK NOW become"}
+    made = vmeet.vworld.Worlding(kind="place", entity="The Study", lines=["x"], name="the Cat", map_lines=["- It opens onto the porch."], body_and_temperament=[],
+                                 connected={}, already=[], mood="calm.", company="nobody.", become={"The Porch": "PORCH NOW"}, farther={"The Dock": "DOCK NOW"})
+    land = {"where_it_sits": "SITS", "known_connections_places": "FITS"}
+    text = made.gather("WHOLE", [], land)[0]
+    order = [text.index(part) for part in ("- It opens onto the porch.", "PORCH NOW", "places farther off already are for the Cat", "DOCK NOW", "SITS", "FITS", "WHOLE", "one coherent landscape")]
+    assert order == sorted(order)
+    made.become, made.farther = {}, {}
+    alone = made.gather("WHOLE", [], land)[0]
+    assert "already are" not in alone and "known_connections_places" not in alone and "SITS" in alone and "{" not in alone
+
+
+def test_about_a_quarter_of_arrivals_change_a_place_and_other_dice_are_left_alone():
+    won = sum(vnarr.vdice.Dice(seed).place_becomes("cat", "The Dock", 2, 16) for seed in range(4000))
+    assert 900 < won < 1100
+    one, two = vnarr.vdice.Dice(5), vnarr.vdice.Dice(5)
+    one.place_becomes("cat", "The Dock", 2, 16)
+    assert [one.d20() for _ in range(9)] == [two.d20() for _ in range(9)]
+
+
+def test_notes_from_since_the_change_are_not_told_as_past():
+    entry = {**place_entry("cat", "The Dock"), vrmap.VERSION_KEY: version("Here.")}
+    at = entry[vrmap.VERSION_KEY]["episode"]
+    entry["knowledge"].append({"description": "Later.", "experiences": [{"episode_id": f"episode-{at:03d}", "experience": "x"}]})
+    assert vmeet.remembered(entry) == (["Later."], ["cat note on The Dock."])
+    entry.pop(vrmap.VERSION_KEY)
+    assert vmeet.remembered(entry) == (["cat note on The Dock.", "Later."], [])
+
+
+def test_an_arm_reaches_only_for_what_is_there_now(monkeypatch):
+    monkeypatch.setattr(config, "perspective_mode", lambda: "multinatural")
+    held = {"The Study": {"within_reach": ["a jar on the shelf", "a cold pane"], "small_things": ["a jar"], "holds_fast": ["the basin's rim"]}}
+    assert vmeet.reachable(held["The Study"]) == ["a jar on the shelf", "a cold pane", "the basin's rim"]
+    character = cat("The Study")
+    assert vmeet.in_reach(character, "The Study", held)["small_things"] == ["a jar"]
+    made = version("Here.", within_reach={"a jar on the shelf": "a round snail shell", "a cold pane": "a sheet of ice", "the basin's rim": "a reef ledge"})
+    vrmap.entry_at(character, "The Study")[vrmap.VERSION_KEY] = made
+    assert vmeet.in_reach(character, "The Study", held) == {"within_reach": ["a round snail shell", "a sheet of ice"], "small_things": ["a round snail shell"], "holds_fast": ["a reef ledge"]}
+    made["within_reach"] = {}   # the step failed: nothing to touch, and never the old things
+    assert not any(vmeet.in_reach(character, "The Study", held).values())
+
+
+def test_a_memory_from_before_the_change_is_framed_and_the_place_is_told_whole_once(world):
+    story, characters = world
+    vrmap.entry_at(characters["cat"], "The Dock")[vrmap.VERSION_KEY] = {**version("Here."), "episode": 5, "how_it_was": ["Plain boards."]}
+    rec = lambda n, e: SimpleNamespace(record={"id": n, "episode": e, "kind": "perceived", "text": f"Told {n}.", "places": ["The Dock"]}, score=1, semantic_score=1,  # noqa: E731
+                                       matched_tags=[], matched_terms=[], why="")
+    found = SimpleNamespace(memories=[rec("a", 2), rec("b", 3), rec("c", 5)], blocked_by_visibility=[], below_threshold=0, over_budget=[], mode="recent", total_considered=3)
+    ctx = {"block_text": BLOCK_TEXT, "block_text_used": set(), "withheld": [], "perspective_mode": "multinatural", "resident_id": "cat", "characters": characters, "memory_result": found}
+    text, _, _ = vctx._gen_recalled_memories(ctx)
+    assert text.count("although that existence has changed since this moment.") == 2 and text.count("Here. become") == 1 and text.count("Plain boards.") == 1
+    assert text.index("Told a.") < text.index("Plain boards.") < text.index("Here. become") < text.index("Told b.") < text.index("as it is told just above") < text.index("Told c.")
+
+
+def test_the_narrator_is_told_who_a_place_has_changed_for(tmp_path, monkeypatch):
+    _, _, sent, _ = play(tmp_path, monkeypatch)
+    text = sent["narrator.resolve.r1"]
+    assert "For the Cat and the Octopus, The Study has undergone a transformation" in text
+    cats = text.split("### The Study as the Cat knows it")[1].split("\n### ")[0]
+    assert cats.index("undergone a transformation") < cats.index("FOR CAT what_it_has_become") < cats.index("This is memory for the Cat now.") < cats.index("cat note on The Study.")
+
+
+def test_what_a_resident_knew_of_a_thing_is_memory_once_it_has_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(vmeet, "load_things", lambda wb: [copy.deepcopy(SEEDLING)])
+    seen = {}
+
+    def prepare(slug, character):
+        character["world"]["knowledge"] = ["You nap beside the pot.", "Venus is bright."]
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("narrator.meet_thing."):
+                return {"parsed": meeting_reply(schema, "SEED"), "raw": {}, "seconds": 0}
+            if label == "cat.round1":
+                seen["cat"] = messages[0]["content"]
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, prepare=prepare, through=through)
+    told = seen["cat"].split("## What you know about this world")[1]
+    assert told.index("Venus is bright.") < told.index("SEED what_it_has_become") < told.index(MEMORY) < told.index("You nap beside the pot.")
+
+
+def test_what_the_evening_already_told_of_a_place_reads_as_past_from_the_moment_it_changes(tmp_path, monkeypatch):
+    seen = {}
+
+    def through(caller):
+        def call(label, messages, schema):
+            if label.startswith("cat.round"):
+                seen[label] = "\n".join(m["content"] for m in messages if m["role"] == "user")
+            return caller(label, messages, schema)
+        return call
+    play(tmp_path, monkeypatch, through=through)
+    line = "What you were told of The Study before this moment is how the world existed for you then"
+    for text in seen.values():   # said once, and still in view on later turns
+        assert text.count(line) == 1 and text.index(line) < text.index("FOR CAT what_it_has_become")
+    assert set(seen) == {"cat.round1", "cat.round2"}
+
+
+# ---- The copies made from seed.md ----
+
+class CutsAtStops:
+    def lines(self, entity, text, kind):
+        return [part.strip() + "." for part in text.split(".") if part.strip()]
+
+
+def drift_world(tmp_path, monkeypatch):
+    monkeypatch.setattr(venus_grammar, "open", CutsAtStops)
+    shutil.copy(WB / "seed.md", tmp_path / "seed.md")
+    (tmp_path / "place-lines.toml").write_text("# Kept note.\n", encoding="utf-8")
+    vrel.write_cut(tmp_path)
+    held = vrel.described(tmp_path, vctx.seed_place_descriptions(SEED))
+    return {"version": 1, "records": {f"place:{place}": record(place, lines=list(lines)) for place, lines in held.items()}}
+
+
+def change_the_dock(tmp_path):
+    was = vctx.seed_place_descriptions(SEED)["The Dock"]
+    (tmp_path / "seed.md").write_text(SEED.replace(was, was + " A bell hangs there."), encoding="utf-8")
+
+
+def test_a_changed_description_is_noticed_until_its_lines_and_relationships_are_made_again(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    assert vrel.drifted(tmp_path, state) == []
+    change_the_dock(tmp_path)
+    [said] = vrel.drifted(tmp_path, state)
+    assert said.startswith("The Dock: its lines")
+    assert vrel.write_cut(tmp_path) == ["The Dock"]
+    assert (tmp_path / "place-lines.toml").read_text(encoding="utf-8").startswith("# Kept note.\n")
+    [said] = vrel.drifted(tmp_path, state)
+    assert said.startswith("The Dock: its relationships")
+
+
+def test_what_play_adds_to_a_place_is_not_drift(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    state["records"]["place:The Dock"]["lines"].append("A knot was left on the rail.")
+    assert vrel.drifted(tmp_path, state) == []
+
+
+def test_without_the_helper_only_the_relationships_are_compared(tmp_path, monkeypatch):
+    state = drift_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(venus_grammar, "open", lambda: None)
+    change_the_dock(tmp_path)
+    assert vrel.drifted(tmp_path, state) == []
+    state["records"]["place:The Dock"]["lines"][0] = "Another line."
+    assert len(vrel.drifted(tmp_path, state)) == 1
+
+
+def test_a_night_stops_before_it_begins_when_a_description_has_moved_on(tmp_path, monkeypatch):
+    import venus_pilot
+    monkeypatch.setattr(vrel, "load", lambda story: named("The Dock"))
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: ["The Dock: changed"])
+    with pytest.raises(ValueError, match="The Dock: changed"):
+        venus_pilot._check_drift(tmp_path, tmp_path)
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: [])
+    venus_pilot._check_drift(tmp_path, tmp_path)
+    monkeypatch.setattr(vrel, "load", lambda story: named())
+    monkeypatch.setattr(vrel, "drifted", lambda wb, state: pytest.fail("nothing is named, so there is nothing to compare"))
+    venus_pilot._check_drift(tmp_path, tmp_path)

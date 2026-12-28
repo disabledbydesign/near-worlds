@@ -219,6 +219,22 @@ class Dice:
         self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
                           inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
 
+    def place_becomes(self, who: str, place: str, episode: int, needs: int, *, event: str = "") -> bool:
+        """Whether a place becomes something in this resident's own world as they arrive, or as
+        `event` happens there. Its own generator, seeded from the
+        night's seed, so the main dice are never drawn from and a night taken up again rolls the same."""
+        natural = random.Random(":".join(["place arrival", str(self.seed), str(episode), who, place, *([event] if event else [])])).randint(1, 20)
+        self._record(Roll(kind="place event" if event else "place arrival", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={"place": place, "episode": episode, **({"event": event} if event else {})}))
+        return natural >= needs
+
+    def meeting_becomes(self, who: str, kind: str, name: str, ident: str, episode: int, needs: int) -> bool:
+        """The same for a thing or a happening as this resident meets it."""
+        natural = random.Random(f"{kind} meeting:{self.seed}:{episode}:{who}:{ident}").randint(1, 20)
+        self._record(Roll(kind=f"{kind} meeting", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={kind: name, "episode": episode}))
+        return natural >= needs
+
     # ---- the core: d20 + stat ----
     def _stat_roll(self, kind: str, who: str, stat: str, *, applies: list[str] = (), conditions: list[dict] | None = None,
                    toward: str | None = None, extra: dict[str, int] | None = None, character: dict | None = None, lowest_of: int = 1) -> Roll:

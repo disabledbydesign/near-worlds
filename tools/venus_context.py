@@ -870,12 +870,11 @@ def _gen_places_for_resident(ctx: dict) -> tuple[str, str, dict]:
         if version:  # what it has become for them, then their own answer
             import venus_meeting
             lines += [f"- {text}" for text in venus_meeting.own_words(version)]
-        for item in entry.get("knowledge") or []:
-            if item.get("description"):
-                lines.append(f"- {item['description']}")
-        for item in entry.get("spatial_relationships") or []:
-            if item.get("description"):
-                lines.append(f"- {item['description']}")
+        since, before = venus_meeting.remembered(entry) if version else (
+            [item["description"] for key in ("knowledge", "spatial_relationships") for item in entry.get(key) or [] if item.get("description")], [])
+        lines += [f"- {text}" for text in since]
+        if before:
+            lines += ["", _t(ctx, "places_for_resident.before_it_changed", place=entry["place"]), *(f"- {text}" for text in before)]
     def drawn(some: list[tuple[str, list[str]]]) -> str:
         return "\n".join([intro, *(line for place, lines in some for line in (f"\n### {place}", *lines))])
     char_dir = ctx["worldbuilding"] / "characters"
@@ -927,9 +926,17 @@ def _gen_character_world_knowledge(ctx: dict) -> tuple[str, str, dict]:
     items = character.get("world", {}).get("knowledge") or character.get("world_knowledge") or []
     if not items:
         return "", f"world/worldbuilding/characters/{resident_id}.toml (empty world.knowledge)", {}
-    lines = [_t(ctx, "world_knowledge.intro"), ""]
-    for text in items:
-        lines.append(_t(ctx, "world_knowledge.item", text=text))
+    lines, changed = [_t(ctx, "world_knowledge.intro"), ""], []
+    if ctx.get("perspective_mode") == "multinatural":
+        import venus_meeting
+        found = ctx.get("found_versions")
+        found = venus_meeting.load_met(ctx["story_dir"])["residents"] if found is None else found
+        changed = [v for v in (found.get(resident_id) or {}).values() if v.get("met")]
+    past = {text: v for v in changed for text in items if text.startswith(v["met"])}
+    lines += [_t(ctx, "world_knowledge.item", text=text) for text in items if text not in past]
+    for text, version in past.items():   # what it is now, and only then what they knew of it, as memory
+        lines += ["", _t(ctx, "world_knowledge.thing_now", thing=version["name"], text=version["what_it_has_become"].strip()), "",
+                  _t(ctx, "places_for_resident.before_it_changed", place=version["name"]), _t(ctx, "world_knowledge.item", text=text)]
     char_dir = ctx["worldbuilding"] / "characters"
     return "\n".join(lines), f"world/worldbuilding/characters/{resident_id}.toml [world]", {
         "count": len(items),
@@ -1505,11 +1512,29 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
             "recalled": [],
             "blocked_by_visibility": retrieval.blocked_by_visibility,
         }
-    lines = [_t(ctx, "memories.intro")]
+    lines, told_places, past = [_t(ctx, "memories.intro")], set(), {}
     for m in retrieval.memories:
         rec = m.record
         label = _t(ctx, "memories.label", episode=rec["episode"], kind=_t(ctx, f"memories.kind_{rec['kind']}"))
-        lines.append(_t(ctx, "memories.item", label=label, text=rec["text"].strip()))
+        changed = None
+        if ctx.get("perspective_mode") == "multinatural" and ctx.get("resident_id"):
+            import venus_meeting
+            changed = venus_meeting.changed_since(rec, ctx["characters"][ctx["resident_id"]])
+        if not changed:
+            lines.append(_t(ctx, "memories.item", label=label, text=rec["text"].strip()))
+            continue
+        place, version = changed   # the place is told whole once; a second memory of it points back
+        whole, lived = place not in told_places, (version.get("how_it_was_lived") or "").strip()
+        told_places.add(place)
+        was = " ".join(version.get("how_it_was") or [])
+        then = [_t(ctx, "memories.changed", label=label), _t(ctx, "memories.changed_was", text=rec["text"].strip())]
+        told_whole = [*then, *([_t(ctx, "memories.changed_place_was", place=place, text=was)] if was else []),
+                      *([_t(ctx, "memories.changed_lived", text=lived)] if lived else []),
+                      _t(ctx, "memories.changed_now", text=version["what_it_has_become"].strip())]
+        told_again = [*then, _t(ctx, "memories.changed_now_again", place=place)]
+        lines += told_whole if whole else told_again
+        # Turn writing puts memories together itself, from several turns, so it is given both tellings.
+        past[rec["id"]] = {"place": place, "whole": told_whole, "again": told_again}
     trace = [
         {
             "id": m.record["id"],
@@ -1525,7 +1550,8 @@ def _gen_recalled_memories(ctx: dict) -> tuple[str, str, dict]:
     ids_str = ", ".join(f"{t['id']} ({t['score']:.2f})" for t in trace)
     return "\n".join(lines), f"venus_memory ({retrieval.mode}: {ids_str})", {
         "mode": retrieval.mode,
-        "parts": {"memories": [{"episode": m.record["episode"], "when": _t(ctx, f"memories.kind_{m.record['kind']}"), "text": m.record["text"].strip()} for m in retrieval.memories]},
+        "parts": {"memories": [{"episode": m.record["episode"], "when": _t(ctx, f"memories.kind_{m.record['kind']}"), "text": m.record["text"].strip(),
+                                **({"changed": past[m.record["id"]]} if m.record["id"] in past else {})} for m in retrieval.memories]},
         "recalled": trace,
         "blocked_by_visibility": retrieval.blocked_by_visibility,
     }
@@ -1715,8 +1741,8 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         lines.append(_t(ctx, f"from_elsewhere.{elsewhere['kind']}", **{slot: elsewhere["text"]}))
     if rd.get("place_version"):
         import venus_meeting
-        lines += ["", *venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]),
-                                                    ctx["block_text"])]
+        lines += ["", *venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]), _round_place_label(ctx, rd),
+                                                    {"place_meeting": {**ctx["block_text"]["place_meeting"], **(ctx.get("own_wording") or {}).get("place_meeting", {})}})]
     if neighbours:
         lines.append(_t(ctx, "round.neighbours", neighbours=", ".join(neighbours)))
 
@@ -1754,13 +1780,14 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
     lines.append("")
     if rd.get("body_did"):
         lines += [_t(ctx, "body_first.then_gathers" if ctx.get("own_wording") else "body_first.then", did=rd["body_did"]), ""]
+    told_caught = [_t(ctx, "round.caught_whole", text=item["text"]) if item.get("hinted_before") else item["text"] for item in notices]
     if notices:
         lines.append(_t(ctx, "round.caught_heading"))
         reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
-        for item in notices:
+        for item, text in zip(notices, told_caught):
             part = reached.get(str(item["number"]))
-            lines.append(_t(ctx, "round.caught_by_part", part=part, text=item["text"]) if part
-                         else _t(ctx, "round.caught_item", number=item["number"], text=item["text"]))
+            lines.append(_t(ctx, "round.caught_by_part", part=part, text=text) if part
+                         else _t(ctx, "round.caught_item", number=item["number"], text=text))
     else:
         lines.append(_t(ctx, "round.caught_nothing"))
     passed = rd.get("passing") or {}
@@ -1787,7 +1814,8 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         key = f"from_elsewhere.{elsewhere['kind']}"
         pieces.append([key, _piece(ctx, key, **{slot: elsewhere["text"]})])
     if rd.get("place_version"):
-        meeting = venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]), ctx["block_text"])
+        meeting = venus_meeting.resident_lines(rd["place_version"], display_name(ctx["cast"][ctx["resident_id"]]["name"]), _round_place_label(ctx, rd),
+                                               {"place_meeting": {**ctx["block_text"]["place_meeting"], **(ctx.get("own_wording") or {}).get("place_meeting", {})}})
         pieces.append(["place_meeting.resident", "\n".join(meeting[2:]).strip()])
     pieces.append(["round.others", "\n".join(_t(ctx, "round.other", who=o["who"], doing=o["doing"]) for o in others) if others else _piece(ctx, "round.nobody")])
     if conditions:
@@ -1807,7 +1835,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         pieces.append(["body_first.then", rd["body_did"]])
     if notices:
         reached = ((ctx.get("card") or {}).get("body") or {}).get("reached") or {}
-        caught = [_t(ctx, "round.caught_by_part", part=reached[str(item["number"])], text=item["text"]) if str(item["number"]) in reached else item["text"] for item in notices]
+        caught = [_t(ctx, "round.caught_by_part", part=reached[str(item["number"])], text=text) if str(item["number"]) in reached else text for item, text in zip(notices, told_caught)]
         pieces.append(["round.caught", "\n".join(caught)])
     else:
         pieces.append(["round.caught", _piece(ctx, "round.caught_nothing")])
@@ -1825,7 +1853,7 @@ def _gen_round_situation(ctx: dict) -> tuple[str, str, dict]:
         "notice_count": len(notices),
         "has_holding_reaction": bool(holding),
         "on_the_way": bool(journey_line),
-        "parts": {"where": where if ctx.get("own_wording") else _round_place_label(ctx, rd), "catches": [item["text"] for item in notices], "pieces": pieces},
+        "parts": {"where": where if ctx.get("own_wording") else _round_place_label(ctx, rd), "catches": told_caught, "pieces": pieces},
     }
 
 
@@ -2975,6 +3003,7 @@ def assemble_context(
     scene_places: list[str] | None = None,
     card: dict | None = None,
     steps: bool = False,
+    found_versions: dict[str, dict] | None = None,
 ) -> AssembledPrompt:
     """Assemble any context declared in context-map.toml with strict visibility enforcement. With `steps`, a turn's blocks hold
     the wording used by turn writing and are read by name (venus_turn_writing.py): together they are not a prompt."""
@@ -3092,6 +3121,7 @@ def assemble_context(
         "card": card or {},
         # A body whose parts act for themselves is described, never addressed: [gathers.*] rewords the lines that say "you".
         "own_wording": own_wording,
+        "found_versions": found_versions,
         "memory_result": memory_result,
         "active_residents": active_residents,
         "resident_places": {rid: place for rid, place in (resident_places or {}).items() if rid in (active_residents or []) and place},

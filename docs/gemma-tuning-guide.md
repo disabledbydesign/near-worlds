@@ -97,9 +97,39 @@ Gemma redescribes whatever literal thing it can see. To get a new form that stil
 2. **The next call sees only that structure** and works out what it is now. The literal thing is left out of its input, name included.
 - **Proven for the currents** (`currents-shape.md`, then `currents-vehicle.md`, then `currents-telling.md`): the stock pictures went and each day got its own. Work words in the shape call's patterns did not reach the vehicle or telling text on any of the 10 C1 days (nor in C1b). Any field that carries first-call words past the wall brings the original back (`the_mapping` did). In deck run 2 (30 days, 94 stretches) and C1b (10 days), giving the shape call open or mid-motion endings and having the vehicle call write sensory particulars and turns before the scene widened endings so about half stopped mid-motion instead of settling.
 - **World building needs the same shape.** With the literal place and the invention in one call, a glasshouse became "the breathing greenhouse", and "relationships" came back as contact between surfaces ("the humid air and the Cat's whiskers").
+- **What every other question in the system is for:** `docs/why-each-question.md`. Traced by agents from the record; it says how sure each reason is.
+- **What each world-building question is for, and what was tried:** `docs/worlding-why-each-question.md`. Read it before cutting one; an answer no later step reads may still be doing its job.
 - **World building, first tests with the Human's wording (one run a version):** naming a place's relationships in one call and letting them meet a resident's own in the next carried neighbours, companions and care into the place. What helped: a `how_you_know` field before each answer; 3-5 or 4-6 sentences instead of 1-2; telling a field to build directly on the one before; showing linked things by their relationships, not their descriptions. What stayed vague: a closing summary ("a fragile sanctuary"). Asking it to gather its own strongest lines, and naming which answers to draw on, worked better.
 - **To check for leaks without a word list:** let a fresh call guess what the text is about and point to what gave it away.
 - **Say what the task is before asking for fields:** what the material is, who reads the answer, and what each kind of input is for. The Human could not follow field instructions given without this.
+
+### Complex imagination comes from small, ordered steps (the Human's synthesis, 2026-12-24)
+Gemma can do imaginative work it could not do in one go when the work is broken into small steps that carry it there. The literal thing, bare structure, new form chain above is one case. These are the general principles, with what we saw when a place's lines had to become things in the Octopus's own world (a hammock as kelp, not a hammock described without its name).
+
+1. **Too many fields in one reply thin out the writing.** Quality, specificity and imagination all drop. Break a long block into pieces and give each piece its own pass.
+2. **Given a list, Gemma tends to write one thing for each item.** So how the material is cut into lines decides what gets made. If each line must be handled alone, give each its own slot in the reply: asked only in words, Gemma merged neighbouring lines in 6 of 6 tries.
+3. **It works through the fields in order, so order is a scaffold.** Each answer becomes the ground for the next. Use that to walk Gemma to something it would not reach directly. Asked what a hammock becomes, it wrote *"a suspended, braided pendulum"*. Asked first how the hammock's relationships would translate into a kelp forest's world, and then what the thing would become, it wrote kelp.
+4. **Say directly what you want it to do.** Many failures are only this. Gemma had chosen "a kelp forest" and then ignored it, because nothing told it to make the thing from what it chose.
+5. **Say directly how to do it.** Name the steps, and name the earlier answer each step builds on.
+6. **When it needs supplied material, say what the material is, what it is for, and what to do with it.** This includes answers from earlier passes.
+7. **Absence helps creative leaps.** Choose what each pass does *not* see. Whatever stays in view gets redescribed, including Gemma's own earlier images: a basin it once called *"a bright, reflective eye"* stayed an eye in all nine runs that could see that answer or ones built on it.
+8. **The pass around a question changes which question gets answered.** How a pass is framed, and what else is in it, turns Gemma's attention. Move a question to another pass, or give it a pass of its own, and Gemma may answer a different question, even though its words have not changed.
+   - **What we saw:** `how_it_holds_there` asks how a relationship holds in an octopus's own life. Beside the questions that name relationships, it was answered about octopuses and the sea. The same words were then moved to a pass that said its job was how things reach *this* Octopus's body, and that also held the character sheet and the original description. All 29 answers became about the resident's character (*"a collector of oddities and a seeker of order"*).
+   - **What brought it back:** taking out that framing and the extra material. The question then worked in three positions: inside the first pass, beside the body questions, and alone.
+   - **In practice:** when a question moves, reread the whole pass as Gemma will meet it. Ask what the opening says the job is, what the nearby questions are about, and what the material invites it to talk about. If good answers go flat, check these before rewriting the question.
+
+**The evidence.** One place (ten lines), one resident, mostly one try a version, judged by close reading. Things, happenings and other residents are untested.
+
+| Lines in one pass | Every earlier answer in view | Only four earlier answers in view |
+|---|---|---|
+| 1 | 4-6 of 10 transformed | 9-10 |
+| 2 | 1-2 | about 10 |
+| 5 | 0 | 9-10 |
+| 10 | about 0 | 0: every line became ordinary garden furniture |
+
+**A not understood oddity: pairs.** With only four earlier answers in view and no world introduction, two lines in a pass did worse than one or five. About 8 of 10 lines became things (one: 9-10, five: 10), and about 6 were given invented labels (one: 1, five: 0): a slow drip became *"a 'Resonant Leak'"*, where one and five both gave a warm vent. One try each, so it may be chance. Threes and fours are untried. One line in a pass is the default, for its fuller detail.
+
+The ten-line run with less in view also had no world introduction. The number of fields for each line stayed the same, so here withholding did more than splitting: five lines held once there was less to look at. Bigger batches gave shorter, plainer answers, and the pieces in a batch began to refer to each other (one line's puddle was disturbed by the next line's ripple).
 
 ### Data comments are invisible to models
 `tomllib` strips `#` comments when loading `.toml` character sheets and config files. Any visual or behavioral boundary models must respect (such as Inkblob emitting no light or glow) must live inside actual loaded data fields, never only in `# Note:` comments.
@@ -174,6 +204,7 @@ When asked to preview and verify staged edits, Gemma routinely re-sends already-
 - **Close reading always governs; metrics only point.** `tools/venus_measures.py` uses narrow pattern heuristics to surface passages worth reading. Never treat a lower count as proof a problem is solved, and never tune prompts to push a count down (Test 1 dropped `"can"` while making laws stricter; D1a varied kind labels while keeping identical eerie events).
 - **Single-sample variance is wide.** Identical Pass 1 prompts produced noticeably different folding, keeping, and dropping choices across `pilot5`, `bc-baseline`, and `test1-g3`. Treat small single-run diffs as noise; look for consistent directional shifts across several entries or multiple samples.
 - **Replays cannot test feedback loops.** Chronicler and Diviner replays reuse saved `pilot5` outputs, so they measure *what one role writes on fixed inputs*, never whether a cleaner record changes what a live Diviner writes next night or how residents respond in live rounds. Always follow selective replays with a short fresh multi-night run before judging loop-breaking fixes.
+- **Try the old wording again before crediting the new one.** *"Light-bearers"* looked like a wording fault until the old wording was run three more times and gave the wanted *"a sequence of lights"* in two of them. The replacement did no better.
 - **Test one variable at a time** (staged). Use `venus_replay.py chronicle --passes world|resident --reuse bc-baseline` to isolate the changed group cheaply before running a full episode.
 - **Use a consistent `num_ctx` across all calls in a run.** Changing `num_ctx` between pipeline stages forces Ollama to reload the model and can exhaust system commit memory on long runs. Disable Ollama context truncation and shifting.
 - **Cap output tokens on constrained JSON calls.** Uncapped schema-constrained replies can occasionally loop until context fills; keep the output token cap and bounded retry in `call_ollama`.
