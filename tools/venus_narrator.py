@@ -3373,7 +3373,7 @@ def run_episode(
             retry_messages = [*resolve_messages,
                               {"role": "assistant", "content": json.dumps(res_call["parsed"], ensure_ascii=False, indent=1)},
                               {"role": "user", "content": journey_line(
-                                  "missed_move_retry", name=resident_state[r_id]["name"], resident=r_id,
+                                  "missed_carried_retry" if mv.get("carried") else "missed_move_retry", name=resident_state[r_id]["name"], resident=r_id,
                                   step_target=target, destination=mv.get("destination") or target, place=here)}]
             if out_dir:
                 (out_dir / f"narrator-resolve-r{round_num}-missed-move-{r_id}-input.txt").write_text(

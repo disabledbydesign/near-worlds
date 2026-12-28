@@ -534,4 +534,4 @@ def test_brief_24_role_wording_is_in_place():
     assert "{name}" not in labels["round"]["wander_arrival"] and "I intend to" not in labels["turn_recap"]["checklist"]
     assert set(labels["journey"]) == {"recap_part", "narrator_setting_out", "narrator_passing_through", "narrator_arriving",
                                       "narrator_lingering", "narrator_turning_aside", "journal_paused_on_the_way",
-                                      "missed_move_retry"}
+                                      "missed_move_retry", "narrator_carried", "missed_carried_retry"}

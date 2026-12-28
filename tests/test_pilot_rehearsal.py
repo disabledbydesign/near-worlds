@@ -311,6 +311,8 @@ class RehearsalModel:
                 "how_i_read_it": "There is room to be quiet.", "what_i_do": "I let the taps die away.", "pulling_away": True}
         if "outcomes" in props:
             cast = props["outcomes"]["items"]["properties"]["resident"]["enum"]
+            for to in re.findall(r"The Jellyfish was carried by the water from .+? to (.+?); they did not", user):
+                self.positions["jellyfish"] = to   # a roll carried it; the stand-in Narrator goes along
             return "narrator.resolve", {"outcomes": [
                 {"resident": who, "new_place": self.positions[who], "outcome": "You settled down again.",
                  "holding_reaction": None, "visible_activity": "Listening.", "conditions_add": [],
