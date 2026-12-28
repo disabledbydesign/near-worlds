@@ -1537,13 +1537,6 @@ def test_a_feeling_saved_in_parts_can_be_kept_in_part():
     assert [x["text"] for x in told(transcript=turns)["items"] if x["id"] in ids] == ["Something held back."]
 
 
-def test_a_woven_journal_closes_the_evening_without_a_break():
-    m = lambda ending: {"journal_ending": ending, "moments": [{"items": [{"id": "a"}, {"id": "b"}, {"id": "j", "journal": True}]}]}
-    reply = {"scenes": [{"placed_ids": ["a", "b"], "fold_in_ids": []}, {"placed_ids": ["j"], "fold_in_ids": []}]}
-    assert [s["placed_ids"] for s in vs._in_order(reply, m("woven"))["scenes"]] == [["a", "b", "j"]]
-    assert [s["placed_ids"] for s in vs._in_order(reply, m("alone"))["scenes"]] == [["a", "b"], ["j"]]
-
-
 def test_a_thing_is_known_only_as_far_as_it_had_been_met():
     nights = {1: {"met_as": {1: {"experience": "A hum.", "question": "Whose?"}, 3: {"experience": "Bright yarn.", "question": "Why here?"}}}}
     at = lambda r: (vs._met_as(nights, {"episode": 1, "round": r}) or {}).get("experience")

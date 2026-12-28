@@ -98,7 +98,7 @@ tell = "..."                     # asked only once it has chosen that: which pie
 
 [storytelling]
 nights_needed = 3                # evenings it must have been present for before it tells a story
-journal_ending = { woven = 1, alone = 0 }
+journal_ending = { woven = 1, alone = 0 }   # woven: what is new in a journal line comes back into the story where it belongs. alone: a closing scene of its own
 for_arranging = "..."            # how its scenes, time and gaps are built
 for_joining = "..."              # how it gets from one moment to the next
 paragraphs = "..."

@@ -140,9 +140,17 @@ def test_choosing_and_arranging_see_only_what_the_moment_does_not_show():
     assert text.count("What was stirring under Moment 2") == 1 and HABIT in text and NOTES[0] in text and "A prickle" not in text and "A dry hum" not in text
 
 
-def test_every_prompt_that_shows_it_says_it_is_not_for_the_page():
-    for role in ("polish", "weave", "weave-gathers", "arrange", "choose", "paragraphs", "paragraphs-revisit"):
-        assert "stirring under" in Path(f"prompts/roles/storyteller-{role}.md").read_text(encoding="utf-8")
+def test_every_prompt_that_shows_it_says_what_it_is():
+    """Found by pattern, so that a second form of a prompt can't be forgotten, as the arranger's was for a journal woven in."""
+    roles = Path("prompts/roles")
+    for kind in ("choose", "arrange", "weave", "polish", "paragraphs"):
+        found = sorted(roles.glob(f"storyteller-{kind}*.md"))
+        assert found
+        for role in found:
+            text = role.read_text(encoding="utf-8")
+            assert "stirring under" in text, role.name
+            if kind in ("choose", "arrange"):   # what _under_a_moment can show: a habit, something taken for what it was not, notes
+                assert all(x in text for x in ("a small habit", "took for what it was not", "meant to be told")), role.name
 
 
 def test_each_sheets_own_ways_reach_the_mending_step():
@@ -177,4 +185,25 @@ def test_a_joining_sentence_that_copied_a_note_is_on_the_review_page_and_a_place
     page, review = ((folder / name).read_text(encoding="utf-8") for name in ("story.md", "reading.md"))
     assert "The sill is cold." in page and (NOTES[0] in page) is tells
     told = review.split("## Joining sentences that copied a private note")[1].split("\n## ")[0]
-    assert f"The sentence: {NOTES[0]}" in told and f"The note: {NOTES[0]}" in told and ("still in the story" in told) is tells
+    plain = told.replace("**", "")
+    assert f"The sentence: {NOTES[0]}" in plain and f"The note: {NOTES[0]}" in plain and ("still in the story" in told) is tells and "4 words in a row" in told
+
+
+def test_four_words_in_a_row_are_a_copy_and_three_are_not():
+    under = [{"where": ["Q1"], "notes": ["Let the cold silver hum linger on."]}]
+    assert vs.crossed_over("I feel the cold silver hum again.", under, []) == under[0]["notes"][0]
+    assert vs.crossed_over("I feel that cold silver hum again.", under, []) is None
+    assert vs.crossed_over("I feel the cold silver hum again.", under, ["There is the cold silver hum."]) is None   # what it was given to tell
+
+
+def test_the_review_page_marks_the_words_that_were_copied():
+    note = "Let the cold silver hum linger on."
+    assert vs._shared_in_bold("Then the cold silver hum, again.", note) == "Then **the cold silver hum**, again."
+    assert vs._shared_in_bold(note, "Then the cold silver hum, again.") == "Let **the cold silver hum** linger on."
+    assert vs._shared_in_bold("Nothing alike.", note) == "Nothing alike."
+
+
+def test_the_review_page_says_so_when_nothing_was_cut(pond):
+    folder, _ = go(pond, Fake(), resident="cat")
+    told = (folder / "reading.md").read_text(encoding="utf-8").split("## Joining sentences that copied a private note")[1].split("\n## ")[0]
+    assert "None. The rule: 4 words in a row." in told

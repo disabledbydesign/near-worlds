@@ -999,6 +999,18 @@ source = "roles/storyteller-told-twice.md"
 visibility = ["storyteller"]
 description = "Storyteller: what a Narrator line shows that the creature's own next words tell again"
 
+[blocks.storyteller_journal_fold]
+kind = "file"
+source = "roles/storyteller-journal-fold.md"
+visibility = ["storyteller"]
+description = "Storyteller: the evening as it stands on the page, to read one journal line against"
+
+[blocks.storyteller_journal_now]
+kind = "file"
+source = "roles/storyteller-journal-now.md"
+visibility = ["storyteller"]
+description = "Storyteller: what is new in a journal line, as a thought while the evening is still going on"
+
 [blocks.storyteller_who_did_it]
 kind = "file"
 source = "roles/storyteller-who-did-it.md"
@@ -1114,6 +1126,27 @@ role = "storyteller"
 description = "Storyteller call: what a Narrator line shows that the creature's own next words tell again"
 blocks = [
   { id = "storyteller_told_twice" },
+]
+
+[contexts."storyteller.journal_new"]
+role = "storyteller"
+description = "Storyteller call: what a journal line says that the evening on the page doesn't"
+blocks = [
+  { id = "storyteller_journal_fold" },
+]
+
+[contexts."storyteller.journal_where"]
+role = "storyteller"
+description = "Storyteller call: the latest moment of the evening that a journal line depends on"
+blocks = [
+  { id = "storyteller_journal_fold" },
+]
+
+[contexts."storyteller.journal_now"]
+role = "storyteller"
+description = "Storyteller call: what is new in a journal line, as a thought while the evening is still going on"
+blocks = [
+  { id = "storyteller_journal_now" },
 ]
 
 [contexts."storyteller.who_did_it"]

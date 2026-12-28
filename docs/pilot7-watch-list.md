@@ -28,7 +28,7 @@ The owner calls this one very important (2026-12-25): cut what does no work, so 
 **What to look for:** boxes in a reply that nothing needs; context a call is given and does not use; calls that could be fewer, or asked in an order that lets Gemma keep what it has just read.
 
 **How to test a cut**
-1. Start from `CALL-TIMES.md` in the night's folder. It says where the time went, by kind of call. Go for the largest first, by the reading and writing columns and not the total: a call can also sit waiting. One saved story took 19 minutes with only 9 of reading and writing. It looked like the mending step, but it was the hour: for about 15 minutes every call waited, whichever step it was, and the calls just before had not waited at all. Another story had 6 such minutes, starting in a different step. So trimming the mending step would not have helped. The wait is inside Ollama, after the model is loaded. No other saved call overlaps it. Something else using Venus is the likeliest cause, but that is a guess. If it comes back, note the clock time and look at what else Venus was doing, and at the gate's log.
+1. Start from `CALL-TIMES.md` in the night's folder. It says where the time went, by kind of call. Go for the largest first, by the reading and writing columns and not the total: a call can also sit waiting. One saved story took 19 minutes with only 9 of reading and writing. It looked like the mending step, but it was the hour: for about 15 minutes every call waited, whichever step it was, and the calls just before had not waited at all. Another story had 6 such minutes, starting in a different step. So trimming the mending step would not have helped. The wait is inside Ollama, after the model is loaded. The gate's log for that evening shows two to five calls running at once the whole time, with the longest ending in pairs: runs of our own were sharing Venus and waiting on each other. (The gate's clock and the replies' clock seem to differ by some 13 minutes. The other story's stretch isn't in the log.) So nothing else may use Gemma while a pilot night runs, and a night's times only mean something if it ran alone.
 2. Every call of the night is kept whole in the night's `calls` folder. Ask the same call again with one thing taken out, a few tries each way, and set the replies side by side. One thing at a time.
 3. Before cutting a box, read why it was put there. The reasons are in `docs/why-each-question.md` and `docs/worlding-why-each-question.md` (on the `worlding` branch until it is merged). One that nothing reads may still be what makes Gemma think before the next one, so judge it by the boxes after it.
 4. The owner reads before and after. Keep a cut only if nothing is lost.
@@ -46,10 +46,13 @@ The second and fourth read the most for the little they write.
 
 ## Before night 1
 - [ ] **The writing loop has passed its own test,** on four saved moments, and the owner has read before and after. It changes every creature's every turn, so it is the one piece that cannot wait for the night to show it.
-- [ ] **World building is merged, and set to begin with episode 2.** The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. A pretend second evening, without Gemma, has shown that it can join a world already under way.
+- [ ] **Everything has been tested together.** The writing loop, world building, the folded journal lines and the arms were built apart. One full run of the test suite with all of them merged, and one stand-in evening with the loop on, before the first real night.
+- [ ] **World building is merged, and set to begin with episode 2:** `from_episode = 2` under `[place_meeting]` in `config.toml`. The owner wants it in this pilot, working in context (2026-12-25). Night 1 runs without it, so that the writing loop is seen by itself. Joining a world already under way has been practised with stand-in replies.
+- [ ] **World building and the writing loop have been joined and tested as one.** A creature that writes in steps must read a place as it has become for it, in every step, and the old place only as memory.
+- [ ] **The Python with spaCy is where the night runs** (`grammar_python`, same place). Without it nothing stops, but nobody checks for a creature that was turned into landscape.
 
 ## Night 1
-- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act?
+- [ ] **TEST. Arms:** show the owner the arms' block. Does each arm keep to what it is touching? Code now rolls what each has an itch to do: do they do it, and does it stay plain and bodily? When the Octopus notices, does it inquire first and only then think and act? And in its ordinary turns, does what an arm is at break in on its thoughts, in its own words, and not as a report on which arm is where?
 - [ ] **TEST. Knowing by touch:** when a roll lets the suckers tell the Octopus what a thing is, does it read as recognising it? When they don't, does it stay unsure and not name it?
 - [ ] **Held fast:** if an arm holds something fixed as the Octopus sets off, is the pull told?
 - [ ] **TEST. The writing loop over a whole night:** can the creatures be told apart when they are frightened, and when they are drowsy? Do turns run too long? Does anyone refuse the very thing they just wanted?
@@ -98,12 +101,12 @@ Two short runs on Venus came first (2026-12-27: 22 pages, single moments, mostly
 - [ ] **Counts for the owner:** how many times a director was asked again, how many pages had no director, seconds for each kind of call, and the longest prompt in tokens.
 
 ## Before night 2
-- [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run. Allow about two hours more for the night.
-- [ ] **Folded journal lines are merged,** once the owner has read the before and after (branch `fold-journal`). Without that, night 2's story cannot test them.
+- [ ] **World building is switched on.** It must not slip past episode 2. First: the Narrator writes from what a place has become for the creature, and no longer from the first description; and the naming job has been run (`from_episode` does nothing without it; allow 45 to 55 minutes). Allow about two hours more for the night.
+- [x] **Folded journal lines are merged.** The owner read three in whole stories and said yes (2026-12-27).
 
 ## Night 2
 The first story, most likely told by somebody who lives in the house.
-- [ ] **TEST. Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said.
+- [ ] **TEST. Journal lines** sit where they fit in the evening, in the creature's own words, and repeat nothing already said. No thought comes in twice, in other words either. The review page (`reading.md`) lists what was cut for copying a private note (four words in a row, where it was six) and journal lines left out for repeating: were those right to go?
 - [ ] **The ending** lands for this creature, judged by its own way of ending.
 - [ ] **TEST. Repeated images:** which cuts were made and which were only suggested? Did a cut leave a sentence that no longer makes sense? Only joining text is cut, so read the suggestions for a creature's own words too ("Images revisited", on the review page). Where a cut passage also told an outcome or a move, is that still told?
 - [ ] **Events told twice:** did a line go that the reader needed?
