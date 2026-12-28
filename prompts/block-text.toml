@@ -292,7 +292,7 @@ place = "**From farther off:** Somewhere beyond here, {hint}."
 user_intro = "Read this piece of tonight's lakeside writing alongside the numbered list of the day's items, and see whether a particular real event still shows through:"
 piece_heading = "## The lakeside piece"
 day_heading = "## The day's items"
-diviner_part = "PENDING-GEMINI {pieces}"
+diviner_part = "A part of your last reply still sits too close to the bare current it grew from:\n{pieces}\n\nSet that phrasing aside and grow those pieces further into the lakeside's own matter—reach for damp wood, dark water, twilight air, mossy stone, reeds, lantern light, weather, small creatures, and odd shore things that belong wholly to this place on their own. Return JSON containing only those reshaped pieces (and `episode_weave`, when a happening is among them, so that it still speaks truly of the happenings); everything else in your reply is already kept as you wrote it."
 
 [taken_up]
 # Private Narrator call that takes up whatever a resident sent when it could not be used in the ordinary way.
@@ -520,7 +520,7 @@ form_ask = "Go by the words themselves. Return JSON with:"
 [chronicler]
 # Chronicler retry wrappers (Gemini brief 20): {issues} is the bulleted list of check messages, {exc} the parse error.
 retry_check_failed = "A few details in your last draft did not quite line up with the record:\n{issues}\nAdjust those pieces—keeping every line grounded in what actually happened—and return clean JSON matching the schema."
-retry_part = "PENDING-GEMINI {issues}"
+retry_part = "A few details in your last draft did not quite line up with the record:\n{issues}\nEverything else in your last draft is already kept as you wrote it. Return JSON containing only what should stand in place of the pieces named above—keeping every line grounded in what actually happened—putting each entry in whichever list it belongs to (a new line may turn out to be an edit to an older one). If a named piece should simply go, leave it out; any list with no entry stays empty (`[]`), even all of them."
 retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
 baseline_home_fact_label = "starting home fact — leave untouched unless this part of home itself changed"
 attach_out_of_range = "To add a brand-new line, use `ways_append` (or `append`); `ways_attach_experience` (and `attach_experience`) only pins tonight's moment onto an existing numbered line (1–{count})."
@@ -844,11 +844,11 @@ shape_user_intro = "Here is the day on Venus, item by item. Trace its clearest s
 # written, {offered} the three places, each in quotes).
 vehicle_user_intro = "Here are the bare patterns of movement and the three living places the dice turned up for each:"
 vehicle_chosen_retry = "For pattern {pattern}, your `chosen` place ({chosen}) does not match any of the three places the dice turned up for it ({offered}). Pick one of those three places verbatim for `chosen`, rebuild that pattern's sensory palette, beats, scene, and leftover trace inside it, and return the full JSON again. Keep every other pattern as it was."
-vehicle_part = "PENDING-GEMINI {pattern} {chosen} {offered}"
+vehicle_part = "For pattern {pattern}, your `chosen` place ({chosen}) does not match any of the three places the dice turned up for it ({offered}). Pick one of those three places verbatim for `chosen`, rebuild that pattern's sensory palette, beats, scene, and leftover trace inside it, and return JSON containing only pattern {pattern}. Every other pattern in your reply is already kept as you wrote it."
 # Call 3, the telling: lead-in before the scenes as JSON. The retry is sent once when a card's
 # `told_as` is not its scene's place ({name} the card's name, {told_as} as written, {expected}).
 telling_user_intro = "Small living scenes drifting across from the day—turn each one into a compact current card strictly inside its own world:"
-telling_part = "PENDING-GEMINI {name} {told_as} {expected}"
+telling_part = "One of your current cards ({name}) set `told_as` to ({told_as}), which does not match its scene's place ({expected}). Copy ({expected}) verbatim into `told_as`, keep the card wholly inside that scene's own sensory details, and return JSON containing only that card ({name}). Every other current card in your reply is already kept as you wrote it."
 # Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
 # output-token cap: sent once, after the reply, before giving up.
 parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."
@@ -932,7 +932,7 @@ soft_consolidate_note = "*(Gentle note for {place}: this list now holds {count} 
 # Retries for chronicler.places.
 retry_parse_failed = "Your last reply did not come through as clean JSON ({exc}). Send the reply again as clean, complete JSON matching the schema, with no extra text around it."
 retry_check_failed = "A few details in your last draft did not quite line up with tonight's places:\n{issues}\nAdjust those lines—keeping every detail grounded in what was visited and met—and return clean JSON matching the schema."
-retry_part = "PENDING-GEMINI {issues}"
+retry_part = "A few details in your last draft did not quite line up with tonight's places:\n{issues}\nEverything else in your last draft is already kept as you wrote it. Return JSON containing only what should stand in place of the lines named above—keeping every detail grounded in what was visited and met—putting each entry in whichever list it belongs to (a new line may turn out to be an edit to an older one). If a named line should simply go, leave it out; any list with no entry stays empty (`[]`), even all of them."
 retry_near_duplicate = "Your proposed line for {resident} at {place} (\"{new}\") sits very close to what is already held there (\"{close}\"). Drop this addition if it is the same feature, or use `revise` on its numbered line if tonight genuinely deepened how {resident} met it; leave both `append` and `revise` empty if nothing new belongs."
 retry_unknown_place = "Your line (\"{as_met}\") named \"{place}\", which is not among the places visited tonight ({valid_places}). Choose an exact place name from `## Places visited tonight`, or drop the line and return empty lists if nothing new belongs."
 retry_unknown_resident = "Your line for {place} (\"{as_met}\") named \"{resident}\", who was not at {place} tonight ({valid_residents}). Name only a resident who visibly met that feature at {place} tonight, or drop the line."
@@ -1063,24 +1063,24 @@ only_so_much = "giving only as much of what really happened as **How it reaches 
 # The Storyteller's labels and retry lines (tools/venus_storyteller.py; Gemini's wording).
 [storyteller]
 # Second asks for only the pieces that failed; `kept_rest` closes each of them.
-kept_rest = "PENDING-GEMINI"
-only_choose = "PENDING-GEMINI {issues}"
-only_arrange = "PENDING-GEMINI {issues}"
-only_outcomes = "PENDING-GEMINI {issues}"
-only_gaps = "PENDING-GEMINI {issues}"
-only_fit_lines = "PENDING-GEMINI {issues}"
-only_journal_new = "PENDING-GEMINI {issues}"
-only_weave = "PENDING-GEMINI {issues}"
-only_coda = "PENDING-GEMINI {issues}"
-only_polish = "PENDING-GEMINI {issues}"
-only_paragraphs = "PENDING-GEMINI {issues}"
-only_paragraphs_revisit = "PENDING-GEMINI {issues}"
-only_echoes = "PENDING-GEMINI {issues}"
-only_picture_choose = "PENDING-GEMINI {issues}"
-only_omissions = "PENDING-GEMINI {issues}"
-only_continuity = "PENDING-GEMINI {issues}"
-only_title = "PENDING-GEMINI {issues}"
-only_record = "PENDING-GEMINI {issues}"
+kept_rest = "Return JSON containing only what is named above; everything else in your reply is already kept as you wrote it."
+only_choose = "A couple of entries in your choices did not match the numbered moments above:\n{issues}\nInclude one entry in `moments` for each moment named above, using its number under `### Moment ...` (`\"yes\"` or `\"no\"`, plus one plain sentence why)."
+only_arrange = "A few pieces in your last scene arrangement did not quite line up with the night's notes:\n{issues}\nYour scenes stay as they are, numbered 1, 2, 3 in the order you gave them. For each unplaced or wrong-tense passage named above, pick a scene matching its tense, or `0` for a scene of its own. For any moment named as missing, pick at least one of its supplied passages and do the same. Put each one in `placements` with its supplied `id` and `scene`."
+only_outcomes = "A few entries in your last placement check did not line up cleanly:\n{issues}\nGive one entry for each line named above—using its exact line number from `### Line ...`, \"attempt\" or \"ending\" in `belongs_after`, and one short sentence in `why`."
+only_gaps = "A few entries in your last gap check did not line up cleanly:\n{issues}\nGive one entry for each gap named above—using its exact gap number, \"yes\" or \"no\" in `needed`, and one short sentence in `why`."
+only_fit_lines = "A few lines still need you:\n{issues}\nGive one entry for each line named above. What happened, and who did it, stays as it was; where a line will not come right, answer `retell` with `\"no\"` and leave it."
+only_journal_new = "Something still needs you:\n{issues}\nRead the journal line against the story again, and give entries only for the things named above."
+only_weave = "Something in your open slots did not match this scene:\n{issues}\nFill only the open slots named above (from `### The open slots and their neighbouring passages`) with non-empty prose in {name}'s first person, keeping spoken words, dice, dates, and clock times out."
+only_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill only the open slots named above (from `### The open slots and their neighbouring passages`) with a brief paragraph in {name}'s first person, keeping spoken words, dice, dates, and clock times out."
+only_polish = "Some of your mends could not land:\n{issues}\nTry a smaller mend there, or leave that line as it is by sending no mend for it."
+only_paragraphs = "A few entries in your last paragraph breaks did not line up cleanly:\n{issues}\nGive one entry in `joins` for each passage named above—using its exact passage number from `### Passage ...` and one of the allowed `opens_with` keys (`\"runs_on\"` whenever the same breath carries on)."
+only_paragraphs_revisit = "A few passages still need you:\n{issues}\nGive one entry in `joins` for each passage named above."
+only_echoes = "Some groups did not line up with the ones above:\n{issues}\nGive one entry in `groups` for each group named above, using only the backticked IDs listed under each group for `strongest` and `loses_its_sense` (or `[]`)."
+only_picture_choose = "Something still needs you:\n{issues}\nLook at the showings together once more. The strongest is already kept; give one entry in `others` for each showing named above."
+only_omissions = "A few passages still need you:\n{issues}\nGive one entry in `passages` for each passage named above."
+only_continuity = "A few looks still need you:\n{issues}\nGive one entry in `checks` for each look named above."
+only_title = "One of your titles did not fit the cover-page rules:\n{issues}\nGive only the named title: a quiet title of 2 to 5 concrete words drawn from `## {name}'s finished story`, different from the title already kept and distinct from `## Recent titles`, with no dates or clock times."
+only_record = "Something in your record notes did not match the listed happenings:\n{issues}\nInclude one entry for each happening ID named above (from `## Happenings on these pages`) and, if named, a 2 to 3 sentence `reader_summary` grounded in `## {name}'s finished story`."
 continuity_intro = "Set these nights side by side."
 continuity_evening = "## Page {number}: {name}, night {episode}\n### The page\n{page}"
 continuity_telling = "### How {name} tells a story\n{text}"
@@ -1429,8 +1429,8 @@ retry_record = "Something in your record notes did not match the listed happenin
 
 # Storyteller wording for a body whose parts gather and scatter.
 [gathers.storyteller]
-only_weave = "PENDING-GEMINI {issues}"
-only_coda = "PENDING-GEMINI {issues}"
+only_weave = "Something in your open slots did not match this scene:\n{issues}\nFill only the open slots named above (from `### The open slots and their neighbouring passages`) with non-empty prose in the body's own way of telling, keeping spoken words, dice, dates, and clock times out."
+only_coda = "Something in your open slots did not match this Deep scene:\n{issues}\nFill only the open slots named above (from `### The open slots and their neighbouring passages`) with a brief paragraph in the body's own way of telling, keeping spoken words, dice, dates, and clock times out."
 journal_now_ask = """
 This was left in {name}'s journal once it was all over:
 
@@ -1616,4 +1616,4 @@ retry_compare = "Something slipped:\n{issues}\nReturn the full JSON again."
 
 [world_building]
 # A second ask for only the numbered answers that were missing or empty (tools/venus_relationships.py).
-rows_part = "PENDING-GEMINI {numbers}"
+rows_part = "In the numbered list about this place, your answer was missing or empty for: {numbers}. Return JSON containing only the answers for {numbers}; every other answer in your reply is already kept as you wrote it."

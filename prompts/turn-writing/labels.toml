@@ -56,7 +56,7 @@ setting_the_scene = "- `setting_the_scene`: two or three pieces of guidance abou
 what_did_not_fit = "- `what_did_not_fit`: two or three pieces of guidance about what didn't fit: how {name} would wonder about it or guess at it, and how that would sound in their voice, and how they might handle the situation in keeping with their character. Write each note as advice on how {name} writes, leaving the story itself to {name}."   # (owner)
 
 [director_again]   # when some lists of notes came back too short or too long, and only those are asked for again
-boxes = "PENDING-GEMINI {boxes}"
+boxes = "In your notes on how this creature's page will be written, these need a different number of notes:\n{boxes}\nReturn JSON containing only the ones named above, each with the number of notes asked for—you may keep the notes you like from your own list. Everything else in your reply is already kept as you wrote it."
 box = "- `{box}`: {low} to {high} notes"
 
 [journal]   # at the end of an evening. Mostly the owner's own words to the creatures (roles/resident-journal.md), turned to the director.
