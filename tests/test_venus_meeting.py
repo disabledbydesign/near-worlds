@@ -760,7 +760,7 @@ class Cutter:
         return []
 
 
-def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, relationships=("The Dock",), **kw):
+def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, relationships=("The Dock",), through_pages=lambda caller: caller, **kw):
     """One happening in the room with both; every catch comes out as `outcome`."""
     if grammar:
         monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
@@ -783,7 +783,7 @@ def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False,
             return caller(label, messages, schema)
         return call
     through.sent = {}
-    return (*play(tmp_path, monkeypatch, relationships=relationships, through=through, happenings=[copy.deepcopy(STONE)], **kw), through.sent)
+    return (*play(tmp_path, monkeypatch, relationships=relationships, through=lambda caller: through(through_pages(caller)), happenings=[copy.deepcopy(STONE)], **kw), through.sent)
 
 
 def test_a_happening_is_written_once_before_the_turn_of_whoever_catches_it_in_full(tmp_path, monkeypatch):
