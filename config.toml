@@ -114,6 +114,9 @@ from_episode = 1
 # of arrivals, 1 = always). If it does not, it stays as described and rolls again when they are there on a later night.
 # Things and happenings do not roll.
 arrival_needs = 16
+# The same roll when something happens in a place that is still as described for a resident, the first time they catch it in
+# full (13 = two in five).
+event_needs = 13
 # How often code deals a turning card (prompts/world-building/cues.toml) when a place first meets a resident.
 # 0 = never. Off until the Human has read the same meeting with and without one.
 card_chance = 0.0

@@ -219,12 +219,13 @@ class Dice:
         self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
                           inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
 
-    def place_arrival(self, who: str, place: str, episode: int, needs: int) -> bool:
-        """Whether a place becomes something in this resident's own world as they arrive. Its own generator, seeded from the
+    def place_becomes(self, who: str, place: str, episode: int, needs: int, *, event: str = "") -> bool:
+        """Whether a place becomes something in this resident's own world as they arrive, or as
+        `event` happens there. Its own generator, seeded from the
         night's seed, so the main dice are never drawn from and a night taken up again rolls the same."""
-        natural = random.Random(f"place arrival:{self.seed}:{episode}:{who}:{place}").randint(1, 20)
-        self._record(Roll(kind="place arrival", who=who, stat=None, natural=natural, total=natural, target=needs,
-                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={"place": place, "episode": episode}))
+        natural = random.Random(":".join(["place arrival", str(self.seed), str(episode), who, place, *([event] if event else [])])).randint(1, 20)
+        self._record(Roll(kind="place event" if event else "place arrival", who=who, stat=None, natural=natural, total=natural, target=needs,
+                          outcome="becomes something" if natural >= needs else "stays as it is", inputs={"place": place, "episode": episode, **({"event": event} if event else {})}))
         return natural >= needs
 
     # ---- the core: d20 + stat ----

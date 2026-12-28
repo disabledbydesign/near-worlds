@@ -561,9 +561,9 @@ def test_undoing_a_night_takes_back_the_older_nights_memory_and_it_can_be_applie
 
 # ---- 7, 9, 11. In the night ----
 
-def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=(), needs=1):
+def play(tmp_path, monkeypatch, *, mode="multinatural", broken=False, relationships=("The Study",), prepare=None, name="ep", through=lambda reply: reply, happenings=(), needs=1, event_needs=1):
     settings = config.place_meeting_settings()
-    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "arrival_needs": needs})
+    monkeypatch.setattr(config, "place_meeting_settings", lambda: {**settings, "arrival_needs": needs, "event_needs": event_needs})
     monkeypatch.setattr(config, "perspective_mode", lambda: mode)
     monkeypatch.setattr(vnarr.config, "memory_settings", lambda: {"mode": "recent", "recent_count": 3})
     wb, story = tmp_path / "wb", tmp_path / "story"
@@ -760,7 +760,7 @@ class Cutter:
         return []
 
 
-def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, **kw):
+def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False, relationships=("The Dock",), **kw):
     """One happening in the room with both; every catch comes out as `outcome`."""
     if grammar:
         monkeypatch.setattr(venus_grammar, "open", lambda: Cutter())
@@ -783,7 +783,7 @@ def happen(tmp_path, monkeypatch, *, outcome="full", grammar=True, broken=False,
             return caller(label, messages, schema)
         return call
     through.sent = {}
-    return (*play(tmp_path, monkeypatch, relationships=("The Dock",), through=through, happenings=[copy.deepcopy(STONE)], **kw), through.sent)
+    return (*play(tmp_path, monkeypatch, relationships=relationships, through=through, happenings=[copy.deepcopy(STONE)], **kw), through.sent)
 
 
 def test_a_happening_is_written_once_before_the_turn_of_whoever_catches_it_in_full(tmp_path, monkeypatch):
@@ -939,7 +939,7 @@ def test_nothing_becomes_anything_before_the_episode_it_starts_in(tmp_path, monk
 def test_an_arrival_rolls_for_what_a_place_becomes(tmp_path, monkeypatch):
     assert config.place_meeting_settings()["arrival_needs"] == 16
     rolled = {who: vnarr.vdice.Dice(7) for who in ("cat", "octopus")}
-    natural = {who: (dice.place_arrival(who, "The Study", 2, 1), dice.log[-1]["natural"])[1] for who, dice in rolled.items()}
+    natural = {who: (dice.place_becomes(who, "The Study", 2, 1), dice.log[-1]["natural"])[1] for who, dice in rolled.items()}
     low, high = sorted(natural, key=natural.get)
     assert natural[low] < natural[high]
     episode, calls, sent, _ = play(tmp_path, monkeypatch, needs=natural[high])
@@ -949,11 +949,30 @@ def test_an_arrival_rolls_for_what_a_place_becomes(tmp_path, monkeypatch):
     assert {r["who"]: r["outcome"] for r in rolls} == {high: "becomes something", low: "stays as it is"} and len(rolls) == 2   # once a night
 
 
+def test_something_happening_there_gives_a_place_another_roll(tmp_path, monkeypatch):
+    assert config.place_meeting_settings()["event_needs"] == 13
+    never = 21   # past what a d20 can show
+    episode, calls, sent, _, meeting = happen(tmp_path, monkeypatch, relationships=("The Study",), needs=never)
+    rolls = [r for r in json.loads((tmp_path / "ep/dice-rolls.json").read_text(encoding="utf-8"))["rolls"] if r["kind"] == "place event"]
+    assert [(r["who"], r["inputs"]["event"]) for r in rolls] == [("cat", STONE["name"]), ("octopus", STONE["name"])]   # one each, though it is caught again
+    [made] = episode["residents"]["cat"]["place_versions"]
+    assert made["version"]["event"] == STONE["name"] and "### How this place meets you\n" in sent["cat.round1"] and "as you arrive" not in sent["cat.round1"]
+    # The place comes first, and what happens there grows from it.
+    assert any("FOR CAT what_it_has_become" in text for label, text in meeting.items() if ".cat." in label)
+    assert calls.index("narrator.meet.cat.r1.gather") < calls.index("cat.round1")
+
+
+def test_an_event_changes_nothing_when_its_roll_is_low(tmp_path, monkeypatch):
+    _, calls, _, _, meeting = happen(tmp_path, monkeypatch, relationships=("The Study",), needs=21, event_needs=21)
+    assert meeting   # the happening itself still becomes something
+    assert not [label for label in calls if label.startswith("narrator.meet.")]
+
+
 def test_about_a_quarter_of_arrivals_change_a_place_and_other_dice_are_left_alone():
-    won = sum(vnarr.vdice.Dice(seed).place_arrival("cat", "The Dock", 2, 16) for seed in range(4000))
+    won = sum(vnarr.vdice.Dice(seed).place_becomes("cat", "The Dock", 2, 16) for seed in range(4000))
     assert 900 < won < 1100
     one, two = vnarr.vdice.Dice(5), vnarr.vdice.Dice(5)
-    one.place_arrival("cat", "The Dock", 2, 16)
+    one.place_becomes("cat", "The Dock", 2, 16)
     assert [one.d20() for _ in range(9)] == [two.d20() for _ in range(9)]
 
 

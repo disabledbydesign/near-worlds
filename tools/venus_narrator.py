@@ -1669,11 +1669,13 @@ def run_episode(
     named_places = vrel.load(story_dir) if perspective_mode == "multinatural" and episode_num >= vmeet.config.place_meeting_settings()["from_episode"] else None
     meetings_missed: list[dict[str, Any]] = []
 
-    def meet_place(res_id: str, round_num: int) -> dict[str, Any] | None:
+    def meet_place(res_id: str, round_num: int, event: dict | None = None) -> dict[str, Any] | None:
         """The version written now, or None when the resident has one already, nothing can be written, or the call failed:
-        then the night goes on with the place as it is. An arrival first rolls for it. A lost connection is not a failed call: it cuts the night off. Tried once a night for each resident and place."""
+        then the night goes on with the place as it is. An arrival first rolls for it; when that
+        roll left the place as it is, `event`, something happening there, rolls again. A lost connection is not a failed call: it cuts the night off. Tried once a night for each resident and place."""
         st, place = resident_state[res_id], tu.on_map(resident_state[res_id]["place"])
-        if named_places is None or not place or place in st.setdefault("places_met", set()):
+        still = st.setdefault("places_still_as_they_are", set())
+        if named_places is None or not place or (place not in still if event else place in st.setdefault("places_met", set())):
             return None
         st["places_met"].add(place)
         missed = {"resident": res_id, "place": place, "round": round_num}
@@ -1686,8 +1688,11 @@ def run_episode(
                 meetings_missed.append({**missed, "reason": "not on their map" if resident_map.entry_at(characters[res_id], place) is None
                                         else "its relationships have not been named yet"})
             return None
-        if not dice.place_arrival(res_id, place, episode_num, vmeet.config.place_meeting_settings()["arrival_needs"]):
+        needs = vmeet.config.place_meeting_settings()["event_needs" if event else "arrival_needs"]
+        if not dice.place_becomes(res_id, place, episode_num, needs, event=event["name"] if event else ""):
+            still.add(place)
             return None
+        still.discard(place)
         try:
             version = vmeet.meet(
                 caller=caller, label=f"narrator.meet.{res_id}.r{round_num}", system=vrel.system_prompt(wb), resident=res_id,
@@ -1702,6 +1707,8 @@ def run_episode(
         except vrel.CallFailed as exc:
             meetings_missed.append({**missed, "reason": str(exc)})
             return None
+        if event:
+            version["event"] = event["name"]
         if vcast.knows_only_the_deep(res_id):
             version = resident_map.entry_at(characters[res_id], place)[resident_map.VERSION_KEY] = vreach.withhold_topside(version, topside_cues)
         st.setdefault("place_versions", []).append({"place": place, "why": why, "version": version})
@@ -2212,6 +2219,7 @@ def run_episode(
     last_rolled_turns: dict[str, str] = {}
     continuing_views: dict[tuple[str, str], dict] = {}
     encountered: set[tuple[str, str]] = set()
+    rolled_for_event: set[tuple[str, str]] = set()   # each happening gives a place one roll for each resident
     keen_map: dict[tuple[str, str], str] = {}
     sensing_bears: dict[tuple[str, str], dict] = {}   # what the judge last said bears on sensing each happening
 
@@ -2294,6 +2302,15 @@ def run_episode(
                 round_notices[res_id] = [{**n, "number": i} for i, n in enumerate((n for n in notices if n["happening_id"] != astray["happening_id"]), 1)]
 
         encountered.update((rid, n["happening_id"]) for rid, notices in round_notices.items() for n in notices)
+        # Something happening where a resident is can turn the place into something for them. The place comes first, so that the
+        # happening grows from what it became.
+        by_id = {h["id"]: h for h in active_happenings}
+        for rid, notices in round_notices.items():
+            for n in notices:
+                if (n["caught"] == "full" and n["place"] == resident_state[rid]["place"] and n["happening_id"] in by_id
+                        and (things_astray.get(rid) or {}).get("happening_id") != n["happening_id"] and (rid, n["happening_id"]) not in rolled_for_event):
+                    rolled_for_event.add((rid, n["happening_id"]))
+                    just_met[rid] = just_met[rid] or meet_place(rid, round_num, event=by_id[n["happening_id"]])
         # A thing that went astray for a resident this round is not met yet: what they were given of it is not what is there.
         just_happened = {rid: meet_happenings(rid, [n for n in notices if (things_astray.get(rid) or {}).get("happening_id") != n["happening_id"]],
                                               active_happenings, round_num) for rid, notices in round_notices.items()}

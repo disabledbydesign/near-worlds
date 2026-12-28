@@ -398,7 +398,7 @@ def narrator_lines(call: str, character: dict, name: str, place: str, places_tom
 def resident_lines(version: dict, name: str, place: str, block_text: dict) -> list[str]:
     """How the place turns toward the resident, for the round in which it was written."""
     words = block_text["place_meeting"]
-    return [words["resident_heading"], "", words["resident_intro"].format(name=name), "", words["earlier_tonight"].format(place=place), "", version["what_it_has_become"].strip()]
+    return [words["event_heading" if version.get("event") else "resident_heading"], "", words["resident_intro"].format(name=name), "", words["earlier_tonight"].format(place=place), "", version["what_it_has_become"].strip()]
 
 
 def contact_lines(character: dict, name: str, place: str, views: list[dict], block_text: dict, residents: dict[str, str],
