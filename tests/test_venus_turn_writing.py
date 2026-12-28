@@ -61,6 +61,15 @@ def test_example_prompts_match_byte_for_byte(example_turn, request, method, suff
     messages = getattr(example_turn, method)()
     actual = "\n\n".join(f"<<{'STANDING PART' if message['role'] == 'system' else 'THIS TURN'}>>\n\n{message['content']}" for message in messages)
     was = (EXAMPLES / f"{name}--{suffix}.txt").read_text(encoding="utf-8")
+    # A creature's voice and its metaphors are the owner's to change on its sheet, so an example takes them as they are now.
+    sheet = example_turn.character
+    for own_line in (sheet["personality"]["voice"], (sheet.get("turn_writing") or {}).get("metaphors")):
+        for line in dict.fromkeys(x for x in actual.split("\n") if own_line and own_line in x):
+            label, above = line[:line.index(own_line)], actual[:actual.index(line)].rstrip("\n").split("\n")[-1]
+            at = was.index(above + "\n") + len(above)
+            old = next(x for x in was[at:].split("\n") if x and x.startswith(label))
+            assert was.count(old) == actual.count(line) == 1, label or above
+            was = was.replace(old, line)
     # What its limbs say was once called written already. The owner has since asked for the page to tell it.
     busy = writing.LABELS["now"]["written"]
     if (before := "**What you have written so far:**") in was:
