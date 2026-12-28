@@ -302,6 +302,27 @@ def _add(kept: dict, new: dict) -> None:
         here.extend(copy.deepcopy(item) for item in items if item not in before and not _aims_at(operation, item) & taken)
 
 
+def form_to_mend(schema: dict, reply: dict, kept: dict, errors: list[str], *, closed: Iterable[str] = ()) -> dict:
+    """The reply form with only what a second ask is for: the boxes that held something broken, and any the errors name.
+    Inside a box made of lists (add, revise, fade), the same again, so that a line to mend does not come back as a new one.
+    ``closed``: boxes that stay shut even when an error names them."""
+    told = " ".join(map(str, errors)).lower()
+
+    def narrowed(form: dict, was: dict, now: dict, shut: Iterable[str] = ()) -> dict:
+        broken = {name for name in form["properties"] if name in was and now.get(name) != was[name]}
+        if not broken:
+            return form
+        fields = {name: shape for name, shape in form["properties"].items()
+                  if name in broken or name not in shut and name in told}
+        for name in broken:
+            shape = fields[name]
+            if shape.get("type") == "object" and isinstance(was[name], dict) and isinstance(now.get(name), dict) \
+                    and all(x.get("type") == "array" for x in shape.get("properties", {}).values()):
+                fields[name] = narrowed(shape, was[name], now[name])
+        return {**form, "properties": fields, "required": [name for name in form.get("required", []) if name in fields]}
+    return narrowed(schema, reply, kept, closed)
+
+
 def join(kept: dict, reply: dict, *, whole: Iterable[str] = ()) -> dict:
     """The kept part of a first reply with what the second ask brought. ``whole``: the one-value fields that were broken."""
     joined = copy.deepcopy(kept)

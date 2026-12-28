@@ -440,3 +440,16 @@ def test_second_ask_opens_only_the_boxes_to_mend_and_any_the_trouble_names(error
     messages, shape = asked[1]
     assert list(shape["properties"]) == shape["required"] == boxes
     assert json.loads(messages[-2]["content"]) == first   # it still sees all it wrote
+
+
+@pytest.mark.parametrize("error,lists", [("a line in revise has no number", ["revise"]), ("Appended lines have no number; revise is for the others", ["append", "revise"])])
+def test_a_line_to_mend_cannot_come_back_as_a_new_one_unless_the_trouble_says_so(error, lists):
+    lines = {"type": "array", "items": {"type": "object"}}
+    box = {"type": "object", "properties": {"append": lines, "revise": lines, "fade": lines}, "required": ["append", "revise", "fade"]}
+    schema = {"type": "object", "properties": {"places": box, "notes": box}, "required": ["places", "notes"]}
+    empty = {"append": [], "revise": [], "fade": []}
+    first, kept = {"places": {**empty, "revise": [{"n": 1}, {"n": 9}]}, "notes": empty}, {"places": {**empty, "revise": [{"n": 1}]}, "notes": empty}
+    form = vparts.form_to_mend(schema, first, kept, [error])
+    assert form["required"] == ["places"] and form["properties"]["places"]["required"] == list(form["properties"]["places"]["properties"]) == lists
+    assert schema["properties"]["places"] is box and len(box["properties"]) == 3   # the whole form is untouched
+    assert vparts.join(kept, {"places": {"revise": [{"n": 2}]}}) == {"places": {**empty, "revise": [{"n": 1}, {"n": 2}]}, "notes": empty}

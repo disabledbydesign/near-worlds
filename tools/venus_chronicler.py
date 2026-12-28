@@ -2524,13 +2524,8 @@ def _call_with_one_retry(
                     kept = None   # not even the shape of a reply
             if kept is not None:
                 broken_whole = [field for field in standing or {} if kept.get(field) != parsed.get(field)]
-                # The form has only the boxes with something to mend, and any other the trouble sends it to: shown its
-                # whole draft and every box, Gemma copies the draft out again.
-                mend = {field for field in parsed if kept.get(field) != parsed[field]}
-                fine = {field for field in schema["properties"] if field not in mend
-                        and (field in (standing or {}) or not any(field in err for err in errs))} if mend else set()
-                asked_schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k not in fine},
-                                "required": [k for k in schema.get("required", []) if k not in fine]}
+                # Shown its whole draft and every box, Gemma copies the draft out again.
+                asked_schema = vparts.form_to_mend(schema, parsed, kept, errs, closed=set(standing or {}) - set(broken_whole))
             elif attempts is not None:
                 attempts[-1]["asked_for_all"] = True
             retry_reply = parsed
