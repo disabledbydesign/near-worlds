@@ -76,6 +76,9 @@ Two short runs on Venus came first (2026-12-27: 22 pages, single moments, mostly
 - [ ] **Comparisons that belong together:** do the ones on a page build one idea, or scatter? If they scatter, see "No comparison, one, or two that come together" in [after-pilot-7.md](after-pilot-7.md).
 - [ ] **Voice and feeling:** does one creature's writing change when its feeling changes, or sound the same all night?
 - [ ] **TEST. How it might handle what didn't fit:** the owner's line, also not yet seen from Gemma. Does the creature do something about it that suits who it is?
+- [ ] **TEST. Openings:** do they start somewhere this creature would notice first, and not all on the light, the sky or the air? One try each on 2026-12-27: 5 of 12 with the new question, 7 of 12 without it.
+- [ ] **Openings, a new sameness:** do they all start with the body touching something (belly on silt, floorboards under the mantle)? Does any start from a habit, or from something the creature cares about?
+- [ ] **The Jellyfish and the Anglerfish:** if either is awake, read its opening first. Neither has been seen with the new question. Does the Jellyfish slip into saying "I"?
 - [ ] **A gesture or a try that goes wrong:** does the creature wonder or guess, or state it as fact ("to them, it was a strike")? Do they all start fretting?
 - [ ] **Tries and gestures that miss or half work:** does the Narrator build what happens around the roll? Does it invent an outside cause for a miss? Does the creature hear what came of it before its next turn?
 - [ ] **Arriving somewhere:** does the page let a reader feel where they are, or go straight to the first thing noticed?
