@@ -2515,8 +2515,11 @@ def _call_with_one_retry(
         last_errors = errs
         if attempt == 1:
             if isinstance(parsed, dict):
-                looked_for = errs if probe is None else probe(parsed) or errs
-                kept = vparts.sound_part(parsed, looked_for, probe or quick_check, standing=standing)
+                try:
+                    looked_for = errs if probe is None else probe(parsed) or errs
+                    kept = vparts.sound_part(parsed, looked_for, probe or quick_check, standing=standing)
+                except (TypeError, ValueError, KeyError, AttributeError, IndexError):
+                    kept = None   # not even the shape of a reply
             if kept is not None:
                 broken_whole = [field for field in standing or {} if kept.get(field) != parsed.get(field)]
                 fine = set(standing or {}) - set(broken_whole)

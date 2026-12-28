@@ -198,6 +198,17 @@ def test_unreadable_place_reply_still_asks_for_the_whole():
     assert calls[1][0][-1]["content"].endswith("return clean JSON matching the schema.")
 
 
+def test_a_reply_with_none_of_its_shape_asks_for_all_of_it():
+    calls = []
+    def caller(label, messages, shape):
+        calls.append(shape)
+        return {"parsed": {} if len(calls) == 1 else {"append": [], "revise": []}, "seconds": 0}
+    check = lambda obj: vplaces.check_reply(obj, {"The Dock": ["cat"]}, empty(), NAMES, ctx(), vchron._check_story_dates)
+    schema = vplaces.reply_schema({"The Dock": ["cat"]}, empty(), NAMES)
+    result, _, errors = vchron._call_with_one_retry(caller, vplaces.LABEL, [], schema, check, retry_section="chronicler_places", probe=check)
+    assert not errors and result == {"append": [], "revise": []} and calls[1] == schema
+
+
 def test_unlocated_error_records_why_the_retry_is_whole():
     calls, attempts = [], []
     schema = vplaces.reply_schema({"The Dock": ["cat"]}, empty(), NAMES)

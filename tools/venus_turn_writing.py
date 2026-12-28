@@ -714,8 +714,11 @@ class Turn:
             shapes.update(vvoice._properties([q for q in own if q.get('place', 'before_action') == place], card))
         shapes.update({q.box: self.schema['properties'][q.box] for q in shared})
         say = lambda key, **v: vctx.block_text_line(f'voice_card.{key}', steps=True, **v)
-        asked = ''.join(vvoice.ask_lines(say, own, place, card) for place in vsheets.PLACES) + _boxes(shared)
-        result = self._small(caller, label, self.form(asked.strip(), page, ABOUT_WHAT_CAME if met else set()), shapes)
+        def form(boxes: dict) -> list[dict]:
+            mine = [q for q in own if ('awake_parts' if q.get('per') == 'part' and met else q['key']) in boxes]
+            asked = ''.join(vvoice.ask_lines(say, mine, place, card) for place in vsheets.PLACES) + _boxes([q for q in shared if q.box in boxes])
+            return self.form(asked.strip(), page, ABOUT_WHAT_CAME if met else set())
+        result = self._small(caller, label, form(shapes), shapes, form)
         # What it says of the whole body goes by the names everyone's does: how it feels, and what somebody beside it could see.
         for q in own:
             name = 'how_it_feels_in_me' if q['kind'] == 'feeling' else 'how_my_body_shows_it' if ACT in vvoice.stands_for(q) else None

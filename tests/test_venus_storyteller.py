@@ -1744,7 +1744,7 @@ def test_journal_retry_can_remove_every_bad_thing(tmp_path):
     assert entry["replies"][-1] == {"things": []} and not entry["issues"]
 
 
-def test_saved_whole_retry_is_not_mistaken_for_a_small_reply(tmp_path):
+def test_a_saved_whole_second_reply_gives_only_what_was_broken(tmp_path):
     material = {"outcomes": [{"outcome": 1}, {"outcome": 2}]}
     row = lambda n, why: {"outcome": n, "belongs_after": "attempt", "why": why}
     raw = lambda x: {"message": {"content": json.dumps(x)}, "done_reason": "stop"}
@@ -1758,9 +1758,26 @@ def test_saved_whole_retry_is_not_mistaken_for_a_small_reply(tmp_path):
     calls = vs.Calls(caller, tmp_path)
     calls.saved[calls._key(vs._messages([], "material"), call.shape(material))] = saved
     entry = calls.ask_prepared("outcomes", "outcomes", material, call, lambda k, **kw: k, [])
-    assert len(called) == 1 and not entry["issues"]
-    assert entry["replies"][-1]["outcomes"] == [row(1, "kept"), row(2, "new")]
-    assert json.loads((tmp_path / "01-outcomes-reply.json").read_text())[-1] == raw({"outcomes": [row(2, "new")]})
+    assert not called and not entry["issues"]
+    assert entry["replies"][-1]["outcomes"] == [row(1, "kept"), row(2, "old")]
+
+
+def test_record_with_a_stray_row_and_no_summary_asks_only_for_the_summary():
+    reply = {"happenings": [], "reader_summary": " "}
+    schema = vs._shape_record({"happenings": []})
+    stray = {**reply, "happenings": [{"happening_id": "x", "how_it_appeared": "y"}]}
+    shape, join = vs._mend("record", stray, {"happenings": []}, schema)
+    assert list(shape["properties"]) == ["reader_summary"] and join({"reader_summary": "S"}) == {"happenings": [], "reader_summary": "S"}
+
+
+def test_a_second_revision_of_a_mended_passage_is_not_asked_about():
+    segments = [{"id": i, "by": "weave", "text": f"The water lay quite still under the old boards, {i}."} for i in ("a", "b")]
+    material = {"scenes": [{"segments": segments}]}
+    revision = lambda text: {"segment_id": "a", "issue_kind": "jump", "issue": "i", "revised_text": text}
+    reply = {"snags": dict.fromkeys(vs.POLISH_SNAGS, "yes"), "needs_mending": "yes", "quote_edits": [],
+             "weave_revisions": [revision("The water lay still under the old boards, a."), revision(" ")]}
+    shape, join = vs._mend_polish(reply, material, vs._shape_polish(material))
+    assert shape is None and join(None)["weave_revisions"] == reply["weave_revisions"][:1]
 
 
 @pytest.mark.parametrize("kind,field,key,material", [

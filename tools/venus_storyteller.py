@@ -2264,6 +2264,8 @@ def _mend_polish(reply: dict, m: dict, schema: dict):
     refused = {"weave_revisions": set(), "quote_edits": set()}
     for field, key in (("weave_revisions", "segment_id"), ("quote_edits", "passage_id")):
         for row in reply[field]:
+            if field == "weave_revisions" and any(row[key] == k[key] for k in kept[field]):
+                continue   # the first good revision of a passage stands
             proposed = {**kept, field: [*kept[field], row]}
             missing_snag = m.get("strict") and reply["snags"].get(row["issue_kind"]) != "yes"
             if missing_snag or polished(proposed, m)[1]:
@@ -2271,15 +2273,15 @@ def _mend_polish(reply: dict, m: dict, schema: dict):
             else:
                 kept = proposed
     if not any(refused.values()):
-        return None
+        return None, lambda answer: kept
     fields = {}
     for field, key in (("weave_revisions", "segment_id"), ("quote_edits", "passage_id")):
         shape = copy.deepcopy(schema["properties"][field])
         shape["items"]["properties"][key]["enum"] = sorted(refused[field])
-        if not refused[field]:
-            shape["maxItems"] = 0
-        fields[field] = shape
+        if refused[field]:
+            fields[field] = shape
     def join(answer):
+        answer = {"weave_revisions": [], "quote_edits": [], **answer}
         revisions = {r["segment_id"] for r in kept["weave_revisions"]}
         edits = {(r["passage_id"], r["find"]) for r in kept["quote_edits"]}
         return {**kept,
@@ -2396,7 +2398,7 @@ def _mend(kind: str, reply: dict, m: dict, schema: dict):
         said = _bare(m["text"])
         kept = [x for x in reply["things"] if _bare(x["words"]) and _bare(x["words"]) in said]
         shape = copy.deepcopy(schema["properties"]["things"])
-        shape["minItems"] = 0   # a thing may simply go
+        shape["minItems"], shape["maxItems"] = 0, max(1, shape["maxItems"] - len(kept))   # a thing may simply go
         return _object(things=shape), lambda answer: {**reply, "things": kept + [x for x in answer["things"]
             if not any(x["words"] == k["words"] or x["thing"] == k["thing"] for k in kept)]}
     if kind == "record":
@@ -2406,7 +2408,7 @@ def _mend(kind: str, reply: dict, m: dict, schema: dict):
         summary = not reply["reader_summary"].strip() or bool(_dates("The notes", reply["reader_summary"]))
         if not rows and not summary:
             return None
-        fields = dict(rows[0]["properties"]) if rows else {}
+        fields = dict(rows[0]["properties"]) if rows and rows[0] else {}
         if summary:
             fields["reader_summary"] = schema["properties"]["reader_summary"]
         def join(answer):
@@ -2414,7 +2416,7 @@ def _mend(kind: str, reply: dict, m: dict, schema: dict):
             if summary:
                 result["reader_summary"] = answer["reader_summary"]
             return result
-        return _object(**fields), join
+        return _object(**fields) if fields else None, join
     if kind == "polish":
         return _mend_polish(reply, m, schema)
     if kind == "arrange":
@@ -2563,8 +2565,8 @@ class Calls:
         for attempt in ("", "-retry"):
             vchron._atomic_write_text(base.with_name(f"{base.name}{attempt}-input.txt"), vcurrents.model_input_text(messages))
             try:
-                if before and attempt and join and _read_reply(before[0], retry_schema) is None:
-                    before.clear()   # an older telling saved a whole second reply
+                if before and attempt and join and _read_mend(before[0], retry_schema) is None:
+                    before.clear()   # what an older telling saved does not answer this
                 raw.append(before.pop(0) if before else self.caller({"name": name, "kind": kind, "material": material}, messages, retry_schema, call.temperature))
             except Exception as exc:
                 entry["issues"] = [f"The call did not finish: {exc}"]
@@ -2572,9 +2574,7 @@ class Calls:
                     raise CutOff(f"The model could not be reached during `{base.name}`: {type(exc).__name__}: {exc}") from exc
                 break
             vchron._write_json(base.with_name(base.name + "-reply.json"), raw)
-            reply = _read_reply(raw[-1], retry_schema)
-            if reply is None and attempt and join:
-                reply = _read_mend(raw[-1], retry_schema)
+            reply = _read_mend(raw[-1], retry_schema) if join else _read_reply(raw[-1], retry_schema)
             if reply is None and not attempt and kind in IN_PIECES:
                 # A missing or repeated row can violate the form's count while still naming the trouble.
                 loose = copy.deepcopy(schema)
@@ -3679,6 +3679,9 @@ def _fold_journal(calls: Calls, teller: Teller, pages: list[dict], looks_back: l
             record["result"] = NO_ANSWER
             continue
         record["things"] = entry["replies"][-1]["things"]
+        if not record["things"]:   # none of them could be found in the line, and all were let go
+            record["result"] = NO_ANSWER
+            continue
         record["new"] = new = [t["thing"].strip() for t in record["things"] if t["same"] == "no"]
         record["words"] = [t["words"].strip() for t in record["things"] if t["same"] == "no"]
         if not new:
