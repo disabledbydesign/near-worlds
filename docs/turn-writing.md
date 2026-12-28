@@ -22,7 +22,7 @@ The Narrator says of each thing that reaches a creature, in a round or a meeting
 
 After a page, the creature is also asked to copy out a sentence where it wondered about something. Code keeps it only if those words are on the page, and it comes back in that evening's memories. A body in parts is not asked: each of its parts already keeps what it made of what it met.
 
-A creature whose sheet has `[drift] needs` is rolled for in each round where it chose to go nowhere. On that number or more, the water carries it to a place beside the one it is in.
+A creature whose sheet has `[drift] one_in` is rolled for in each round where it chose to go nowhere. One time in that many, the water carries it to a place beside the one it is in.
 
 When a creature's gesture goes astray, or something it tries goes wrong, its director is asked once what the creature would make of that, from only what it saw, heard and felt (`[amiss]` in `labels.toml`). It is asked when the one the gesture was meant for answers, or on the creature's next turn if the meeting ended first or nobody noticed. It is never told what the other creature took the gesture for. A creature that the dice left sure it was understood is not asked. This is the one exception to the rule that no creature is told its gesture was misread. Only its director knows, and the owner asked for it.
 

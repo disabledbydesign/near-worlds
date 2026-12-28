@@ -2017,14 +2017,14 @@ def run_episode(
         return vctx.block_text_line(f"journey.{key}", **values)
 
     def drifted(res_id: str, here: str, round_num: int) -> str | None:
-        """Where the water takes a creature that chose to go nowhere (`[drift] needs` on its sheet), or None."""
-        needs = (characters[res_id].get("drift") or {}).get("needs")
-        if not needs or not tu.on_map(here):
+        """Where the water takes a creature that chose to go nowhere (`[drift] one_in` on its sheet), or None."""
+        one_in = (characters[res_id].get("drift") or {}).get("one_in")
+        if not one_in or not tu.on_map(here):
             return None
         beside = navigation.neighbours_of(places_toml, here)
         within_reach = [c["place"] for c in navigation.reachable_places(characters[res_id], places_toml, here, mode="round")
                         if c["place"] in beside]
-        return dice.drift(res_id, here, within_reach, episode_num, round_num, needs)
+        return dice.drift(res_id, here, within_reach, episode_num, round_num, one_in)
 
     def plan_round_movement(res_id: str, reply: dict, round_num: int) -> dict[str, Any]:
         """Brief 24 §3: where this resident's step goes this round. Updates its journey record

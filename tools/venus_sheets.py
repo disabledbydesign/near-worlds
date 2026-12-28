@@ -161,7 +161,7 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "passing": {"chance": _chance, "senses": _passing_senses, "places": _lines},
     "moments": {"tried": _kinds("tried"), "read": _kinds("read")},
     "recall": {"prefer": _lines, "slots": _count},
-    "drift": {"needs": _count},
+    "drift": {"one_in": _count},
     "turn_writing": {"metaphors": _line, "own_questions": _lines, "voice": _line},
 }
 

@@ -219,15 +219,15 @@ class Dice:
         self._record(Roll(kind="wandering hint", who=who, stat=None, natural=None, outcome="shown" if roll["shown"] else "not shown",
                           inputs={"episode": episode, **{k: roll[k] for k in ("chance", "eligible", "place", "from_place", "hint") if k in roll}}))
 
-    def drift(self, who: str, place: str, beside: list[str], episode: int, round_num: int, needs: int) -> str | None:
-        """Whether the water carries a creature that chose to go nowhere, and to which place beside it. Its own generator,
-        as for `place_becomes`."""
+    def drift(self, who: str, place: str, beside: list[str], episode: int, round_num: int, one_in: int) -> str | None:
+        """Whether the water carries a creature that chose to go nowhere (one chance in `one_in`), and to which place beside it.
+        Its own generator, as for `place_becomes`."""
         if not beside:
             return None
         own = random.Random(f"drift:{self.seed}:{episode}:{round_num}:{who}")
-        natural = own.randint(1, 20)
-        to = own.choice(beside) if natural >= needs else None
-        self._record(Roll(kind="drift", who=who, stat=None, natural=natural, total=natural, target=needs,
+        natural = own.randint(1, one_in)
+        to = own.choice(beside) if natural == one_in else None
+        self._record(Roll(kind="drift", who=who, stat=None, natural=natural, total=natural, target=one_in,
                           outcome=f"carried to {to}" if to else "stays", inputs={"place": place, "episode": episode, "round": round_num}))
         return to
 

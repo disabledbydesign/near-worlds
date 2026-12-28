@@ -118,7 +118,7 @@ slots = 3                        # how many memories come back at once
 
 ## Being carried
 
-`[drift] needs` is for a creature the water can move. In a round where it chose to go nowhere, a d20 is rolled; on that number or more it is carried to a place beside the one it is in. Only the Jellyfish has it.
+`[drift] one_in` is for a creature the water can move. In a round where it chose to go nowhere, one time in that many it is carried to a place beside the one it is in. Only the Jellyfish has it.
 
 ## Rules
 1. **The Chronicler writes these tables back whole.** It can't change them yet.
