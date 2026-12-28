@@ -217,16 +217,20 @@ def test_chosen_mismatch_gets_one_retry(tmp_path):
         reply = vehicle_from(messages)
         reply["vehicles"][1]["chosen"] = "a velvet moth"
         return reply
-    model = Model(vehicle=[wrong, lambda m: vehicle_from(m[:2], pick=2)])
+    # Only the second pattern is asked for; the others stay though the reply was written afresh.
+    model = Model(vehicle=[wrong, lambda m: {"vehicles": vehicle_from(m[:2], pick=2)["vehicles"][1:2]}])
     result = run(tmp_path, model)
     first = model.calls["vehicles"][0][0]
     offered = json.loads(first[1]["content"].split("\n\n", 1)[1])[1]["places_the_dice_turned_up"]
     retry = model.calls["vehicles"][1][0][-1]["content"]
-    assert retry == vc.fill("vehicle_chosen_retry", pattern=2, chosen="a velvet moth",
+    assert retry == vc.fill("vehicle_part", pattern=2, chosen="a velvet moth",
                             offered=", ".join(f'"{o}"' for o in offered))
     assert result["checks"]["chosen_check"]["outcome"] == "clean_after_retry"
     telling_in = json.loads(model.calls["venus_currents"][0][0][1]["content"].split("\n\n", 1)[1])
     assert telling_in[1]["chosen"] == offered[2]
+    assert [s["chosen"] for s in telling_in[::2]] == [v["chosen"] for v in vehicle_from(first)["vehicles"][::2]]
+    asked = model.calls["vehicles"][1][1]["properties"]["vehicles"]
+    assert asked["maxItems"] == 1 and asked["items"]["properties"]["pattern"]["enum"] == [2]
 
 
 def test_chosen_matches_loosely_and_is_copied_exactly(tmp_path):
@@ -257,11 +261,11 @@ def test_told_as_mismatch_gets_one_retry(tmp_path):
         reply = telling_from(messages)
         reply["venus_currents"][2]["told_as"] = "somewhere else"
         return reply
-    model = Model(telling=[wrong, lambda m: telling_from(m[:2])])
+    model = Model(telling=[wrong, lambda m: {"venus_currents": telling_from(m[:2])["venus_currents"][2:]}])
     result = run(tmp_path, model)
     expected = json.loads(model.calls["venus_currents"][0][0][1]["content"].split("\n\n", 1)[1])[2]["chosen"]
     retry = model.calls["venus_currents"][1][0][-1]["content"]
-    assert retry == vc.fill("telling_told_as_retry", name="Card 3", told_as="somewhere else", expected=expected)
+    assert retry == vc.fill("telling_part", name="Card 3", told_as="somewhere else", expected=expected)
     assert result["checks"]["told_as_check"]["outcome"] == "clean_after_retry"
 
 

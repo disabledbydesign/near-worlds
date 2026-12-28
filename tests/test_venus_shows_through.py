@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import venus_diviner as vd  # noqa: E402
 import venus_shows_through as st  # noqa: E402
 
 PACKET = {"items": [{"id": "i01", "time": "10:00", "where": "Harbour College", "text": "Drafted the letter."},
@@ -25,7 +26,7 @@ def as_response(obj):
 
 
 def run(first, again=None, shows=lambda piece: "DAY" in piece, tmp_path=None):
-    seen = {"read": [], "diviner": []}
+    seen = {"read": [], "diviner": [], "schema": []}
 
     def reader(messages, schema):
         piece = messages[1]["content"].split(st.block_text()["piece_heading"] + "\n\n")[1].split("\n\n" + st.block_text()["day_heading"])[0]
@@ -34,11 +35,13 @@ def run(first, again=None, shows=lambda piece: "DAY" in piece, tmp_path=None):
         return as_response({"what_happens": "x", "would_be_recognised": yes, "nearest_item": 2 if yes else None, "what_shows": None}
                            if yes is not None else "{broken")
 
-    def diviner(messages):
+    def diviner(messages, schema):
         seen["diviner"].append(messages)
+        seen["schema"].append(schema)
         return as_response(again)
 
-    out, record = st.read_and_reshape(first, PACKET, messages=[{"role": "system", "content": "S"}], reader=reader, diviner=diviner, out=tmp_path)
+    out, record = st.read_and_reshape(first, PACKET, messages=[{"role": "system", "content": "S"}], reader=reader, diviner=diviner,
+                                      schema=vd.build_schema(["The Dock", "The Study"], venus_visible=True), out=tmp_path)
     return out, record, seen
 
 
@@ -53,14 +56,17 @@ def test_each_piece_is_read_alone_and_a_clear_reply_is_left_as_it_was(tmp_path):
 
 def test_only_the_piece_that_shows_is_replaced_and_the_diviner_never_sees_the_day():
     first = reply("a ripple", "the DAY itself")
-    again = reply("something else", "moss creeping", weave="Moss tonight.")
-    again["happenings"][1].update(where="The Study", carries=["other"])
+    again = reply("moss creeping", weave="Moss tonight.")
+    again["happenings"][0].update(where="The Study", carries=["other"])
     out, record, seen = run(first, again)
     assert record["outcome"] == "clear_after_reshaping" and record["flagged"] == [1]
     assert out["happenings"][0] == first["happenings"][0]
     assert out["happenings"][1]["what_begins"] == "moss creeping"
     assert (out["happenings"][1]["where"], out["happenings"][1]["carries"]) == ("The Dock", ["c"])
     assert out["episode_weave"] == "Moss tonight." and out["first_noticed"] == "cedar"
+    [asked] = seen["schema"]
+    assert list(asked["properties"]) == ["happenings", "episode_weave"] and asked["properties"]["happenings"]["maxItems"] == 1
+    assert not set(st.SETTLED) & set(asked["properties"]["happenings"]["items"]["properties"])
     sent = json.dumps(seen["diviner"][0])
     assert "the DAY itself" in sent and "Harbour" not in sent and "database" not in sent
     assert seen["read"][-2:] == [st.pieces(out)[1], "Moss tonight."]  # only what changed is read again
@@ -80,7 +86,7 @@ def test_an_unusable_reading_is_asked_again_then_noted():
 
 def test_a_quiet_day_reads_nothing():
     first = reply("a ripple")
-    out, record = st.read_and_reshape(first, {"items": []}, messages=[], reader=None, diviner=None)
+    out, record = st.read_and_reshape(first, {"items": []}, messages=[], reader=None, diviner=None, schema={})
     assert out is first and record["outcome"] == "nothing_to_read"
 
 

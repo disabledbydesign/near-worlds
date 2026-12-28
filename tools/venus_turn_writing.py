@@ -636,8 +636,11 @@ class Turn:
         shape = {'type': 'object', 'properties': {'how_they_feel': {'type': 'string'}, 'what_drives_them': {'type': 'string'}, **{box: {'type': 'array', 'minItems': low, 'maxItems': high, 'items': {'type': 'string'}} for box, (low, high) in lists.items()}}}
         shape['required'] = list(shape['properties'])
         good = lambda got, box: isinstance(got.get(box), list) and lists[box][0] <= len(got[box]) <= lists[box][1] and all(isinstance(x, str) and x.strip() for x in got[box])
+        messages, asked, first = self.opening_director() if opening else self.director(), shape, None
         for suffix in ('', '.again'):
-            got = self._ask(caller, label + '.director' + suffix, self.opening_director() if opening else self.director(), shape)
+            got = self._ask(caller, label + '.director' + suffix, messages, asked)
+            if first is not None:   # what was good in the first answer stays, and only the lists asked for again are taken
+                got = {**first, **{box: got[box] for box in asked['properties'] if isinstance(got, dict) and good(got, box)}}
             if isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')) and good(got, 'writing_guidance'):
                 usable = [box for box in lists if good(got, box)]
                 if len(usable) == len(lists) or suffix:   # asked twice, a box of its own that is still no use is left out, and the rest kept
@@ -648,6 +651,15 @@ class Turn:
                                                    'writing_guidance': [note for box in usable for note in got[box]]})
                     return self.notes
             self.trouble['written without the director' if suffix else 'director asked again'] += 1
+            if not suffix and isinstance(got, dict) and all(isinstance(got.get(k), str) and got[k].strip() for k in ('how_they_feel', 'what_drives_them')):
+                first, again = got, [box for box in lists if not good(got, box)]
+                asked = {'type': 'object', 'properties': {box: shape['properties'][box] for box in again}, 'required': again}
+                words = LABELS['director_again']
+                boxes = '\n'.join(words['box'].format(box=box, low=lists[box][0], high=lists[box][1]) for box in again)
+                messages = [*messages, {'role': 'assistant', 'content': json.dumps(got, ensure_ascii=False)},
+                            {'role': 'user', 'content': words['boxes'].format(boxes=boxes)}]
+            elif not suffix:
+                self.trouble['director asked for all of it again'] += 1
         self.notes = {}
         return self.notes
 

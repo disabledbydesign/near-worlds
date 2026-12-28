@@ -91,14 +91,29 @@ def read_piece(piece: str, items: list[str], caller: Callable, text: dict | None
     return None
 
 
+def part_schema(schema: dict, flagged: list[Key]) -> dict:
+    """The Diviner's form with only the flagged pieces in it: those happenings, in order, without what is settled about
+    them, those lines, and the weave when a happening is among them."""
+    fields, numbers = schema["properties"], [key for key in flagged if isinstance(key, int)]
+    out = {key: fields[key] for key in flagged if key in fields}
+    if numbers:
+        item = fields["happenings"]["items"]
+        out["happenings"] = {**fields["happenings"], "minItems": len(numbers), "maxItems": len(numbers), "items": {
+            **item, "properties": {k: v for k, v in item["properties"].items() if k not in SETTLED},
+            "required": [k for k in item.get("required", []) if k not in SETTLED]}}
+        out[WEAVE] = fields[WEAVE]
+    return {**schema, "properties": out, "required": list(out)}
+
+
 def _spliced(first: dict, again: dict, flagged: list[Key]) -> tuple[dict, list[Key]]:
     """The first reply with only the flagged pieces taken from the second, and which pieces changed."""
     out, changed = copy.deepcopy(first), []
     old, new = first.get("happenings") or [], again.get("happenings") or []
+    numbers = [key for key in flagged if isinstance(key, int)]
     for key in flagged:
         if isinstance(key, int):
-            if len(new) == len(old) and isinstance(new[key], dict):
-                out["happenings"][key] = {k: old[key][k] if k in SETTLED else new[key].get(k, v) for k, v in old[key].items()}
+            if len(new) == len(numbers) and isinstance(mended := new[numbers.index(key)], dict):
+                out["happenings"][key] = {k: v if k in SETTLED else mended.get(k, v) for k, v in old[key].items()}
         elif isinstance(again.get(key), str) and again[key].strip():
             out[key] = again[key]
     if any(isinstance(key, int) for key in flagged) and isinstance(again.get(WEAVE), str) and again[WEAVE].strip():
@@ -109,8 +124,9 @@ def _spliced(first: dict, again: dict, flagged: list[Key]) -> tuple[dict, list[K
 
 
 def read_and_reshape(reply: dict, packet: dict | None, *, messages: list[dict], reader: Callable, diviner: Callable,
-                     out: Path | None = None) -> tuple[dict, dict]:
-    """(the reply to use, the record). `reader(messages, schema)` reads; `diviner(messages)` asks the Diviner again."""
+                     schema: dict, out: Path | None = None) -> tuple[dict, dict]:
+    """(the reply to use, the record). `reader(messages, schema)` reads; `diviner(messages, schema)` asks the Diviner again,
+    for only the pieces that show. `schema` is the form the reply was written in."""
     items = day_items(packet)
     record: dict[str, Any] = {"outcome": "nothing_to_read", "readings": []}
     if items:
@@ -129,9 +145,9 @@ def read_and_reshape(reply: dict, packet: dict | None, *, messages: list[dict], 
         flagged = read(first, "first")
         record["outcome"] = "clear"
         if flagged:
-            retry = text["diviner_retry"].replace("{pieces}", "\n\n".join(f'"{first[key]}"' for key in flagged))
+            retry = text["diviner_part"].replace("{pieces}", "\n\n".join(f'"{first[key]}"' for key in flagged))
             again = _parsed(diviner(messages + [{"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)},
-                                                {"role": "user", "content": retry}]))
+                                                {"role": "user", "content": retry}], part_schema(schema, flagged)))
             reply, changed = _spliced(reply, again, flagged) if again else (reply, [])
             left = [key for key in flagged if key not in changed]
             left += read({key: piece for key, piece in pieces(reply).items() if key in changed}, "reshaped")

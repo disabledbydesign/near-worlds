@@ -603,9 +603,9 @@ def main(argv=None, *, worldbuilding: Path | None = None, story_dir: Path | None
         return 1
     import venus_shows_through as shows_through
     output, _ = shows_through.read_and_reshape(
-        output, step2_packet, messages=messages, out=data,
+        output, step2_packet, messages=messages, out=data, schema=night_schema(places_data, night),
         reader=lambda m, s: vc.call_ollama(args.model, m, args.num_ctx, shows_through.TEMPERATURE, False, schema=s),
-        diviner=lambda m: vc.call_ollama(args.model, m, args.num_ctx, args.temperature, args.think, schema=night_schema(places_data, night)))
+        diviner=lambda m, s: vc.call_ollama(args.model, m, args.num_ctx, args.temperature, args.think, schema=s))
     sensing_checks = resolve_sensing(output, places_data)
     output, normalizations = add_episode_sky(output, sky)
     checks = check_night(model_reading, output, response, args.num_ctx, night)

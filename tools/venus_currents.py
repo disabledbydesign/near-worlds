@@ -706,7 +706,7 @@ def match_cards(cards: list, expected: list) -> tuple[list, list]:
     for i, card in enumerate(cards):
         if pairs[i] is None:
             pairs[i] = free.pop(0) if free else min(i, len(expected) - 1)
-            mismatches.append({"name": card.get("name"), "told_as": card.get("told_as"), "expected": expected[pairs[i]]})
+            mismatches.append({"card": i, "name": card.get("name"), "told_as": card.get("told_as"), "expected": expected[pairs[i]]})
     return pairs, mismatches
 
 
@@ -764,12 +764,21 @@ def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), 
     bad = chosen_mismatches(vehicles, rolls)
     chosen_log = {"numbering_off": off, "found": bad, "retried": bool(bad), "after_retry": [], "outcome": "clean"}
     if bad:
-        text = "\n\n".join(fill("vehicle_chosen_retry", pattern=b["pattern"], chosen=b["chosen"],
+        # With the numbering off, a pattern cannot be named to the model, so all of them are asked for again.
+        numbers = [b["pattern"] for b in bad]
+        asked = schema if off else exact_schema(VEHICLE, "vehicles", len(bad))
+        if not off:
+            asked["properties"]["vehicles"]["items"]["properties"]["pattern"]["enum"] = numbers
+        chosen_log["asked_for_all"] = off
+        text = "\n\n".join(fill("vehicle_chosen_retry" if off else "vehicle_part", pattern=b["pattern"], chosen=b["chosen"],
                                 offered=", ".join(f'"{o}"' for o in b["offered"])) for b in bad)
-        parsed, retry_messages, retry_response, error = calls.retry(VEHICLE, messages, response, text, schema)
+        parsed, retry_messages, retry_response, error = calls.retry(VEHICLE, messages, response, text, asked)
         if parsed is None:
             chosen_log.update(outcome="retry_unusable", retry_error=error)
         else:
+            if not off:
+                mended = {v["pattern"]: v for v in parsed["vehicles"] if v["pattern"] in numbers}
+                parsed = {**reply, "vehicles": [mended.get(v["pattern"], v) for v in vehicles]}
             reply, messages, response = parsed, retry_messages, retry_response
             vehicles, off = order_vehicles(reply["vehicles"], n)
             chosen_log["numbering_off"] = chosen_log["numbering_off"] or off
@@ -792,13 +801,15 @@ def run_steps(packet: dict, *, caller, out: Path, diag: Path, history_roots=(), 
     pairs, bad = match_cards(reply["venus_currents"], expected)
     told_log = {"found": bad, "retried": bool(bad), "after_retry": [], "outcome": "clean"}
     if bad:
-        text = "\n\n".join(fill("telling_told_as_retry", name=b["name"], told_as=b["told_as"], expected=b["expected"])
+        text = "\n\n".join(fill("telling_part", name=b["name"], told_as=b["told_as"], expected=b["expected"])
                            for b in bad)
-        parsed, retry_messages, retry_response, error = calls.retry(TELLING, messages, response, text, schema)
+        parsed, retry_messages, retry_response, error = calls.retry(TELLING, messages, response, text, exact_schema(TELLING, "venus_currents", len(bad)))
         if parsed is None:
             told_log.update(outcome="retry_unusable", retry_error=error)
         else:
-            reply, messages, response = parsed, retry_messages, retry_response
+            mended = dict(zip((b["card"] for b in bad), parsed["venus_currents"]))   # asked for in this order
+            reply = {**reply, "venus_currents": [mended.get(i, card) for i, card in enumerate(reply["venus_currents"])]}
+            messages, response = retry_messages, retry_response
             pairs, told_log["after_retry"] = match_cards(reply["venus_currents"], expected)
             told_log["outcome"] = "still_mismatched" if told_log["after_retry"] else "clean_after_retry"
     log["told_as_check"] = told_log

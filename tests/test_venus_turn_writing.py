@@ -154,6 +154,17 @@ def test_director_is_asked_once_more_when_reply_is_unusable(example_turn):
 
 
 @pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
+def test_only_the_directors_short_list_is_asked_for_again(example_turn):
+    short = {**GOOD_NOTES, "writing_guidance": ["One note."]}
+    caller = Caller([short, {"how_they_feel": "Other words.", "writing_guidance": GOOD_NOTES["writing_guidance"]}], ["A page."])
+    example_turn.write(caller, "turn")
+    assert example_turn.notes == GOOD_NOTES
+    label, messages, schema = caller.asked[1]
+    assert list(schema["properties"]) == ["writing_guidance"] and "`writing_guidance`: 10 to 12 notes" in messages[-1]["content"]
+    assert json.loads(messages[-2]["content"]) == short
+
+
+@pytest.mark.parametrize("example_turn", ["cat-crash"], indirect=True)
 def test_director_failing_twice_leaves_notes_out(example_turn):
     caller = Caller([None, {}], ["A page."])
     reply = example_turn.write(caller, "turn")

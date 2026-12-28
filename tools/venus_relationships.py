@@ -72,13 +72,40 @@ def system_prompt(worldbuilding: Path) -> str:
                         "## The world you live in\n\n" + tone])
 
 
+def _good_rows(reply: Any, schema: dict, check: Callable[[dict], list[str]]) -> tuple[str, list[dict], list[int]] | None:
+    """For a reply with one numbered answer to each thing: that list's name, the answers that can stay, and the numbers
+    still to answer. None when the trouble is elsewhere, or the form has no such list."""
+    lists = [key for key, shape in schema["properties"].items() if "enum" in shape.get("items", {}).get("properties", {}).get("number", {})
+             and shape.get("minItems") == len(shape["items"]["properties"]["number"]["enum"])]
+    if len(lists) != 1 or not isinstance(reply, dict) or not isinstance(reply.get(lists[0]), list):
+        return None
+    key, item = lists[0], schema["properties"][lists[0]]["items"]
+    numbers = item["properties"]["number"]["enum"]
+    given = [row.get("number") for row in reply[key] if isinstance(row, dict)]
+    good = sorted((row for row in reply[key] if not vgrowth.validate_schema(row, item) and given.count(row["number"]) == 1
+                   and all(value.strip() for value in row.values() if isinstance(value, str))), key=lambda row: row["number"])
+    # With every number answered by words that are there, is the rest of the reply sound?
+    filler = {name: "…" for name in item["properties"]}
+    whole = {**reply, key: [next((row for row in good if row["number"] == n), {**filler, "number": n}) for n in numbers]}
+    if vgrowth.validate_schema(whole, schema) or check(whole):
+        return None
+    return key, good, [n for n in numbers if n not in {row["number"] for row in good}]
+
+
 def ask(caller: Caller, label: str, system: str | None, user: str, schema: dict,
         check: Callable[[dict], list[str]] = lambda reply: []) -> dict:
-    """One call, asked once more if it gives nothing usable."""
+    """One call, asked once more if it gives nothing usable. Of a numbered list, only the answers that were missing or
+    empty are asked for again, and the others stay as they were."""
     messages = [*([{"role": "system", "content": system}] if system else []), {"role": "user", "content": user}]
+    first, asked = None, schema
     for name in (label, f"{label}.retry"):
+        reply = None
         try:
-            reply = caller(name, messages, schema)["parsed"]
+            reply = caller(name, messages, asked)["parsed"]
+            if first is not None:
+                kept, key, good, left = first
+                rows_now = [row for row in reply[key] if isinstance(row, dict) and row.get("number") in left]
+                reply = {**kept, key: sorted([*good, *rows_now], key=lambda row: row["number"])}
             errors = vgrowth.validate_schema(reply, schema) or check(reply)
         except (ValueError, RuntimeError, OSError, KeyError, TypeError) as exc:
             if vc.was_cut_off(exc):
@@ -86,6 +113,18 @@ def ask(caller: Caller, label: str, system: str | None, user: str, schema: dict,
             errors = [f"{type(exc).__name__}: {exc}"]
         if not errors:
             return reply
+        if name == label:
+            if part := _good_rows(reply, schema, check):
+                key, good, left = part
+                if not left:   # they were all there, only out of order
+                    return {**reply, key: good}
+                first, shape = (reply, *part), schema["properties"][key]
+                item = {**shape["items"], "properties": {**shape["items"]["properties"], "number": {"type": "integer", "enum": left}}}
+                asked = obj({key: {**shape, "items": item, "minItems": len(left), "maxItems": len(left)}})
+                messages = [*messages, {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)},
+                            {"role": "user", "content": vctx.load_block_text()["world_building"]["rows_part"].format(numbers=", ".join(map(str, left)))}]
+            else:
+                print(f"  [{label}] asked for all of it again: {'; '.join(errors)}")
     raise CallFailed(f"{label}: {'; '.join(errors)}")
 
 

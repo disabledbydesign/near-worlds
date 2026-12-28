@@ -292,10 +292,10 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     _write(out / "raw-response.json", response)
     result = json.loads(response.get("message", {}).get("content", ""))
     result, _ = shows_through.read_and_reshape(
-        result, packet, messages=messages, out=out,
+        result, packet, messages=messages, out=out, schema=schema,
         reader=caller or (lambda m, s: currents.call_ollama("gemma4:26b", m, NUM_CTX, shows_through.TEMPERATURE, False, schema=s)),
-        diviner=lambda m: (caller(m, schema) if caller is not None else
-                           currents.call_ollama("gemma4:26b", m, NUM_CTX, 0.8, False, schema=schema)))
+        diviner=lambda m, s: (caller(m, s) if caller is not None else
+                           currents.call_ollama("gemma4:26b", m, NUM_CTX, 0.8, False, schema=s)))
     sensing_checks = diviner.resolve_sensing(result, places_data)
     result, normalizations = diviner.add_episode_sky(result, sky)
     checks = diviner.check_night(model_reading, result, response, NUM_CTX, night)

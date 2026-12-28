@@ -292,7 +292,7 @@ place = "**From farther off:** Somewhere beyond here, {hint}."
 user_intro = "Read this piece of tonight's lakeside writing alongside the numbered list of the day's items, and see whether a particular real event still shows through:"
 piece_heading = "## The lakeside piece"
 day_heading = "## The day's items"
-diviner_retry = "A part of your last reply still sits too close to the bare current it grew from:\n{pieces}\n\nSet that phrasing aside and grow those pieces further into the lakeside's own matter—reach for damp wood, dark water, twilight air, mossy stone, reeds, lantern light, weather, small creatures, and odd shore things that belong wholly to this place on their own. Return your full JSON reply again with those pieces reshaped (adjusting `episode_weave` to fit if a happening changed) and everything else left as it was."
+diviner_part = "PENDING-GEMINI {pieces}"
 
 [taken_up]
 # Private Narrator call that takes up whatever a resident sent when it could not be used in the ordinary way.
@@ -844,10 +844,11 @@ shape_user_intro = "Here is the day on Venus, item by item. Trace its clearest s
 # written, {offered} the three places, each in quotes).
 vehicle_user_intro = "Here are the bare patterns of movement and the three living places the dice turned up for each:"
 vehicle_chosen_retry = "For pattern {pattern}, your `chosen` place ({chosen}) does not match any of the three places the dice turned up for it ({offered}). Pick one of those three places verbatim for `chosen`, rebuild that pattern's sensory palette, beats, scene, and leftover trace inside it, and return the full JSON again. Keep every other pattern as it was."
+vehicle_part = "PENDING-GEMINI {pattern} {chosen} {offered}"
 # Call 3, the telling: lead-in before the scenes as JSON. The retry is sent once when a card's
 # `told_as` is not its scene's place ({name} the card's name, {told_as} as written, {expected}).
 telling_user_intro = "Small living scenes drifting across from the day—turn each one into a compact current card strictly inside its own world:"
-telling_told_as_retry = "One of your current cards ({name}) set `told_as` to ({told_as}), which does not match its scene's place ({expected}). Copy ({expected}) verbatim into `told_as`, keep the card wholly inside that scene's own sensory details, and return the full JSON again. Keep every other current card as it was."
+telling_part = "PENDING-GEMINI {name} {told_as} {expected}"
 # Any of the three calls whose reply is not JSON of the right shape, or was cut off at the
 # output-token cap: sent once, after the reply, before giving up.
 parse_retry = "Your last reply broke off or did not come through as clean JSON. Send the full JSON again from start to finish, keeping each line brief and grounded so nothing gets cut short, with no extra text outside the JSON."
@@ -1612,3 +1613,7 @@ compare_no_place = "a place we did not note"
 compare_nobody = "nobody else that we noted"
 compare_missing = "Give one entry for every numbered answer, each number once."
 retry_compare = "Something slipped:\n{issues}\nReturn the full JSON again."
+
+[world_building]
+# A second ask for only the numbered answers that were missing or empty (tools/venus_relationships.py).
+rows_part = "PENDING-GEMINI {numbers}"

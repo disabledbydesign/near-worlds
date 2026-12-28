@@ -55,6 +55,10 @@ where_they_begin = "- `where_they_begin`: two or three pieces of guidance about 
 setting_the_scene = "- `setting_the_scene`: two or three pieces of guidance about setting the scene: what {name} would notice about this place, and how they would bring a reader into it. Write each note as advice on how {name} writes, leaving the scene itself to {name}."   # (drafted)
 what_did_not_fit = "- `what_did_not_fit`: two or three pieces of guidance about what didn't fit: how {name} would wonder about it or guess at it, and how that would sound in their voice, and how they might handle the situation in keeping with their character. Write each note as advice on how {name} writes, leaving the story itself to {name}."   # (owner)
 
+[director_again]   # when some lists of notes came back too short or too long, and only those are asked for again
+boxes = "PENDING-GEMINI {boxes}"
+box = "- `{box}`: {low} to {high} notes"
+
 [journal]   # at the end of an evening. Mostly the owner's own words to the creatures (roles/resident-journal.md), turned to the director.
 about_to = "The evening has just settled. {Name} is about to write their private journal entry: their own reflection and account of the episode, for the self who will wake into the story again. Only {name} has lived it this way, with their own senses, misreadings, quiet routines, and odd fixations. Their journal entry will be given to {name} at the beginning of the next few episodes to orient them to where things stand."
 the_rest = "Your journal is written. A few smaller things go with it, in the same voice. Return JSON with:"   # (drafted)
