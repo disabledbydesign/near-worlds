@@ -454,6 +454,30 @@ def test_what_was_taken_wrongly_is_told_to_the_mending_step():
     assert seen[0]["meant"] == [fact] and "- The Cat met something and took it their own way." in vs._show_polish(vs._labels("cat"), seen[0])
 
 
+def test_thing_missed_is_silent_in_chooser_and_continuity():
+    silent = {"label": "scene_slot_thing_missed", "who": "The Cat", "text": ""}
+    visible = {"label": "scene_slot_thing_unnoticed", "who": "The Cat", "text": "A leaf falls."}
+    t = vs._labels("cat")
+    moment = {"moment": 1, "episode": 1, "part": "round", "place": "The Study",
+              "sky": None, "met": None, "lines": []}
+    choose = {"opened": True, "moments": [moment]}
+    def show_choose(lines):
+        return vs._show_choose(t, {**choose, "moments": [{**moment, "lines": lines}]})
+    assert show_choose([silent]) == show_choose([])
+    assert show_choose([silent, visible]) == show_choose([visible])
+    assert "A leaf falls." in show_choose([silent, visible])
+
+    facts = vs._continuity_facts({"items": [{"by": "self", "facts": [silent, visible]}]})
+    assert silent in facts["facts"]
+    evening = {"number": 1, "name": "The Cat", "episode": 1, "page": "A page.",
+               "telling": None, "facts": facts}
+    def show_continuity(rows):
+        return vs._show_continuity(t, {"evenings": [{**evening, "facts": {**facts, "facts": rows}}], "checks": []})
+    assert show_continuity([silent]) == show_continuity([])
+    assert show_continuity([silent, visible]) == show_continuity([visible])
+    assert "A leaf falls." in show_continuity([silent, visible])
+
+
 def test_a_retold_line_keeps_who_did_it_and_does_not_grow():
     line = {"line": 1, "text": "The Octopus sets a cup down by the door.", "companions": ["The Octopus"]}
     said = lambda told, retell="yes": {"lines": [{"line": 1, "what_happens": "", "retell": retell, "told": told}]}

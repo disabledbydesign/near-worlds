@@ -138,7 +138,8 @@ def night_places(ep: dict, opening_places: dict[str, str], valid_places: set[str
     return visited, starts
 
 
-def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str, str]) -> list[str]:
+def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str, str],
+                    valid_places: set[str]) -> list[str]:
     """Actions shared by the Narrator, or the outward form answer on older turns."""
     lines = []
     for log in ep.get("rounds") or []:
@@ -147,8 +148,15 @@ def visible_actions(ep: dict, starts: dict[int, dict[str, str]], names: dict[str
         for resident, reply in (log.get("resident_replies") or {}).items():
             if not isinstance(reply, dict):
                 continue
-            text = (outcomes.get(resident) or {}).get("visible_activity") if reply.get("page") else reply.get("what_i_do")
-            done.append((resident, starts[log["round"]].get(resident), text))
+            if reply.get("page"):
+                outcome = outcomes.get(resident) or {}
+                text = outcome.get("visible_activity")
+                place = resident_map.normalize_place(outcome.get("new_place") or "", valid_places)
+                place = place if place in valid_places else None
+            else:
+                text = reply.get("what_i_do")
+                place = starts[log["round"]].get(resident)
+            done.append((resident, place, text))
         for exchange in log.get("exchanges") or []:
             page_writer = {resident: bool((reply or {}).get("page"))
                            for resident, reply in (log.get("resident_replies") or {}).items()}

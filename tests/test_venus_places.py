@@ -126,7 +126,7 @@ def test_visited_places_follow_each_resident_and_leave_out_places_off_the_map():
     visited, starts = vplaces.night_places(ep, {"cat": "The Dock"}, {"The Dock", "The Porch"})
     assert visited == {"The Dock": ["cat"], "The Porch": ["cat", "octopus"]}
     assert starts == {1: {"cat": "The Dock"}, 2: {"cat": "The Porch"}}
-    assert vplaces.visible_actions(ep, starts, NAMES) == [
+    assert vplaces.visible_actions(ep, starts, NAMES, {"The Dock", "The Porch"}) == [
         "- **Round 1:**", "  - The Cat (The Dock): I hop down.", "- **Round 2:**", "  - The Cat (The Porch): I sit."]
 
 
@@ -135,11 +135,48 @@ def test_a_place_remembers_what_was_done_there_and_not_what_it_was_mistaken_for(
               "listener_reply": {"page": True, "what_i_do": "A private page."}},
              {"speaker": "octopus", "listener": "cat", "what_they_did": "The Octopus lifts one arm.", "listener_reply": {"page": True, "what_i_do": "Another."}}]
     ep = {"rounds": [{"round": 1, "exchanges": [{"place": "The Dock", "participants": ["cat", "octopus"], "beats": beats}],
-                      "resolved": {"outcomes": [{"resident": "cat", "visible_activity": "The Cat sits."}]},
+                      "resolved": {"outcomes": [{"resident": "cat", "new_place": "The Dock", "visible_activity": "The Cat sits."}]},
                       "resident_replies": {"cat": {"page": True, "what_i_do": "A page."}}}]}
-    assert vplaces.visible_actions(ep, {1: {"cat": "The Dock", "octopus": "The Dock"}}, NAMES) == [
+    assert vplaces.visible_actions(ep, {1: {"cat": "The Dock", "octopus": "The Dock"}}, NAMES, {"The Dock"}) == [
         "- **Round 1:**", "  - The Cat (The Dock): The Cat sits.", "  - The Cat (The Dock): The Cat bats at a fly.",
         "  - The Octopus (The Dock): The Octopus lifts one arm."]
+
+
+def test_visible_actions_use_the_place_of_each_kind_of_action():
+    ep = {"rounds": [{
+        "round": 1,
+        "resident_replies": {
+            "cat": {"page": True, "what_i_do": "Private page."},
+            "octopus": {"what_i_do": "I set out."},
+            "axolotl": {"page": True},
+        },
+        "resolved": {"outcomes": [
+            {"resident": "cat", "new_place": "The Porch",
+             "visible_activity": "The Cat sits on the boards."},
+            {"resident": "axolotl", "new_place": "somewhere_else",
+             "visible_activity": "The Axolotl drifts."},
+        ]},
+        "exchanges": [{
+            "place": "The Dock",
+            "beats": [{
+                "speaker": "cat", "listener": "octopus",
+                "what_happened": "The Cat waves.",
+                "listener_reply": {"what_i_do": "I wave back."},
+            }],
+        }],
+    }]}
+    starts = {1: {"cat": "The Dock", "octopus": "The Dock",
+                  "axolotl": "The Dock"}}
+
+    assert vplaces.visible_actions(
+        ep, starts, NAMES, {"The Dock", "The Porch"}
+    ) == [
+        "- **Round 1:**",
+        "  - The Cat (The Porch): The Cat sits on the boards.",
+        "  - The Octopus (The Dock): I set out.",
+        "  - The Cat (The Dock): The Cat waves.",
+        "  - The Octopus (The Dock): I wave back.",
+    ]
 
 
 def test_schema_and_check_hold_places_residents_and_numbers():

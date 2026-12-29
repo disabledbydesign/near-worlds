@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import venus_activity as va  # noqa: E402
 import venus_growth_contract as vgrowth  # noqa: E402
+from venus_http import include_error_body  # noqa: E402
 
 REPO = va.REPO
 PROMPTS = REPO / "prompts"
@@ -410,13 +411,17 @@ def _answer(request) -> dict:
     Not covered: once a pause has begun sending blanks, they go on while the call runs, so a freeze straight after a
     pause is waited on for good."""
     try:
-        response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
-    except TimeoutError:  # sent, and not one byte back; a Venus that cannot be reached is a URLError, and stops here
-        print(f"  [no sign of Gemma in {SILENCE_SECONDS // 60} minutes; leaving it quiet until it unloads, "
-              "then asking once more]", flush=True)
-        _wait_for_unload(request)
-        # Always back through the gate: if it has paused by now, it holds this call like any other.
-        response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
+        try:
+            response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
+        except TimeoutError:  # sent, and not one byte back; a Venus that cannot be reached is a URLError, and stops here
+            print(f"  [no sign of Gemma in {SILENCE_SECONDS // 60} minutes; leaving it quiet until it unloads, "
+                  "then asking once more]", flush=True)
+            _wait_for_unload(request)
+            # Always back through the gate: if it has paused by now, it holds this call like any other.
+            response = urllib.request.urlopen(request, timeout=SILENCE_SECONDS)
+    except urllib.error.HTTPError as exc:
+        include_error_body(exc)
+        raise
     with response:
         result = json.loads(response.read().decode("utf-8"))
     if "error" in result and "message" not in result:

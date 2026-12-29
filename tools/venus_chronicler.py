@@ -51,6 +51,7 @@ import re
 import shutil
 import sys
 import tomllib
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -1110,6 +1111,29 @@ def _resident_history_record(record: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _each_passage_once(turns: list) -> list:
+    """What each turn was given, without the sections an earlier turn was already given word for word.
+
+    Every turn is given the evening so far again, and the standing instructions, so a night's record outgrew what the
+    model can read (68,505 tokens on 2026-12-28). A section runs from one `#` or `##` heading to the next, and is left
+    out only when it is identical to one already shown: nothing that was said once is lost."""
+    seen: set[str] = set()
+    out = []
+    for turn in turns:
+        if isinstance(turn, dict):
+            turn = dict(turn)
+            for key in ("system_input", "input"):
+                if isinstance(turn.get(key), str):
+                    new = []
+                    for section in re.split(r"(?m)^(?=##? )", turn[key]):
+                        if section.strip() and section.strip() not in seen:
+                            seen.add(section.strip())
+                            new.append(section)
+                    turn[key] = "".join(new)
+        out.append(turn)
+    return out
+
+
 def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     """Render the captured resident-only call sequence, preserving legacy uncertainty."""
     def without_source_text(value):
@@ -1122,6 +1146,7 @@ def _resident_episode_context(resident_slice: dict[str, Any]) -> str:
     transcript = resident_slice.get("resident_episode_transcript")
     if isinstance(transcript, list):   # `felt` says `why` over again, in its parts, for the storyteller
         transcript = [{k: v for k, v in _without_the_novelist(t).items() if k != "felt"} if isinstance(t, dict) else t for t in transcript]
+        transcript = _each_passage_once(transcript)
     heading = f"## Current episode {resident_slice['episode']}: resident-scoped transcript\n"
     if isinstance(transcript, list):
         return heading + json.dumps({"resident_episode_transcript": transcript, "resident_happening_views": resident_slice.get("resident_happening_views") or []}, ensure_ascii=False, indent=1)
@@ -2483,7 +2508,7 @@ def _call_with_one_retry(
             parsed = res["parsed"]
         except Exception as exc:
             if vc.was_cut_off(exc) or "WinError 10060" in str(exc) or "Connection refused" in str(exc):
-                raise RuntimeError(f"Ollama connection failed during {label}: {exc}") from exc
+                raise RuntimeError(f"Ollama {'request was refused' if isinstance(exc, urllib.error.HTTPError) else 'connection failed'} during {label}: {exc}") from exc
             last_errors = [f"{label} attempt {attempt} failed: {exc}"]
             log(attempt, messages, None, str(exc), last_errors)
             if attempt == 1:
@@ -3187,7 +3212,7 @@ def run_chronicler(
         places_data_tonight = {
             "visited": visited, "place_details": place_details, "names": names,
             "account": vplaces.outward_account(outward["round_summaries"]),
-            "actions": vplaces.visible_actions(ep, round_starts, names),
+            "actions": vplaces.visible_actions(ep, round_starts, names, valid_places),
         }
 
     def _places_prompt(entries: list[dict[str, Any]]) -> vctx.AssembledPrompt:

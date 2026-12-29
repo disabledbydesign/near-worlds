@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import venus_dice as vdice  # noqa: E402
 import venus_misreading as vmis  # noqa: E402
+import venus_narrator as narrator  # noqa: E402
 import venus_sheets as sheets  # noqa: E402
 from test_between_residents import pair  # noqa: E402
 
@@ -73,3 +74,24 @@ def test_a_thing_caught_faintly_goes_astray_the_way_this_creature_leans():
     assert {x["given_instead"] for x in drawn if x and x["mechanic"] == "the_wrong_moment"} == {"an older glint"}
     bare = {x["mechanic"] for x in (vmis.choose_thing(dice, "x", {}, None, busy=False) for _ in range(2000)) if x}
     assert bare == {"effect_without_a_cause", "details_without_the_whole", "body_first"}   # nothing older, nothing else holding it, no fact on its sheet
+
+
+@pytest.mark.parametrize("place, eligible", [("dock", True), ("shore", False)])
+def test_an_earlier_glimpse_only_returns_where_it_was_had(place, eligible):
+    state = {"place": place, "met_things": {"h1": {"place": "dock", "text": "an older glint"}}}
+    earlier = narrator._earlier_thing(state, "h1")
+
+    class ChooseWrongMoment:
+        rules = {"misreading_things": {"chance": 1}}
+
+        def _pick(self, kind, who, weights):
+            if kind == "a thing misread":
+                return "yes"
+            assert ("the_wrong_moment" in weights) is eligible
+            return "the_wrong_moment" if eligible else "body_first"
+
+    result = vmis.choose_thing(ChooseWrongMoment(), "x", {}, earlier, busy=False)
+    if eligible:
+        assert result == {"mechanic": "the_wrong_moment", "given_instead": "an older glint"}
+    else:
+        assert earlier is None and result["mechanic"] == "body_first"
