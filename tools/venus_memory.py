@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
+from venus_http import include_error_body
+
 STOPWORDS = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has", "have",
     "he", "her", "him", "his", "i", "in", "into", "is", "it", "its", "me", "my", "no", "not",
@@ -104,6 +106,8 @@ class OllamaEmbedder:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
         except urllib.error.URLError as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                include_error_body(exc)
             raise RuntimeError(f"Ollama embed call failed at {self.url}: {exc}") from exc
         embeddings = body.get("embeddings")
         if not isinstance(embeddings, list) or len(embeddings) != len(texts):

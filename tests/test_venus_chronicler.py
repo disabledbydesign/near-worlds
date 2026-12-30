@@ -1175,3 +1175,16 @@ def test_keep_happening_kinds_skips_older_divinations_and_mismatched_names():
     with pytest.raises(RuntimeError, match="date or clock time"):
         vchron._keep_happening_kinds({"divination": {"happenings": [{"name": "A"}]}},
                                      {"happenings": [{"name": "A", "kind": "at 14:30"}]})
+
+
+def test_a_record_keeper_is_given_each_passage_once():
+    recap = "# This episode so far\n\n## Your opening\nThe sill is cool.\n\n"
+    turns = [{"turn_id": "opening", "input": "## Your opening\nThe sill is cool.\n\n"},
+             {"turn_id": "round-1", "input": recap + "# Happening now\nA murmur.\n\n# Write the moment\nWrite it.\n"},
+             {"turn_id": "round-2", "input": recap + "## Turn 1\nA murmur came.\n\n# Happening now\nA pulse.\n\n# Write the moment\nWrite it.\n"},
+             {"turn_id": "round-2-outcome"}]
+    out = vchron._each_passage_once(turns)
+    given = "".join(t.get("input", "") for t in out)
+    for passage in ("The sill is cool.", "A murmur.\n", "A murmur came.", "A pulse.", "Write it."):
+        assert given.count(passage) == 1, passage
+    assert out[3] == {"turn_id": "round-2-outcome"} and turns[1]["input"].startswith(recap)

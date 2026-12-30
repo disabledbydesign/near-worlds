@@ -556,7 +556,7 @@ def test_no_page_reaches_the_record_of_the_world(guarded):
         places = tomllib.load(source)
     valid = {place for place in places if not place.startswith("_")}
     visited, starts = world_places.night_places(result, chronicler._opening_places(result), valid)
-    actions = world_places.visible_actions(result, starts, names)
+    actions = world_places.visible_actions(result, starts, names, valid)
     assert visited and actions and not owners(told, actions)
     divination = json.loads((config.story_paths()["worldbuilding"].parent / "fixtures" / "sample-divination.json").read_text())
     outward = chronicler.build_world_chronicler_slice(result, divination, {who: {"name": name} for who, name in names.items()}, valid, chronicler.default_ledger(), places=places)

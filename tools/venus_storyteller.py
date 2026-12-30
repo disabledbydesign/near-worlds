@@ -1344,7 +1344,7 @@ def _show_choose(t: Callable, m: dict) -> str:
         if mo["met"]:
             lines.append(t(f"choose_readers_met_{mo['met']}"))
         lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo.get("marks") or []]
-        lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo["lines"]]
+        lines += [t(x["label"], **{k: v for k, v in x.items() if k != "label"}) for x in mo["lines"] if x["label"] != "scene_slot_thing_missed"]
         out.append("\n".join(lines))
         out += _beneath_a_moment(t, mo)
     if not m["opened"]:
@@ -2136,7 +2136,7 @@ def _show_continuity(t: Callable, m: dict) -> str:
         if x["telling"]:
             out.append(t("continuity_telling", name=x["name"], text=x["telling"]))
         saved = [f"- {line}" for line in x["facts"]["saved_lines"]] + [
-            t(f["label"], **{"name": x["name"], **{k: v for k, v in f.items() if k != "label"}}) for f in x["facts"]["facts"]]
+            t(f["label"], **{"name": x["name"], **{k: v for k, v in f.items() if k != "label"}}) for f in x["facts"]["facts"] if f["label"] != "scene_slot_thing_missed"]
         out.append(t("continuity_saved", text="\n".join(saved)))
     out.append(t("continuity_looks"))
     out += [t(f"continuity_{x['kind'].replace(' ', '_')}", number=x["number"], first=x["first"], second=x["second"]) for x in m["checks"]]

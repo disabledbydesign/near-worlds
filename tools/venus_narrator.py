@@ -71,6 +71,11 @@ STATS = ["perception", "nimbleness", "wits", "rapport", "nerve"]
 DIFFICULTIES = list(vdice.load_rules()["attempt"]["ladder"])
 
 
+def _earlier_thing(state: dict, happening_id: str) -> str | None:
+    glimpse = (state.get("met_things") or {}).get(happening_id)
+    return glimpse["text"] if glimpse and glimpse["place"] == state["place"] else None
+
+
 def _active_continuing_views_at_contact(resident_id: str, views: dict) -> list:
     """Return only this resident's live encounters, detached from mutable state."""
     return copy.deepcopy([view for (resident, _), view in views.items() if resident == resident_id])
@@ -1607,7 +1612,7 @@ def run_episode(
         if faint is None:
             return None
         st = resident_state[res_id]
-        earlier = (st.get("met_things") or {}).get(faint["happening_id"])
+        earlier = _earlier_thing(st, faint["happening_id"])
         busy = len(notices) > 1 or any(c["name"] == "absorbed" for c in st["conditions"])
         out = vmis.choose_thing(dice, res_id, characters[res_id], earlier, busy)
         return out and {**out, "happening_id": faint["happening_id"], "what_was_there": faint["text"]}
@@ -2561,7 +2566,7 @@ def run_episode(
                     if vcast.knows_only_the_deep(rid):
                         notice["text"] = vreach.withhold_topside(notice["text"], topside_cues)
                     # Its own truest glimpse of the thing, never an old one handed back, so the same words can't come round for good.
-                    resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = notice["text"]
+                    resident_state[rid].setdefault("met_things", {})[notice["happening_id"]] = {"text": notice["text"], "place": resident_state[rid]["place"]}
                     astray = things_astray[rid]
                     came_as = next((c for c in catches if (c["resident"], c["happening"]) == (rid, notice["happening"]) and "how_it_unfolds" in c), None)
                     if came_as and not (astray and astray["happening_id"] == notice["happening_id"] and astray["mechanic"] == "the_wrong_moment"):
@@ -3978,7 +3983,13 @@ def _render_roll_summary_tables(ep: dict, rolls: list[dict]) -> list[str]:
                     reply = ((rl.get("resident_replies") or {}).get(who) or {})
                     return " ".join(x for x in (rn["how_i_read_it"], reply.get("why") if reply.get("page") else None) if x)
                 return n.get("text", "")
-        return "Delivered to resident."
+        catch = next((c for c in (rl.get("catching") or {}).get(who) or [] if c.get("happening") == base_h), {})
+        turns = (ep.get("residents", {}).get(who) or {}).get("resident_episode_transcript") or []
+        turn = next((t for t in turns if t.get("turn_id") == f"round-{rnum}"), {})
+        astray = (turn.get("card") or {}).get("thing_astray") or {}
+        if catch.get("happening_id") and astray.get("happening_id") == catch["happening_id"] and astray.get("mechanic") == "busy_so_it_is_missed":
+            return "Missed: something else had all of its attention."
+        return "No notice recorded."
 
     def _turn_impact(rnum: int, h_name: str) -> str:
         res = _round_obj(rnum).get("resolved") or {}

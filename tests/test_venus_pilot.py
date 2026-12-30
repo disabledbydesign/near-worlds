@@ -1,4 +1,5 @@
 ﻿import http.client
+import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -322,3 +323,23 @@ def test_each_night_ends_with_what_to_look_for_in_it(setup_pilot, monkeypatch, c
     pilot.status('test')
     said = capsys.readouterr().out
     assert '  - Arms: LOOK\n' in said and 'STORY' not in said and 'NOT_THIS' not in said
+
+
+def test_a_rerun_gets_the_nights_two_rolls_back(monkeypatch, tmp_path):
+    kept, seen = {}, []
+    monkeypatch.setattr(pilot.currents, 'keep', lambda label, make: kept.setdefault(label, make()))
+    monkeypatch.setattr(pilot.currents, 'build_packet', lambda record, day: {'items': [1]})
+    monkeypatch.setattr(pilot.currents, 'shape_messages', lambda packet: [])
+    monkeypatch.setattr(pilot.currents, 'run_steps', lambda packet, **kw: (seen.append(('currents', kw['seed'])), {'handoff': {}})[1])
+    monkeypatch.setattr(pilot.diviner, 'seed_text', lambda path: '')
+    monkeypatch.setattr(pilot.vctx, 'load_places', lambda wb: {})
+    monkeypatch.setattr(pilot.chronicler, 'load_ledger', lambda story: {})
+    def night(*args, seed, **kwargs):
+        seen.append(('dice', seed))
+        raise KeyboardInterrupt
+    monkeypatch.setattr(pilot.diviner, 'prepare_night', night)
+    for _ in range(2):
+        pilot.run_currents({'items': []}, dt.date(2026, 1, 1), tmp_path / 'a' / 'currents', False)
+        with pytest.raises(KeyboardInterrupt):
+            pilot.run_diviner({}, {}, tmp_path / 'd', tmp_path, tmp_path, False, match_threads=False)
+    assert seen[:2] == seen[2:] and None not in [value for _, value in seen]

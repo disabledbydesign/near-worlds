@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -255,7 +256,9 @@ def run_currents(record: dict, day: dt.date, out: Path, dry_run: bool) -> dict:
         return currents.call_ollama("gemma4:26b", messages, NUM_CTX, 0.7, False, schema=schema)
 
     # The domain cooldown reads this pilot's earlier nights (runs/*/currents/currents-metadata.json).
-    result = currents.run_steps(packet, caller=caller, out=out, diag=out, history_roots=[out.parent.parent],
+    # Both of a night's rolls are kept, so a cut-off night asks the same questions again and can reuse the replies.
+    seed = currents.keep("pilot currents seed", lambda: random.SystemRandom().randrange(1, 2**31))
+    result = currents.run_steps(packet, caller=caller, out=out, diag=out, history_roots=[out.parent.parent], seed=seed,
                                 num_ctx=NUM_CTX)
     return result["handoff"]
 
@@ -268,6 +271,8 @@ def run_diviner(reading: dict, packet: dict, out: Path, wb: Path, story: Path, d
     places_data = vctx.load_places(wb)
     ledger = chronicler.load_ledger(story)
     embedder = diviner.thread_embedder() if not dry_run and match_threads else None
+    if dice_seed is None:
+        dice_seed = currents.keep("pilot dice seed", lambda: diviner.vdice.random.randrange(10 ** 6))
     night, model_reading = diviner.prepare_night(ledger, places_data, reading, world_seed=seed, seed=dice_seed,
                                                  late_night=bool(packet.get("late_night")), embedder=embedder)
     dice, sky = night.dice, night.sky
